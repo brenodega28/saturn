@@ -445,6 +445,7 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
 
   const navigate = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (suggestions.length === 0) return false
+    if (event.key === 'Enter' && slashCommand(text)) return false
     const index = Math.min(selected, suggestions.length - 1)
     if (event.key === 'ArrowDown') setSelected((index + 1) % suggestions.length)
     else if (event.key === 'ArrowUp') setSelected((index - 1 + suggestions.length) % suggestions.length)

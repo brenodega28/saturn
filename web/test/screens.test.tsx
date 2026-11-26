@@ -195,7 +195,7 @@ describe('Slash commands', () => {
     await renderApp(server)
     const user = userEvent.setup()
     const box = screen.getByRole('textbox', { name: 'Message the Lead' })
-    await user.type(box, '/onboarding')
+    await user.type(box, '/onb')
     await user.keyboard('{Enter}')
     expect(box).toHaveValue('/onboarding ')
     await user.click(screen.getByRole('button', { name: 'Send' }))

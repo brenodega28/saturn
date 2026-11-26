@@ -64,6 +64,7 @@ struct LeadComposer: View {
     private func handle(_ key: ComposerKey) -> Bool {
         let commands = commands
         guard !commands.isEmpty else { return false }
+        if key == .enter, commands.contains(where: { $0.title == text.lowercased() }) { return false }
         switch key {
         case .up: selectedCommand = (selectedCommand - 1 + commands.count) % commands.count
         case .down: selectedCommand = (selectedCommand + 1) % commands.count

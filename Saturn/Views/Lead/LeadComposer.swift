@@ -12,6 +12,7 @@ struct LeadComposer: View {
     @State private var looseMessage = PendingMessage(text: "")
     @State private var isDropTargeted = false
     @State private var files: [String] = []
+    @State private var selectedCommand = 0
 
     private var slot: DraftSlot? {
         request?.id.map(DraftSlot.chat) ?? draftID.map(DraftSlot.newChat)
@@ -47,16 +48,37 @@ struct LeadComposer: View {
             model.composerPrefill = nil
             model.composerFocusToken += 1
         }
+        .onChange(of: text) { selectedCommand = 0 }
         .onDisappear { workspace.draftStore.flush() }
+    }
+
+    private var commands: [SlashCommand] {
+        SlashCommand.suggestions(for: text)
+    }
+
+    private func pick(_ command: SlashCommand) {
+        text = command.filled
+        model.composerFocusToken += 1
+    }
+
+    private func handle(_ key: ComposerKey) -> Bool {
+        let commands = commands
+        guard !commands.isEmpty else { return false }
+        switch key {
+        case .up: selectedCommand = (selectedCommand - 1 + commands.count) % commands.count
+        case .down: selectedCommand = (selectedCommand + 1) % commands.count
+        case .tab, .enter: pick(commands[min(selectedCommand, commands.count - 1)])
+        }
+        return true
     }
 
     @ViewBuilder
     private var suggestions: some View {
         switch ComposerCompletion.token(in: text) {
-        case .command(let query):
-            let commands = ComposerCompletion.commands(matching: query)
+        case .command:
+            let commands = commands
             if !commands.isEmpty {
-                SuggestionList(title: "Commands", items: commands.map { ($0.name, $0.summary) }) { text = ComposerCompletion.completing(text, with: $0) }
+                SlashCommandList(commands: commands, selected: min(selectedCommand, commands.count - 1), pick: pick)
             }
         case .file(let query):
             let matches = ComposerCompletion.files(files, matching: query)
@@ -77,7 +99,8 @@ struct LeadComposer: View {
                 isDropTargeted: $isDropTargeted,
                 placeholder: placeholder(isBusy: isBusy),
                 accessibilityLabel: request == nil ? "Describe what you need" : "Message the Lead",
-                onSubmit: { send(lead: lead) }
+                onSubmit: { send(lead: lead) },
+                onKey: handle
             )
             HStack(spacing: 10) {
                 Button(action: attach) {
@@ -152,6 +175,13 @@ struct LeadComposer: View {
         }
         let message = draft.wrappedValue
         draft.wrappedValue = PendingMessage(text: "")
+        if SlashCommand.hostCommand(in: message.text, attachments: message.attachments) != nil {
+            Task {
+                let sent = await workspace.sendLeadMessage(message.text, attachments: message.attachments, lead: lead, to: request, fromDraft: draftID, in: project)
+                if !sent { restore(message) }
+            }
+            return
+        }
         workspace.deliverLeadMessage(message, lead: lead, to: request, fromDraft: draftID, in: project)
     }
 

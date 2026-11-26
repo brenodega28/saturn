@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChatSummary } from '../chats'
 import { STAGE_TITLES, STAGE_TONE } from '../chats'
-import type { ChatAttachment } from '../commands'
+import type { ChatAttachment, Commands, SlashCommand } from '../commands'
+import { slashCommand, slashSuggestions } from '../commands'
 import { clockTime, effortTitle, formatCost, hostTitle, modelTitle, plural, workflowTitle } from '../format'
 import { newUUID, toBase64 } from '../protocol'
 import type { ChatRequest, LeadMessage } from '../records'
@@ -386,7 +387,10 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState<ChatAttachment[]>([])
   const [busy, setBusy] = useState(false)
+  const [selected, setSelected] = useState(0)
   const fileInput = useRef<HTMLInputElement>(null)
+  const textarea = useRef<HTMLTextAreaElement>(null)
+  const suggestions = slashSuggestions(text)
   const records = selectRecords(state)
   const projectID = summary?.project.id ?? state.projectFilter ?? records.projects.find((project) => project.isOpen)?.id ?? null
   const canSend = (text.trim().length > 0 || attachments.length > 0) && !busy && projectID !== null
@@ -396,7 +400,9 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
     setBusy(true)
     const message = text.trim()
     const ok = await state.run(async (commands) => {
-      if (summary) {
+      if (slashCommand(message) && attachments.length === 0) {
+        await rerunOnboarding(commands)
+      } else if (summary) {
         await commands.sendChat(summary.chat.id, message, attachments)
       } else {
         const chat = await state.session!.connection.send<{ id: number }>('chat.create', { projectID, text: message, attachments })
@@ -404,12 +410,48 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
         onComposed()
       }
       return true
-    }, 'Couldn’t send the message')
+    }, slashCommand(message) ? 'Couldn’t restart onboarding' : 'Couldn’t send the message')
     if (ok) {
       setText('')
       setAttachments([])
     }
     setBusy(false)
+  }
+
+  const rerunOnboarding = async (commands: Commands) => {
+    if (summary) {
+      if (summary.project.host) throw new Error('Remote projects can’t be onboarded with the Lead.')
+      await commands.rerunOnboarding(summary.chat.id)
+      return
+    }
+    const project = records.projects.find((item) => item.id === projectID)
+    if (!project || project.host) throw new Error('Remote projects can’t be onboarded with the Lead.')
+    const chat = await commands.createEmptyChat(project.id, `Set up ${project.name}`)
+    try {
+      await commands.rerunOnboarding(chat.id)
+    } catch (error) {
+      await commands.deleteChat(chat.id).catch(() => undefined)
+      throw error
+    }
+    state.openChat(chat.id)
+    onComposed()
+  }
+
+  const pick = (command: SlashCommand) => {
+    setText(`${command.title} `)
+    setSelected(0)
+    textarea.current?.focus()
+  }
+
+  const navigate = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (suggestions.length === 0) return false
+    const index = Math.min(selected, suggestions.length - 1)
+    if (event.key === 'ArrowDown') setSelected((index + 1) % suggestions.length)
+    else if (event.key === 'ArrowUp') setSelected((index - 1 + suggestions.length) % suggestions.length)
+    else if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) pick(suggestions[index])
+    else return false
+    event.preventDefault()
+    return true
   }
 
   const attach = async (files: FileList | null) => {
@@ -427,6 +469,7 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
   return (
     <div className="composer">
       <div className="composer-inner">
+        {suggestions.length > 0 && <SlashCommandList commands={suggestions} selected={Math.min(selected, suggestions.length - 1)} onPick={pick} />}
         <form className="composer-box" onSubmit={(event) => { event.preventDefault(); void send() }}>
           <IconButton label="Attach an image" icon="attach" onClick={() => fileInput.current?.click()} />
           <input ref={fileInput} type="file" accept={IMAGE_TYPES.join(',')} multiple hidden onChange={(event) => { void attach(event.target.files); event.target.value = '' }} />
@@ -445,13 +488,16 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
             )}
             <label>
               <span className="sr-only">Message the Lead</span>
-              <textarea rows={1} placeholder="Message the Lead" value={text}
+              <textarea ref={textarea} rows={1} placeholder="Message the Lead" value={text}
+                aria-autocomplete="list" aria-expanded={suggestions.length > 0} aria-controls={suggestions.length > 0 ? 'slash-commands' : undefined}
                 onChange={(event) => {
                   setText(event.target.value)
+                  setSelected(0)
                   event.target.style.height = 'auto'
                   event.target.style.height = `${Math.min(event.target.scrollHeight, 160)}px`
                 }}
                 onKeyDown={(event) => {
+                  if (navigate(event)) return
                   if (event.key === 'Enter' && !event.shiftKey && !('ontouchstart' in window)) {
                     event.preventDefault()
                     void send()
@@ -466,6 +512,22 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
           <span>{modelTitle(chat?.leadModel)} · {effortTitle(chat?.leadEffort)}</span>
         </div>
       </div>
+    </div>
+  )
+}
+
+function SlashCommandList({ commands, selected, onPick }: { commands: SlashCommand[]; selected: number; onPick: (command: SlashCommand) => void }) {
+  return (
+    <div className="slash-commands" id="slash-commands" role="listbox" aria-label="Commands">
+      <div className="slash-title">Commands</div>
+      {commands.map((command, index) => (
+        <button key={command.id} type="button" role="option" aria-selected={index === selected}
+          className={index === selected ? 'slash-command selected' : 'slash-command'}
+          onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(command)}>
+          <span className="mono">{command.title}</span>
+          <span className="slash-description">{command.description}</span>
+        </button>
+      ))}
     </div>
   )
 }

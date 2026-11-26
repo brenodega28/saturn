@@ -12,6 +12,7 @@ struct ChatComposerInput: View {
     let placeholder: String
     let accessibilityLabel: String
     let onSubmit: () -> Void
+    var onKey: (ComposerKey) -> Bool = { _ in false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -26,6 +27,7 @@ struct ChatComposerInput: View {
                 onDropTargeted: { isDropTargeted = $0 },
                 onDrop: drop,
                 onSubmit: onSubmit,
+                onKey: onKey,
                 focusToken: model.composerFocusToken
             )
             .overlay(alignment: .topLeading) {
@@ -85,6 +87,22 @@ struct ChatComposerInput: View {
             title: "Only images can be attached",
             message: names.map { ChatAttachmentError.notAnImage($0).localizedDescription }.joined(separator: "\n")
         )
+    }
+}
+
+enum ComposerKey {
+    case up, down, tab, enter
+
+    init?(_ event: NSEvent, composing: Bool) {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
+        guard modifiers.isEmpty, !composing else { return nil }
+        switch event.keyCode {
+        case 126: self = .up
+        case 125: self = .down
+        case 48: self = .tab
+        case 36, 76: self = .enter
+        default: return nil
+        }
     }
 }
 
@@ -159,6 +177,7 @@ private struct ComposerTextView: NSViewRepresentable {
     let onDropTargeted: (Bool) -> Void
     let onDrop: (NSPasteboard) -> Bool
     let onSubmit: () -> Void
+    let onKey: (ComposerKey) -> Bool
     let focusToken: Int
 
     static let font = NSFont.systemFont(ofSize: 14)
@@ -263,6 +282,7 @@ private final class PastingTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if let key = ComposerKey(event, composing: hasMarkedText()), coordinator?.parent.onKey(key) == true { return }
         let isReturn = event.keyCode == 36 || event.keyCode == 76
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
         let sendsMessage = modifiers.isEmpty && !hasMarkedText() || modifiers == .command

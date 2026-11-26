@@ -25,18 +25,13 @@ extension DaemonWorkspace {
         setupsInFlight.insert(id)
         defer { setupsInFlight.remove(id) }
 
-        let scan = await ProjectScanner.scan(repository: project.url, git: git(for: project), files: project.filesRoot)
-        let plan = ProjectSetupPlan.recommended(for: scan)
         do {
-            try plan.apply(to: project.filesRoot)
-            if !scan.docs.contains("AGENTS.md"), !AgentInstructions.status(repository: project.filesRoot).hasAgentsFile {
-                _ = try AgentInstructions.setUp(repository: project.filesRoot)
-            }
+            let setup = try await ProjectSetup.run(for: project, git: git(for: project))
+            updateSettings(setup.settings, for: project)
         } catch {
             alert = AppAlert(title: "Couldn’t set up \(project.name)", message: error.localizedDescription)
             return
         }
-        updateSettings(plan.settings(updating: project.settings), for: project)
         reloadConfig(for: project)
         app.selection = .project(ref(id))
         showChat(in: project)

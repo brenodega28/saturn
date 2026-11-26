@@ -1,3 +1,5 @@
+import { type ChatReply, RERUN_ONBOARDING } from './protocol'
+
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
 export type PermissionDecision = 'allow' | 'deny'
 
@@ -11,6 +13,26 @@ export interface DiffInfo {
   deleted: number
 }
 
+export interface SlashCommand {
+  id: string
+  title: string
+  description: string
+}
+
+export const ONBOARDING_COMMAND: SlashCommand = { id: 'onboarding', title: '/onboarding', description: 'Rerun project onboarding with the Lead' }
+export const SLASH_COMMANDS: SlashCommand[] = [ONBOARDING_COMMAND]
+
+export function slashSuggestions(text: string): SlashCommand[] {
+  if (!text.startsWith('/') || /\s/.test(text)) return []
+  const typed = text.toLowerCase()
+  return SLASH_COMMANDS.filter((command) => command.title.startsWith(typed))
+}
+
+export function slashCommand(text: string): SlashCommand | undefined {
+  const typed = text.trim().toLowerCase()
+  return SLASH_COMMANDS.find((command) => command.title === typed)
+}
+
 export interface Sender {
   send<T>(name: string, args: unknown): Promise<T>
 }
@@ -19,6 +41,9 @@ export function commands(sender: Sender) {
   return {
     sendChat: (chatID: number, text: string, attachments: ChatAttachment[] = []) =>
       sender.send<Record<string, never>>('chat.send', { chatID, text, attachments }),
+    createEmptyChat: (projectID: number, title: string) => sender.send<ChatReply>('chat.createEmpty', { projectID, title, body: '' }),
+    deleteChat: (chatID: number) => sender.send<Record<string, never>>('chat.delete', { chatID }),
+    rerunOnboarding: (chatID: number) => sender.send<ChatReply>(RERUN_ONBOARDING, { chatID }),
     approveSpec: (chatID: number) => sender.send<number>('chat.approveSpec', { chatID }),
     markViewed: (chatID: number) => sender.send<Record<string, never>>('chat.markViewed', { chatID }),
     answerQuestion: (requestID: number, text: string) => sender.send<Record<string, never>>('approval.answerQuestion', { requestID, text }),

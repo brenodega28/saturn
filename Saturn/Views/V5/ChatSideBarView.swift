@@ -694,26 +694,16 @@ private struct ProjectAgents: View {
     let project: Project
 
     var body: some View {
-        let types = workspace.agentTypes(in: project)
-        let total = types.reduce(0) { $0 + $1.count }
+        let agents = workspace.definedAgents(in: project)
         VStack(alignment: .leading, spacing: 8) {
             SectionTitle(title: "Agents") {
-                Text(types.isEmpty ? "0" : "\(types.count) · \(total) agents").fontWeight(.regular).foregroundStyle(Tokens.text3)
+                Text("\(agents.count)").fontWeight(.regular).foregroundStyle(Tokens.text3)
                 Spacer(minLength: 4)
-                LinkButton(title: "Manage", label: "Manage agents") {
-                    workspace.setAgentTypeFilter(nil, in: project)
-                    workspace.open(.agents, in: project)
-                }
-            }
-            if types.isEmpty {
-                Text("No agents yet. Runs start them when the work needs them.")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Tokens.text2)
-                    .fixedSize(horizontal: false, vertical: true)
+                LinkButton(title: "Manage", label: "Manage agents", action: manage)
             }
             VStack(spacing: 0) {
-                ForEach(types) { type in
-                    ProjectAgentTypeRow(type: type, project: project)
+                ForEach(agents) { agent in
+                    DefinedAgentRow(agent: agent, action: manage)
                 }
             }
             .padding(.horizontal, -6)
@@ -721,122 +711,35 @@ private struct ProjectAgents: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Agents in this project")
     }
-}
 
-private struct ProjectAgentTypeRow: View {
-    @Environment(DaemonWorkspace.self) private var workspace
-    let type: AgentType
-    let project: Project
-    @State private var isExpanded = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HoverRow(radius: 10, action: open) {
-                HStack(spacing: 11) {
-                    AgentAvatar(size: 38, appearance: RoleAppearance(role: type.role), isFailing: type.sessions.contains { $0.agent.status == .failed })
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(type.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tokens.text).lineLimit(1)
-                            if let model = type.sharedModel {
-                                Text(model).font(Tokens.mono(10.5)).foregroundStyle(Tokens.text3).lineLimit(1)
-                            }
-                        }
-                        Text(type.summary).font(.system(size: 11.5)).foregroundStyle(Tokens.text2).lineLimit(1)
-                    }
-                    Spacer(minLength: 6)
-                    if type.count > 1 {
-                        Button(isExpanded ? "Hide" : "Show all \(type.count)") { isExpanded.toggle() }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(Tokens.link)
-                            .accessibilityLabel(isExpanded ? "Hide \(type.title) instances" : "Show all \(type.count) \(type.title) instances")
-                    }
-                    Circle().fill(type.status.color).frame(width: 6, height: 6)
-                        .help(type.status.label)
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
-                .frame(minHeight: 48)
-            }
-            .help(type.count == 1 ? "Open the session" : isExpanded ? "Hide instances" : "Show all \(type.count) instances")
-            .accessibilityLabel("\(type.title), \(type.summary), \(type.status.label)")
-            if isExpanded {
-                VStack(spacing: 0) {
-                    ForEach(type.sessions) { session in
-                        ProjectAgentRow(session: session, project: project)
-                    }
-                }
-                .padding(.leading, 18)
-            }
-        }
-    }
-
-    private func open() {
-        if type.count == 1, let session = type.sessions.first {
-            workspace.openAgentSession(session.agent, in: project)
-        } else {
-            isExpanded.toggle()
-        }
+    private func manage() {
+        workspace.open(.agents, in: project)
     }
 }
 
-private struct ProjectAgentRow: View {
-    @Environment(DaemonWorkspace.self) private var workspace
-    let session: LiveAgentSession
-    let project: Project
+private struct DefinedAgentRow: View {
+    let agent: DefinedAgent
+    let action: () -> Void
 
     var body: some View {
-        let agent = session.agent
-        let name = workspace.displayName(of: agent, in: project)
-        let role = workspace.role(for: agent, in: project)
-        let state = AgentState(status: agent.status, isQueued: session.isQueued)
-        HoverRow(radius: 10, action: { workspace.openAgentSession(agent, in: project) }) {
+        HoverRow(radius: 10, action: action) {
             HStack(spacing: 11) {
-                AgentAvatar(size: 38, appearance: RoleAppearance(role: role), isFailing: agent.status == .failed)
+                AgentAvatar(size: 38, appearance: agent.appearance, isFailing: false)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tokens.text).lineLimit(1)
+                        Text(agent.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tokens.text).lineLimit(1)
                         Text(agent.model).font(Tokens.mono(10.5)).foregroundStyle(Tokens.text3).lineLimit(1)
                     }
-                    Text(role?.name ?? agent.role).font(.system(size: 11.5)).foregroundStyle(Tokens.text2).lineLimit(1)
+                    Text(agent.summary).font(.system(size: 11.5)).foregroundStyle(Tokens.text2).lineLimit(1)
                 }
                 Spacer(minLength: 6)
-                HStack(spacing: 6) {
-                    Circle().fill(state.color).frame(width: 6, height: 6)
-                    Text(state.label)
-                }
-                .font(.system(size: 11.5))
-                .foregroundStyle(state.color)
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
             .frame(minHeight: 48)
         }
-        .help("Open \(name)’s session")
-        .accessibilityLabel("\(name), \(role?.name ?? agent.role), \(agent.model), \(state.label)")
-    }
-}
-
-private struct AgentState {
-    let label: String
-    let color: Color
-
-    init(status: AgentStatus, isQueued: Bool) {
-        if isQueued {
-            self.label = "Queued"
-            self.color = Tokens.idle
-            return
-        }
-        self.label = status.label
-        self.color = switch status {
-        case .working: Tokens.build
-        case .needsInput: Tokens.need
-        case .reviewing: Tokens.review
-        case .failed, .interrupted: Tokens.stuck
-        case .takenOver: Tokens.accent
-        case .idle, .waiting, .paused: Tokens.idle
-        case .stopped: Tokens.text2
-        }
+        .help("Open the Agents page")
+        .accessibilityLabel("\(agent.name), \(agent.model), \(agent.summary)")
     }
 }
 

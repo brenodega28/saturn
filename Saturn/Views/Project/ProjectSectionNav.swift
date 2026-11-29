@@ -24,7 +24,7 @@ struct ProjectSectionNav: View {
         var counts: [ProjectPageSection: SectionCount] = [:]
         let chats = workspace.chatSummaries(in: project).open.count
         if chats > 0 { counts[.chats] = SectionCount(value: chats) }
-        let agents = workspace.liveAgents(in: project).count
+        let agents = workspace.definedAgents(in: project).count
         if agents > 0 { counts[.agents] = SectionCount(value: agents) }
         let reviews = workspace.pendingReviewCount(in: project)
         if reviews > 0 { counts[.changes] = SectionCount(value: reviews, needsYou: true) }

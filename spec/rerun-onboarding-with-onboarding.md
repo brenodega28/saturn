@@ -1,6 +1,6 @@
 ---
 title: Rerun onboarding with /onboarding
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -33,15 +33,15 @@ Add an /onboarding command to Saturn's chat box in the Mac app and the web clien
 
 ## Acceptance criteria
 
-- [ ] In the Mac app and the web client, typing "/" in an empty chat input shows a suggestion list containing /onboarding. Picking it fills the input, and typing anything that doesn't match closes the list.
-- [ ] Sending /onboarding in an existing chat posts no user message to the Lead as plain text. The chat becomes an onboarding chat (isOnboarding = true in the DB) and shows a Saturn note that onboarding restarted.
-- [ ] Before the Lead replies, the deterministic setup has run again: .saturn/workflows holds the recommended workflows, and .saturn/permissions.yaml, .saturn/.gitignore and AGENTS.md exist.
-- [ ] The Lead's next turn has the onboarding instructions in its prompt and the propose_setup tool. It follows the onboarding steps (mission/vision or asking about an empty repo, then the spec folder, then agents and workflow), and Apply on its card writes the files and .saturn/onboarding.yaml as before.
-- [ ] Sending /onboarding in the new-chat composer creates a chat and onboards in it.
-- [ ] Running /onboarding in a project whose onboarding.yaml already records the bundled version still works.
-- [ ] /onboarding in a remote project, or in a chat with an active run, shows an error and changes nothing.
-- [ ] The first-time setup path (opening a project with no .saturn/) still works and uses the shared setup function.
-- [ ] Engine tests cover RerunOnboarding: the flag flips, the setup files are written, the remote and active-run cases are rejected, and propose_setup becomes available to that chat's Lead. `swift test --package-path Packages/SaturnCore` passes, and the web client builds and its tests pass.
+- [x] In the Mac app and the web client, typing "/" in an empty chat input shows a suggestion list containing /onboarding. Picking it fills the input, and typing anything that doesn't match closes the list.
+- [x] Sending /onboarding in an existing chat posts no user message to the Lead as plain text. The chat becomes an onboarding chat (isOnboarding = true in the DB) and shows a Saturn note that onboarding restarted.
+- [x] Before the Lead replies, the deterministic setup has run again: .saturn/workflows holds the recommended workflows, and .saturn/permissions.yaml, .saturn/.gitignore and AGENTS.md exist.
+- [x] The Lead's next turn has the onboarding instructions in its prompt and the propose_setup tool. It follows the onboarding steps (mission/vision or asking about an empty repo, then the spec folder, then agents and workflow), and Apply on its card writes the files and .saturn/onboarding.yaml as before.
+- [x] Sending /onboarding in the new-chat composer creates a chat and onboards in it.
+- [x] Running /onboarding in a project whose onboarding.yaml already records the bundled version still works.
+- [x] /onboarding in a remote project, or in a chat with an active run, shows an error and changes nothing.
+- [x] The first-time setup path (opening a project with no .saturn/) still works and uses the shared setup function.
+- [x] Engine tests cover RerunOnboarding: the flag flips, the setup files are written, the remote and active-run cases are rejected, and propose_setup becomes available to that chat's Lead. `swift test --package-path Packages/SaturnCore` passes, and the web client builds and its tests pass.
 
 ## Verification
 

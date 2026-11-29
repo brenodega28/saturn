@@ -162,6 +162,59 @@ describe('Chat screen', () => {
   })
 })
 
+describe('Slash commands', () => {
+  it('suggests /onboarding for "/", fills it with Tab and closes when nothing matches', async () => {
+    server = await startFixture()
+    await renderApp(server)
+    const user = userEvent.setup()
+    const box = screen.getByRole('textbox', { name: 'Message the Lead' })
+    await user.type(box, '/')
+    const list = screen.getByRole('listbox', { name: 'Commands' })
+    expect(within(list).getByRole('option', { name: /\/onboarding Rerun project onboarding with the Lead/ })).toHaveAttribute('aria-selected', 'true')
+    await user.type(box, 'x')
+    expect(screen.queryByRole('listbox', { name: 'Commands' })).not.toBeInTheDocument()
+    await user.clear(box)
+    await user.type(box, '/onb')
+    await user.keyboard('{Tab}')
+    expect(box).toHaveValue('/onboarding ')
+    expect(screen.queryByRole('listbox', { name: 'Commands' })).not.toBeInTheDocument()
+  })
+
+  it('picks a command with a click', async () => {
+    server = await startFixture()
+    await renderApp(server)
+    const user = userEvent.setup()
+    const box = screen.getByRole('textbox', { name: 'Message the Lead' })
+    await user.type(box, '/')
+    await user.click(screen.getByRole('option', { name: /\/onboarding/ }))
+    expect(box).toHaveValue('/onboarding ')
+  })
+
+  it('sends /onboarding as chat.rerunOnboarding, not as a message', async () => {
+    server = await startFixture({ 'chat.rerunOnboarding': (args) => ({ id: args.chatID, projectId: 1, isOnboarding: true }) })
+    await renderApp(server)
+    const user = userEvent.setup()
+    const box = screen.getByRole('textbox', { name: 'Message the Lead' })
+    await user.type(box, '/onb')
+    await user.keyboard('{Enter}')
+    expect(box).toHaveValue('/onboarding ')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(lastCommand('chat.rerunOnboarding')?.args).toEqual({ chatID: 3 }))
+    expect(lastCommand('chat.send')).toBeUndefined()
+    expect(box).toHaveValue('')
+  })
+
+  it('shows the error when onboarding can’t restart', async () => {
+    server = await startFixture({ 'chat.rerunOnboarding': () => ({ error: { code: 'failed', message: 'Onboarding can’t restart while a run in this chat is going.' } }) })
+    await renderApp(server)
+    const user = userEvent.setup()
+    await user.type(screen.getByRole('textbox', { name: 'Message the Lead' }), '/onboarding ')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t restart onboarding: Onboarding can’t restart while a run in this chat is going.')
+    expect(screen.getByRole('textbox', { name: 'Message the Lead' })).toHaveValue('/onboarding ')
+  })
+})
+
 describe('Review changes', () => {
   it('lists the changed files and approves the run', async () => {
     server = await startFixture({ 'run.resolveApproval': () => ({}) })

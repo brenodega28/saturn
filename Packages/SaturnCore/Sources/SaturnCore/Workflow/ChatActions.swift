@@ -60,6 +60,14 @@ extension AppDatabase {
         }
     }
 
+    @discardableResult
+    public func setOnboarding(chatId: Int64, at now: Date = .now) throws -> Chat? {
+        try writer.write { db in
+            try db.execute(sql: "UPDATE task SET isOnboarding = 1, updatedAt = ? WHERE id = ?", arguments: [now, chatId])
+            return try Chat.fetchOne(db, id: chatId)
+        }
+    }
+
     public func openOnboardingChat(projectId: Int64) throws -> Chat? {
         try writer.read { db in
             try Chat.filter(Column("projectId") == projectId && Column("isOnboarding") == true && Column("closedAt") == nil)

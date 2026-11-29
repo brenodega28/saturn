@@ -241,6 +241,16 @@ public struct ProjectSetupPlan: Sendable, Hashable {
 }
 
 public enum ProjectSetup {
+    public static func run(for project: Project, git: GitClient?) async throws -> (scan: ProjectScan, settings: ProjectSettings) {
+        let scan = await ProjectScanner.scan(repository: project.url, git: git, files: project.filesRoot)
+        let plan = ProjectSetupPlan.recommended(for: scan)
+        try plan.apply(to: project.filesRoot)
+        if !scan.docs.contains("AGENTS.md"), !AgentInstructions.status(repository: project.filesRoot).hasAgentsFile {
+            _ = try AgentInstructions.setUp(repository: project.filesRoot)
+        }
+        return (scan, plan.settings(updating: project.settings))
+    }
+
     public static var skillCatalog: [BundledSkill] {
         var skills: [BundledSkill] = []
         for skill in CrewTemplates.bundled.flatMap(\.bundledSkills) where !skills.contains(where: { $0.name == skill.name }) {

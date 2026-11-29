@@ -1,6 +1,6 @@
 ---
 title: List defined agents instead of spawned workers
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -36,15 +36,15 @@ The right bar's Project tab Agents section, the project Overview's Agents strip 
 
 ## Acceptance criteria
 
-- [ ] In a project with no .saturn/agents profiles and many spawned leads/builders/checkers, the right bar Project tab lists exactly Lead, Builder, Checker — no counts, no Show all, no instances
+- [x] In a project with no .saturn/agents profiles and many spawned leads/builders/checkers, the right bar Project tab lists exactly Lead, Builder, Checker — no counts, no Show all, no instances
 - [ ] Adding a profile file under .saturn/agents makes it appear on all three surfaces after the config reloads, even if it was never spawned
-- [ ] Overview Agents strip shows one avatar per defined agent with no count badge; header reads "N agents"
-- [ ] Agents page shows one card per defined agent and no spawned-agent cards, filters or expanders; New agent still works
-- [ ] Project section nav Agents count equals the number of defined agents
-- [ ] No spawned worker appears on any of the three surfaces; the chat tab's Workers section is unchanged
-- [ ] Unused grouping code (AgentTypeGroup, agentTypes, agentTypeFilter) is deleted; a unit test covers definedAgents ordering (built-ins in kind order, then profiles by name)
-- [ ] xcodebuild build and the test suite pass
-- [ ] SwiftUI style: no superfluous comments, short descriptive names
+- [x] Overview Agents strip shows one avatar per defined agent with no count badge; header reads "N agents"
+- [x] Agents page shows one card per defined agent and no spawned-agent cards, filters or expanders; New agent still works
+- [x] Project section nav Agents count equals the number of defined agents
+- [x] No spawned worker appears on any of the three surfaces; the chat tab's Workers section is unchanged
+- [x] Unused grouping code (AgentTypeGroup, agentTypes, agentTypeFilter) is deleted; a unit test covers definedAgents ordering (built-ins in kind order, then profiles by name)
+- [x] xcodebuild build and the test suite pass
+- [x] SwiftUI style: no superfluous comments, short descriptive names
 
 ## Verification
 

@@ -48,6 +48,14 @@ extension SaturnHost {
         return git
     }
 
+    func runSetup(for project: Project) async throws -> ProjectScan {
+        guard let id = project.id else { throw CommandFailure.notFound("The project") }
+        let (scan, settings) = try await ProjectSetup.run(for: project, git: git(for: project))
+        try database.updateSettings(settings, forProject: id)
+        runtime.startQueuedTurns(inProject: id)
+        return scan
+    }
+
     func worktreeManager(for project: Project) async throws -> WorktreeManager {
         if let destination = project.host {
             let client = SSHClient(destination: destination, runner: runner)
@@ -289,6 +297,13 @@ extension SaturnHost {
             guard !project.isRemote else { throw CommandFailure(code: .failed, message: "Remote projects aren’t onboarded with the Lead.") }
             let scan = ProjectScanner.scanFiles(repository: project.filesRoot)
             return try await leadChat.openOnboarding(in: project, scan: scan)
+        }
+        router.register(ChatCommands.RerunOnboarding.self) { [unowned self] command in
+            let chat = try requireChat(command.chatID)
+            let project = try requireProject(chat.projectId)
+            try leadChat.checkCanRerunOnboarding(chat, in: project)
+            let scan = try await runSetup(for: project)
+            return try await leadChat.rerunOnboarding(in: chat, project: try requireProject(chat.projectId), scan: scan)
         }
         router.register(ChatCommands.PostNotice.self) { [unowned self] command in
             _ = try database.createChatRequest(command.request)

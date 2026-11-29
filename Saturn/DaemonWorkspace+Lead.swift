@@ -181,6 +181,9 @@ extension DaemonWorkspace {
     func sendLeadMessage(
         _ text: String, attachments: [ChatAttachment] = [], lead: RoleDefinition?, to request: Chat?, fromDraft draftID: UUID? = nil, in project: Project
     ) async -> Bool {
+        if SlashCommand.hostCommand(in: text, attachments: attachments) == .onboarding {
+            return await rerunOnboarding(in: request, fromDraft: draftID, in: project)
+        }
         do {
             if let request, let chatID = request.id {
                 try await send(ChatCommands.Send(chatID: chatID, text: text, attachments: attachments))
@@ -196,6 +199,35 @@ extension DaemonWorkspace {
             return true
         } catch {
             alert = AppAlert(title: "Couldn’t send the message", message: error.localizedDescription)
+            return false
+        }
+    }
+
+    func rerunOnboarding(in request: Chat?, fromDraft draftID: UUID?, in project: Project) async -> Bool {
+        let title = "Couldn’t restart onboarding"
+        guard let projectID = project.id else { return false }
+        guard !project.isRemote else {
+            alert = AppAlert(title: title, message: LeadChatError.remoteOnboarding.localizedDescription)
+            return false
+        }
+        var created: Chat?
+        do {
+            let chat: Chat
+            if let request {
+                chat = request
+            } else {
+                chat = try await send(ChatCommands.CreateEmpty(projectID: projectID, title: "Set up \(project.name)"))
+                created = chat
+            }
+            guard let chatID = chat.id else { return false }
+            let onboarding = try await send(ChatCommands.RerunOnboarding(chatID: chatID))
+            if created != nil { adoptNewChat(onboarding, fromDraft: draftID) }
+            try? await pullRemoteFiles(project)
+            leadChatRevision += 1
+            return true
+        } catch {
+            if let chatID = created?.id { _ = try? await send(ChatCommands.Delete(chatID: chatID)) }
+            alert = AppAlert(title: title, message: error.localizedDescription)
             return false
         }
     }

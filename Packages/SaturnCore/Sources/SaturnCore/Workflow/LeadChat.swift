@@ -5,6 +5,8 @@ public enum LeadChatError: Error, LocalizedError, Equatable {
     case setupClosed
     case runInProgress
     case unknownWorkflow(String)
+    case remoteOnboarding
+    case onboardingDuringRun
 
     public var errorDescription: String? {
         switch self {
@@ -12,6 +14,8 @@ public enum LeadChatError: Error, LocalizedError, Equatable {
         case .setupClosed: "This setup was already applied or dismissed."
         case .runInProgress: "A run for this request is still going. Wait for it to end, or cancel it first."
         case .unknownWorkflow(let id): "The workflow “\(id)” no longer exists in .saturn/workflows."
+        case .remoteOnboarding: "Remote projects can’t be onboarded with the Lead."
+        case .onboardingDuringRun: "Onboarding can’t restart while a run in this chat is going. Wait for it to end, or cancel it first."
         }
     }
 }
@@ -112,6 +116,32 @@ public final class LeadChat {
 
     static func onboardingPrompt(_ summary: String) -> String {
         "Saturn note (not written by the user): Saturn just opened this project and ran its deterministic setup. Onboard the project as your onboarding instructions describe.\n\n\(summary)"
+    }
+
+    static func restartedOnboardingPrompt(_ summary: String) -> String {
+        "Saturn note (not written by the user): the user restarted onboarding with /onboarding, and Saturn ran its deterministic setup again. This chat is now an onboarding chat. Onboard the project from the start as your onboarding instructions describe, even if it was onboarded before.\n\n\(summary)"
+    }
+
+    public func checkCanRerunOnboarding(_ chat: Chat, in project: Project) throws {
+        guard let chatId = chat.id else { throw ChatActionError.notFound }
+        guard !project.isRemote else { throw LeadChatError.remoteOnboarding }
+        guard !(try hasActiveRun(taskId: chatId)) else { throw LeadChatError.onboardingDuringRun }
+    }
+
+    @discardableResult
+    public func rerunOnboarding(in chat: Chat, project: Project, scan: ProjectScan, now: Date = .now) async throws -> Chat {
+        try checkCanRerunOnboarding(chat, in: project)
+        guard let chatId = chat.id, var current = try database.setOnboarding(chatId: chatId, at: now) else { throw ChatActionError.notFound }
+        if current.isClosed || current.isFinished {
+            current = try database.setClosed(taskId: chatId, reason: nil, at: now) ?? current
+            driver.closingTasks.remove(chatId)
+        }
+        let summary = scan.onboardingSummary
+        try database.insert(LeadMessage(projectId: current.projectId, taskId: chatId, kind: .note, text: "Onboarding restarted\n\n\(summary)", createdAt: now))
+        try await driver.ensureServer()
+        let session = try leadSession(for: current, in: project)
+        session.send(Self.restartedOnboardingPrompt(summary))
+        return current
     }
 
     public func applySetup(_ message: LeadMessage, in project: Project, now: Date = .now) throws -> [SetupFile] {

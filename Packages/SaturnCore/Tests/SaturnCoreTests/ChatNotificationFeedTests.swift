@@ -10,8 +10,8 @@ import Testing
         launch.addingTimeInterval(minutes * 60)
     }
 
-    func message(_ id: Int64, _ kind: LeadMessageKind, minutes: Double, text: String = "Hello", title: String? = nil) -> LeadMessage {
-        LeadMessage(id: id, projectId: 1, taskId: 7, kind: kind, text: text, title: title, createdAt: at(minutes))
+    func message(_ id: Int64, _ kind: LeadMessageKind, minutes: Double, text: String = "Hello", title: String? = nil, status: ProposalStatus? = nil) -> LeadMessage {
+        LeadMessage(id: id, projectId: 1, taskId: 7, kind: kind, text: text, title: title, status: status ?? (kind == .proposal ? .open : nil), createdAt: at(minutes))
     }
 
     func run(_ id: Int64, _ status: RunStatus, endedMinutes: Double?, title: String = "Ship it") -> Run {
@@ -43,6 +43,7 @@ import Testing
         feed.receiveLeadTurnEnd(messages: [message(20, .user, minutes: 9), message(21, .lead, minutes: 10, text: longReply)], runs: [])
 
         let items = notified()
+        try #require(items.count == 6)
         #expect(items.map(\.event) == [.permissionCard, .runProposal, .runFinished, .runFinished, .runFinished, .leadReply])
         #expect(items[0].title.contains("Builder 2"))
         #expect(items[0].body == "git push origin main")

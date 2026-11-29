@@ -352,6 +352,13 @@ public enum ChatCommands {
         public init(projectID: Int64) { self.projectID = projectID }
     }
 
+    public struct RerunOnboarding: DaemonCommand {
+        public static let name = "chat.rerunOnboarding"
+        public typealias Response = Chat
+        public var chatID: Int64
+        public init(chatID: Int64) { self.chatID = chatID }
+    }
+
     public struct PostNotice: DaemonCommand {
         public static let name = "chat.postNotice"
         public var request: ChatRequest

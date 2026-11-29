@@ -169,6 +169,12 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .composer-box label { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; }
 .composer-box textarea { width: 100%; max-height: 160px; resize: none; border: 0; background: transparent; font-size: 16px; line-height: 22px; padding: 11px 0; outline: none; }
 .send-button { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--priBg); color: var(--priFg); display: flex; align-items: center; justify-content: center; flex: none; }
+.slash-commands { display: flex; flex-direction: column; gap: 1px; margin: 0 0 8px; padding: 4px; border-radius: 16px; background: var(--menu); border: 1px solid var(--hair2); box-shadow: var(--shadow); }
+.slash-title { padding: 6px 10px 4px; font-size: 11.5px; font-weight: 600; color: var(--text2); }
+.slash-command { display: flex; align-items: baseline; gap: 10px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 12px; background: transparent; color: var(--text); text-align: left; font-size: 14px; }
+.slash-command.selected, .slash-command:hover { background: var(--sel); }
+.slash-command .mono { flex: none; }
+.slash-description { min-width: 0; font-size: 13px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-meta { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 14px; padding-top: 8px; font-size: 12px; color: var(--text2); }
 .composer-meta span { display: flex; align-items: center; gap: 5px; }
 .attachments { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 6px 6px; }

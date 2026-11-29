@@ -68,6 +68,14 @@ export interface CommandEnvelope {
   args: Base64
 }
 
+export const RERUN_ONBOARDING = 'chat.rerunOnboarding'
+
+export interface ChatReply {
+  id: number
+  projectId: number
+  isOnboarding?: boolean
+}
+
 export type CommandErrorCode = 'alreadyAnswered' | 'notFound' | 'unknownCommand' | 'invalidArguments' | 'failed' | 'forbidden'
 
 export interface CommandFailure {

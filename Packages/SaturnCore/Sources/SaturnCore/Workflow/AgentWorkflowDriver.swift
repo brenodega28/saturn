@@ -355,6 +355,9 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
                 throw HandoffError.notAllowed("Unknown agent profile “\(id)”. \(ids.isEmpty ? "This project has no agent profiles." : "Use one of: \(ids.joined(separator: ", ")).")")
             }
             profile = found
+        } else if let kind = request.agent, config.replacedKinds.contains(kind) {
+            let ids = config.profileIDs(of: kind).joined(separator: ", ")
+            throw HandoffError.notAllowed("This project's agent profiles replace the plain \(kind.rawValue). Pass profile with one of: \(ids).")
         }
         guard let resolved = ResolvedAgent.resolve(
             profile: profile, kind: request.agent, model: request.model, instructions: request.task, skills: request.skills, name: request.name

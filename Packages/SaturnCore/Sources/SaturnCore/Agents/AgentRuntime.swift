@@ -331,7 +331,7 @@ public final class AgentRuntime {
             }
             if isLead {
                 prompt += "\n\n" + Self.skillsGuide(SkillLibrary.skills(in: files, pluginSkills: pluginSkills(project)))
-                if let guide = Self.agentProfilesGuide(config.agents) { prompt += "\n\n" + guide }
+                if let guide = Self.agentProfilesGuide(config) { prompt += "\n\n" + guide }
             }
             if let taskId = agent.taskId {
                 prompt += "\n\n" + Self.leadChatGuide(workflows: config.workflows, defaultWorkflow: config.preferences.defaultWorkflow)
@@ -435,14 +435,25 @@ public final class AgentRuntime {
         """
     }
 
-    static func agentProfilesGuide(_ profiles: [AgentProfile]) -> String? {
+    static func agentProfilesGuide(_ config: ProjectConfig) -> String? {
+        let profiles = config.agents
         guard !profiles.isEmpty else { return nil }
         let list = profiles.map { "- `\($0.id)` (\($0.kind.rawValue))\($0.description.isEmpty ? "" : ": \($0.description)")" }
-        return """
+        var guide = """
         # Agent profiles
         This project defines these agent profiles. Start one with `profile` in `\(HandoffTool.spawnAgent.qualifiedName)`, or name its id in a workflow step's `agent:`:
         \(list.joined(separator: "\n"))
         """
+        if let note = replacedKindsNote(config.replacedKinds) { guide += "\n" + note }
+        return guide
+    }
+
+    private static func replacedKindsNote(_ replaced: Set<AgentKind>) -> String? {
+        let names = AgentKind.spawnable.filter(replaced.contains).map(\.rawValue)
+        guard !names.isEmpty else { return nil }
+        let kinds = names.joined(separator: " and ")
+        let plain = names.joined(separator: " or ")
+        return "These profiles replace the plain \(kinds): always pass `profile` to \(HandoffTool.spawnAgent.qualifiedName); a plain \(plain) is refused."
     }
 
     static func spawnedAgentGuide(spawner: String) -> String {

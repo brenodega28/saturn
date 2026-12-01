@@ -138,6 +138,14 @@ public struct ProjectConfig: Sendable, Hashable {
 
     public var lead: RoleDefinition { role(for: .lead) }
 
+    public var replacedKinds: Set<AgentKind> {
+        Set(AgentKind.spawnable.filter { kind in agents.contains { $0.kind == kind } })
+    }
+
+    public func profileIDs(of kind: AgentKind) -> [String] {
+        agents.filter { $0.kind == kind }.map(\.id)
+    }
+
     public func role(_ id: String) -> RoleDefinition? {
         AgentKind(rawValue: id).map(role(for:))
     }

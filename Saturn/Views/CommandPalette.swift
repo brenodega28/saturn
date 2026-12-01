@@ -1,3 +1,4 @@
+import AppKit
 import SaturnCore
 import SaturnUI
 import SwiftUI
@@ -38,14 +39,24 @@ struct CommandPalette: View {
     @Environment(\.openWindow) private var openWindow
     @State private var query = ""
     @State private var highlighted = 0
+    @State private var stage: PaletteStage
+    @State private var headerFrame: CGRect = .zero
+    @State private var layerFrame: CGRect = .zero
     @FocusState private var isFocused: Bool
+    private let entrance: PaletteEntrance
+
+    init(entrance: PaletteEntrance = .instant) {
+        self.entrance = entrance
+        _stage = State(initialValue: entrance.initialStage)
+    }
 
     var body: some View {
         let groups = results
         let flat = groups.flatMap(\.commands)
         ZStack(alignment: .top) {
-            Color.black.opacity(0.42)
+            Color.black.opacity(0.42 * stage.backdropOpacity)
                 .ignoresSafeArea()
+                .contentShape(.rect)
                 .onTapGesture(perform: dismiss)
                 .accessibilityHidden(true)
 
@@ -66,6 +77,7 @@ struct CommandPalette: View {
                 }
                 .padding(.horizontal, 18)
                 .frame(height: 56)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(RootView.space)) } action: { headerFrame = $0 }
 
                 Divider().overlay(Theme.hairline)
 
@@ -121,12 +133,27 @@ struct CommandPalette: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Command palette")
             .accessibilityAddTraits(.isModal)
+            .opacity(stage == .shown ? 1 : 0.001)
+
+            if stage.isFlying, case .flight(let pill) = entrance {
+                PaletteFlightCopy(
+                    stage: stage,
+                    path: PaletteFlightPath(pill: pill, header: headerFrame, layer: layerFrame),
+                    text: query.isEmpty ? placeholder : query,
+                    isPlaceholder: query.isEmpty
+                )
+                .transition(.opacity)
+            }
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(RootView.space)) } action: { layerFrame = $0 }
         .defaultFocus($isFocused, true)
+        .onAppear { isFocused = true }
+        .task { await holdFocus() }
+        .task { await playEntrance() }
         .task {
-            isFocused = true
             if let project = model.currentProject { await workspace.codeBrowser(for: project).refreshSources() }
         }
+        .onDisappear { model.paletteEntrance = .instant }
         .onChange(of: query) { highlighted = 0 }
         .onKeyPress(.downArrow) {
             highlighted = min(highlighted + 1, max(flat.count - 1, 0))
@@ -444,6 +471,58 @@ struct CommandPalette: View {
             openWindow(id: WindowID.detail, value: destination)
         } else {
             command.action()
+        }
+    }
+
+    private func holdFocus() async {
+        for _ in 0..<15 {
+            if NSApp.keyWindow != nil, !fieldOwnsKeyboard {
+                isFocused = false
+                await Task.yield()
+                isFocused = true
+            }
+            do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
+        }
+    }
+
+    private var fieldOwnsKeyboard: Bool {
+        guard isFocused, let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
+        return editor.isFieldEditor
+    }
+
+    private func playEntrance() async {
+        switch stage {
+        case .hidden:
+            withAnimation(.easeOut(duration: 0.2)) { stage = .shown }
+        case .launch:
+            await fly()
+        default:
+            break
+        }
+    }
+
+    private func fly() async {
+        await Task.yield()
+        guard !headerFrame.isEmpty, !layerFrame.isEmpty else {
+            land()
+            return
+        }
+        let steps: [(PaletteStage, Animation, Duration)] = [
+            (.lifted, .easeOut(duration: 0.1), .milliseconds(90)),
+            (.centered, .spring(duration: 0.24, bounce: 0.08), .milliseconds(190)),
+            (.grown, .spring(duration: 0.22, bounce: 0.04), .milliseconds(170)),
+        ]
+        for (next, animation, wait) in steps {
+            withAnimation(animation) { stage = next }
+            do { try await Task.sleep(for: wait) } catch { return }
+        }
+        land()
+    }
+
+    private func land() {
+        withAnimation(.easeOut(duration: 0.12)) {
+            stage = .shown
+            model.paletteEntrance = .instant
         }
     }
 

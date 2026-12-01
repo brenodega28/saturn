@@ -4,6 +4,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct RootView: View {
+    static let space = "root"
+
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -28,9 +30,10 @@ struct RootView: View {
             }
             .overlay {
                 if model.isPalettePresented {
-                    CommandPalette()
+                    CommandPalette(entrance: model.paletteEntrance)
                 }
             }
+            .coordinateSpace(.named(RootView.space))
             .alert(item: $model.alert) { alert in
                 Alert(title: Text(alert.title), message: Text(alert.message))
             }

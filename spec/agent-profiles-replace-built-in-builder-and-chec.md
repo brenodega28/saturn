@@ -1,6 +1,6 @@
 ---
 title: Agent profiles replace built-in Builder and Checker
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -32,14 +32,14 @@ After onboarding, the Agents page keeps showing the built-in Builder and Checker
 
 ## Acceptance criteria
 
-- [ ] With builder and checker profiles defined, the Agents page shows Lead plus the profiles only, with no Builder or Checker card
-- [ ] With only checker profiles defined, Builder is still shown and Checker is hidden (and the same the other way round)
-- [ ] With no profiles, the page still shows Lead, Builder and Checker in that order
-- [ ] The chat sidebar agent list follows the same rule
-- [ ] With builder profiles defined, the Lead's spawn_agent with `agent: builder` and no profile is refused with a message naming the builder profile ids; `profile: django-builder` still works
-- [ ] The Lead's system prompt says which built-in kinds the profiles replace
-- [ ] A workflow step with `agent: builder` still runs when builder profiles exist
-- [ ] New/updated unit tests cover DefinedAgent.list, the spawn refusal and the prompt guide; `swift test` in Packages/SaturnCore and the app's SaturnTests pass
+- [x] With builder and checker profiles defined, the Agents page shows Lead plus the profiles only, with no Builder or Checker card
+- [x] With only checker profiles defined, Builder is still shown and Checker is hidden (and the same the other way round)
+- [x] With no profiles, the page still shows Lead, Builder and Checker in that order
+- [x] The chat sidebar agent list follows the same rule
+- [x] With builder profiles defined, the Lead's spawn_agent with `agent: builder` and no profile is refused with a message naming the builder profile ids; `profile: django-builder` still works
+- [x] The Lead's system prompt says which built-in kinds the profiles replace
+- [x] A workflow step with `agent: builder` still runs when builder profiles exist
+- [x] New/updated unit tests cover DefinedAgent.list, the spawn refusal and the prompt guide; `swift test` in Packages/SaturnCore and the app's SaturnTests pass
 
 ## Verification
 

@@ -134,12 +134,16 @@ public struct ProjectConfig: Sendable, Hashable {
         self.migrationNotices = migrationNotices
     }
 
-    public var roles: [RoleDefinition] { AgentKind.allCases.map(\.builtInRole) }
+    public var roles: [RoleDefinition] { AgentKind.allCases.map(role(for:)) }
 
-    public var lead: RoleDefinition { AgentKind.lead.builtInRole }
+    public var lead: RoleDefinition { role(for: .lead) }
 
     public func role(_ id: String) -> RoleDefinition? {
-        AgentKind(rawValue: id)?.builtInRole
+        AgentKind(rawValue: id).map(role(for:))
+    }
+
+    public func role(for kind: AgentKind) -> RoleDefinition {
+        preferences.role(for: kind)
     }
 
     public func workflow(_ id: String) -> WorkflowDefinition? {

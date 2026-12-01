@@ -56,8 +56,7 @@ public struct RoleContext: Sendable, Hashable {
     public let skills: [String]
     public let sections: [Section]
     public let warnings: [Warning]
-
-    public var role: RoleDefinition { kind.builtInRole }
+    public let role: RoleDefinition
 
     public var totalTokens: Int { sections.reduce(0) { $0 + $1.tokens } }
 
@@ -80,8 +79,9 @@ public struct RoleContext: Sendable, Hashable {
         return parts.joined(separator: "\n\n")
     }
 
-    public init(kind: AgentKind, skills: [String], sections: [Section], warnings: [Warning]) {
+    public init(kind: AgentKind, skills: [String], sections: [Section], warnings: [Warning], role: RoleDefinition? = nil) {
         self.kind = kind
+        self.role = role ?? kind.builtInRole
         self.skills = skills
         self.sections = sections
         self.warnings = warnings
@@ -132,7 +132,7 @@ public struct RoleContext: Sendable, Hashable {
             sections.append(Section(kind: .skills, title: "Skills", source: nil, text: text, isTruncated: false))
         }
 
-        return RoleContext(kind: kind, skills: skills, sections: sections, warnings: warnings)
+        return RoleContext(kind: kind, skills: skills, sections: sections, warnings: warnings, role: config.role(for: kind))
     }
 }
 

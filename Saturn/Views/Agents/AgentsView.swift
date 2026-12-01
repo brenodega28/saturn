@@ -14,7 +14,7 @@ struct AgentsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 intro
                 LazyVGrid(columns: Self.columns, spacing: 12) {
-                    ForEach(workspace.definedAgents(in: project)) { DefinedAgentCard(agent: $0) }
+                    ForEach(workspace.definedAgents(in: project)) { DefinedAgentCard(agent: $0, project: project) }
                 }
                 if worktreeCount > 0 {
                     Button("\(worktreeCount) worktrees in .crew/ — Debug › Worktrees…", action: openWorktrees)
@@ -46,7 +46,9 @@ struct AgentsView: View {
 }
 
 private struct DefinedAgentCard: View {
+    @Environment(DaemonWorkspace.self) private var workspace
     let agent: DefinedAgent
+    let project: Project
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -57,10 +59,8 @@ private struct DefinedAgentCard: View {
                         Text(agent.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                         if agent.isProfile { kindBadge }
                     }
-                    Text(agent.model)
-                        .font(Tokens.mono(11.5))
-                        .foregroundStyle(Tokens.text2)
-                        .lineLimit(1)
+                    ModelPicker(selection: agent.model, onSelect: choose)
+                        .help("Model for \(agent.name) agents started from now on")
                 }
                 Spacer(minLength: 8)
             }
@@ -81,7 +81,15 @@ private struct DefinedAgentCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .raisedCard()
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func choose(_ model: String) {
+        if let profileID = agent.profileID {
+            workspace.setProfileModel(model, profileID: profileID, in: project)
+        } else {
+            workspace.setRoleModel(model, role: agent.kind, in: project)
+        }
     }
 
     private var kindBadge: some View {

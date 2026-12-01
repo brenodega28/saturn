@@ -241,7 +241,7 @@ public final class AgentRuntime {
         try Self.refuseSSHProject(project)
         guard providerMode != nil else { throw AgentError.providerNotChosen }
         guard let projectId = project.id else { throw AgentError.emptyTask }
-        let role = kind.builtInRole
+        let role = configuredRole(kind, in: project)
         let model = model?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? role.model
         guard ModelCatalog.isValid(model) else { throw AgentError.unknownModel(model) }
         try checkSkills(skills, in: project)
@@ -604,7 +604,7 @@ extension AgentRuntime {
         try Self.refuseSSHProject(project)
         guard providerMode != nil else { throw AgentError.providerNotChosen }
         guard let projectId = project.id else { throw AgentError.emptyTask }
-        let role = kind.builtInRole
+        let role = configuredRole(kind, in: project)
         let model = model?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? role.model
         guard ModelCatalog.isValid(model) else { throw AgentError.unknownModel(model) }
         let base = name?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? role.name
@@ -670,10 +670,14 @@ extension AgentRuntime {
         try await prepareWorktree(of: session)
     }
 
+    func configuredRole(_ kind: AgentKind, in project: Project) -> RoleDefinition {
+        ProjectPreferences.load(repository: project.filesRoot).role(for: kind)
+    }
+
     public func createLeadAgent(in project: Project, taskId: Int64, now: Date = .now) throws -> AgentSession {
         guard providerMode != nil else { throw AgentError.providerNotChosen }
         guard let projectId = project.id else { throw AgentError.emptyTask }
-        let role = AgentKind.lead.builtInRole
+        let role = configuredRole(.lead, in: project)
         guard let name = try agentNames(for: role.name, count: 1, inProject: projectId).first else {
             throw WorktreeError.invalidName(role.name)
         }

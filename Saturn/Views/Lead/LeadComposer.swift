@@ -116,7 +116,7 @@ struct LeadComposer: View {
                 .accessibilityLabel("Attach")
                 Spacer()
                 WorkflowMenu(project: project, chat: request)
-                ModelMenu(project: project, chat: request)
+                LeadModelPicker(project: project, chat: request)
                 if isBusy, let request {
                     Button { workspace.stopLead(request) } label: {
                         Image(systemName: "stop.fill").font(.system(size: 11))
@@ -264,8 +264,7 @@ private struct WorkflowMenu: View {
     }
 }
 
-private struct ModelMenu: View {
-    @Environment(AppModel.self) private var model
+private struct LeadModelPicker: View {
     @Environment(DaemonWorkspace.self) private var workspace
     let project: Project
     let chat: Chat?
@@ -273,31 +272,14 @@ private struct ModelMenu: View {
     var body: some View {
         let current = workspace.leadModel(for: chat, in: project)
         let effort = workspace.leadEffort(for: chat, in: project)
-        Menu {
-            Section("Lead model") {
-                ForEach(AppModel.leadModels, id: \.id) { option in
-                    Button {
-                        workspace.setLead(model: option.id, effort: effort, for: chat, in: project)
-                    } label: {
-                        if option.id == current { Label("\(option.title) · \(option.detail)", systemImage: "checkmark") } else { Text("\(option.title) · \(option.detail)") }
-                    }
-                }
-            }
-            Section("Effort") {
-                ForEach(LeadEffort.allCases, id: \.self) { level in
-                    Button {
-                        workspace.setLead(model: current, effort: level, for: chat, in: project)
-                    } label: {
-                        if level == effort { Label(level.title, systemImage: "checkmark") } else { Text(level.title) }
-                    }
-                }
-            }
-        } label: {
-            Text("\(current.modelTitle) \(effort.title)").foregroundStyle(Tokens.text)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .fixedSize()
+        ModelPicker(
+            selection: current,
+            onSelect: { workspace.setLead(model: $0, effort: effort, for: chat, in: project) },
+            effort: Binding(
+                get: { effort },
+                set: { workspace.setLead(model: current, effort: $0, for: chat, in: project) }
+            )
+        )
         .help("The Lead’s model and effort for this chat")
     }
 }

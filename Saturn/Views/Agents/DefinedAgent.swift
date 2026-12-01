@@ -8,7 +8,9 @@ struct DefinedAgent: Identifiable, Hashable {
     let description: String
     let skills: [String]
     let role: RoleDefinition
-    let isProfile: Bool
+    let profileID: String?
+
+    var isProfile: Bool { profileID != nil }
 
     var appearance: RoleAppearance { RoleAppearance(role: role) }
     var summary: String { description.isEmpty ? kind.name : description }
@@ -21,11 +23,10 @@ struct DefinedAgent: Identifiable, Hashable {
         description = role.description
         skills = role.skills
         self.role = role
-        isProfile = false
+        profileID = nil
     }
 
-    init(profile: AgentProfile) {
-        let role = profile.kind.builtInRole
+    init(profile: AgentProfile, role: RoleDefinition) {
         id = "profile:\(profile.id)"
         name = profile.name
         kind = profile.kind
@@ -33,13 +34,13 @@ struct DefinedAgent: Identifiable, Hashable {
         description = profile.description
         skills = profile.skills
         self.role = role
-        isProfile = true
+        profileID = profile.id
     }
 
     static func list(_ config: ProjectConfig) -> [DefinedAgent] {
         let roles = config.roles.sorted { kindOrder($0.kind) < kindOrder($1.kind) }
         let profiles = config.agents.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        return roles.map(DefinedAgent.init(role:)) + profiles.map(DefinedAgent.init(profile:))
+        return roles.map(DefinedAgent.init(role:)) + profiles.map { DefinedAgent(profile: $0, role: config.role(for: $0.kind)) }
     }
 
     private static func kindOrder(_ kind: AgentKind) -> Int {

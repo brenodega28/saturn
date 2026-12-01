@@ -9,15 +9,17 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
     public var branchPrefix: String
     public var defaultWorkflow: String?
     public var approvePlans: Bool
+    public var roleModels: [String: String]
 
     public init(
         baseBranch: String? = nil, branchPrefix: String = ProjectPreferences.defaultBranchPrefix,
-        defaultWorkflow: String? = nil, approvePlans: Bool = true
+        defaultWorkflow: String? = nil, approvePlans: Bool = true, roleModels: [String: String] = [:]
     ) {
         self.baseBranch = baseBranch
         self.branchPrefix = branchPrefix
         self.defaultWorkflow = defaultWorkflow
         self.approvePlans = approvePlans
+        self.roleModels = Self.cleanRoleModels(roleModels)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -25,6 +27,7 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
         case branchPrefix = "branch_prefix"
         case defaultWorkflow = "default_workflow"
         case approvePlans = "approve_plans"
+        case roleModels = "role_models"
     }
 
     public init(from decoder: Decoder) throws {
@@ -33,6 +36,36 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
         self.branchPrefix = Self.cleanPrefix(try container.decodeIfPresent(String.self, forKey: .branchPrefix))
         self.defaultWorkflow = try container.decodeIfPresent(String.self, forKey: .defaultWorkflow)?.nilIfBlank
         self.approvePlans = try container.decodeIfPresent(Bool.self, forKey: .approvePlans) ?? true
+        self.roleModels = Self.cleanRoleModels((try? container.decodeIfPresent([String: String].self, forKey: .roleModels)) ?? [:])
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(baseBranch, forKey: .baseBranch)
+        try container.encode(branchPrefix, forKey: .branchPrefix)
+        try container.encodeIfPresent(defaultWorkflow, forKey: .defaultWorkflow)
+        try container.encode(approvePlans, forKey: .approvePlans)
+        if !roleModels.isEmpty { try container.encode(roleModels, forKey: .roleModels) }
+    }
+
+    static func cleanRoleModels(_ models: [String: String]) -> [String: String] {
+        models.compactMapValues(\.nilIfBlank)
+    }
+
+    public func model(for kind: AgentKind) -> String? {
+        roleModels[kind.rawValue].flatMap { ModelCatalog.isValid($0) ? $0 : nil }
+    }
+
+    public func role(for kind: AgentKind) -> RoleDefinition {
+        var role = kind.builtInRole
+        if let model = model(for: kind) { role.model = model }
+        return role
+    }
+
+    public func settingModel(_ model: String?, for kind: AgentKind) -> ProjectPreferences {
+        var copy = self
+        copy.roleModels[kind.rawValue] = model?.nilIfBlank
+        return copy
     }
 
     public static func cleanPrefix(_ prefix: String?) -> String {
@@ -57,6 +90,19 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
 extension ProjectConfigLoader {
     public static func write(_ preferences: ProjectPreferences, repository: URL) throws {
         try writeYAML(preferences, to: ProjectPreferences.file(in: repository))
+    }
+}
+
+public enum ModelChoiceEdit {
+    public static func settingRoleModel(_ model: String, for kind: AgentKind, inPreferences text: String?) throws -> String {
+        let current = try text?.nilIfBlank.map { try YAMLDecoder().decode(ProjectPreferences.self, from: $0) } ?? ProjectPreferences()
+        return try ProjectConfigLoader.encodeYAML(current.settingModel(model, for: kind))
+    }
+
+    public static func settingProfileModel(_ model: String, inProfile text: String) throws -> String {
+        var profile = try YAMLDecoder().decode(AgentProfile.self, from: text)
+        profile.model = model.nilIfBlank
+        return try ProjectConfigLoader.encodeYAML(profile)
     }
 }
 

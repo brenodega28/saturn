@@ -12,14 +12,6 @@ struct NewChatOptions: Hashable {
     var effort: LeadEffort?
 }
 
-extension AppModel {
-    static let leadModels: [(id: String, title: String, detail: String)] = [
-        ("opus", "Opus", "Best plans and specs"),
-        ("sonnet", "Sonnet", "Faster, good for small changes"),
-        ("haiku", "Haiku", "Quick questions only"),
-    ]
-}
-
 extension DaemonWorkspace {
     func draftMessage(_ slot: DraftSlot) -> PendingMessage {
         switch slot {

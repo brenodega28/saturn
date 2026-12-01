@@ -193,4 +193,48 @@ import Yams
             try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(profile: "ghost", task: "x")), from: lead.id)
         }
     }
+
+    @Test func replacedKindsListSpawnableKindsWithProfiles() {
+        #expect(ProjectConfig().replacedKinds.isEmpty)
+        let builders = ProjectConfig(agents: [
+            AgentProfile(id: "django-builder", name: "Django Builder", kind: .builder),
+            AgentProfile(id: "react-builder", name: "React Builder", kind: .builder),
+        ])
+        #expect(builders.replacedKinds == [.builder])
+        #expect(builders.profileIDs(of: .builder) == ["django-builder", "react-builder"])
+        #expect(builders.profileIDs(of: .checker).isEmpty)
+        let both = ProjectConfig(agents: builders.agents + [AgentProfile(id: "qa", name: "QA", kind: .checker)])
+        #expect(both.replacedKinds == [.builder, .checker])
+    }
+
+    @Test func profilesGuideNamesOnlyReplacedKinds() throws {
+        #expect(AgentRuntime.agentProfilesGuide(ProjectConfig()) == nil)
+        let builders = ProjectConfig(agents: [AgentProfile(id: "django-builder", name: "Django Builder", kind: .builder)])
+        let guide = try #require(AgentRuntime.agentProfilesGuide(builders))
+        #expect(guide.contains("These profiles replace the plain builder: always pass `profile`"))
+        #expect(guide.contains("a plain builder is refused."))
+        let both = ProjectConfig(agents: builders.agents + [AgentProfile(id: "qa", name: "QA", kind: .checker)])
+        #expect(try #require(AgentRuntime.agentProfilesGuide(both)).contains("replace the plain builder and checker"))
+    }
+
+    @Test func plainSpawnOfAReplacedKindIsRefused() async throws {
+        let (setup, lead) = try await LeadAgentControlTests().makeLead()
+        defer { setup.harness.cleanUp() }
+        try write(Self.djangoBuilder.replacingOccurrences(of: "skills: [django-developer]", with: ""), to: ".saturn/agents/django-builder.yaml", in: setup.project.filesRoot)
+        try write("name: React Builder\nkind: builder\ndescription: Builds the UI.\ninstructions: Use hooks.\n", to: ".saturn/agents/react-builder.yaml", in: setup.project.filesRoot)
+
+        let prompt = try setup.harness.runtime.turnSetup(for: lead.agent).systemPrompt
+        #expect(prompt.contains("These profiles replace the plain builder:"))
+
+        let refusal = HandoffError.notAllowed("This project's agent profiles replace the plain builder. Pass profile with one of: django-builder, react-builder.")
+        await #expect(throws: refusal) {
+            try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(agent: .builder, task: "CHAT add login")), from: lead.id)
+        }
+
+        _ = try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(profile: "django-builder", task: "CHAT add login")), from: lead.id)
+        _ = try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(agent: .checker, task: "CHAT review", name: "Reviewer")), from: lead.id)
+        let names = try setup.harness.database.agents(inProject: setup.project.id!).map(\.name)
+        #expect(names.contains("Django Builder"))
+        #expect(names.contains { $0.hasPrefix("Reviewer") })
+    }
 }

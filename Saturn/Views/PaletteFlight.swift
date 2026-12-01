@@ -51,7 +51,7 @@ struct PaletteFlightPath {
         case .hidden, .launch, .lifted:
             return pill
         case .centered:
-            let center = CGPoint(x: layer.midX, y: header.midY)
+            let center = CGPoint(x: layer.midX, y: layer.midY)
             return CGRect(x: center.x - pill.width / 2, y: center.y - pill.height / 2, width: pill.width, height: pill.height)
         case .grown, .shown:
             return header

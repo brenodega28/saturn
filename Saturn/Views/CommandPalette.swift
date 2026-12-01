@@ -134,6 +134,7 @@ struct CommandPalette: View {
             .accessibilityLabel("Command palette")
             .accessibilityAddTraits(.isModal)
             .opacity(stage == .shown ? 1 : 0.001)
+            .allowsHitTesting(stage == .shown)
 
             if stage.isFlying, case .flight(let pill) = entrance {
                 PaletteFlightCopy(

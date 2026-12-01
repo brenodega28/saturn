@@ -64,9 +64,15 @@ struct ChatSidebar: View {
 
 private struct SearchChatsButton: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var frame: CGRect = .zero
+
+    private var isFlying: Bool {
+        model.isPalettePresented && model.paletteEntrance.isFlight
+    }
 
     var body: some View {
-        Button { model.openPalette() } label: {
+        Button { model.openPalette(entrance: entrance) } label: {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .semibold))
                 Text("Search")
@@ -81,7 +87,13 @@ private struct SearchChatsButton: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .opacity(isFlying ? 0 : 1)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(RootView.space)) } action: { frame = $0 }
         .help("Search chats, projects and commands (⌘K)")
+    }
+
+    private var entrance: PaletteEntrance {
+        reduceMotion || frame.isEmpty ? .fade : .flight(from: frame)
     }
 }
 

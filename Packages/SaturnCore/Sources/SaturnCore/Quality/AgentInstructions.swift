@@ -42,27 +42,72 @@ public enum AgentInstructions {
     @discardableResult
     public static func setUp(repository: URL) throws -> [String] {
         let agentsURL = repository.appending(path: fileName)
-        let claudeURL = repository.appending(path: claudeFileName)
+        let claudeUpdate = claudeContents(repository: repository)
         var written: [String] = []
-        let claude = try? String(contentsOf: claudeURL, encoding: .utf8)
         if !FileManager.default.fileExists(atPath: agentsURL.path) {
-            let imported = claude.map { $0.replacingOccurrences(of: claudePointer, with: "").trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
-            let contents = imported.isEmpty ? template(repository: repository) : imported + "\n"
-            try contents.write(to: agentsURL, atomically: true, encoding: .utf8)
+            try initialText(repository: repository).write(to: agentsURL, atomically: true, encoding: .utf8)
             written.append(fileName)
-            if !imported.isEmpty {
-                try (claudePointer + "\n").write(to: claudeURL, atomically: true, encoding: .utf8)
-                written.append(claudeFileName)
-                return written
-            }
         }
-        let current = try? String(contentsOf: claudeURL, encoding: .utf8)
-        if current?.contains(fileName) != true {
-            let rest = current.map { "\n\n" + $0 } ?? "\n"
-            try (claudePointer + rest).write(to: claudeURL, atomically: true, encoding: .utf8)
+        if let claudeUpdate {
+            try claudeUpdate.write(to: repository.appending(path: claudeFileName), atomically: true, encoding: .utf8)
             written.append(claudeFileName)
         }
         return written
+    }
+
+    public static func claudeContents(repository: URL) -> String? {
+        let claude = read(claudeFileName, in: repository)
+        if read(fileName, in: repository) == nil, !importedClaude(claude).isEmpty { return claudePointer + "\n" }
+        guard claude?.contains(fileName) != true else { return nil }
+        return claudePointer + (claude.map { "\n\n" + $0 } ?? "\n")
+    }
+
+    public static func mergeSections(_ sections: [(heading: String, body: String)], repository: URL) -> String {
+        let base = read(fileName, in: repository) ?? initialText(repository: repository)
+        return sections.reduce(base) { text, section in merge(section, into: text) }
+    }
+
+    static func merge(_ section: (heading: String, body: String), into text: String) -> String {
+        let title = section.heading.trimmingCharacters(in: CharacterSet(charactersIn: "# ").union(.whitespacesAndNewlines))
+        let heading = "## " + title
+        let body = section.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        var lines = text.components(separatedBy: "\n")
+        let headings = levelTwoHeadings(in: lines)
+        guard let start = headings.first(where: { headingTitle(lines[$0]).caseInsensitiveCompare(title) == .orderedSame }) else {
+            var appended = text
+            if !appended.isEmpty, !appended.hasSuffix("\n") { appended += "\n" }
+            if !appended.isEmpty, !appended.hasSuffix("\n\n") { appended += "\n" }
+            return appended + heading + "\n\n" + body + "\n"
+        }
+        let end = headings.first { $0 > start } ?? lines.count
+        lines.replaceSubrange((start + 1)..<end, with: [""] + body.components(separatedBy: "\n") + [""])
+        return lines.joined(separator: "\n")
+    }
+
+    private static func levelTwoHeadings(in lines: [String]) -> [Int] {
+        var inFence = false
+        return lines.indices.filter { index in
+            let line = lines[index]
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") { inFence.toggle() }
+            return !inFence && line.hasPrefix("## ")
+        }
+    }
+
+    private static func headingTitle(_ line: String) -> String {
+        String(line.dropFirst(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func initialText(repository: URL) -> String {
+        let imported = importedClaude(read(claudeFileName, in: repository))
+        return imported.isEmpty ? template(repository: repository) : imported + "\n"
+    }
+
+    private static func importedClaude(_ claude: String?) -> String {
+        claude.map { $0.replacingOccurrences(of: claudePointer, with: "").trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+    }
+
+    private static func read(_ name: String, in repository: URL) -> String? {
+        try? String(contentsOf: repository.appending(path: name), encoding: .utf8)
     }
 
     public static func isGenerated(_ path: String, contents: String, repository: URL) -> Bool {

@@ -15,10 +15,17 @@ import Testing
         try "version: \(version)\ncompleted_at: 2026-11-01T10:00:00Z\n".write(to: OnboardingRecord.file(in: repository), atomically: true, encoding: .utf8)
     }
 
-    @Test func theBundledDefinitionShipsAtVersionOneWithoutForcing() {
+    @Test func theBundledDefinitionShipsAtVersionTwoAndForcesIt() {
         let bundled = OnboardingDefinition.load()
-        #expect(bundled.version == 1)
-        #expect(!bundled.forceOnboarding)
+        #expect(bundled.version == 2)
+        #expect(bundled.forceOnboarding)
+        #expect(bundled.instructions.contains("Stack & purpose"))
+        #expect(bundled.instructions.contains("web app: unit, e2e, screenshots"))
+        #expect(bundled.instructions.contains("API/backend: unit, integration"))
+        #expect(bundled.instructions.contains("mobile/desktop app: screenshots, e2e, use_app"))
+        #expect(bundled.instructions.contains("CLI/library: unit"))
+        #expect(bundled.instructions.contains("yolo"))
+        #expect(bundled.instructions.contains("agents_md"))
         #expect(bundled.instructions.contains("mcp__saturn__propose_setup"))
         #expect(bundled.instructions.contains("mission"))
         #expect(bundled.instructions.contains("`.saturn/specs`"))
@@ -43,6 +50,7 @@ import Testing
         #expect(!OnboardingDefinition(version: 1, forceOnboarding: true).needsOnboarding(repository: repository))
         #expect(OnboardingDefinition(version: 2, forceOnboarding: true).needsOnboarding(repository: repository))
         #expect(!OnboardingDefinition(version: 2, forceOnboarding: false).needsOnboarding(repository: repository))
+        #expect(OnboardingDefinition.bundled.needsOnboarding(repository: repository))
         #expect(OnboardingRecord.load(repository: repository)?.completedAt == (try Date("2026-11-01T10:00:00Z", strategy: .iso8601)))
     }
 

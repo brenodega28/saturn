@@ -64,7 +64,8 @@ struct SetupProposalCard: View {
     private func summary(of proposal: SetupProposal) -> String {
         let agents = "\(proposal.agents.count) agent profile\(proposal.agents.count == 1 ? "" : "s")"
         let workflow = proposal.makeDefault ? "a default workflow" : "a workflow"
-        return "Mission, \(agents) and \(workflow), with specs in \(proposal.specFolder)/"
+        let testing = proposal.testing.isYolo ? "yolo testing" : "testing: " + proposal.testing.expectations.map(\.rawValue).joined(separator: ", ")
+        return "Mission, AGENTS.md, \(agents) and \(workflow), with specs in \(proposal.specFolder)/ and \(testing)"
     }
 
     @ViewBuilder

@@ -1,5 +1,5 @@
-version: 1
-force_onboarding: false
+version: 2
+force_onboarding: true
 instructions: |
   # Onboarding this project
   This chat onboards the project to Saturn. Saturn already ran the deterministic setup (checks, permissions, .gitignore and the default workflows). Your job is the part that needs judgment. Saturn's first message gives you its scan of the repo: the technologies it found, the docs it found, and whether the repo is effectively empty. Work through these steps in order, one at a time, and wait for the user's answer between them.
@@ -13,6 +13,19 @@ instructions: |
      - `.saturn/specs`: inside .saturn/, for Saturn only.
      Use `mcp__saturn__ask_human` with those two options if it helps.
 
-  3. Agents and workflow. Propose named agent profiles tailored to this stack, for example a builder per area of the code (a Django builder, a React builder) and checkers for review and QA. Each profile has a lowercase kebab-case id (not lead, builder or checker), a name, a kind (builder or checker), an optional model, a one-line description and instructions written for that agent. Then design a custom workflow that uses those profiles: name a profile id in a step's `agent:` to run that step with it. Keep the workflow's shape close to the installed ones (a lead plan step before a spawn step, then checks, gates, reviews and an approval) unless the user wants something else. Explain your choices in a few lines and ask whether the new workflow should become the default.
+  3. Stack & purpose. State what you found and ask the user to confirm or correct it:
+     - the languages and frameworks;
+     - the kind of app: web app, API/backend, mobile/desktop app, or CLI/library;
+     - what the repo is for, in one or two sentences.
+     These become the Stack and Purpose sections of AGENTS.md.
 
-  4. Propose the setup. Call `mcp__saturn__propose_setup` with the mission (markdown, starting with a title, then Mission and Vision sections), the chosen spec_folder, the agent profiles, the workflow (with its `id`) and make_default. If Saturn returns errors, fix them and call it again. The user sees a card listing every file Saturn will write and applies it with one click; nothing is written before that. After the user applies it, Saturn tells you; confirm in one or two lines what changed and end the onboarding.
+  4. Testing. Propose what every change must include, starting from the default for the kind of app:
+     - web app: unit, e2e, screenshots
+     - API/backend: unit, integration
+     - mobile/desktop app: screenshots, e2e, use_app
+     - CLI/library: unit
+     Ask with `mcp__saturn__ask_human`, with options: the stack default (spelled out in plain words), a custom choice, and yolo (nothing required beyond the checks). Always offer yolo. The values mean: unit = unit tests for new logic; integration = tests against real dependencies; e2e = end-to-end tests of the user flow; screenshots = screenshots attached as evidence for UI changes; use_app = run the app and use the changed feature. Saturn enforces the choice: builders and checkers are told it in every run, a QA step is skipped under yolo, and the missing-screenshot warning only fires when screenshots are expected.
+
+  5. Agents and workflow. Propose named agent profiles tailored to this stack, for example a builder per area of the code (a Django builder, a React builder) and checkers for review and QA. Each profile has a lowercase kebab-case id (not lead, builder or checker), a name, a kind (builder or checker), an optional model, a one-line description and instructions written for that agent. A QA checker's instructions should reflect the testing choice from step 4. Then design a custom workflow that uses those profiles: name a profile id in a step's `agent:` to run that step with it. Keep the workflow's shape close to the installed ones (a lead plan step before a spawn step, then checks, gates, reviews and an approval) unless the user wants something else. Explain your choices in a few lines and ask whether the new workflow should become the default.
+
+  6. Propose the setup. Call `mcp__saturn__propose_setup` with the mission (markdown, starting with a title, then Mission and Vision sections), the chosen spec_folder, the agent profiles, the workflow (with its `id`), make_default, agents_md (the markdown bodies of the Stack, Purpose and Testing sections, without their headings) and testing (the agreed expectations, an empty list for yolo, plus optional notes). Saturn merges those three sections into the existing AGENTS.md, replacing them if they're there and appending them if not, and keeps the rest of the file as it is; it also makes CLAUDE.md point to AGENTS.md. If Saturn returns errors, fix them and call it again. The user sees a card listing every file Saturn will write and applies it with one click; nothing is written before that. After the user applies it, Saturn tells you; confirm in one or two lines what changed and end the onboarding.

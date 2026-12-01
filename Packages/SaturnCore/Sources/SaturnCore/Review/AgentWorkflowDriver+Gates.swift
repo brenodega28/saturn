@@ -6,14 +6,18 @@ extension AgentWorkflowDriver {
     public func runGateStep(_ context: StepContext) async throws -> StepResult {
         let git = try requireGit(for: context.project)
         let runId = try requireRunID(context.run)
-        let policy = ProjectConfigLoader.load(repository: context.project.filesRoot).review
+        let config = ProjectConfigLoader.load(repository: context.project.filesRoot)
+        let policy = config.review
         let builders = try runtime.runSessions(runId: runId, projectId: context.project.id ?? -1)
             .filter { !$0.agent.readOnly && $0.agent.worktreeURL != nil && $0.agent.archivedAt == nil }
         let evidence = try runtime.database.evidence(runId: runId)
         var findings: [GateFinding] = []
         for session in builders {
             try Task.checkCancellation()
-            findings += await gateFindings(for: session.agent, policy: policy, labels: context.inputs.labels, evidence: evidence, git: git)
+            findings += await gateFindings(
+                for: session.agent, policy: policy, labels: context.inputs.labels, evidence: evidence,
+                screenshotsExpected: Self.expectsScreenshots(config.testing), git: git
+            )
         }
         let criteria = criteriaGate(context)
         let fresh = GateReport.undecided(findings, after: context.inputs.previousOutputs, stepId: context.step.id)
@@ -22,7 +26,13 @@ extension AgentWorkflowDriver {
         return StepResult(outcome: outcome, output: StepOutput(summary: report.summary, gates: report))
     }
 
-    func gateFindings(for agent: Agent, policy: ReviewPolicy, labels: [String], evidence: [Evidence], git: GitClient) async -> [GateFinding] {
+    nonisolated static func expectsScreenshots(_ testing: TestingExpectations?) -> Bool {
+        testing?.expects(.screenshots) ?? true
+    }
+
+    func gateFindings(
+        for agent: Agent, policy: ReviewPolicy, labels: [String], evidence: [Evidence], screenshotsExpected: Bool = true, git: GitClient
+    ) async -> [GateFinding] {
         guard let worktree = agent.worktreeURL, let base = agent.baseBranch else { return [] }
         let start = await ProtectedChanges.mergeBase(of: base, in: worktree, git: git)
         let numstat = (try? await git.run(["diff", "--numstat", start], in: worktree)) ?? ""
@@ -62,7 +72,7 @@ extension AgentWorkflowDriver {
         findings += ComplexityScanner.scan(diff, limit: policy.gates.maxComplexityIncrease, agentName: agent.name)
 
         let mine = evidence.filter { $0.agentId == agent.id }
-        if let ui = changes.first(where: { change in policy.evidence.uiPaths.contains { PathGlob($0).matches(change.path) } }),
+        if screenshotsExpected, let ui = changes.first(where: { change in policy.evidence.uiPaths.contains { PathGlob($0).matches(change.path) } }),
            !mine.contains(where: { [.screenshot, .recording].contains($0.kind) }) {
             findings.append(GateFinding(
                 kind: .evidence, severity: .warning, title: "UI change without a screenshot",

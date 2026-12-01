@@ -361,7 +361,7 @@ private struct AgentsSettings: View {
         SettingsPage("Roles", subtitle: "The kinds of agent the Lead can start in this project, and the limits on each.") {
             SettingsRows {
                 ForEach(config.roles) { role in
-                    RoleRow(role: role)
+                    RoleRow(role: role, project: project)
                 }
             }
             SettingsRows {
@@ -390,7 +390,7 @@ private struct AgentsSettings: View {
                     .help("Changes that may wait for your approval before new runs hold off building; 0 means no limit")
                 }
             }
-            SettingsNote("Each workflow step picks its model; agents you spawn pick theirs in New Agent.")
+            SettingsNote("A role’s model applies to agents started from now on. A workflow step or New Agent can still pick its own.")
         }
     }
 
@@ -402,16 +402,17 @@ private struct AgentsSettings: View {
 }
 
 private struct RoleRow: View {
+    @Environment(DaemonWorkspace.self) private var workspace
     let role: RoleDefinition
+    let project: Project
 
     var body: some View {
         HStack(spacing: 14) {
             AgentAvatar(size: 34, appearance: RoleAppearance(role: role)).shadow(radius: 0)
             SettingsRowLabel(title: role.name, detail: role.description)
-            Text(AgentModel(rawValue: role.model)?.title ?? role.model)
-                .font(Tokens.mono(12))
-                .foregroundStyle(Tokens.text)
-                .frame(width: 100, alignment: .leading)
+            ModelPicker(selection: role.model) { workspace.setRoleModel($0, role: role.kind, in: project) }
+                .help("Model for \(role.name) agents started from now on")
+                .frame(minWidth: 100, alignment: .leading)
             Text(role.editsCode ? "Own worktree" : "Reads others’")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Tokens.text2)

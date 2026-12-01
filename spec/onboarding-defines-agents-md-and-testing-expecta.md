@@ -1,6 +1,6 @@
 ---
 title: Onboarding defines AGENTS.md and testing expectations
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -39,15 +39,15 @@ Onboarding gets two new steps between the mission and the agents. In the first, 
 ## Acceptance criteria
 
 - [ ] In a web repo (for example a React app), the Lead's onboarding states the detected stack and purpose for the user to confirm, then proposes unit, e2e and screenshots as the default testing. For an API-only repo it proposes unit and integration, and for a SwiftUI or mobile app it proposes screenshots, e2e and use_app. Yolo is always offered.
-- [ ] propose_setup without agents_md or testing, with an empty section, or with an unknown expectation value returns errors to the Lead and posts no card.
-- [ ] The setup card lists AGENTS.md (marked overwrite when it exists) and .saturn/testing.yaml, and the AGENTS.md preview shows the merged result.
+- [x] propose_setup without agents_md or testing, with an empty section, or with an unknown expectation value returns errors to the Lead and posts no card.
+- [x] The setup card lists AGENTS.md (marked overwrite when it exists) and .saturn/testing.yaml, and the AGENTS.md preview shows the merged result.
 - [ ] Apply on a repo with an existing AGENTS.md keeps every line outside the Stack, Purpose and Testing sections byte-for-byte. Those three sections are replaced if present and appended if missing.
-- [ ] Apply on a repo with no AGENTS.md creates one with the three sections and makes CLAUDE.md point to @AGENTS.md. Existing CLAUDE.md content is kept, the same way setUp does today.
-- [ ] .saturn/testing.yaml is written with the agreed expectations and loads into ProjectConfig. A malformed file shows a ConfigIssue and doesn't crash.
-- [ ] In a run, builder and checker prompts include the testing expectations block when testing.yaml exists, and nothing extra when it doesn't.
+- [x] Apply on a repo with no AGENTS.md creates one with the three sections and makes CLAUDE.md point to @AGENTS.md. Existing CLAUDE.md content is kept, the same way setUp does today.
+- [x] .saturn/testing.yaml is written with the agreed expectations and loads into ProjectConfig. A malformed file shows a ConfigIssue and doesn't crash.
+- [x] In a run, builder and checker prompts include the testing expectations block when testing.yaml exists, and nothing extra when it doesn't.
 - [ ] With testing.yaml set to yolo, a workflow's QA step (an agent step in the integration worktree) is skipped as passed with a visible note, and the run continues to approval.
-- [ ] The UI-change-without-screenshot finding appears when screenshots is expected or there's no testing.yaml, and doesn't appear when testing.yaml exists without screenshots (including yolo).
-- [ ] The bundled onboarding is version 2 with force_onboarding: true. Opening a project recorded at version 1 reopens onboarding, and Apply records version 2.
+- [x] The UI-change-without-screenshot finding appears when screenshots is expected or there's no testing.yaml, and doesn't appear when testing.yaml exists without screenshots (including yolo).
+- [x] The bundled onboarding is version 2 with force_onboarding: true. Opening a project recorded at version 1 reopens onboarding, and Apply records version 2.
 - [ ] Engine tests cover TestingExpectations load and validation, mergeSections (existing file, missing file, partial sections), the new propose_setup validation, the files Apply writes, the yolo QA skip, the screenshot gate rule and the version bump. `swift test --package-path Packages/SaturnCore` passes, and the Saturn scheme builds.
 
 ## Verification

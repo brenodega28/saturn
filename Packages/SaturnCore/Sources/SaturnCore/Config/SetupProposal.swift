@@ -14,6 +14,32 @@ public struct SetupFile: Sendable, Hashable, Identifiable {
     }
 }
 
+public struct AgentsMdSections: Sendable, Hashable, Codable {
+    public var stack: String
+    public var purpose: String
+    public var testing: String
+
+    public init(stack: String, purpose: String, testing: String) {
+        self.stack = stack
+        self.purpose = purpose
+        self.testing = testing
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func text(_ key: CodingKeys) throws -> String {
+            (try container.decodeIfPresent(String.self, forKey: key) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        self.stack = try text(.stack)
+        self.purpose = try text(.purpose)
+        self.testing = try text(.testing)
+    }
+
+    public var sections: [(heading: String, body: String)] {
+        [("Stack", stack), ("Purpose", purpose), ("Testing", testing)]
+    }
+}
+
 public struct SetupProposal: Sendable, Hashable, Codable {
     public static let specFolders = [SpecsConfig.defaultFolder, "\(ProjectConfig.directoryName)/specs"]
     public static let missionFileName = "mission.md"
@@ -23,19 +49,28 @@ public struct SetupProposal: Sendable, Hashable, Codable {
     public var agents: [AgentProfile]
     public var workflow: WorkflowDefinition
     public var makeDefault: Bool
+    public var agentsMd: AgentsMdSections
+    public var testing: TestingExpectations
+    var missingFields: [String] = []
 
-    public init(mission: String, specFolder: String, agents: [AgentProfile], workflow: WorkflowDefinition, makeDefault: Bool) {
+    public init(
+        mission: String, specFolder: String, agents: [AgentProfile], workflow: WorkflowDefinition, makeDefault: Bool,
+        agentsMd: AgentsMdSections, testing: TestingExpectations
+    ) {
         self.mission = mission
         self.specFolder = specFolder
         self.agents = agents
         self.workflow = workflow
         self.makeDefault = makeDefault
+        self.agentsMd = agentsMd
+        self.testing = testing
     }
 
     enum CodingKeys: String, CodingKey {
-        case mission, agents, workflow
+        case mission, agents, workflow, testing
         case specFolder = "spec_folder"
         case makeDefault = "make_default"
+        case agentsMd = "agents_md"
     }
 
     private struct WorkflowID: Decodable {
@@ -63,6 +98,11 @@ public struct SetupProposal: Sendable, Hashable, Codable {
         workflow.id = try container.decode(WorkflowID.self, forKey: .workflow).id?.trimmingCharacters(in: .whitespaces) ?? ""
         self.workflow = workflow
         self.makeDefault = try container.decodeIfPresent(Bool.self, forKey: .makeDefault) ?? false
+        let agentsMd = try container.decodeIfPresent(AgentsMdSections.self, forKey: .agentsMd)
+        let testing = try container.decodeIfPresent(TestingExpectations.self, forKey: .testing)
+        self.agentsMd = agentsMd ?? AgentsMdSections(stack: "", purpose: "", testing: "")
+        self.testing = testing ?? TestingExpectations(expectations: [])
+        self.missingFields = [(CodingKeys.agentsMd, agentsMd == nil), (CodingKeys.testing, testing == nil)].filter(\.1).map(\.0.rawValue)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -72,6 +112,8 @@ public struct SetupProposal: Sendable, Hashable, Codable {
         try container.encode(agents.map { Identified(id: $0.id, value: $0) }, forKey: .agents)
         try container.encode(Identified(id: workflow.id, value: workflow), forKey: .workflow)
         try container.encode(makeDefault, forKey: .makeDefault)
+        try container.encode(agentsMd, forKey: .agentsMd)
+        if !missingFields.contains(CodingKeys.testing.rawValue) { try container.encode(testing, forKey: .testing) }
     }
 
     public var json: String {
@@ -94,6 +136,11 @@ public struct SetupProposal: Sendable, Hashable, Codable {
             errors.append("spec_folder must be “spec” or “.saturn/specs”, not “\(specFolder)”")
         }
         if mission.isEmpty { errors.append("mission can’t be empty") }
+        errors += missingFields.map { "\($0) is required" }
+        if !missingFields.contains(CodingKeys.agentsMd.rawValue) {
+            errors += agentsMd.sections.filter { $0.body.isEmpty }.map { "agents_md.\($0.heading.lowercased()) can’t be empty" }
+        }
+        errors += testing.problems.map { "testing: \($0)" }
         var seen = Set<String>()
         for agent in agents {
             let label = agent.id.isEmpty ? "agents" : "agent “\(agent.id)”"
@@ -125,6 +172,11 @@ public struct SetupProposal: Sendable, Hashable, Codable {
             preferences.defaultWorkflow = workflow.id
             entries.append(("\(ProjectConfig.directoryName)/\(ProjectPreferences.fileName)", yaml(preferences)))
         }
+        entries.append((AgentInstructions.fileName, AgentInstructions.mergeSections(agentsMd.sections, repository: repository)))
+        if let claude = AgentInstructions.claudeContents(repository: repository) {
+            entries.append((AgentInstructions.claudeFileName, claude))
+        }
+        entries.append((TestingExpectations.relativePath, yaml(testing)))
         entries.append((OnboardingRecord.relativePath, yaml(OnboardingRecord(version: onboardingVersion, completedAt: now))))
         return entries.map { path, contents in
             SetupFile(path: path, contents: contents, overwrites: FileManager.default.fileExists(atPath: repository.appending(path: path).path))

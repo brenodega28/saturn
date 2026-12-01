@@ -514,7 +514,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .replySpec:
             "Answer the user on this request’s spec review page in Lavish, after you handled their spec feedback. The reply shows in the page’s conversation panel and marks the notes you received as done. Keep it short."
         case .proposeSetup:
-            "Propose this project's Saturn setup at the end of onboarding: the mission (markdown), where specs live (spec or .saturn/specs), named agent profiles tailored to the stack, a custom workflow that uses them (same shape as a .saturn/workflows YAML file, plus its id), and whether it becomes the default. Saturn checks it and returns any problems for you to fix. A valid setup shows the user a card listing every file Saturn will write; nothing is written until they click Apply. Then end your turn."
+            "Propose this project's Saturn setup at the end of onboarding: the mission (markdown), where specs live (spec or .saturn/specs), named agent profiles tailored to the stack, a custom workflow that uses them (same shape as a .saturn/workflows YAML file, plus its id), whether it becomes the default, the Stack, Purpose and Testing sections for AGENTS.md (agents_md), and the agreed testing expectations (testing, written to .saturn/testing.yaml; an empty list means yolo). Saturn merges those three sections into the existing AGENTS.md and keeps everything else in it. Saturn checks it and returns any problems for you to fix. A valid setup shows the user a card listing every file Saturn will write; nothing is written until they click Apply. Then end your turn."
         case .setChatStatus:
             "Set this request chat’s status. finished: the work is done and waits on the user; agents, worktrees and branches stay. resolved: the user confirmed the goal is met. closed: the user abandoned it. Resolving or closing deletes the request’s agents, worktrees and branches after your turn ends. open: work resumes. Only open works while a run is going."
         case .resolveRunHold:
@@ -681,7 +681,20 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                     "required": .array(["id", "name", "steps"].map(JSONValue.string)),
                 ]),
                 "make_default": .object(["type": .string("boolean"), "description": .string("Make this workflow the project's default")]),
-            ], required: ["mission", "spec_folder", "agents", "workflow", "make_default"])
+                "agents_md": object([
+                    "stack": string("Markdown body of AGENTS.md's ## Stack section: languages, frameworks and the kind of app"),
+                    "purpose": string("Markdown body of the ## Purpose section: what the repo is for and who uses it"),
+                    "testing": string("Markdown body of the ## Testing section: what every change must include, in plain words"),
+                ], required: ["stack", "purpose", "testing"]),
+                "testing": object([
+                    "expectations": .object([
+                        "type": .string("array"),
+                        "items": .object(["type": .string("string"), "enum": .array(TestingExpectations.Expectation.allCases.map { JSONValue.string($0.rawValue) })]),
+                        "description": .string("What every change must include; an empty list means yolo (nothing beyond the checks)"),
+                    ]),
+                    "notes": string("Optional extra guidance for builders and checkers"),
+                ], required: ["expectations"]),
+            ], required: ["mission", "spec_folder", "agents", "workflow", "make_default", "agents_md", "testing"])
         case .replySpec:
             return object(["text": string("Your answer to the user's spec feedback, shown on the review page")], required: ["text"])
         case .setChatStatus:

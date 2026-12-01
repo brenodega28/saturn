@@ -38,7 +38,10 @@ struct DefinedAgent: Identifiable, Hashable {
     }
 
     static func list(_ config: ProjectConfig) -> [DefinedAgent] {
-        let roles = config.roles.sorted { kindOrder($0.kind) < kindOrder($1.kind) }
+        let replaced = config.replacedKinds
+        let roles = config.roles
+            .filter { !replaced.contains($0.kind) }
+            .sorted { kindOrder($0.kind) < kindOrder($1.kind) }
         let profiles = config.agents.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         return roles.map(DefinedAgent.init(role:)) + profiles.map { DefinedAgent(profile: $0, role: config.role(for: $0.kind)) }
     }

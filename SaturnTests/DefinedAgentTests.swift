@@ -15,7 +15,27 @@ struct DefinedAgentTests {
             AgentProfile(id: "zed", name: "Zed", kind: .checker),
             AgentProfile(id: "alpha", name: "alpha", kind: .builder),
         ])
-        #expect(DefinedAgent.list(config).map(\.name) == ["Lead", "Builder", "Checker", "alpha", "Zed"])
+        #expect(DefinedAgent.list(config).map(\.name) == ["Lead", "alpha", "Zed"])
+    }
+
+    @Test func mixedProfilesReplaceBuilderAndChecker() {
+        let config = ProjectConfig(agents: [
+            AgentProfile(id: "react-builder", name: "React Builder", kind: .builder),
+            AgentProfile(id: "django-builder", name: "Django Builder", kind: .builder),
+            AgentProfile(id: "code-reviewer", name: "Code Reviewer", kind: .checker),
+        ])
+        let agents = DefinedAgent.list(config)
+        #expect(agents.map(\.name) == ["Lead", "Code Reviewer", "Django Builder", "React Builder"])
+        #expect(agents.filter { !$0.isProfile }.map(\.kind) == [.lead])
+    }
+
+    @Test func checkerProfilesKeepBuiltInBuilder() {
+        let config = ProjectConfig(agents: [AgentProfile(id: "qa", name: "QA Engineer", kind: .checker)])
+        #expect(DefinedAgent.list(config).map(\.name) == ["Lead", "Builder", "QA Engineer"])
+    }
+
+    @Test func noProfilesKeepAllBuiltIns() {
+        #expect(DefinedAgent.list(ProjectConfig()).map(\.name) == ["Lead", "Builder", "Checker"])
     }
 
     @Test func profileFallsBackToItsKind() {
@@ -33,7 +53,7 @@ struct DefinedAgentTests {
             preferences: ProjectPreferences(roleModels: ["checker": "opus", "builder": "fable"])
         )
         let agents = DefinedAgent.list(config)
-        #expect(agents.map(\.model) == ["opus", "fable", "opus", "haiku", "opus"])
-        #expect(agents.map(\.profileID) == [nil, nil, nil, "dj", "qa"])
+        #expect(agents.map(\.model) == ["opus", "haiku", "opus"])
+        #expect(agents.map(\.profileID) == [nil, "dj", "qa"])
     }
 }

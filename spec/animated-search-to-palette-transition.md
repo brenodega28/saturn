@@ -1,6 +1,6 @@
 ---
 title: Animated search-to-palette transition
-status: in-progress
+status: done
 version: 1
 workflow: small-task
 workers:
@@ -31,15 +31,15 @@ Clicking the sidebar Search pill (ChatSidebar.swift SearchChatsButton) plays an 
 
 ## Acceptance criteria
 
-- [ ] Clicking the sidebar Search pill shows the pill moving from where it sits toward the window center, then growing into the palette's 56pt search header, with no jump or flicker at either end
-- [ ] The whole animation takes about 0.4–0.6s and uses spring or ease curves
-- [ ] Once the animation ends, the palette backdrop and its results/footer are visible, and the sidebar pill has its normal look again
-- [ ] Each time the palette opens, by click or by ⌘K, its search field has keyboard focus, and typing at once goes into it with no extra click. This holds across repeated open/close cycles
-- [ ] ⌘K, the menu command and paletteMode .agents still open the palette as they do now, with focus
-- [ ] If the user starts typing during the animation, no characters are lost or sent to another view
-- [ ] Esc and clicking the backdrop still close the palette, including during the animation
-- [ ] With Reduce Motion on, the palette opens with a plain fade and still takes focus
-- [ ] The app builds, and the existing SaturnCore tests pass
+- [x] Clicking the sidebar Search pill shows the pill moving from where it sits toward the window center, then growing into the palette's 56pt search header, with no jump or flicker at either end
+- [x] The whole animation takes about 0.4–0.6s and uses spring or ease curves
+- [x] Once the animation ends, the palette backdrop and its results/footer are visible, and the sidebar pill has its normal look again
+- [x] Each time the palette opens, by click or by ⌘K, its search field has keyboard focus, and typing at once goes into it with no extra click. This holds across repeated open/close cycles
+- [x] ⌘K, the menu command and paletteMode .agents still open the palette as they do now, with focus
+- [x] If the user starts typing during the animation, no characters are lost or sent to another view
+- [x] Esc and clicking the backdrop still close the palette, including during the animation
+- [x] With Reduce Motion on, the palette opens with a plain fade and still takes focus
+- [x] The app builds, and the existing SaturnCore tests pass
 
 ## Verification
 

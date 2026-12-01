@@ -111,18 +111,20 @@ public struct ProjectConfig: Sendable, Hashable {
     public var permissions: PermissionsConfig
     public var preferences: ProjectPreferences
     public var specs: SpecsConfig
+    public var testing: TestingExpectations?
     public var issues: [ConfigIssue]
     public var migrationNotices: [MigrationNotice]
 
     public init(
         workflows: [WorkflowDefinition] = [], agents: [AgentProfile] = [], docs: DocsIndex = DocsIndex(), checks: ChecksConfig? = nil,
         review: ReviewPolicy = ReviewPolicy(), permissions: PermissionsConfig = PermissionsConfig(),
-        preferences: ProjectPreferences = ProjectPreferences(), specs: SpecsConfig = SpecsConfig(), issues: [ConfigIssue] = [],
+        preferences: ProjectPreferences = ProjectPreferences(), specs: SpecsConfig = SpecsConfig(), testing: TestingExpectations? = nil, issues: [ConfigIssue] = [],
         migrationNotices: [MigrationNotice] = []
     ) {
         self.permissions = permissions
         self.preferences = preferences
         self.specs = specs
+        self.testing = testing
         self.workflows = workflows
         self.agents = agents
         self.docs = docs
@@ -209,9 +211,14 @@ public enum ProjectConfigLoader {
             : PermissionsConfig()
 
         let specs = loadSpecs(repository: repository, issues: &issues)
+        let testingFile = TestingExpectations.file(in: repository)
+        let testing = FileManager.default.fileExists(atPath: testingFile.path)
+            ? decode(TestingExpectations.self, file: testingFile, relativeTo: repository, issues: &issues)
+            : nil
+        issues += testing?.problems.map { ConfigIssue(file: TestingExpectations.relativePath, message: $0) } ?? []
         var config = ProjectConfig(
             workflows: workflows, agents: agents, docs: docs, checks: checks, review: review, permissions: permissions,
-            preferences: ProjectPreferences.load(repository: repository), specs: specs, issues: issues, migrationNotices: notices
+            preferences: ProjectPreferences.load(repository: repository), specs: specs, testing: testing, issues: issues, migrationNotices: notices
         )
         config.issues += ConfigValidator.validate(config)
         return config

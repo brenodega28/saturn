@@ -29,7 +29,24 @@ import Testing
             ]),
         ]),
         "make_default": .bool(true),
+        "agents_md": .object([
+            "stack": .string("Python 3.12, Django 5, PostgreSQL. An API/backend."),
+            "purpose": .string("A shared todo API for small teams."),
+            "testing": .string("Unit tests for new logic and integration tests against Postgres."),
+        ]),
+        "testing": .object(["expectations": .array([.string("unit"), .string("integration")])]),
     ])
+
+    func arguments(_ change: (inout [String: JSONValue]) -> Void) -> JSONValue {
+        guard case .object(var arguments) = Self.arguments else { return Self.arguments }
+        change(&arguments)
+        return .object(arguments)
+    }
+
+    func validationErrors(_ arguments: JSONValue) throws -> [String] {
+        guard case .setupProposal(let proposal) = try HandoffTool.proposeSetup.decode(arguments) else { return ["not a setup"] }
+        return proposal.validate(against: ProjectConfig())
+    }
 
     func proposal() throws -> SetupProposal {
         guard case .setupProposal(let proposal) = try HandoffTool.proposeSetup.decode(Self.arguments) else {
@@ -54,8 +71,12 @@ import Testing
         #expect(proposal.workflow.id == "django-delivery")
         #expect(proposal.workflow.step("build")?.profile == "django-builder")
         #expect(proposal.makeDefault)
+        #expect(proposal.agentsMd.purpose == "A shared todo API for small teams.")
+        #expect(proposal.testing.expectations == [.unit, .integration])
         #expect(SetupProposal.decode(json: proposal.json) == proposal)
-        #expect(HandoffTool.proposeSetup.inputSchema["required"] == .array(["mission", "spec_folder", "agents", "workflow", "make_default"].map(JSONValue.string)))
+        let required = ["mission", "spec_folder", "agents", "workflow", "make_default", "agents_md", "testing"]
+        #expect(HandoffTool.proposeSetup.inputSchema["required"] == .array(required.map(JSONValue.string)))
+        #expect(HandoffTool.proposeSetup.inputSchema["properties"]?["agents_md"]?["required"] == .array(["stack", "purpose", "testing"].map(JSONValue.string)))
     }
 
     @Test func aValidProposalHasNoErrors() throws {
@@ -84,6 +105,32 @@ import Testing
         #expect(unnamed.validate(against: ProjectConfig()) == ["workflow: needs an id in lowercase kebab-case, like django-delivery"])
     }
 
+    @Test func missingAgentsMdOrTestingAreValidationErrors() throws {
+        let missing = try validationErrors(arguments { $0["agents_md"] = nil; $0["testing"] = nil })
+        #expect(missing == ["agents_md is required", "testing is required"])
+
+        let empty = try validationErrors(arguments {
+            $0["agents_md"] = .object(["stack": .string("Django"), "purpose": .string("  ")])
+            $0["testing"] = .object(["expectations": .array([.string("unit"), .string("vibes")])])
+        })
+        #expect(empty == [
+            "agents_md.purpose can’t be empty", "agents_md.testing can’t be empty",
+            "testing: expectation “vibes” isn’t one of unit, integration, e2e, screenshots, use_app",
+        ])
+
+        let yolo = try validationErrors(arguments { $0["testing"] = .object(["expectations": .array([])]) })
+        #expect(yolo == [])
+    }
+
+    @Test func aMalformedTestingFieldIsAReadableToolError() {
+        do {
+            _ = try HandoffTool.proposeSetup.decode(arguments { $0["testing"] = .string("unit") })
+            Issue.record("a string testing field decoded")
+        } catch {
+            #expect(error.localizedDescription.hasPrefix("The setup isn’t valid: testing:"))
+        }
+    }
+
     @Test func aWrongKindIsReportedAsAToolError() {
         guard case .object(var arguments) = Self.arguments else { return }
         arguments["agents"] = .array([.object(["id": .string("x"), "name": .string("X"), "kind": .string("lead"), "description": .string(""), "instructions": .string("i")])])
@@ -96,14 +143,24 @@ import Testing
         let files = try proposal().files(in: repository, onboardingVersion: 1, now: Date(timeIntervalSince1970: 0))
         #expect(files.map(\.path) == [
             ".saturn/specs/mission.md", ".saturn/specs.yaml", ".saturn/agents/django-builder.yaml", ".saturn/agents/api-reviewer.yaml",
-            ".saturn/workflows/django-delivery.yaml", ".saturn/project.yaml", ".saturn/onboarding.yaml",
+            ".saturn/workflows/django-delivery.yaml", ".saturn/project.yaml", "AGENTS.md", "CLAUDE.md", ".saturn/testing.yaml", ".saturn/onboarding.yaml",
         ])
         #expect(files.filter(\.overwrites).map(\.path) == [])
         #expect(files[1].contents == "folder: .saturn/specs\n")
         #expect(files.last?.contents == "version: 1\ncompleted_at: '1970-01-01T00:00:00Z'\n")
+        let agents = try #require(files.first { $0.path == "AGENTS.md" }?.contents)
+        #expect(agents.hasPrefix("# Agent instructions"))
+        #expect(agents.hasSuffix("## Stack\n\nPython 3.12, Django 5, PostgreSQL. An API/backend.\n\n## Purpose\n\nA shared todo API for small teams.\n\n## Testing\n\nUnit tests for new logic and integration tests against Postgres.\n"))
+        #expect(files.first { $0.path == "CLAUDE.md" }?.contents == "@AGENTS.md\n")
+        #expect(files.first { $0.path == ".saturn/testing.yaml" }?.contents == "expectations:\n- unit\n- integration\n")
 
         try ProjectConfigLoader.write(ProjectPreferences(defaultWorkflow: "feature-delivery"), repository: repository)
-        #expect(try proposal().files(in: repository).filter(\.overwrites).map(\.path) == [".saturn/project.yaml"])
+        try "# Rules\n\n- Be kind.\n".write(to: repository.appending(path: "AGENTS.md"), atomically: true, encoding: .utf8)
+        try "@AGENTS.md\n".write(to: repository.appending(path: "CLAUDE.md"), atomically: true, encoding: .utf8)
+        let again = try proposal().files(in: repository)
+        #expect(again.filter(\.overwrites).map(\.path) == [".saturn/project.yaml", "AGENTS.md"])
+        #expect(!again.contains { $0.path == "CLAUDE.md" })
+        #expect(again.first { $0.path == "AGENTS.md" }?.contents.hasPrefix("# Rules\n\n- Be kind.\n\n## Stack\n") == true)
         #expect(!FileManager.default.fileExists(atPath: repository.appending(path: ".saturn/specs/mission.md").path))
     }
 
@@ -120,7 +177,9 @@ import Testing
         #expect(config.workflow("django-delivery")?.step("review")?.profile == "api-reviewer")
         #expect(config.workflow("feature-delivery") != nil)
         #expect(config.preferences.defaultWorkflow == "django-delivery")
-        #expect(OnboardingRecord.recordedVersion(in: repository) == OnboardingDefinition.bundled.version)
+        #expect(config.testing == TestingExpectations(expectations: [.unit, .integration]))
+        #expect(AgentInstructions.status(repository: repository).isSetUp)
+        #expect(OnboardingRecord.recordedVersion(in: repository) == 2)
         #expect(!OnboardingDefinition.bundled.needsOnboarding(repository: repository))
         #expect(try String(contentsOf: repository.appending(path: ".saturn/specs/mission.md"), encoding: .utf8).hasPrefix("# Todo"))
         #expect(SpecStore.files(in: repository, config: config.specs).map(\.relativePath) == [".saturn/specs/mission.md"])
@@ -183,7 +242,9 @@ import Testing
         let session = try #require(setup.harness.runtime.session(for: lead))
         try await waitUntil { !session.isRunning }
         let files = try chat.applySetup(latest, in: setup.project)
-        #expect(files.count == 7)
+        #expect(files.map(\.path).contains("AGENTS.md"))
+        #expect(files.map(\.path).contains(".saturn/testing.yaml"))
+        #expect(ProjectConfigLoader.load(repository: root).testing?.expectations == [.unit, .integration])
         #expect(try cards(setup, onboarding).last?.status == .applied)
         let config = ProjectConfigLoader.load(repository: root)
         #expect(config.preferences.defaultWorkflow == "django-delivery")

@@ -494,17 +494,21 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     public func runAgentStep(_ context: StepContext) async throws -> StepResult {
-        try await ensureServer()
         let git = try requireGit(for: context.project)
         let config = ProjectConfigLoader.load(repository: context.project.filesRoot)
         let context = context.resolvingProfile(in: config)
         guard let kind = context.kind else { throw WorkflowDriverError.missingAgent(context.step.id) }
         let expected = expectedHandoff(for: context, kind: kind, workflow: workflowSnapshot(context.run))
+        let isQAStep = !kind.editsCode && expected == .verdict && isTestingStep(context.step)
+        if isQAStep, config.testing?.isYolo == true {
+            return try skipYoloQA(context)
+        }
+        try await ensureServer()
         let runId = try requireRunID(context.run)
         try await ensureSpecBranch(for: context.run, project: context.project, git: git)
 
         var qaWorktree: (path: URL, branch: String?)?
-        if !kind.editsCode, expected == .verdict, isTestingStep(context.step) {
+        if isQAStep {
             switch try await prepareIntegrationWorktree(for: context.run, project: context.project, git: git, purpose: "qa") {
             case .ready(let path, let branch):
                 qaWorktree = (path, branch)
@@ -555,9 +559,20 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         }
     }
 
+    nonisolated static let yoloSkipSummary = "Skipped: testing is yolo"
+
+    private func skipYoloQA(_ context: StepContext) throws -> StepResult {
+        let outcome = context.step.routes[StepOutcome.passed] == nil && context.step.routes[StepOutcome.approved] != nil
+            ? StepOutcome.approved : StepOutcome.passed
+        let text = "\(context.step.displayTitle): \(Self.yoloSkipSummary). .saturn/testing.yaml lists no expectations, so no QA agent ran."
+        try runtime.database.insert(LeadMessage(projectId: context.run.projectId, taskId: context.run.taskId, kind: .note, text: text, runId: context.run.id, createdAt: .now))
+        return .verdict(Verdict(outcome: outcome, summary: Self.yoloSkipSummary))
+    }
+
     public func runSpawnStep(_ context: SpawnContext) async throws -> StepResult {
         var context = context
-        context.step = context.step.resolvingProfile(in: ProjectConfigLoader.load(repository: context.step.project.filesRoot))
+        let config = ProjectConfigLoader.load(repository: context.step.project.filesRoot)
+        context.step = context.step.resolvingProfile(in: config)
         try await ensureServer()
         let git = try requireGit(for: context.step.project)
         let runId = try requireRunID(context.step.run)
@@ -617,7 +632,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
                 continue
             } else {
                 clearHandoffs(session.id)
-                active.append((session, buildMessage(task: task, context: context)))
+                active.append((session, buildMessage(task: task, context: context, testing: config.testing)))
             }
         }
 
@@ -884,6 +899,9 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             if let lastCheck = previousCheck(in: context) {
                 parts.append(lastCheck)
             }
+            if let testing = config.testing, context.kind == .checker {
+                parts.append(isTestingStep(context.step) ? testing.qaGuide : testing.promptBlock)
+            }
             if isTestingStep(context.step) {
                 parts.append("When you’re done, call `\(HandoffTool.submitVerdict.qualifiedName)` with outcome `passed` or `failed`, a summary, and concrete issues naming the agent and file. Pin anything a human must read with `\(HandoffTool.createPin.qualifiedName)`. Then end your turn.")
             } else {
@@ -895,6 +913,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             } else if let guide = testFirstGuide(for: context.run) {
                 parts.append(guide)
             }
+            if let testing = config.testing, context.kind == .builder { parts.append(testing.promptBlock) }
             parts.append("When you’re done and tests pass, commit, then call `\(HandoffTool.submitResult.qualifiedName)` with what you changed and how you verified it. Then end your turn. \(Self.stopBackgroundTasksGuide)")
         }
         return parts.joined(separator: "\n\n")
@@ -953,7 +972,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         "Saturn restarted while you were working. Continue where you left off, then call `\(expected.tool.qualifiedName)` and end your turn."
     }
 
-    private func buildMessage(task: PlanTask, context: SpawnContext) -> String {
+    private func buildMessage(task: PlanTask, context: SpawnContext, testing: TestingExpectations?) -> String {
         var parts = ["# Your task: \(task.title)"]
         if !task.details.isEmpty { parts.append(task.details) }
         if !task.files.isEmpty { parts.append("You own: \(task.files.joined(separator: ", ")). Don’t change files other tasks own.") }
@@ -962,6 +981,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         if let spec = effectiveSpec(context.plan, run: context.step.run) { parts.append("## Spec\n" + spec.markdown) }
         if !context.step.step.instructions.isEmpty { parts.append(context.step.step.instructions) }
         if let guide = testFirstGuide(for: context.step.run) { parts.append(guide) }
+        if let testing { parts.append(testing.promptBlock) }
         parts.append("Build it in your worktree, run the tests, commit, then call `\(HandoffTool.submitResult.qualifiedName)` with what you changed and how you verified it. Then end your turn. \(Self.stopBackgroundTasksGuide)")
         return parts.joined(separator: "\n\n")
     }

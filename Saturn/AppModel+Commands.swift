@@ -30,8 +30,9 @@ extension AppModel {
         currentWorkspace.newChat(in: project)
     }
 
-    func openPalette(_ mode: PaletteMode = .everything) {
+    func openPalette(_ mode: PaletteMode = .everything, entrance: PaletteEntrance = .instant) {
         paletteMode = mode
+        paletteEntrance = entrance
         isPalettePresented = true
     }
 

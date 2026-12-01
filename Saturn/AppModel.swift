@@ -80,6 +80,7 @@ final class AppModel {
     var leadChatRevision = 0
     var composerFocusToken = 0
     var paletteMode: PaletteMode = .everything
+    var paletteEntrance: PaletteEntrance = .instant
     var testRunRequest: TestRunRequest?
     let activityLog = ActivityLog()
     var isRunMenuOpen = false

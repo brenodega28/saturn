@@ -1,6 +1,6 @@
 ---
 title: Provider-aware model picker
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -33,14 +33,14 @@ Replace the hard-coded Lead model menu with one reusable ModelPicker backed by a
 
 ## Acceptance criteria
 
-- [ ] The chat composer shows the new ModelPicker to the left of the send button (and stop button) instead of ModelMenu, for both new chats and existing ones. Choosing a model or an effort behaves as before: workspace.setLead is called, and an existing chat persists the choice.
-- [ ] The picker lists models grouped under a "Claude" provider header, each with a short detail line. Pinned full IDs appear in a submenu. The current model shows a checkmark.
-- [ ] Each card on the Agents page has a ModelPicker in place of the plain model text. Picking a model for Lead, Builder or Checker writes role_models to .saturn/project.yaml. Picking one for a profile agent updates the model field in .saturn/agents/<id>.yaml. The card shows the new model after the config reloads.
-- [ ] Each row on Project Settings › Roles has a ModelPicker in place of the static model label, and it saves the same role override, so both pages always agree.
-- [ ] Agents started after a role override use the overridden model: spawning a Builder after setting builder to opus launches with --model opus. A new chat's Lead defaults to the lead override.
-- [ ] A model string stored in config that the catalog doesn't know (e.g. claude-opus-4-1) still shows its raw id in the picker label and stays selectable as current.
-- [ ] SaturnCore tests cover the catalog grouping and lookup, role_models parse/encode round-trip, and the override applied by ProjectConfig.roles. ModelCatalogTests still pass.
-- [ ] `swift test` in Packages/SaturnCore passes and the Saturn app builds with xcodebuild.
+- [x] The chat composer shows the new ModelPicker to the left of the send button (and stop button) instead of ModelMenu, for both new chats and existing ones. Choosing a model or an effort behaves as before: workspace.setLead is called, and an existing chat persists the choice.
+- [x] The picker lists models grouped under a "Claude" provider header, each with a short detail line. Pinned full IDs appear in a submenu. The current model shows a checkmark.
+- [x] Each card on the Agents page has a ModelPicker in place of the plain model text. Picking a model for Lead, Builder or Checker writes role_models to .saturn/project.yaml. Picking one for a profile agent updates the model field in .saturn/agents/<id>.yaml. The card shows the new model after the config reloads.
+- [x] Each row on Project Settings › Roles has a ModelPicker in place of the static model label, and it saves the same role override, so both pages always agree.
+- [x] Agents started after a role override use the overridden model: spawning a Builder after setting builder to opus launches with --model opus. A new chat's Lead defaults to the lead override.
+- [x] A model string stored in config that the catalog doesn't know (e.g. claude-opus-4-1) still shows its raw id in the picker label and stays selectable as current.
+- [x] SaturnCore tests cover the catalog grouping and lookup, role_models parse/encode round-trip, and the override applied by ProjectConfig.roles. ModelCatalogTests still pass.
+- [x] `swift test` in Packages/SaturnCore passes and the Saturn app builds with xcodebuild.
 
 ## Verification
 

@@ -173,7 +173,8 @@ import Testing
         let quiet = PermissionPolicy(profile: profile([.editFiles: .ask, .runShell: .never, .network: .ask]), readOnly: false)
         let launch = ClaudeLaunch(
             executable: URL(filePath: "/bin/claude"), worktree: URL(filePath: "/tmp"), session: .new("s"), model: "sonnet",
-            systemPrompt: "", environment: [:], permissions: quiet, askTools: AgentPermissions.webTools + AgentPermissions.fileWritingTools
+            systemPrompt: "", environment: [:], permissions: quiet, askTools: AgentPermissions.webTools + AgentPermissions.fileWritingTools,
+            mode: .supervised
         )
         let arguments = launch.arguments
         let tools = arguments[arguments.firstIndex(of: "--tools")! + 1].split(separator: ",").map(String.init)
@@ -207,6 +208,7 @@ import Testing
     @Test func askHoldsTheActionUntilTheUserAnswers() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try harness.supervise()
         let projectId = try #require(harness.project.id)
         let session = try await harness.spawn()
         try await waitUntil { session.agent.status == .idle }
@@ -231,6 +233,7 @@ import Testing
     @Test func neverDeniesWithoutAsking() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try harness.supervise()
         let session = try await harness.spawn()
         try await waitUntil { session.agent.status == .idle }
         let push: JSONValue = .object(["hook_event_name": .string("PreToolUse"), "tool_name": .string("Bash"), "tool_input": .object(["command": .string("git push origin HEAD")])])

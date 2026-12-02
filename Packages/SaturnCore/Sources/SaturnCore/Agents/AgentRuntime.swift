@@ -58,6 +58,7 @@ struct TurnSetup {
     var permissions: PermissionPolicy?
     var askTools: [String] = []
     var mcpConfiguration: String?
+    var mode: PermissionMode = .standard
 }
 
 extension String {
@@ -94,6 +95,7 @@ public final class AgentRuntime {
     public private(set) var apiCooldownUntil: Date?
     @ObservationIgnored private var cooldownTask: Task<Void, Never>?
     @ObservationIgnored var hookStates: [Int64: AgentHookState] = [:]
+    @ObservationIgnored var loweredModes: [Int64: PermissionMode] = [:]
 
     @ObservationIgnored let secrets: any SecretStore
     @ObservationIgnored let launcher: any AgentProcessLauncher
@@ -236,6 +238,7 @@ public final class AgentRuntime {
         task: String = "",
         skills: [String] = [],
         spawnedBy spawner: Agent? = nil,
+        permissionMode: PermissionMode? = nil,
         now: Date = .now
     ) async throws -> [AgentSession] {
         try Self.refuseSSHProject(project)
@@ -280,6 +283,7 @@ public final class AgentRuntime {
                 port: worktreePath == nil ? nil : try nextPort(forProject: projectId),
                 spawnedById: spawner?.id,
                 skills: skills,
+                permissionMode: permissionMode,
                 createdAt: now,
                 updatedAt: now
             ))
@@ -316,11 +320,12 @@ public final class AgentRuntime {
         let config = files.map { ProjectConfigLoader.load(repository: $0) }
         let policy = PermissionPolicy(profile: (config?.permissions ?? PermissionsConfig()).resolve(for: agent.kind, readOnly: agent.readOnly), readOnly: agent.readOnly)
         let name = AgentNaming.displayName(of: agent, config: config)
-        let shellRules = ClaudeLaunch.shellRules(policy, guarded: mcpServer != nil)
+        let mode = permissionMode(for: agent, config: config)
+        let shellRules = ClaudeLaunch.shellRules(policy, mode: mode, guarded: mcpServer != nil)
         var prompt = agent.readOnly
             ? ClaudeLaunch.readOnlySystemPrompt(agentName: name, directory: directory, canOpenWorktree: mcpServer != nil && tools.contains(.openWorktree), shellRules: shellRules)
             : ClaudeLaunch.systemPrompt(agentName: name, worktree: directory, branch: agent.branch, shellRules: shellRules)
-        if let guide = ClaudeLaunch.askGuide(policy), mcpServer != nil { prompt += "\n\n" + guide }
+        if let guide = ClaudeLaunch.askGuide(policy, mode: mode), mcpServer != nil { prompt += "\n\n" + guide }
         let isLead = agent.kind == .lead
         if let files, let config, let project {
             if let kind = agent.kind {
@@ -362,15 +367,17 @@ public final class AgentRuntime {
         }
         var setup = TurnSetup(directory: directory, systemPrompt: prompt, readOnly: agent.readOnly, additionalDirectories: additional)
         setup.permissions = policy
+        setup.mode = mode
         if agent.taskId != nil || agent.runId != nil {
             switch policy.level(.network) {
+            case _ where !mode.isSupervised: setup.askTools += AgentPermissions.webTools
             case .allow: setup.extraAllowedTools += AgentPermissions.webTools
             case .ask where mcpServer != nil: setup.askTools += AgentPermissions.webTools
             default: break
             }
             setup.extraAllowedTools += AgentPermissions.artifactTools
         }
-        if policy.level(.editFiles) == .ask, mcpServer != nil { setup.askTools += AgentPermissions.fileWritingTools }
+        if mode.isSupervised, policy.level(.editFiles) == .ask, mcpServer != nil { setup.askTools += AgentPermissions.fileWritingTools }
         let hookChecks = agent.readOnly ? nil : config?.checks
         if let server = mcpServer, let agentID = agent.id {
             server.revokeAll(agent: agentID)
@@ -382,9 +389,22 @@ public final class AgentRuntime {
                 setup.systemPrompt += "\n\n" + Self.handoffGuide(tools)
             }
             let hookURL = server.hookURL(for: registered)
-            setup.hooks = Self.hookSettings(checks: hookChecks, policy: policy, url: hookURL)
+            setup.hooks = Self.hookSettings(checks: hookChecks, policy: policy, mode: mode, url: hookURL)
         }
         return try addingMemoryAccess(to: setup, for: agent, repository: files)
+    }
+
+    func permissionMode(for agent: Agent, config: ProjectConfig?) -> PermissionMode {
+        if let id = agent.id, let lowered = loweredModes[id] { return lowered }
+        if let mode = agent.permissionMode { return mode }
+        guard let kind = agent.kind else { return .standard }
+        return (config?.role(for: kind) ?? kind.builtInRole).permissionMode
+    }
+
+    func lowerPermissionMode(of agent: Agent, from mode: PermissionMode) -> PermissionMode? {
+        guard let id = agent.id, let lower = mode.fallback else { return nil }
+        loweredModes[id] = lower
+        return lower
     }
 
     static func handoffGuide(_ tools: Set<HandoffTool>) -> String {
@@ -609,6 +629,7 @@ extension AgentRuntime {
         planTaskId: String? = nil,
         task: String,
         readOnlyWorktree: (path: URL, branch: String?)? = nil,
+        permissionMode: PermissionMode? = nil,
         git: GitClient,
         now: Date = .now
     ) async throws -> AgentSession {
@@ -656,6 +677,7 @@ extension AgentRuntime {
             planTaskId: planTaskId,
             port: port,
             skills: skills,
+            permissionMode: permissionMode,
             createdAt: now,
             updatedAt: now
         ))

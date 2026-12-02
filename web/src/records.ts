@@ -65,9 +65,12 @@ export interface Agent {
   status: string
   model: string
   task: string
+  permissionMode: PermissionMode | null
   archivedAt: Date | null
   createdAt: Date
 }
+
+export type PermissionMode = 'supervised' | 'auto_accept_edits' | 'auto' | 'full_access'
 
 export interface LeadMessage {
   id: number
@@ -206,7 +209,8 @@ export function toAgent(row: Row): Agent {
   return {
     id: row.rowid, projectId: num(row.projectId), runId: optionalNum(row.runId), taskId: optionalNum(row.taskId), runStepId: optionalNum(row.runStepId),
     role: text(row.role), name: text(row.name), branch: optionalText(row.branch), baseBranch: optionalText(row.baseBranch),
-    status: text(row.status), model: text(row.model), task: text(row.task), archivedAt: date(row.archivedAt), createdAt: date(row.createdAt) ?? new Date(0),
+    status: text(row.status), model: text(row.model), task: text(row.task), permissionMode: optionalText(row.permissionMode) as PermissionMode | null,
+    archivedAt: date(row.archivedAt), createdAt: date(row.createdAt) ?? new Date(0),
   }
 }
 

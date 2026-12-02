@@ -418,6 +418,11 @@ public final class AppDatabase: Sendable {
                 t.add(column: "isOnboarding", .boolean).notNull().defaults(to: false)
             }
         }
+        migrator.registerMigration("v30-agent-permission-mode") { db in
+            try db.alter(table: "agent") { t in
+                t.add(column: "permissionMode", .text)
+            }
+        }
 
         return migrator
     }

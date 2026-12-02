@@ -139,9 +139,9 @@ import Yams
     @Test func explicitArgumentsOverrideTheProfile() throws {
         let profile = AgentProfile(id: "django-builder", name: "Django Builder", kind: .builder, model: "opus", instructions: "Use services.", skills: ["django-developer"])
         let filled = try #require(ResolvedAgent.resolve(profile: profile, kind: nil, model: nil, instructions: "Add login"))
-        #expect(filled == ResolvedAgent(kind: .builder, model: "opus", instructions: "Use services.\n\nAdd login", skills: ["django-developer"], name: "Django Builder"))
+        #expect(filled == ResolvedAgent(kind: .builder, model: "opus", instructions: "Use services.\n\nAdd login", skills: ["django-developer"], name: "Django Builder", permissionMode: .auto))
         let overridden = try #require(ResolvedAgent.resolve(profile: profile, kind: .checker, model: "haiku", instructions: "Review", skills: ["qa-review"], name: "Second Opinion"))
-        #expect(overridden == ResolvedAgent(kind: .checker, model: "haiku", instructions: "Use services.\n\nReview", skills: ["qa-review"], name: "Second Opinion"))
+        #expect(overridden == ResolvedAgent(kind: .checker, model: "haiku", instructions: "Use services.\n\nReview", skills: ["qa-review"], name: "Second Opinion", permissionMode: .auto))
         #expect(ResolvedAgent.resolve(profile: nil, kind: nil, model: nil) == nil)
     }
 

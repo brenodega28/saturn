@@ -295,7 +295,7 @@ extension TranscriptEntry {
     @Test func parsesRecordedStream() {
         let events = Self.recorded.flatMap(ClaudeEvent.parse(line:))
 
-        #expect(events.first == .sessionStarted(SessionInfo(sessionID: "s-1", model: "claude-haiku-5-5", cwd: "/repo/.crew/dev", version: "2.1.309")))
+        #expect(events.first == .sessionStarted(SessionInfo(sessionID: "s-1", model: "claude-haiku-5-5", cwd: "/repo/.crew/dev", version: "2.1.309", permissionMode: "dontAsk")))
         #expect(events.contains(.toolResult(ToolResult(toolUseID: "toolu_2", content: "Permission to use Bash has been denied", isError: true))))
         #expect(events.contains(.toolResult(ToolResult(toolUseID: "toolu_3", content: "The file has been updated.", isError: false))))
 
@@ -382,7 +382,8 @@ extension TranscriptEntry {
             session: .resume("s-1"),
             model: "sonnet",
             systemPrompt: "prompt",
-            environment: [:]
+            environment: [:],
+            mode: .supervised
         )
         let arguments = launch.arguments
 

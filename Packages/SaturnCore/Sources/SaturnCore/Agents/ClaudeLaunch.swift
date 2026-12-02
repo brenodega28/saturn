@@ -109,6 +109,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
     public var hooks: JSONValue?
     public var permissions: PermissionPolicy?
     public var askTools: [String]
+    public var mode: PermissionMode
 
     public init(
         executable: URL,
@@ -123,8 +124,10 @@ public struct ClaudeLaunch: Sendable, Equatable {
         extraAllowedTools: [String] = [],
         hooks: JSONValue? = nil,
         permissions: PermissionPolicy? = nil,
-        askTools: [String] = []
+        askTools: [String] = [],
+        mode: PermissionMode = .standard
     ) {
+        self.mode = mode
         self.permissions = permissions
         self.askTools = askTools
         self.executable = executable
@@ -171,7 +174,10 @@ public struct ClaudeLaunch: Sendable, Equatable {
             "--verbose",
             "--include-partial-messages",
             "--model", model,
-            "--permission-mode", "dontAsk",
+            "--permission-mode", mode.launchFlag,
+        ]
+        if mode == .fullAccess { arguments.append("--allow-dangerously-skip-permissions") }
+        arguments += [
             "--setting-sources", "project",
             "--tools", tools.joined(separator: ","),
             "--settings", settings,
@@ -185,9 +191,11 @@ public struct ClaudeLaunch: Sendable, Equatable {
             arguments += ["--add-dir", resolvedPath(of: directory)]
         }
         arguments += extraArguments
-        arguments.append("--allowedTools")
-        arguments += allowedTools
-        arguments += extraAllowedTools
+        let allowed = mode.isSupervised ? allowedTools + extraAllowedTools : extraAllowedTools
+        if mode.isSupervised || !allowed.isEmpty {
+            arguments.append("--allowedTools")
+            arguments += allowed
+        }
         return arguments
     }
 
@@ -199,7 +207,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
 
     var tools: [String] {
         var tools = AgentPermissions.builtInTools(extraAllowedTools: extraAllowedTools)
-        if let permissions, !permissions.hasBash {
+        if mode.isSupervised, let permissions, !permissions.hasBash {
             tools.removeAll { $0 == "Bash" }
         }
         for tool in askTools.map(AgentPermissions.toolName) where !tools.contains(tool) { tools.append(tool) }
@@ -242,6 +250,19 @@ public struct ClaudeLaunch: Sendable, Equatable {
         (.gitPush, "git push"),
     ]
 
+    public static let neverPushRule = "`git push` is never allowed: Saturn blocks it, and the user merges your branch after review."
+
+    public static func shellRules(_ policy: PermissionPolicy, mode: PermissionMode, guarded: Bool = true) -> String {
+        guard !mode.isSupervised else { return shellRules(policy, guarded: guarded) }
+        let editRule = policy.readOnly ? "" : "Create and change files with the Edit and Write tools rather than through the shell. "
+        return [
+            "Shell rules: run the commands you need; chaining, pipes, redirects and subshells are fine.",
+            neverPushRule,
+            "Some actions may be held for the user’s OK.",
+            editRule + "If a command is denied, find another way and tell the user exactly what you couldn't run.",
+        ].joined(separator: " ")
+    }
+
     public static func shellRules(_ policy: PermissionPolicy, guarded: Bool = true) -> String {
         let writing = policy.level(.editFiles) != .never
         let editRule = writing ? "Create and change files with the Edit and Write tools rather than through the shell. " : ""
@@ -282,6 +303,19 @@ public struct ClaudeLaunch: Sendable, Equatable {
 
         \(rules ?? shellRules(PermissionPolicy(profile: PermissionsConfig().resolve(for: .builder), readOnly: false)))
         """
+    }
+
+    public static func askGuide(_ policy: PermissionPolicy, mode: PermissionMode) -> String? {
+        switch mode {
+        case .supervised:
+            return askGuide(policy)
+        case .fullAccess:
+            return nil
+        case .auto, .autoAcceptEdits:
+            return "When Claude Code needs the user’s OK for an action, just try it; Saturn holds it, asks the user once in your chat and messages you with the answer. "
+                + "Once the user allows a kind of action, you and every other agent in the chat can do similar things without asking again; once they say no, don’t retry it. "
+                + "Carry on with other work or end your turn while you wait."
+        }
     }
 
     public static func askGuide(_ policy: PermissionPolicy) -> String? {

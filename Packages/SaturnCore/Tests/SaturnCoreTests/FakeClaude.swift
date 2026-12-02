@@ -22,8 +22,11 @@ enum FakeClaude {
       if [ "$prev" = "--session-id" ] || [ "$prev" = "--resume" ]; then session="$arg"; fi
       if [ "$prev" = "--resume" ]; then resumed=yes; fi
       if [ "$prev" = "--model" ]; then model="$arg"; fi
+      if [ "$prev" = "--permission-mode" ]; then permission="$arg"; fi
       prev="$arg"
     done
+    reported_permission="${permission:-default}"
+    if [ -f "$FAKE_DIR/refuse-modes" ] && grep -qx "$reported_permission" "$FAKE_DIR/refuse-modes"; then reported_permission=default; fi
     [ -f "$FAKE_DIR/report-model" ] && model="$(cat "$FAKE_DIR/report-model")"
     printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$FAKE_DIR/args.log"
     echo "key=${ANTHROPIC_API_KEY:-} token=${ANTHROPIC_AUTH_TOKEN:-}" >> "$FAKE_DIR/env.log"
@@ -178,7 +181,7 @@ enum FakeClaude {
       fi
     }
     init() {
-      printf '{"type":"system","subtype":"init","session_id":"%s","model":"claude-fake-1","cwd":"%s","claude_code_version":"9.9.9","apiKeySource":"%s"}\n' "$session" "$PWD" "$source"
+      printf '{"type":"system","subtype":"init","session_id":"%s","model":"claude-fake-1","cwd":"%s","claude_code_version":"9.9.9","apiKeySource":"%s","permissionMode":"%s"}\n' "$session" "$PWD" "$source" "$reported_permission"
       if [ "$mode" = "wrongsource" ]; then sleep 5; fi
     }
     ledger_open() {
@@ -320,6 +323,16 @@ struct AgentHarness {
             processEnvironment: environment,
             stopGracePeriod: .seconds(2)
         )
+    }
+
+    func supervise(_ kinds: [AgentKind] = AgentKind.allCases) throws {
+        try setPermissionMode(.supervised, for: kinds)
+    }
+
+    func setPermissionMode(_ mode: PermissionMode, for kinds: [AgentKind] = AgentKind.allCases) throws {
+        var preferences = ProjectPreferences.load(repository: repo.root)
+        for kind in kinds { preferences = preferences.settingPermissionMode(mode, for: kind) }
+        try ProjectConfigLoader.write(preferences, repository: repo.root)
     }
 
     func setMode(_ mode: String) throws {

@@ -208,7 +208,8 @@ import Yams
             readOnly: true,
             additionalDirectories: [other],
             extraArguments: ["--mcp-config", "/tmp/mcp.json"],
-            extraAllowedTools: ["mcp__saturn__submit_verdict"]
+            extraAllowedTools: ["mcp__saturn__submit_verdict"],
+            mode: .supervised
         )
         let arguments = launch.arguments
         let allowedIndex = try #require(arguments.firstIndex(of: "--allowedTools"))
@@ -242,7 +243,8 @@ import Yams
             session: .new("abc"),
             model: "sonnet",
             systemPrompt: "Build",
-            environment: [:]
+            environment: [:],
+            mode: .supervised
         )
         #expect(!launch.arguments.contains("--disallowedTools"))
         #expect(!launch.arguments.contains("--add-dir"))
@@ -318,6 +320,7 @@ import Yams
     @Test func readOnlyCheckerRunsFromTheProjectRootWritingOnlyInsideTempFolders() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try harness.supervise()
 
         let sessions = try await harness.runtime.spawn(in: harness.project, kind: .checker, count: 1, git: harness.repo.git, model: "opus", task: "Review the README")
         let session = try #require(sessions.first)
@@ -347,6 +350,7 @@ import Yams
     @Test func extraCommandsFollowTheKindsProfile() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try harness.supervise()
         var permissions = PermissionsConfig()
         let developer = try #require(permissions.profiles.firstIndex { $0.id == "developer" })
         permissions.profiles[developer].extraCommands = ["xcodegen", "open", "screencapture", "pkill", "killall"]
@@ -367,6 +371,7 @@ import Yams
     @Test func readOnlyCheckersAndLeadsAreDeniedEditsByTheHook() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try harness.supervise()
         let checker = try #require(try await harness.runtime.spawn(in: harness.project, kind: .checker, count: 1, git: harness.repo.git).first)
         let lead = try #require(try await harness.runtime.spawn(in: harness.project, kind: .lead, count: 1, git: harness.repo.git).first)
         let builder = try #require(try await harness.runtime.spawn(in: harness.project, kind: .builder, count: 1, git: harness.repo.git).first)
@@ -403,6 +408,7 @@ import Yams
     @Test func requestAgentsMayReadClaudeArtifactsAndTheWebButNoAgentMayWriteArtifacts() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try harness.supervise()
         let projectId = try #require(harness.project.id)
         let task = try harness.database.insert(Chat(projectId: projectId, title: "Refunds", body: "", source: .chat, status: .running, createdAt: .now, updatedAt: .now))
         let run = try harness.database.insert(Run(projectId: projectId, taskId: try #require(task.id), workflow: "small-task", status: .running, startedAt: .now, title: "Refunds"), state: RunEngineState())
@@ -428,7 +434,8 @@ import Yams
                 readOnly: setup.readOnly,
                 additionalDirectories: setup.additionalDirectories,
                 extraArguments: setup.extraArguments,
-                extraAllowedTools: setup.extraAllowedTools
+                extraAllowedTools: setup.extraAllowedTools,
+                mode: setup.mode
             ).arguments
             let index = try #require(arguments.lastIndex(of: "--allowedTools"))
             let allowed = Set(arguments[(index + 1)...])

@@ -268,7 +268,8 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             let resolved = try resolve(request, config: config)
             let spawned = try await runtime.spawn(
                 in: project, kind: resolved.kind, count: request.count, git: try requireGit(for: project),
-                name: resolved.name, model: resolved.model, task: resolved.instructions, skills: resolved.skills, spawnedBy: agent
+                name: resolved.name, model: resolved.model, task: resolved.instructions, skills: resolved.skills, spawnedBy: agent,
+                permissionMode: resolved.permissionMode
             )
             let skills = resolved.skills.isEmpty ? "" : " with \(resolved.skills.joined(separator: ", "))"
             return "Started \(spawned.map { AgentNaming.displayName(of: $0.agent) }.joined(separator: ", "))\(skills). Each agent’s report arrives as your next message when it finishes its turn. End your turn now."
@@ -526,7 +527,10 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         }
 
         let session = try await reportingSetupFailure(runId: runId, projectId: context.project.id) {
-            try await stepAgent(for: kind, context: context, runId: runId, git: git, worktree: qaWorktree, expected: expected)
+            try await stepAgent(
+                for: kind, context: context, runId: runId, git: git, worktree: qaWorktree, expected: expected,
+                permissionMode: config.agentProfile(context.step.profile)?.permissionMode
+            )
         }
         let startCost = session.agent.costUSD
         clearHandoffs(session.id)
@@ -607,7 +611,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             let session = try await reportingSetupFailure(runId: runId, projectId: project.id) {
                 try await runtime.createRunAgent(
                     in: project, kind: .builder, model: context.step.step.model, skills: task.skills, runId: runId, runStepId: context.step.runStepID,
-                    planTaskId: key, task: task.title, git: git
+                    planTaskId: key, task: task.title, permissionMode: config.agentProfile(context.step.step.profile)?.permissionMode, git: git
                 )
             }
             builders.append((session, task))
@@ -816,7 +820,8 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     private func stepAgent(
-        for kind: AgentKind, context: StepContext, runId: Int64, git: GitClient, worktree: (path: URL, branch: String?)?, expected: ExpectedHandoff
+        for kind: AgentKind, context: StepContext, runId: Int64, git: GitClient, worktree: (path: URL, branch: String?)?, expected: ExpectedHandoff,
+        permissionMode: PermissionMode? = nil
     ) async throws -> AgentSession {
         let sessions = try runtime.runSessions(runId: runId, projectId: context.project.id ?? -1)
         let model = context.step.model
@@ -824,7 +829,10 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             if let qa = sessions.first(where: { $0.agent.kind == kind && $0.agent.planTaskId == nil && $0.agent.worktreeURL.map(realPath(of:)) == realPath(of: worktree.path) }) {
                 return qa
             }
-            return try await runtime.createRunAgent(in: context.project, kind: kind, model: model, runId: runId, runStepId: context.runStepID, task: context.step.displayTitle, readOnlyWorktree: worktree, git: git)
+            return try await runtime.createRunAgent(
+                in: context.project, kind: kind, model: model, runId: runId, runStepId: context.runStepID, task: context.step.displayTitle,
+                readOnlyWorktree: worktree, permissionMode: permissionMode, git: git
+            )
         }
         let reusable = sessions.first { session in
             let agent = session.agent
@@ -839,7 +847,10 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             try await runtime.repairSetup(of: reusable)
             return reusable
         }
-        return try await runtime.createRunAgent(in: context.project, kind: kind, model: model, runId: runId, runStepId: context.runStepID, task: context.inputs.taskTitle, git: git)
+        return try await runtime.createRunAgent(
+            in: context.project, kind: kind, model: model, runId: runId, runStepId: context.runStepID, task: context.inputs.taskTitle,
+            permissionMode: permissionMode, git: git
+        )
     }
 
     private func reportingSetupFailure<Value>(runId: Int64, projectId: Int64?, _ operation: () async throws -> Value) async throws -> Value {

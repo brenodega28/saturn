@@ -55,6 +55,7 @@ struct TranscriptEntryView: View {
         case .handedBack: "Handed back to the agent"
         case .retrying: "Retrying"
         case .restoringWorktree: "Restoring the worktree"
+        case .permissionModeLowered: "Permission mode lowered"
         case .failed: "Failed"
         }
         return detail.map { "\(base) · \($0)" } ?? base
@@ -63,7 +64,7 @@ struct TranscriptEntryView: View {
     static func color(for notice: SaturnNotice) -> Color {
         switch notice {
         case .failed: Theme.danger
-        case .retrying, .restoringWorktree: Theme.warning
+        case .retrying, .restoringWorktree, .permissionModeLowered: Theme.warning
         default: Theme.secondaryText
         }
     }

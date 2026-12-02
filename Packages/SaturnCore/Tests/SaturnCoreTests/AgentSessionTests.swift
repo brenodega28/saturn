@@ -26,10 +26,10 @@ import Testing
 
         let launch = try #require(harness.launches().first)
         #expect(launch.contains("--session-id \(agent.sessionId!)"))
-        #expect(launch.contains("--permission-mode dontAsk"))
+        #expect(launch.contains("--permission-mode auto"))
         #expect(launch.contains("--setting-sources project"))
         #expect(launch.contains("--model haiku"))
-        #expect(launch.contains("Write(/\(realPath(of: agent.worktreeURL!))/**)"))
+        #expect(!launch.contains("Write(/\(realPath(of: agent.worktreeURL!))/**)"))
         #expect(realPath(of: agent.worktreeURL!).hasPrefix("/private/"))
 
         let usage = try await harness.database.writer.read { db in try UsageEntry.fetchAll(db) }

@@ -1,6 +1,6 @@
 ---
 title: Animated launch splash screen
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -31,14 +31,14 @@ Replace the plain "Checking your setup…" ProgressView in RootView with the "Lo
 
 ## Acceptance criteria
 
-- [ ] Launching Saturn shows the new splash instead of the spinner while the setup check runs; it matches V6Loading.dc.html in layout, sizes, colours and copy ("Checking your setup…")
-- [ ] The ring glint orbits (2.4s linear loop), the halo breathes, the rim glow pulses, the status text fades and the progress shimmer sweeps (1.6s ease loop)
-- [ ] The version label shows the app's CFBundleShortVersionString
-- [ ] Opening a project that needs setup shows the same splash with "Setting up <name>…"
-- [ ] With System Settings › Accessibility › Display › Reduce motion on, nothing animates and the glint rests at a fixed position
-- [ ] The splash looks identical in light and dark appearance and at the window's minimum size (960×620)
-- [ ] VoiceOver reads "Saturn" and the status text; SaturnMark's existing static callers render unchanged
-- [ ] swift test --package-path Packages/SaturnCore passes and the app builds with xcodebuild -scheme Saturn build
+- [x] Launching Saturn shows the new splash instead of the spinner while the setup check runs; it matches V6Loading.dc.html in layout, sizes, colours and copy ("Checking your setup…")
+- [x] The ring glint orbits (2.4s linear loop), the halo breathes, the rim glow pulses, the status text fades and the progress shimmer sweeps (1.6s ease loop)
+- [x] The version label shows the app's CFBundleShortVersionString
+- [x] Opening a project that needs setup shows the same splash with "Setting up <name>…"
+- [x] With System Settings › Accessibility › Display › Reduce motion on, nothing animates and the glint rests at a fixed position
+- [x] The splash looks identical in light and dark appearance and at the window's minimum size (960×620)
+- [x] VoiceOver reads "Saturn" and the status text; SaturnMark's existing static callers render unchanged
+- [x] swift test --package-path Packages/SaturnCore passes and the app builds with xcodebuild -scheme Saturn build
 
 ## Verification
 

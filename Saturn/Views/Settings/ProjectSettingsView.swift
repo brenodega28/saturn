@@ -390,7 +390,7 @@ private struct AgentsSettings: View {
                     .help("Changes that may wait for your approval before new runs hold off building; 0 means no limit")
                 }
             }
-            SettingsNote("A role’s model applies to agents started from now on. A workflow step or New Agent can still pick its own.")
+            SettingsNote("A role’s model and permission mode apply to agents started from now on. A workflow step or New Agent can still pick its own model. In every mode, git push stays blocked.")
         }
     }
 
@@ -407,16 +407,22 @@ private struct RoleRow: View {
     let project: Project
 
     var body: some View {
-        HStack(spacing: 14) {
-            AgentAvatar(size: 34, appearance: RoleAppearance(role: role)).shadow(radius: 0)
-            SettingsRowLabel(title: role.name, detail: role.description)
-            ModelPicker(selection: role.model) { workspace.setRoleModel($0, role: role.kind, in: project) }
-                .help("Model for \(role.name) agents started from now on")
-                .frame(minWidth: 100, alignment: .leading)
-            Text(role.editsCode ? "Own worktree" : "Reads others’")
-                .font(.system(size: 12.5))
-                .foregroundStyle(Tokens.text2)
-                .frame(width: 110, alignment: .leading)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 14) {
+                AgentAvatar(size: 34, appearance: RoleAppearance(role: role)).shadow(radius: 0)
+                SettingsRowLabel(title: role.name, detail: role.description)
+                ModelPicker(selection: role.model) { workspace.setRoleModel($0, role: role.kind, in: project) }
+                    .help("Model for \(role.name) agents started from now on")
+                    .frame(minWidth: 100, alignment: .leading)
+                Text(role.editsCode ? "Own worktree" : "Reads others’")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Tokens.text2)
+                    .frame(width: 110, alignment: .leading)
+            }
+            PermissionModePicker(agentName: role.name, mode: role.permissionMode) {
+                workspace.setRolePermissionMode($0, role: role.kind, in: project)
+            }
+            .padding(.leading, 48)
         }
     }
 }

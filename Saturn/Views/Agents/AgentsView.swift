@@ -77,6 +77,9 @@ private struct DefinedAgentCard: View {
                     ForEach(agent.skills, id: \.self) { Chip(text: $0) }
                 }
             }
+            PermissionModePicker(agentName: agent.name, mode: agent.permissionMode) {
+                workspace.setPermissionMode($0, for: agent, in: project)
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

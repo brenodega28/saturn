@@ -96,6 +96,7 @@ import Testing
     @Test func theChatLeadMayFetchAndSearchTheWebAlongsideItsHandoffTools() async throws {
         let (setup, chat, lead) = try await makeChat()
         defer { setup.harness.cleanUp() }
+        try setup.harness.supervise()
         let task = try await chat.createRequest("CHAT what is in this repo?", in: setup.project)
         try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
 

@@ -270,6 +270,7 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
     public var sessionCostUSD: Double
     public var sessionOutputTokens: Int
     public var skills: [String]
+    public var permissionMode: PermissionMode?
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -281,9 +282,10 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
         baseBranch: String? = nil, processID: Int32? = nil, lastError: String? = nil,
         runStepId: Int64? = nil, readOnly: Bool = false, planTaskId: String? = nil,
         port: Int? = nil, archivedAt: Date? = nil, taskId: Int64? = nil, spawnedById: Int64? = nil,
-        sessionCostUSD: Double = 0, sessionOutputTokens: Int = 0, skills: [String] = [],
+        sessionCostUSD: Double = 0, sessionOutputTokens: Int = 0, skills: [String] = [], permissionMode: PermissionMode? = nil,
         createdAt: Date, updatedAt: Date
     ) {
+        self.permissionMode = permissionMode
         self.sessionCostUSD = sessionCostUSD
         self.sessionOutputTokens = sessionOutputTokens
         self.skills = skills

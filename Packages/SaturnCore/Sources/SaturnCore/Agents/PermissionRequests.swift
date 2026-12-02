@@ -108,34 +108,70 @@ extension AgentRuntime {
         }
         let asks = assessment.needs.filter { policy.level($0.capability) == .ask }
         guard !asks.isEmpty else { return shell ? Self.decision("allow") : .object([:]) }
+        switch try requestApproval(asks, request: assessment.request, agent: agent, asker: "\(policy.profile.name) agents") {
+        case .allow(let reason): return Self.decision("allow", reason: reason)
+        case .deny(let reason): return Self.decision("deny", reason: reason)
+        }
+    }
 
+    func nativePermissionDecision(_ input: JSONValue, agent: Agent, mode: PermissionMode, directory: String? = nil) throws -> JSONValue {
+        guard let tool = input["tool_name"]?.string else { return .object([:]) }
+        let (request, needs) = Self.nativeNeeds(tool: tool, input: input["tool_input"], directory: directory)
+        switch try requestApproval(needs, request: request, agent: agent, asker: "Agents in \(mode.title) mode") {
+        case .allow: return Self.nativeDecision(allow: true)
+        case .deny(let reason): return Self.nativeDecision(allow: false, message: reason)
+        }
+    }
+
+    nonisolated static func nativeDecision(allow: Bool, message: String? = nil) -> JSONValue {
+        var decision: [String: JSONValue] = ["behavior": .string(allow ? "allow" : "deny")]
+        if let message { decision["message"] = .string(message) }
+        return .object(["hookSpecificOutput": .object(["hookEventName": .string("PermissionRequest"), "decision": .object(decision)])])
+    }
+
+    nonisolated static func nativeNeeds(tool: String, input: JSONValue?, directory: String?) -> (request: String, needs: [PermissionNeed]) {
+        let classifier = PermissionPolicy(profile: PermissionProfileDefinition(id: "native", name: "native", levels: [:]), readOnly: false)
+        if let assessment = classifier.assess(tool: tool, input: input, directory: directory), !assessment.needs.isEmpty {
+            return (assessment.request, assessment.needs)
+        }
+        let request = input?["command"]?.string ?? input?["file_path"]?.string ?? input?["url"]?.string ?? tool
+        return (request, [PermissionNeed(capability: .runShell, rule: "use \(tool)", command: request)])
+    }
+
+    enum ApprovalOutcome: Equatable {
+        case allow(String?)
+        case deny(String)
+    }
+
+    func requestApproval(_ asks: [PermissionNeed], request text: String, agent: Agent, asker: String) throws -> ApprovalOutcome {
+        guard let id = agent.id else { return .deny(Self.waitingReason) }
         let taskId = try owningTaskId(of: agent)
         let history = try database.permissionRequests(taskId: taskId, agentId: id)
         let denied = Set(history.filter { $0.status == .denied }.flatMap(\.rules))
         if let refused = asks.first(where: { denied.contains($0.rule) }) {
-            return Self.decision("deny", reason: "The user said no to this kind of command (`\(refused.rule)`). Don’t ask again; find another way or explain why it’s needed in your summary.")
+            return .deny("The user said no to this kind of command (`\(refused.rule)`). Don’t ask again; find another way or explain why it’s needed in your summary.")
         }
         let allowed = Set(history.filter { $0.status == .allowed }.flatMap(\.rules))
         let missing = asks.filter { !allowed.contains($0.rule) }
-        guard !missing.isEmpty else { return Self.decision("allow", reason: Self.alreadyAllowedReason) }
+        guard !missing.isEmpty else { return .allow(Self.alreadyAllowedReason) }
 
         let rules = missing.map(\.rule).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         let capability = Self.severity.first { severe in missing.contains { $0.capability == severe } } ?? missing[0].capability
         let pending = history.filter { $0.status == .pending }
         let request = PermissionRequest(
             projectId: agent.projectId, agentId: id, runId: agent.runId, taskId: taskId, capability: capability,
-            request: assessment.request, rules: rules, status: .pending, createdAt: .now
+            request: text, rules: rules, status: .pending, createdAt: .now
         )
         if Set(rules).isSubset(of: pending.flatMap(\.rules)) {
             if !pending.contains(where: { $0.agentId == id && Set(rules).isSubset(of: $0.rules) }) {
                 _ = try database.insert(request)
             }
-            return Self.decision("deny", reason: Self.waitingReason)
+            return .deny(Self.waitingReason)
         }
-        return try ask(request, agent: agent, policy: policy)
+        return .deny(try ask(request, agent: agent, asker: asker))
     }
 
-    private func ask(_ pending: PermissionRequest, agent: Agent, policy: PermissionPolicy) throws -> JSONValue {
+    private func ask(_ pending: PermissionRequest, agent: Agent, asker: String) throws -> String {
         let name = database.displayName(of: agent)
         let action = pending.capability.describe(pending.request)
         if let taskId = pending.taskId {
@@ -147,18 +183,32 @@ extension AgentRuntime {
             if let lead = try database.leadAgent(taskId: taskId), lead.id != agent.id {
                 session(for: lead)?.send("\(name) asked to \(action). The user sees an Allow/Deny card in this chat; don’t answer it yourself.")
             }
-            return Self.decision("deny", reason: Self.leadChatReason)
+            return Self.leadChatReason
         }
         let item = try database.createChatRequest(ChatRequest(
             projectId: agent.projectId, runId: agent.runId, agentId: pending.agentId, kind: .permission,
             title: "\(name) asks to \(action)",
-            body: "\(policy.profile.name) agents need your OK for \(pending.capability.title.lowercased()). Allowing it also covers \(Self.similar(pending.rules)) from this agent later.",
+            body: "\(asker) need your OK for \(pending.capability.title.lowercased()). Allowing it also covers \(Self.similar(pending.rules)) from this agent later.",
             createdAt: .now
         ))
         var record = pending
         record.requestId = item.id
         _ = try database.insert(record)
-        return Self.decision("deny", reason: Self.askedReason)
+        return Self.askedReason
+    }
+
+    nonisolated static let neverPushReason = "Saturn never lets agents run `git push`, so it blocked this command. Never push: commit to your branch, and the user merges it after review. Don’t retry it in any form."
+
+    nonisolated static func gitPushDenial(_ input: JSONValue) -> JSONValue? {
+        guard input["tool_name"]?.string == "Bash", let command = input["tool_input"]?["command"]?.string,
+              ShellRisk.pushesToGit(command) else { return nil }
+        return decision("deny", reason: neverPushReason)
+    }
+
+    nonisolated static func policyBlocksPush(_ input: JSONValue, policy: PermissionPolicy, directory: String?) -> Bool {
+        guard policy.level(.gitPush) == .never, let tool = input["tool_name"]?.string,
+              let assessment = policy.assess(tool: tool, input: input["tool_input"], directory: directory) else { return false }
+        return assessment.needs.contains { $0.capability == .gitPush }
     }
 
     public func answerPermission(requestId: Int64, allow: Bool, now: Date = .now) throws {

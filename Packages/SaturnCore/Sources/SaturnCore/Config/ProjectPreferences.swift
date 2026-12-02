@@ -10,16 +10,19 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
     public var defaultWorkflow: String?
     public var approvePlans: Bool
     public var roleModels: [String: String]
+    public var rolePermissionModes: [String: PermissionMode]
 
     public init(
         baseBranch: String? = nil, branchPrefix: String = ProjectPreferences.defaultBranchPrefix,
-        defaultWorkflow: String? = nil, approvePlans: Bool = true, roleModels: [String: String] = [:]
+        defaultWorkflow: String? = nil, approvePlans: Bool = true, roleModels: [String: String] = [:],
+        rolePermissionModes: [String: PermissionMode] = [:]
     ) {
         self.baseBranch = baseBranch
         self.branchPrefix = branchPrefix
         self.defaultWorkflow = defaultWorkflow
         self.approvePlans = approvePlans
         self.roleModels = Self.cleanRoleModels(roleModels)
+        self.rolePermissionModes = rolePermissionModes
     }
 
     enum CodingKeys: String, CodingKey {
@@ -28,6 +31,7 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
         case defaultWorkflow = "default_workflow"
         case approvePlans = "approve_plans"
         case roleModels = "role_models"
+        case rolePermissionModes = "role_permission_modes"
     }
 
     public init(from decoder: Decoder) throws {
@@ -37,6 +41,8 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
         self.defaultWorkflow = try container.decodeIfPresent(String.self, forKey: .defaultWorkflow)?.nilIfBlank
         self.approvePlans = try container.decodeIfPresent(Bool.self, forKey: .approvePlans) ?? true
         self.roleModels = Self.cleanRoleModels((try? container.decodeIfPresent([String: String].self, forKey: .roleModels)) ?? [:])
+        let modes = (try? container.decodeIfPresent([String: String].self, forKey: .rolePermissionModes)) ?? [:]
+        self.rolePermissionModes = modes.compactMapValues(PermissionMode.init(rawValue:))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -46,6 +52,7 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
         try container.encodeIfPresent(defaultWorkflow, forKey: .defaultWorkflow)
         try container.encode(approvePlans, forKey: .approvePlans)
         if !roleModels.isEmpty { try container.encode(roleModels, forKey: .roleModels) }
+        if !rolePermissionModes.isEmpty { try container.encode(rolePermissionModes.mapValues(\.rawValue), forKey: .rolePermissionModes) }
     }
 
     static func cleanRoleModels(_ models: [String: String]) -> [String: String] {
@@ -59,12 +66,19 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
     public func role(for kind: AgentKind) -> RoleDefinition {
         var role = kind.builtInRole
         if let model = model(for: kind) { role.model = model }
+        if let mode = rolePermissionModes[kind.rawValue] { role.permissionMode = mode }
         return role
     }
 
     public func settingModel(_ model: String?, for kind: AgentKind) -> ProjectPreferences {
         var copy = self
         copy.roleModels[kind.rawValue] = model?.nilIfBlank
+        return copy
+    }
+
+    public func settingPermissionMode(_ mode: PermissionMode, for kind: AgentKind) -> ProjectPreferences {
+        var copy = self
+        copy.rolePermissionModes[kind.rawValue] = mode == .standard ? nil : mode
         return copy
     }
 
@@ -102,6 +116,19 @@ public enum ModelChoiceEdit {
     public static func settingProfileModel(_ model: String, inProfile text: String) throws -> String {
         var profile = try YAMLDecoder().decode(AgentProfile.self, from: text)
         profile.model = model.nilIfBlank
+        return try ProjectConfigLoader.encodeYAML(profile)
+    }
+}
+
+public enum PermissionModeEdit {
+    public static func settingRoleMode(_ mode: PermissionMode, for kind: AgentKind, inPreferences text: String?) throws -> String {
+        let current = try text?.nilIfBlank.map { try YAMLDecoder().decode(ProjectPreferences.self, from: $0) } ?? ProjectPreferences()
+        return try ProjectConfigLoader.encodeYAML(current.settingPermissionMode(mode, for: kind))
+    }
+
+    public static func settingProfileMode(_ mode: PermissionMode, inProfile text: String) throws -> String {
+        var profile = try YAMLDecoder().decode(AgentProfile.self, from: text)
+        profile.permissionMode = mode
         return try ProjectConfigLoader.encodeYAML(profile)
     }
 }

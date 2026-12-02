@@ -11,8 +11,12 @@ public struct AgentProfile: Sendable, Hashable, Identifiable, Codable {
     public var description: String
     public var instructions: String
     public var skills: [String]
+    public var permissionMode: PermissionMode
 
-    public init(id: String, name: String, kind: AgentKind, model: String? = nil, description: String = "", instructions: String = "", skills: [String] = []) {
+    public init(
+        id: String, name: String, kind: AgentKind, model: String? = nil, description: String = "", instructions: String = "", skills: [String] = [],
+        permissionMode: PermissionMode = .standard
+    ) {
         self.id = id
         self.name = name
         self.kind = kind
@@ -20,10 +24,12 @@ public struct AgentProfile: Sendable, Hashable, Identifiable, Codable {
         self.description = description
         self.instructions = instructions
         self.skills = skills
+        self.permissionMode = permissionMode
     }
 
     enum CodingKeys: String, CodingKey {
         case id, name, kind, model, description, instructions, skills
+        case permissionMode = "permission_mode"
     }
 
     public init(from decoder: Decoder) throws {
@@ -39,6 +45,7 @@ public struct AgentProfile: Sendable, Hashable, Identifiable, Codable {
         self.description = try container.decodeIfPresent(String.self, forKey: .description)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.instructions = try container.decodeIfPresent(String.self, forKey: .instructions)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.skills = try container.decodeIfPresent([String].self, forKey: .skills) ?? []
+        self.permissionMode = try container.decodeIfPresent(PermissionMode.self, forKey: .permissionMode) ?? .standard
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -49,6 +56,7 @@ public struct AgentProfile: Sendable, Hashable, Identifiable, Codable {
         try container.encode(description, forKey: .description)
         try container.encode(instructions, forKey: .instructions)
         if !skills.isEmpty { try container.encode(skills, forKey: .skills) }
+        try container.encode(permissionMode, forKey: .permissionMode)
     }
 
     public static func file(id: String, in repository: URL) -> URL {
@@ -87,6 +95,7 @@ public struct ResolvedAgent: Sendable, Hashable {
     public var instructions: String
     public var skills: [String]
     public var name: String?
+    public var permissionMode: PermissionMode?
 
     public static func resolve(
         profile: AgentProfile?, kind: AgentKind?, model: String?, instructions: String = "", skills: [String] = [], name: String? = nil
@@ -101,7 +110,8 @@ public struct ResolvedAgent: Sendable, Hashable {
             model: model?.nilIfBlank ?? profile?.model,
             instructions: joined,
             skills: skills.isEmpty ? profile?.skills ?? [] : skills,
-            name: name?.nilIfBlank ?? profile?.name
+            name: name?.nilIfBlank ?? profile?.name,
+            permissionMode: profile?.permissionMode
         )
     }
 }

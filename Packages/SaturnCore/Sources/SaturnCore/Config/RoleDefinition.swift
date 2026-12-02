@@ -102,7 +102,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
         """
 }
 
-public struct RoleDefinition: Sendable, Hashable, Identifiable, Decodable {
+public struct RoleDefinition: Sendable, Hashable, Identifiable, Codable {
     public var id: String
     public var name: String
     public var description: String
@@ -117,6 +117,7 @@ public struct RoleDefinition: Sendable, Hashable, Identifiable, Decodable {
     public var permissionProfile: String
     public var canSpawn: Bool
     public var verb: String?
+    public var permissionMode: PermissionMode
 
     public init(
         id: String,
@@ -132,7 +133,8 @@ public struct RoleDefinition: Sendable, Hashable, Identifiable, Decodable {
         editsCode: Bool = true,
         permissionProfile: String = "default",
         canSpawn: Bool = false,
-        verb: String? = nil
+        verb: String? = nil,
+        permissionMode: PermissionMode = .standard
     ) {
         self.id = id
         self.name = name
@@ -148,6 +150,7 @@ public struct RoleDefinition: Sendable, Hashable, Identifiable, Decodable {
         self.permissionProfile = permissionProfile
         self.canSpawn = canSpawn
         self.verb = verb
+        self.permissionMode = permissionMode
     }
 
     enum CodingKeys: String, CodingKey {
@@ -155,6 +158,7 @@ public struct RoleDefinition: Sendable, Hashable, Identifiable, Decodable {
         case editsCode = "edits_code"
         case permissionProfile = "permission_profile"
         case canSpawn = "can_spawn"
+        case permissionMode = "permission_mode"
     }
 
     public init(from decoder: Decoder) throws {
@@ -173,6 +177,25 @@ public struct RoleDefinition: Sendable, Hashable, Identifiable, Decodable {
         self.permissionProfile = try container.decodeIfPresent(String.self, forKey: .permissionProfile) ?? "default"
         self.canSpawn = try container.decodeIfPresent(Bool.self, forKey: .canSpawn) ?? false
         self.verb = try container.decodeIfPresent(String.self, forKey: .verb)
+        self.permissionMode = try container.decodeIfPresent(PermissionMode.self, forKey: .permissionMode) ?? .standard
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        try container.encode(description, forKey: .description)
+        try container.encode(icon, forKey: .icon)
+        try container.encode(color, forKey: .color)
+        try container.encode(provider, forKey: .provider)
+        try container.encode(model, forKey: .model)
+        try container.encode(prompt, forKey: .prompt)
+        if !skills.isEmpty { try container.encode(skills, forKey: .skills) }
+        if !docs.isEmpty { try container.encode(docs, forKey: .docs) }
+        try container.encode(editsCode, forKey: .editsCode)
+        try container.encode(permissionProfile, forKey: .permissionProfile)
+        try container.encode(canSpawn, forKey: .canSpawn)
+        try container.encodeIfPresent(verb, forKey: .verb)
+        try container.encode(permissionMode, forKey: .permissionMode)
     }
 
     public var kind: AgentKind { AgentKind.of(self) }

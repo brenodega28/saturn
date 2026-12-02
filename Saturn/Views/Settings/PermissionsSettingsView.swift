@@ -22,7 +22,7 @@ struct PermissionsSettingsView: View {
 
     var body: some View {
         let saved = workspace.config(for: project).permissions
-        SettingsPage("Permissions", subtitle: "What workers may do without asking you first. Ask holds the agent and asks you in the chat; Never blocks it outright.") {
+        SettingsPage("Permissions", subtitle: "These levels apply only to agents in Supervised mode; other modes let Claude Code decide. Ask holds the agent and asks you in the chat; Never blocks it outright.") {
             if let index = selectedIndex {
                 let profile = $draft.profiles[index]
                 profilePicker
@@ -41,7 +41,7 @@ struct PermissionsSettingsView: View {
                 Text(errorMessage).font(.system(size: 12)).foregroundStyle(Tokens.danger).textSelection(.enabled)
             }
             HStack(spacing: 8) {
-                SettingsNote("Builders use Developer, the Lead uses Lead, and checkers use Reviewer. Lead and checkers are always read-only.", color: Tokens.text3)
+                SettingsNote("In Supervised mode, builders use Developer, the Lead uses Lead, and checkers use Reviewer, and the Lead and checkers are read-only. Pick each agent’s mode under Roles.", color: Tokens.text3)
                 Spacer(minLength: 8)
                 Button("Revert") { draft = saved }
                     .buttonStyle(SectionButtonStyle())

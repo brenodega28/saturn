@@ -398,3 +398,22 @@ enum ShellRisk {
         word.split(separator: "/").last.map(String.init) ?? word
     }
 }
+
+extension ShellRisk {
+    static func pushesToGit(_ line: String) -> Bool {
+        ShellCommandLine(line).commands.contains { pushesToGit(words: $0.words) }
+    }
+
+    static func pushesToGit(words original: [String]) -> Bool {
+        guard let words = unwrapped(original), let first = words.first else { return false }
+        let program = basename(first)
+        let arguments = Array(words.dropFirst())
+        if elevators.contains(program) { return pushesToGit(words: Array(arguments.drop { $0.hasPrefix("-") })) }
+        if program == "xargs" { return pushesToGit(words: xargsCommand(arguments)) }
+        if let script = nestedScript(program, arguments) { return pushesToGit(script) }
+        if program == "find" {
+            return findNeeds(arguments, text: "", readOnly: false, directory: nil, context: ShellContext()).contains { $0.capability == .gitPush }
+        }
+        return program == "git" && git(arguments, readOnly: false, context: ShellContext()).0 == .gitPush
+    }
+}

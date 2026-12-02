@@ -51,13 +51,15 @@ public struct SessionInfo: Sendable, Hashable {
     public let cwd: String
     public let version: String?
     public let apiKeySource: String?
+    public let permissionMode: String?
 
-    public init(sessionID: String, model: String, cwd: String, version: String?, apiKeySource: String? = nil) {
+    public init(sessionID: String, model: String, cwd: String, version: String?, apiKeySource: String? = nil, permissionMode: String? = nil) {
         self.sessionID = sessionID
         self.model = model
         self.cwd = cwd
         self.version = version
         self.apiKeySource = apiKeySource
+        self.permissionMode = permissionMode
     }
 }
 
@@ -72,6 +74,7 @@ public enum SaturnNotice: String, Sendable, Hashable, Codable {
     case handedBack
     case retrying
     case restoringWorktree
+    case permissionModeLowered
     case failed
 }
 
@@ -125,7 +128,8 @@ public enum ClaudeEvent: Sendable, Hashable {
                 model: json["model"]?.string ?? "",
                 cwd: json["cwd"]?.string ?? "",
                 version: json["claude_code_version"]?.string,
-                apiKeySource: json["apiKeySource"]?.string
+                apiKeySource: json["apiKeySource"]?.string,
+                permissionMode: json["permissionMode"]?.string
             ))]
         case "assistant":
             if json["is_api_error_message"]?.bool == true {

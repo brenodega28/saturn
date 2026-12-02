@@ -169,17 +169,15 @@ struct RealClaudePermissionTests {
         #expect(try harness.database.openChatRequests(projectId: try #require(harness.project.id)).isEmpty)
     }
 
-    @Test(.timeLimit(.minutes(3))) func askHoldsAPushUntilTheUserAllowsIt() async throws {
+    @Test(.timeLimit(.minutes(3))) func askHoldsANetworkCommandUntilTheUserAllowsIt() async throws {
         let log = FileManager.default.temporaryDirectory.appending(path: "permission-model-\(UUID().uuidString).log")
         defer { try? FileManager.default.removeItem(at: log) }
-        let (model, port) = try await startModel(log: log)
+        let (model, port) = try await startModel(log: log, command: "curl --version")
         defer { model.terminate() }
 
         let harness = try await RealClaudeAPIErrorTests().makeHarness(stubURL: "http://127.0.0.1:\(port)")
         defer { harness.cleanUp() }
-        var profiles = PermissionsConfig()
-        if let index = profiles.profiles.firstIndex(where: { $0.id == "developer" }) { profiles.profiles[index].levels[.gitPush] = .ask }
-        try ProjectConfigLoader.write(profiles, repository: harness.repo.root)
+        try harness.supervise()
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         try await driver.ensureServer()
@@ -188,7 +186,7 @@ struct RealClaudePermissionTests {
         try await waitUntil(timeout: .seconds(60)) { session.agent.status == .idle || session.agent.status == .failed }
         let projectId = try #require(harness.project.id)
         let item = try #require(try harness.database.openChatRequests(projectId: projectId).first { $0.kind == .permission })
-        #expect(item.title.contains("git push --dry-run origin HEAD"))
+        #expect(item.title.contains("curl --version"))
 
         try harness.runtime.answerPermission(requestId: try #require(item.id), allow: true)
         try await waitUntil(timeout: .seconds(60)) { (try? String(contentsOf: log, encoding: .utf8))?.contains("toolu_second") == true && session.agent.status == .idle }

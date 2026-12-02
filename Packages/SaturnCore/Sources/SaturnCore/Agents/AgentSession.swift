@@ -49,6 +49,9 @@ public final class AgentSession: Identifiable {
     @ObservationIgnored private var restartAfterStop = false
     @ObservationIgnored private var pendingFailure: String?
     @ObservationIgnored private var launchedMode: ProviderMode?
+    @ObservationIgnored private var launchedPermissionMode: PermissionMode?
+    @ObservationIgnored private var launchedFreshSession = false
+    @ObservationIgnored private var permissionModeRefusal: String?
     @ObservationIgnored private var turnCompletedInProcess = false
     @ObservationIgnored private var latestReply: String?
 
@@ -348,13 +351,17 @@ public final class AgentSession: Identifiable {
             extraAllowedTools: setup.extraAllowedTools,
             hooks: setup.hooks,
             permissions: setup.permissions,
-            askTools: setup.askTools
+            askTools: setup.askTools,
+            mode: setup.mode
         )
 
         do {
             let (handle, output) = try runtime.launcher.launch(launch)
             self.handle = handle
             launchedMode = runtime.providerMode
+            launchedPermissionMode = setup.mode
+            launchedFreshSession = if case .new = session { true } else { false }
+            permissionModeRefusal = nil
             pendingFailure = nil
             turnCompletedInProcess = false
             apiErrorInProcess = nil
@@ -401,6 +408,11 @@ public final class AgentSession: Identifiable {
                     if let mode = launchedMode, case let keySource = info.apiKeySource ?? "unreported", keySource != mode.expectedKeySource {
                         pendingFailure = ProviderError.wrongCredentials(expected: mode, actualSource: keySource).localizedDescription
                         source.kill()
+                    }
+                    if let requested = launchedPermissionMode, requested.refused(byStartedMode: info.permissionMode) {
+                        permissionModeRefusal = "it started in \(info.permissionMode ?? "another") mode instead"
+                        source.kill()
+                        return
                     }
                 }
                 transcript.apply(event)
@@ -502,6 +514,12 @@ public final class AgentSession: Identifiable {
             return
         }
 
+        if let requested = launchedPermissionMode, let reason = permissionModeRefusal ?? exitRefusal(of: requested, code: code, standardError: standardError) {
+            permissionModeRefusal = nil
+            lowerPermissionMode(from: requested, reason: reason)
+            return
+        }
+
         if let error = apiErrorInProcess {
             apiErrorInProcess = nil
             recover(from: error)
@@ -533,6 +551,22 @@ public final class AgentSession: Identifiable {
         }
         crashRestarts = 0
         fail(message)
+    }
+
+    private func exitRefusal(of mode: PermissionMode, code: Int32, standardError: String) -> String? {
+        guard code != 0, !sessionStartedInProcess, !turnCompletedInProcess, mode.refused(byExitMessage: standardError) else { return nil }
+        let line = standardError.split(separator: "\n").first { mode.refused(byExitMessage: String($0)) } ?? standardError.split(separator: "\n").first
+        return line.map { $0.trimmingCharacters(in: .whitespaces) } ?? "it exited at start"
+    }
+
+    private func lowerPermissionMode(from mode: PermissionMode, reason: String) {
+        guard runtime.lowerPermissionMode(of: agent, from: mode) != nil, let turn = currentTurn else {
+            fail("Claude Code refused \(mode.title) mode: \(reason)")
+            return
+        }
+        record(notice: .permissionModeLowered, detail: mode.fallbackNotice(reason: reason))
+        if launchedFreshSession { agent.sessionId = nil }
+        beginTurn(with: turn)
     }
 
     private func recover(from error: ClaudeAPIError) {

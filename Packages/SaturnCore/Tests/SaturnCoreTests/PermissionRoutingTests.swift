@@ -66,6 +66,7 @@ import Testing
             harness = try await AgentHarness.make()
             try ProjectConfigLoader.installDefaults(repository: harness.repo.root)
             try LegacyWorkflows.install(repository: harness.repo.root)
+            try harness.supervise()
         }
         let workflow = try #require(ProjectConfigLoader.load(repository: harness.repo.root).workflow(workflowName))
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
@@ -367,6 +368,7 @@ import Testing
     @Test func anAgentOutsideALeadChatRunAsksInTheChat() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try harness.supervise()
         let projectId = try #require(harness.project.id)
         let session = try await harness.spawn()
         try await waitUntil { session.agent.status == .idle }
@@ -427,6 +429,7 @@ import Testing
         defer { harness.cleanUp() }
         try ProjectConfigLoader.installDefaults(repository: harness.repo.root)
         try LegacyWorkflows.install(repository: harness.repo.root)
+        try harness.supervise()
         var permissions = PermissionsConfig()
         let developer = try #require(permissions.profiles.firstIndex { $0.id == "developer" })
         permissions.profiles[developer].levels[.riskyCommands] = .allow

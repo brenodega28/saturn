@@ -9,6 +9,7 @@ struct DefinedAgent: Identifiable, Hashable {
     let skills: [String]
     let role: RoleDefinition
     let profileID: String?
+    let permissionMode: PermissionMode
 
     var isProfile: Bool { profileID != nil }
 
@@ -24,6 +25,7 @@ struct DefinedAgent: Identifiable, Hashable {
         skills = role.skills
         self.role = role
         profileID = nil
+        permissionMode = role.permissionMode
     }
 
     init(profile: AgentProfile, role: RoleDefinition) {
@@ -35,6 +37,7 @@ struct DefinedAgent: Identifiable, Hashable {
         skills = profile.skills
         self.role = role
         profileID = profile.id
+        permissionMode = profile.permissionMode
     }
 
     static func list(_ config: ProjectConfig) -> [DefinedAgent] {

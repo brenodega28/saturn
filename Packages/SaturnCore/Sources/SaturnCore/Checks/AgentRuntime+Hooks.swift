@@ -15,14 +15,17 @@ extension AgentRuntime {
     nonisolated static let editingToolMatcher = "Edit|MultiEdit|Write|NotebookEdit"
     nonisolated static let maxStopBlocks = 2
 
-    nonisolated static func hookSettings(checks: ChecksConfig?, policy: PermissionPolicy? = nil, url: URL) -> JSONValue? {
+    nonisolated static func hookSettings(checks: ChecksConfig?, policy: PermissionPolicy? = nil, mode: PermissionMode = .supervised, url: URL) -> JSONValue? {
         let hook = { (timeout: Int) -> JSONValue in
             .object(["type": .string("http"), "url": .string(url.absoluteString), "timeout": .number(Double(timeout))])
         }
         var events: [String: JSONValue] = [:]
         var guarded: [String] = []
         if checks?.protectedPaths.isEmpty == false { guarded += editingToolMatcher.split(separator: "|").map(String.init) }
-        if let policy {
+        if !mode.isSupervised {
+            guarded.append("Bash")
+            events["PermissionRequest"] = .array([.object(["hooks": .array([hook(30)])])])
+        } else if let policy {
             if policy.hasBash { guarded.append("Bash") }
             if policy.level(.editFiles) != .allow { guarded += AgentPermissions.fileWritingTools }
             if policy.level(.network) == .ask { guarded += AgentPermissions.webTools }
@@ -59,14 +62,24 @@ extension AgentRuntime {
     func handleHook(_ input: JSONValue, agentID: Int64) async -> JSONValue {
         guard let agent = try? database.agent(id: agentID), let project = try? database.project(id: agent.projectId) else { return .object([:]) }
         let config = ProjectConfigLoader.load(repository: project.filesRoot)
-        if input["hook_event_name"]?.string == "PreToolUse" {
+        let mode = permissionMode(for: agent, config: config)
+        let directory = (agent.worktreeURL ?? project.url).path
+        switch input["hook_event_name"]?.string {
+        case "PreToolUse":
+            let policy = PermissionPolicy(profile: config.permissions.resolve(for: agent.kind, readOnly: agent.readOnly), readOnly: agent.readOnly)
+            if let denial = Self.gitPushDenial(input) {
+                guard mode.isSupervised, Self.policyBlocksPush(input, policy: policy, directory: directory) else { return denial }
+            }
             if !agent.readOnly, let worktree = agent.worktreeURL, let checks = config.checks {
                 let protected = await protectFiles(input, agent: agent, worktree: worktree, checks: checks)
                 if protected != .object([:]) { return protected }
             }
-            let policy = PermissionPolicy(profile: config.permissions.resolve(for: agent.kind, readOnly: agent.readOnly), readOnly: agent.readOnly)
-            let directory = (agent.worktreeURL ?? project.url).path
+            guard mode.isSupervised else { return .object([:]) }
             return (try? permissionDecision(input, agent: agent, policy: policy, directory: directory)) ?? .object([:])
+        case "PermissionRequest":
+            return (try? nativePermissionDecision(input, agent: agent, mode: mode, directory: directory)) ?? .object([:])
+        default:
+            break
         }
         guard !agent.readOnly, let worktree = agent.worktreeURL, let checks = config.checks else { return .object([:]) }
         switch input["hook_event_name"]?.string {

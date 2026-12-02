@@ -48,17 +48,13 @@ struct RootView: View {
             } else if !model.hasOpenProjects {
                 WelcomeView()
             } else if let setup = model.pendingSetup {
-                ProgressView("Setting up \(setup.project.name)…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Backdrop())
+                LaunchSplash(status: "Setting up \(setup.project.name)…")
                     .task(id: setup.workspace.ref(of: setup.project)) { await setup.workspace.applyRecommendedSetup(setup.project) }
             } else {
                 MainWindowView()
             }
         } else {
-            ProgressView("Checking your setup…")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Backdrop())
+            LaunchSplash(status: "Checking your setup…")
         }
     }
 }

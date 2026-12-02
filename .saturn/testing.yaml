@@ -1,0 +1,5 @@
+expectations:
+- screenshots
+- e2e
+- use_app
+notes: 'Build with xcodegen generate and xcodebuild -scheme Saturn build. Engine tests: swift test --package-path Packages/SaturnCore. Web client: npm test and npm run screenshots in web/. Screenshots in light and dark for the macOS app, phone width for web.'

@@ -1,0 +1,3 @@
+branch_prefix: crew
+default_workflow: saturn-delivery
+approve_plans: true

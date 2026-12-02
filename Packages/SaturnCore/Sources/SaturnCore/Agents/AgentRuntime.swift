@@ -320,7 +320,7 @@ public final class AgentRuntime {
         let config = files.map { ProjectConfigLoader.load(repository: $0) }
         let policy = PermissionPolicy(profile: (config?.permissions ?? PermissionsConfig()).resolve(for: agent.kind, readOnly: agent.readOnly), readOnly: agent.readOnly)
         let name = AgentNaming.displayName(of: agent, config: config)
-        let mode = permissionMode(for: agent, config: config)
+        let mode = mcpServer == nil ? .supervised : permissionMode(for: agent, config: config)
         let shellRules = ClaudeLaunch.shellRules(policy, mode: mode, guarded: mcpServer != nil)
         var prompt = agent.readOnly
             ? ClaudeLaunch.readOnlySystemPrompt(agentName: name, directory: directory, canOpenWorktree: mcpServer != nil && tools.contains(.openWorktree), shellRules: shellRules)

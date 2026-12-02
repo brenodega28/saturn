@@ -8,6 +8,7 @@ import Testing
     @Test func spawnRunsOneTurnInItsOwnWorktree() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try await harness.startHookServer()
 
         let session = try await harness.spawn()
         try await waitUntil { session.agent.status == .idle }

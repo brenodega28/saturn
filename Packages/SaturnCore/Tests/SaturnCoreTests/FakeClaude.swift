@@ -325,6 +325,10 @@ struct AgentHarness {
         )
     }
 
+    func startHookServer() async throws {
+        runtime.mcpServer = try await SaturnMCPServer.start(sink: RecordingSink())
+    }
+
     func supervise(_ kinds: [AgentKind] = AgentKind.allCases) throws {
         try setPermissionMode(.supervised, for: kinds)
     }
@@ -354,6 +358,7 @@ struct AgentHarness {
     }
 
     func cleanUp() {
+        runtime.mcpServer?.stop()
         repo.delete()
         try? FileManager.default.removeItem(at: bin)
         try? FileManager.default.removeItem(at: data)

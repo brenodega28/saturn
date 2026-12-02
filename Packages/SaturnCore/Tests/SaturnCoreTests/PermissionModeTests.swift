@@ -216,6 +216,7 @@ import Yams
     @Test func gitPushIsDeniedInEveryModeWithANeverPushReason() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try await harness.startHookServer()
         var permissions = PermissionsConfig()
         let developer = try #require(permissions.profiles.firstIndex { $0.id == "developer" })
         permissions.profiles[developer].levels[.gitPush] = .allow
@@ -236,6 +237,7 @@ import Yams
     @Test func outsideSupervisedOrdinaryCommandsGetNoDecisionFromSaturn() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try await harness.startHookServer()
         for mode in [PermissionMode.autoAcceptEdits, .auto, .fullAccess] {
             let builder = try await spawn(.builder, in: harness, mode: mode)
             for command in ["git status", "git commit -m x", "rm -rf build", "curl -sI https://example.com", "npm install left-pad", "chmod +x script.sh", "mv a b"] {
@@ -248,6 +250,7 @@ import Yams
     @Test func anAutoCheckerIsNotEscalatedForBeingReadOnly() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try await harness.startHookServer()
         let checker = try await spawn(.checker, in: harness)
         #expect(checker.agent.readOnly)
 
@@ -271,6 +274,7 @@ import Yams
     @Test func claudesOwnAsksBecomeOneHeldRequestThatIsRememberedForTheChat() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try await harness.startHookServer()
         let projectId = try #require(harness.project.id)
         let builder = try await spawn(.builder, in: harness, mode: .autoAcceptEdits)
         let other = try await spawn(.builder, in: harness, mode: .autoAcceptEdits)
@@ -305,6 +309,7 @@ import Yams
     @Test func launchesUseTheProfileOrRoleMode() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try await harness.startHookServer()
         try harness.setPermissionMode(.fullAccess, for: [.checker])
         let builder = try await spawn(.builder, in: harness)
         let supervised = try await spawn(.builder, in: harness, mode: .supervised)
@@ -317,6 +322,22 @@ import Yams
         #expect(try harness.database.agent(id: builder.id)?.permissionMode == nil)
     }
 
+    @Test func withoutAHookServerEveryAgentLaunchesSupervised() async throws {
+        let harness = try await AgentHarness.make()
+        defer { harness.cleanUp() }
+        for mode in PermissionMode.allCases {
+            let builder = try await spawn(.builder, in: harness, mode: mode)
+            let setup = try harness.runtime.turnSetup(for: builder.agent)
+            #expect(setup.mode == .supervised, "\(mode)")
+            #expect(setup.hooks == nil)
+        }
+        let session = try await harness.spawn()
+        try await waitUntil { session.agent.status == .idle }
+        let launch = try #require(harness.launches().first)
+        #expect(launch.contains("--permission-mode dontAsk"))
+        #expect(launch.contains("Bash(git status:*)") && !launch.contains("Bash(git push"))
+    }
+
     func notices(_ session: AgentSession) -> [(SaturnNotice, String?)] {
         session.transcript.entries.compactMap { entry in
             if case .notice(let notice, let detail) = entry.content { return (notice, detail) }
@@ -327,6 +348,7 @@ import Yams
     @Test func aRefusedAutoModeRestartsSupervisedWithANotice() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try await harness.startHookServer()
         try "auto\n".write(to: harness.bin.appending(path: "refuse-modes"), atomically: true, encoding: .utf8)
 
         let session = try await harness.spawn()
@@ -346,6 +368,7 @@ import Yams
     @Test func aRefusedFullAccessStepsDownThroughAutoToSupervised() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
+        try await harness.startHookServer()
         try "bypassPermissions\nauto\n".write(to: harness.bin.appending(path: "refuse-modes"), atomically: true, encoding: .utf8)
 
         let session = try #require(try await harness.runtime.spawn(

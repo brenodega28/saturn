@@ -68,7 +68,12 @@ import Yams
         #expect(!lead.editsCode && lead.canSpawn && lead.model == "opus")
         #expect(lead.prompt.contains("plan one task by default"))
         #expect(lead.prompt.contains("Two tasks interfere"))
-        #expect(lead.prompt.contains("ask questions instead of guessing"))
+        #expect(!lead.prompt.contains("ask questions instead of guessing"))
+        #expect(lead.prompt.contains("Whenever the user proposes a new feature or task"))
+        #expect(lead.prompt.contains("with ask_human"))
+        #expect(lead.prompt.contains("acceptance criteria with ask_human"))
+        #expect(lead.prompt.contains("Skip the questions when the request is already unambiguous"))
+        #expect(lead.prompt.contains("clarify the goal behind each request"))
         #expect(lead.prompt.contains("propose a run"))
         #expect(lead.prompt.contains("skills"))
         let builder = AgentKind.builder.builtInRole

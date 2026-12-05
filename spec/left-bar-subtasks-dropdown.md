@@ -22,6 +22,9 @@ Add the subtasks dropdown from the "Left bar v6" design (canvas page Left bar v6
 - `SubtaskStatus` (new, small pure mapping): WorkerState → short label, colour token, done flag; unit-tested
 - `ChatRow` (Saturn/Views/V5/ChatSidebar.swift) and the Finished list host the disclosure under the row when the chat has workers
 - Expanded state per chat persisted in `AppDefaults.store` (key `sidebar.subtasksOpen.<daemon>-<chatID>`), collapsed by default
+- `public enum SubtaskStatus` in SaturnCore/Workflow: `of(_: WorkerState, isChecker: Bool)`, `label`, `isDone`, `static summary(total:done:) -> String`
+- `SubtaskDisclosure(summary: ChatSummary)` and `SubtaskRow` in Saturn/Views/V5/SubtaskDisclosure.swift; status colours: running `Tokens.build`, reviewing `Tokens.review`, yourCall `Tokens.need`, stuck/failed `Tokens.stuck`, done `Tokens.done`, queued `Tokens.idle` (bar `Tokens.hair2`), stopped `Tokens.text3`; the glyph reuses `StageGlyph`
+- `ChatRow` shows `SubtaskDisclosure` under the row, outside its context menu and combined accessibility element. The Finished list gets it through ChatRow; `ClosedChatRow` doesn't
 
 ## Out of scope
 

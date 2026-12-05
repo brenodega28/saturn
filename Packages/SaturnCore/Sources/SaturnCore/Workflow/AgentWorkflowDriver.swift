@@ -12,6 +12,7 @@ public enum WorkflowDriverError: Error, LocalizedError, Equatable {
     case mergeConflict(branch: String, files: [String])
     case unsafeMerge(String)
     case noRemote(String)
+    case tooManyTasks(tasks: Int, maxAgents: Int)
 
     public var errorDescription: String? {
         switch self {
@@ -33,6 +34,8 @@ public enum WorkflowDriverError: Error, LocalizedError, Equatable {
             reason
         case .noRemote(let reason):
             reason
+        case .tooManyTasks(let tasks, let maxAgents):
+            "The plan has \(tasks) tasks but the build step starts at most \(maxAgents) builders. Merge tasks so there are \(maxAgents) or fewer, or raise the step’s max_agents in the workflow. No task was dropped."
         }
     }
 }
@@ -139,6 +142,9 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             let others = plan.tasks.filter { $0.agent != .builder }
             guard others.isEmpty else {
                 throw HandoffError.notAllowed("Every plan task is built by a builder, and plan tasks run at the same time, so a checker couldn’t check them. Set agent to builder for: \(others.map(\.title).joined(separator: ", ")). The workflow’s checker steps review and test the work after the build.")
+            }
+            if let cap = spawnCap(runId: agent.runId), plan.tasks.count > cap {
+                throw HandoffError.notAllowed(WorkflowDriverError.tooManyTasks(tasks: plan.tasks.count, maxAgents: cap).localizedDescription)
             }
             let (project, _) = try projectAndConfig(for: agent)
             try runtime.checkSkills(plan.tasks.flatMap(\.skills), in: project)
@@ -577,6 +583,10 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     public func runSpawnStep(_ context: SpawnContext) async throws -> StepResult {
+        let assignments = context.plan.tasks
+        if let cap = context.maxAgents, cap > 0, assignments.count > cap {
+            throw WorkflowDriverError.tooManyTasks(tasks: assignments.count, maxAgents: cap)
+        }
         var context = context
         let config = ProjectConfigLoader.load(repository: context.step.project.filesRoot)
         context.step = context.step.resolvingProfile(in: config)
@@ -585,11 +595,6 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         let runId = try requireRunID(context.step.run)
         let project = context.step.project
         try await ensureSpecBranch(for: context.step.run, project: project, git: git)
-
-        var assignments = context.plan.tasks
-        if let cap = context.maxAgents, cap > 0, assignments.count > cap {
-            assignments = Array(assignments.prefix(cap))
-        }
 
         let existing = try runtime.runSessions(runId: runId, projectId: project.id ?? -1).filter { !$0.agent.readOnly && $0.agent.planTaskId != nil }
         var builders: [(session: AgentSession, task: PlanTask)] = []
@@ -883,6 +888,11 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
 
     func workflowSnapshot(_ run: Run) -> WorkflowDefinition? {
         try? YAMLWorkflow.decode(run.workflowSnapshot)
+    }
+
+    func spawnCap(runId: Int64?) -> Int? {
+        guard let runId, let run = try? runtime.database.run(id: runId), let workflow = workflowSnapshot(run) else { return nil }
+        return workflow.steps.filter { $0.type == .spawn }.compactMap(\.maxAgents).filter { $0 > 0 }.min()
     }
 
     private func stepMessage(context: StepContext, expected: ExpectedHandoff, config: ProjectConfig) -> String {

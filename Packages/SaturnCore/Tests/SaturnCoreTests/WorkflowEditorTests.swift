@@ -268,7 +268,7 @@ struct WorkflowEditingTests {
         let approval = workflow.addStep(.approval, agent: .lead)
         #expect(second.id == "checker-2")
         #expect(gate.condition == StepCondition())
-        #expect(spawn.maxAgents == 4)
+        #expect(spawn.maxAgents == AgentLimits.ceiling)
         #expect(spawn.agent == .builder)
         #expect(approval.agent == nil)
     }

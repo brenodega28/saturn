@@ -407,11 +407,11 @@ import Testing
         #expect(throws: HandoffError.missing("agent")) { try HandoffTool.stopAgent.decode(.object([:])) }
     }
 
-    func leadInRun(withSpecWorkers workers: [SpecWorker]?) async throws -> (Setup, Int64) {
+    func leadInRun(withSpecWorkers workers: [SpecWorker]?, workflowSnapshot: String = "") async throws -> (Setup, Int64) {
         let (setup, lead) = try await makeLead()
         let projectId = try #require(setup.project.id)
         let task = try setup.harness.database.insert(Chat(projectId: projectId, title: "Receipt", body: "", source: .chat, status: .running, createdAt: .now, updatedAt: .now))
-        let run = try setup.harness.database.insert(Run(projectId: projectId, taskId: try #require(task.id), workflow: "feature-delivery", status: .running, startedAt: .now, baseBranch: "main"), state: RunEngineState())
+        let run = try setup.harness.database.insert(Run(projectId: projectId, taskId: try #require(task.id), workflow: "feature-delivery", status: .running, startedAt: .now, workflowSnapshot: workflowSnapshot, baseBranch: "main"), state: RunEngineState())
         let runId = try #require(run.id)
         var agent = lead.agent
         agent.runId = runId
@@ -451,5 +451,52 @@ import Testing
         let reply = try await setup.driver.receive(.plan(twoBuilders), from: lead)
         #expect(reply.contains("The build starts now"))
         #expect(!reply.contains("reviews"))
+    }
+
+    static let buildCappedAtFour = """
+        name: Capped
+        steps:
+          - id: plan
+            type: agent
+            agent: lead
+            next: build
+          - id: build
+            type: spawn
+            agent: builder
+            max_agents: 4
+        """
+
+    let sixTasks = Plan(summary: "s", tasks: (1...6).map { PlanTask(id: "t\($0)", title: "Task \($0)") })
+
+    @Test func aPlanWithMoreTasksThanMaxAgentsIsSentBackWhole() async throws {
+        let (setup, lead) = try await leadInRun(withSpecWorkers: nil, workflowSnapshot: Self.buildCappedAtFour)
+        defer { setup.harness.cleanUp() }
+        do {
+            _ = try await setup.driver.receive(.plan(sixTasks), from: lead)
+            Issue.record("A 6-task plan under max_agents 4 was accepted")
+        } catch let HandoffError.notAllowed(message) {
+            #expect(message.contains("6 tasks"))
+            #expect(message.contains("at most 4 builders"))
+            #expect(message.contains("Merge tasks"))
+        }
+        let four = Plan(summary: "s", tasks: Array(sixTasks.tasks.prefix(4)))
+        #expect(try await setup.driver.receive(.plan(four), from: lead).hasPrefix("Plan received with 4 tasks."))
+    }
+
+    @Test func aSpawnStepNeverDropsTasksPastMaxAgents() async throws {
+        let (setup, _) = try await makeLead()
+        defer { setup.harness.cleanUp() }
+        let now = Date()
+        let step = StepContext(
+            run: Run(id: 999, projectId: setup.project.id!, taskId: 1, workflow: "w", status: .running, startedAt: now),
+            task: Chat(projectId: setup.project.id!, title: "t", body: "", source: .chat, status: .running, createdAt: now, updatedAt: now),
+            project: setup.project,
+            step: WorkflowStep(id: "build", type: .spawn, agent: .builder, maxAgents: 4),
+            kind: .builder, iteration: 1, attempt: 1, runStepID: 1, start: .fresh, inputs: StepInputs(taskTitle: "t", taskBody: "")
+        )
+        await #expect(throws: WorkflowDriverError.tooManyTasks(tasks: 6, maxAgents: 4)) {
+            try await setup.driver.runSpawnStep(SpawnContext(step: step, plan: sixTasks, maxAgents: 4))
+        }
+        #expect(try agents(setup).filter { $0.planTaskId != nil }.isEmpty)
     }
 }

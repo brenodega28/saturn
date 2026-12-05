@@ -22,7 +22,7 @@ public struct ProjectSettings: Sendable, Hashable, Codable {
         self.runCommand = runCommand
         self.reviewCapacity = reviewCapacity
         self.setupTimeoutMinutes = setupTimeoutMinutes
-        self.maxConcurrentAgents = maxConcurrentAgents
+        self.maxConcurrentAgents = AgentLimits.clamp(maxConcurrentAgents)
         self.setupScript = setupScript
         self.basePort = basePort
         self.idleCleanupMinutes = idleCleanupMinutes
@@ -31,7 +31,7 @@ public struct ProjectSettings: Sendable, Hashable, Codable {
     public init(from decoder: Decoder) throws {
         let defaults = ProjectSettings()
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.maxConcurrentAgents = try container.decodeIfPresent(Int.self, forKey: .maxConcurrentAgents) ?? defaults.maxConcurrentAgents
+        self.maxConcurrentAgents = AgentLimits.clamp(try container.decodeIfPresent(Int.self, forKey: .maxConcurrentAgents) ?? defaults.maxConcurrentAgents)
         self.setupScript = try container.decodeIfPresent(String.self, forKey: .setupScript) ?? ""
         self.basePort = try container.decodeIfPresent(Int.self, forKey: .basePort)
         self.idleCleanupMinutes = try container.decodeIfPresent(Int.self, forKey: .idleCleanupMinutes) ?? defaults.idleCleanupMinutes

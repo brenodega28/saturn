@@ -119,7 +119,7 @@ extension WorkflowDefinition {
             type: type,
             title: title,
             agent: type == .spawn ? .builder : type == .agent ? agent : nil,
-            maxAgents: type == .spawn ? 4 : nil,
+            maxAgents: type == .spawn ? AgentLimits.ceiling : nil,
             condition: type == .condition ? StepCondition() : nil,
             next: type == .condition || type == .approval ? nil : Self.endStepID,
             position: position

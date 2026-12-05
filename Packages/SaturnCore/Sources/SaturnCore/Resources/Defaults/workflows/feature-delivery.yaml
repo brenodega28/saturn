@@ -10,7 +10,7 @@ steps:
     title: Plan & spec the task
     agent: lead
     model: opus
-    instructions: Plan one task by default. Split into more tasks only when every task works and can be tested on its own, with none needing another's output. Name the files each task owns, choose the installed skills its builder should load, and write a short spec unless the request fits in one sentence. Submit the plan.
+    instructions: Deliver working, tested, reviewable work first; give each task distinct files and no dependency on another's output, merging any that would overlap; then split big work into as many independent parallel tasks as it truly supports and keep small work as one task. Name the files each task owns, choose the installed skills its builder should load, and write a short spec unless the request fits in one sentence. Submit the plan.
     next: build
   - id: build
     type: spawn
@@ -18,7 +18,7 @@ steps:
     agent: builder
     model: sonnet
     instructions: Build your task from the plan in your own worktree, add tests, run them, and commit.
-    max_agents: 4
+    max_agents: 100
     next: checks
   - id: checks
     type: check

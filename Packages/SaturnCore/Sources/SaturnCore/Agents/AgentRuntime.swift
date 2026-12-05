@@ -215,7 +215,7 @@ public final class AgentRuntime {
         return session
     }
 
-    public nonisolated static let maxSpawnCount = 8
+    public nonisolated static let maxSpawnCount = AgentLimits.ceiling
 
     public func agentNames(for base: String, count: Int, inProject projectId: Int64) throws -> [String] {
         AgentNaming.names(base: base, count: count, existing: try database.agents(inProject: projectId).map(\.name))
@@ -485,7 +485,7 @@ public final class AgentRuntime {
 
     public func maxConcurrentAgents(inProject projectId: Int64) -> Int {
         let limit = (try? database.project(id: projectId))??.settings.maxConcurrentAgents ?? ProjectSettings().maxConcurrentAgents
-        return max(1, limit)
+        return AgentLimits.clamp(limit)
     }
 
     public func runningCount(inProject projectId: Int64) -> Int {

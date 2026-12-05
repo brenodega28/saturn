@@ -204,7 +204,7 @@ public struct ProjectSetupPlan: Sendable, Hashable {
 
     public func settings(updating settings: ProjectSettings) -> ProjectSettings {
         var settings = settings
-        settings.maxConcurrentAgents = max(1, maxConcurrentAgents)
+        settings.maxConcurrentAgents = AgentLimits.clamp(maxConcurrentAgents)
         return settings
     }
 

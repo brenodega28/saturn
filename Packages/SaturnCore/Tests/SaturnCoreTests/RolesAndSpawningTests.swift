@@ -75,7 +75,12 @@ import Yams
         #expect(lead.prompt.contains("Always propose how many agents to start, with a one-line reason for each"))
         #expect(lead.prompt.contains("an explicit yes in chat before an ad-hoc spawn_agent"))
         #expect(lead.prompt.contains("A plan with more builders than the user approved waits for them"))
-        #expect(lead.prompt.contains("ask questions instead of guessing"))
+        #expect(!lead.prompt.contains("ask questions instead of guessing"))
+        #expect(lead.prompt.contains("Whenever the user proposes a new feature or task"))
+        #expect(lead.prompt.contains("with ask_human"))
+        #expect(lead.prompt.contains("acceptance criteria with ask_human"))
+        #expect(lead.prompt.contains("Skip the questions when the request is already unambiguous"))
+        #expect(lead.prompt.contains("clarify the goal behind each request"))
         #expect(lead.prompt.contains("propose a run"))
         #expect(lead.prompt.contains("skills"))
         let builder = AgentKind.builder.builtInRole

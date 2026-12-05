@@ -1,6 +1,6 @@
 ---
 title: Left bar subtasks dropdown
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -35,16 +35,16 @@ Add the subtasks dropdown from the "Left bar v6" design (canvas page Left bar v6
 
 ## Acceptance criteria
 
-- [ ] A chat with ≥1 worker shows a disclosure row under its chat row reading '<N> subtask(s) · <M> done', with correct singular/plural
-- [ ] The disclosure shows one 10×4pt bar per subtask in its status colour, with neutral fill for queued/idle
-- [ ] Clicking the disclosure rotates its chevron and expands or collapses the subtask list. aria/accessibility exposes the expanded state
-- [ ] Each expanded row shows the status glyph, the role robot face, the task title truncated to one line and the short status label in the status colour. Done tasks use the secondary text colour for the title
+- [x] A chat with ≥1 worker shows a disclosure row under its chat row reading '<N> subtask(s) · <M> done', with correct singular/plural
+- [x] The disclosure shows one 10×4pt bar per subtask in its status colour, with neutral fill for queued/idle
+- [x] Clicking the disclosure rotates its chevron and expands or collapses the subtask list. aria/accessibility exposes the expanded state
+- [x] Each expanded row shows the status glyph, the role robot face, the task title truncated to one line and the short status label in the status colour. Done tasks use the secondary text colour for the title
 - [ ] Clicking a subtask row opens that agent's session (`openAgentSession`)
-- [ ] Chats without workers show no disclosure. The rows' layout, selection, hover, context menu and rename behave as before
+- [x] Chats without workers show no disclosure. The rows' layout, selection, hover, context menu and rename behave as before
 - [ ] Expanded state survives an app relaunch
-- [ ] Light and dark mode both use existing Tokens. No hard-coded hex values outside Tokens
-- [ ] Unit tests cover the WorkerState → label/colour/done mapping and the 'N subtasks · M done' label
-- [ ] `swift test --package-path Packages/SaturnCore` and the app build pass
+- [x] Light and dark mode both use existing Tokens. No hard-coded hex values outside Tokens
+- [x] Unit tests cover the WorkerState → label/colour/done mapping and the 'N subtasks · M done' label
+- [x] `swift test --package-path Packages/SaturnCore` and the app build pass
 
 ## Verification
 

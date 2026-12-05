@@ -150,6 +150,13 @@ struct ChatRow: View {
     @FocusState private var renameFocused: Bool
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            row
+            SubtaskDisclosure(summary: summary)
+        }
+    }
+
+    @ViewBuilder private var row: some View {
         let isSelected = summary.chat.id.map { model.activePage?.kind.shows(chat: $0, on: summary.daemon) == true } ?? false
         Button { workspace.openChat(summary.chat) } label: {
             HStack(alignment: .top, spacing: 9) {

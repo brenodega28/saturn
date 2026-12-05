@@ -103,7 +103,7 @@ extension AgentWorkflowDriver {
     static func workersGuide(_ workers: [SpecWorker]) -> String {
         guard !workers.isEmpty else { return "" }
         let builders = workers.filter { $0.kind == .builder }.count
-        return " The approval covers the workers it lists (\(builders) builder\(builders == 1 ? "" : "s")) and its workflow: a plan within them goes straight to build, so don’t ask the user to approve the plan or the agent count again. A plan with more builders stops for the user’s approval."
+        return " The approval covers the workers it lists (\(builders) builder\(builders == 1 ? "" : "s")) and its workflow: you proposed that agent count and the user confirmed it, so a plan within it goes straight to build; don’t ask again. A plan with more builders stops for the user’s approval."
     }
 
     func criteriaGuide(for run: Run) -> String? {

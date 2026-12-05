@@ -373,7 +373,7 @@ private struct AgentsSettings: View {
                     CountStepper(count: Binding(
                         get: { project.settings.maxConcurrentAgents },
                         set: { value in update { $0.maxConcurrentAgents = value } }
-                    ), range: 1...16)
+                    ), range: 1...AgentLimits.ceiling)
                     .help("Agents allowed to run at once in this project")
                 }
                 HStack(spacing: 14) {

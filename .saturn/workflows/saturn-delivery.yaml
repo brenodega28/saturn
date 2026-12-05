@@ -12,7 +12,7 @@ steps:
   title: Plan & split the task
   agent: lead
   model: opus
-  instructions: Plan one task by default. Split only when every task works and can be tested on its own. Assign each task to macos-app-builder, core-builder or web-builder by the area it touches, and submit the plan.
+  instructions: Deliver working, tested, reviewable work first; give each task distinct files and no dependency on another's output, merging any that would overlap; then split big work into as many independent parallel tasks as it truly supports and keep small work as one task. Name the files each task owns. Assign each task to macos-app-builder, core-builder or web-builder by the area it touches, and submit the plan.
   next: build
 - id: build
   type: spawn
@@ -20,7 +20,7 @@ steps:
   agent: builder
   model: opus
   instructions: Build your task from the plan in your own worktree, run the tests, attach screenshots for UI changes, and commit.
-  max_agents: 4
+  max_agents: 100
   next: review
 - id: review
   type: agent

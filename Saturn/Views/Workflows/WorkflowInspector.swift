@@ -396,13 +396,13 @@ private struct StepSection: View {
                         .help("What happens when the step fails")
                     }
                     if step.type == .spawn {
-                        Stepper(value: Binding(get: { step.maxAgents ?? 4 }, set: { step.maxAgents = $0 }), in: 1...16) {
+                        Stepper(value: Binding(get: { step.maxAgents ?? AgentLimits.ceiling }, set: { step.maxAgents = $0 }), in: 1...AgentLimits.ceiling) {
                             HStack(spacing: 10) {
                                 Text("Max agents").font(.system(size: 12.5)).frame(width: 74, alignment: .leading)
-                                Text("\(step.maxAgents ?? 4)").monospacedDigit()
+                                Text("\(step.maxAgents ?? AgentLimits.ceiling)").monospacedDigit()
                             }
                         }
-                        .help("The most agents this step runs at once")
+                        .help("The most builders this step starts. A plan with more tasks goes back to the Lead to merge them")
                         Toggle("Reuse pinned builders", isOn: $step.reusePinned)
                             .help("Give tasks to idle pinned agents first, so their memory carries over, before spawning new ones")
                     }

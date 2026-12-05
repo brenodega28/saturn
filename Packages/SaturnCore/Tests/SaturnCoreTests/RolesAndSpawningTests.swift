@@ -61,13 +61,20 @@ import Yams
 }
 
 @Suite struct AgentKindTests {
-    @Test func builtInKindsHaveFixedCapabilitiesAndModels() {
+    @Test func builtInKindsHaveFixedCapabilitiesAndModels() throws {
         #expect(AgentKind.allCases.map(\.builtInRole.id) == ["lead", "builder", "checker"])
         #expect(AgentKind.allCases.map(\.builtInRole.name) == ["Lead", "Builder", "Checker"])
         let lead = AgentKind.lead.builtInRole
         #expect(!lead.editsCode && lead.canSpawn && lead.model == "opus")
-        #expect(lead.prompt.contains("plan one task by default"))
-        #expect(lead.prompt.contains("Two tasks interfere"))
+        #expect(!lead.prompt.contains("plan one task by default"))
+        let delivery = try #require(lead.prompt.range(of: "1. Good delivery: each task produces working, tested, reviewable work."))
+        let overlap = try #require(lead.prompt.range(of: "2. No overlap: each task owns distinct files"))
+        let speed = try #require(lead.prompt.range(of: "3. Then speed: split big work into as many independent parallel tasks"))
+        #expect(delivery.lowerBound < overlap.lowerBound && overlap.lowerBound < speed.lowerBound)
+        #expect(lead.prompt.contains("Every split names each task's owned files"))
+        #expect(lead.prompt.contains("Always propose how many agents to start, with a one-line reason for each"))
+        #expect(lead.prompt.contains("an explicit yes in chat before an ad-hoc spawn_agent"))
+        #expect(lead.prompt.contains("A plan with more builders than the user approved waits for them"))
         #expect(lead.prompt.contains("ask questions instead of guessing"))
         #expect(lead.prompt.contains("propose a run"))
         #expect(lead.prompt.contains("skills"))
@@ -465,6 +472,25 @@ import Yams
         #expect(log.contains("You are a careful software engineer."))
         #expect(log.contains("## Rules"))
         #expect(log.contains("Keep views thin."))
+    }
+
+    @Test func agentCountsStopAtTheSharedCeiling() async throws {
+        let harness = try await AgentHarness.make(mode: "slow")
+        defer { harness.cleanUp() }
+        let projectId = try #require(harness.project.id)
+        try await harness.database.writer.write { db in
+            try db.execute(sql: "UPDATE project SET settings = ? WHERE id = ?", arguments: [#"{"maxConcurrentAgents":500}"#, projectId])
+        }
+        #expect(try harness.database.project(id: projectId)?.settings.maxConcurrentAgents == 100)
+        #expect(harness.runtime.maxConcurrentAgents(inProject: projectId) == 100)
+        #expect(ProjectSettings(maxConcurrentAgents: 0).maxConcurrentAgents == 1)
+        #expect(ProjectSettings().maxConcurrentAgents == 4)
+        var plan = ProjectSetupPlan()
+        plan.maxConcurrentAgents = 500
+        #expect(plan.settings(updating: ProjectSettings()).maxConcurrentAgents == 100)
+
+        #expect(AgentRuntime.maxSpawnCount == AgentLimits.ceiling && AgentLimits.ceiling == 100)
+        #expect(HandoffTool.spawnAgent.inputSchema["properties"]?["count"]?["maximum"] == .number(100))
     }
 
     @Test func turnsBeyondTheProjectCapWaitForAFreeSlot() async throws {

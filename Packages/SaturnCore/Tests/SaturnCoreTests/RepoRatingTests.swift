@@ -149,7 +149,7 @@ import Testing
         ((try? setup.harness.database.leadMessages(taskId: chat.id!)) ?? []).filter { $0.kind == .repoRating }
     }
 
-    func rate(_ setup: Setup, _ lead: LeadChat) async throws -> (Chat, RepoRatingCard) {
+    func rate(_ setup: Setup, _ lead: LeadChat) async throws -> (Chat, RepoRatingPayload) {
         let chat = try await lead.createRequest("/rate-repo", in: setup.project)
         try await waitUntil(timeout: .seconds(20)) { !cards(setup, chat).isEmpty }
         return (chat, try #require(cards(setup, chat).last?.repoRating))

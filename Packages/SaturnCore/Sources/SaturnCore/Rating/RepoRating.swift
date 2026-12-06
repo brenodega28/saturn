@@ -185,8 +185,8 @@ public struct RepoRating: Sendable, Hashable, Codable, Identifiable, FetchableRe
         public static let createdAt = Column(CodingKeys.createdAt)
     }
 
-    public func card(previous: RepoRating?) -> RepoRatingCard {
-        RepoRatingCard(self, previous: previous, fixes: fixes.map(\.summary), report: nil)
+    public func card(previous: RepoRating?) -> RepoRatingPayload {
+        RepoRatingPayload(self, previous: previous, fixes: fixes.map(\.summary), report: nil)
     }
 
     public func detail(previous: RepoRating?) -> RepoRatingDetail {
@@ -329,7 +329,7 @@ public struct RatingPayload<Fix: ScoredFix>: Sendable, Hashable, Codable {
     }
 }
 
-public typealias RepoRatingCard = RatingPayload<RepoRatingFix.Summary>
+public typealias RepoRatingPayload = RatingPayload<RepoRatingFix.Summary>
 public typealias RepoRatingDetail = RatingPayload<RepoRatingFix>
 
 extension AppDatabase {

@@ -65,7 +65,8 @@ struct SetupProposalCard: View {
         let agents = "\(proposal.agents.count) agent profile\(proposal.agents.count == 1 ? "" : "s")"
         let workflow = proposal.makeDefault ? "a default workflow" : "a workflow"
         let testing = proposal.testing.isYolo ? "yolo testing" : "testing: " + proposal.testing.expectations.map(\.rawValue).joined(separator: ", ")
-        return "Mission, AGENTS.md, \(agents) and \(workflow), with specs in \(proposal.specFolder)/ and \(testing)"
+        let areas = proposal.areaDocs.isEmpty ? "" : ", \(proposal.areaDocs.count) area AGENTS.md file\(proposal.areaDocs.count == 1 ? "" : "s")"
+        return "Mission, AGENTS.md with Commands\(areas), \(agents) and \(workflow), with specs in \(proposal.specFolder)/ and \(testing)"
     }
 
     @ViewBuilder

@@ -85,9 +85,9 @@ public struct LeadMessage: Codable, Sendable, Hashable, Identifiable, FetchableR
         return SetupProposal.decode(json: text)
     }
 
-    public var repoRating: RepoRatingCard? {
+    public var repoRating: RepoRatingPayload? {
         guard kind == .repoRating else { return nil }
-        return RepoRatingCard.decode(json: text)
+        return RepoRatingPayload.decode(json: text)
     }
 
     public var specDraft: SpecDraftInfo? {

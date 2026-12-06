@@ -1,6 +1,6 @@
 ---
 title: One developer agent and /rate-repo
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -44,17 +44,17 @@ The work is split between two builders. A Swift builder owns Packages/SaturnCore
 
 ## Acceptance criteria
 
-- [ ] Typing `/rate-repo` in any project's Lead chat makes the Lead rate the repo and post a repo-rating card, and nothing is written into the project's repo.
-- [ ] The card's score equals the sum of its six category points, each category stays within its maximum, the band matches the thresholds, and fixes are ordered by points from highest to lowest.
-- [ ] post_repo_rating rejects unknown categories, points above the maximum, fix points above what the category is missing, and fixes without a prompt, and returns readable errors to the Lead.
-- [ ] Every rating is stored. The second rating in a project shows '+N since <date>' (or −N) relative to the first, and the first rating shows no delta.
-- [ ] Picking or unpicking fixes updates the overlay and the 'X → Y' footer live, capped at 100.
-- [ ] Fix with agent on one fix creates exactly one new chat whose first user message is that fix's prompt. 'Fix N with agents' creates N chats. Started fixes show 'Started' with a link to their chat in the app and on the web.
-- [ ] Re-rate posts `/rate-repo` in the same chat and a new card appears. Full report opens the markdown report in the app (sheet) and on the web (drawer).
-- [ ] Onboarding a fresh test repo proposes exactly one builder profile with the id `developer`, writes a verified `## Commands` section and nested AGENTS.md files for the areas it finds, and finishes by posting a repo-rating card.
-- [ ] In Saturn's repo, .saturn/agents holds developer, code-reviewer and qa-tester only. The saturn-delivery workflow loads and validates with them, and Packages/SaturnCore/AGENTS.md, Saturn/AGENTS.md and web/AGENTS.md hold the rules from the old area profiles.
-- [ ] The card matches the Rate repo v6 design in the macOS app (light and dark) and on the web at phone width.
-- [ ] `swift test --package-path Packages/SaturnCore` and `npm test` / `npm run build` in web/ pass, with new unit tests for rating validation, the score, band and delta logic, startFixChats, onboarding's single-developer output, and the web card.
+- [x] Typing `/rate-repo` in any project's Lead chat makes the Lead rate the repo and post a repo-rating card, and nothing is written into the project's repo.
+- [x] The card's score equals the sum of its six category points, each category stays within its maximum, the band matches the thresholds, and fixes are ordered by points from highest to lowest.
+- [x] post_repo_rating rejects unknown categories, points above the maximum, fix points above what the category is missing, and fixes without a prompt, and returns readable errors to the Lead.
+- [x] Every rating is stored. The second rating in a project shows '+N since <date>' (or −N) relative to the first, and the first rating shows no delta.
+- [x] Picking or unpicking fixes updates the overlay and the 'X → Y' footer live, capped at 100.
+- [x] Fix with agent on one fix creates exactly one new chat whose first user message is that fix's prompt. 'Fix N with agents' creates N chats. Started fixes show 'Started' with a link to their chat in the app and on the web.
+- [x] Re-rate posts `/rate-repo` in the same chat and a new card appears. Full report opens the markdown report in the app (sheet) and on the web (drawer).
+- [x] Onboarding a fresh test repo proposes exactly one builder profile with the id `developer`, writes a verified `## Commands` section and nested AGENTS.md files for the areas it finds, and finishes by posting a repo-rating card.
+- [x] In Saturn's repo, .saturn/agents holds developer, code-reviewer and qa-tester only. The saturn-delivery workflow loads and validates with them, and Packages/SaturnCore/AGENTS.md, Saturn/AGENTS.md and web/AGENTS.md hold the rules from the old area profiles.
+- [x] The card matches the Rate repo v6 design in the macOS app (light and dark) and on the web at phone width.
+- [x] `swift test --package-path Packages/SaturnCore` and `npm test` / `npm run build` in web/ pass, with new unit tests for rating validation, the score, band and delta logic, startFixChats, onboarding's single-developer output, and the web card.
 
 ## Verification
 

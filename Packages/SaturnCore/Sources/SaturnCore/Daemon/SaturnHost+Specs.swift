@@ -22,6 +22,9 @@ extension SaturnHost {
         specReviews.ended = { [weak self] taskId in
             self?.server?.broadcast(.event(.specReviewEnded(taskId: taskId)))
         }
+        specReviews.feedbackSent = { [weak self] taskId in
+            self?.server?.broadcast(.event(.specFeedbackSent(taskId: taskId)))
+        }
     }
 
     func wireChatRelay() {

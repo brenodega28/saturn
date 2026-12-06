@@ -185,6 +185,9 @@ final class DaemonWorkspace: Identifiable {
             specDrafted(projectId: projectId, taskId: taskId)
         case .specReviewEnded(let taskId):
             closeSpecTunnel(chatID: taskId)
+            closeSpecTabs(chatID: taskId)
+        case .specFeedbackSent(let taskId):
+            closeSpecTabs(chatID: taskId)
         case .readChat(let relayID, let daemon, let request):
             Task { await relayChat(relayID, daemon: daemon, request: request) }
         case .agentReplied, .shuttingDown:

@@ -128,6 +128,7 @@ public final class SpecReviews: SpecReviewHost {
     public var approve: @MainActor (_ taskId: Int64) async throws -> Void = { _ in throw SpecReviewError.approvalUnavailable }
     public var drafted: @MainActor (_ projectId: Int64, _ taskId: Int64, _ path: String) -> Void = { _, _, _ in }
     public var ended: @MainActor (_ taskId: Int64) -> Void = { _ in }
+    public var feedbackSent: @MainActor (_ taskId: Int64) -> Void = { _ in }
     public private(set) var sessions: [Int64: SpecReviewSession] = [:]
     private var opening: [Int64: Task<URL, Error>] = [:]
     private var approving: Set<Int64> = []
@@ -224,8 +225,10 @@ public final class SpecReviews: SpecReviewHost {
         guard let chat = try? database.task(id: taskId) else { return }
         let (approvals, notes) = SpecFeedback.split(prompts)
         let document = try? store.draft(projectId: chat.projectId, taskId: taskId)
-        if let message = SpecFeedback.message(for: notes, document: document) { await deliver(taskId, message) }
+        let message = SpecFeedback.message(for: notes, document: document)
+        if let message { await deliver(taskId, message) }
         if !approvals.isEmpty { await approveFromPage(taskId: taskId) }
+        if message != nil || !approvals.isEmpty { feedbackSent(taskId) }
     }
 
     func approveFromPage(taskId: Int64) async {

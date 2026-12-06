@@ -173,6 +173,21 @@ final class ApprovalLog {
         #expect(!log.delivered[0].contains("approve"))
     }
 
+    @Test func anApprovalReportsFeedbackSentOnceEvenWithNotes() async throws {
+        let (setup, _, reviews, _, task) = try await drafted()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let log = ApprovalLog()
+        let sent = DraftLog()
+        reviews.approve = { log.approved.append($0) }
+        reviews.deliver = { _, message in log.delivered.append(message) }
+        reviews.feedbackSent = { sent.ids.append($0) }
+
+        await reviews.received([LavishPrompt(prompt: "approve", selector: "#spec-approve")], taskId: task.id!)
+        #expect(log.approved == [task.id!] && sent.ids == [task.id!])
+        await reviews.received([LavishPrompt(prompt: "approve", selector: "#spec-approve"), LavishPrompt(prompt: "Shorter", selector: "main")], taskId: task.id!)
+        #expect(log.delivered.count == 1 && sent.ids == [task.id!, task.id!])
+    }
+
     @Test func aFailedApprovalRepliesWithTheReasonAndDeliversNothing() async throws {
         let (setup, _, reviews, fake, _) = try await drafted()
         defer { reviews.stopListening(); setup.harness.cleanUp() }

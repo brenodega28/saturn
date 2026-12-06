@@ -161,6 +161,7 @@ export type DaemonEvent =
   | { agentReplied: { agentId: number } }
   | { specDrafted: { projectId: number; taskId: number; path: string } }
   | { specReviewEnded: { taskId: number } }
+  | { specFeedbackSent: { taskId: number } }
   | { readChat: Record<string, unknown> }
   | { shuttingDown: Record<string, never> }
 

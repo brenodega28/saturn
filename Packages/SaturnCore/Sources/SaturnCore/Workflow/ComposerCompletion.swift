@@ -7,6 +7,7 @@ public enum ChatCommand: String, CaseIterable, Sendable, Identifiable {
     case retry
     case budget
     case compact
+    case rateRepo = "rate-repo"
 
     public var id: Self { self }
     public var name: String { "/" + rawValue }
@@ -19,6 +20,7 @@ public enum ChatCommand: String, CaseIterable, Sendable, Identifiable {
         case .retry: "Retry the step that failed"
         case .budget: "What this chat has spent so far"
         case .compact: "Shorten the Lead’s context to save tokens"
+        case .rateRepo: "Rate how ready this repo is for agents"
         }
     }
 

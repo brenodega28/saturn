@@ -292,6 +292,22 @@ extension SaturnHost {
             try leadChat.dismissSetup(message)
             return Done()
         }
+        router.register(ChatCommands.RerateRepo.self) { [unowned self] command in
+            let chat = try requireChat(command.chatID)
+            try await leadChat.rerateRepo(in: chat, project: try requireProject(chat.projectId))
+            return Done()
+        }
+        router.register(ChatCommands.StartFixChats.self) { [unowned self] command in
+            do {
+                return try await leadChat.startFixChats(ratingId: command.ratingID, fixIds: command.fixIDs)
+            } catch RepoRatingError.notFound {
+                throw CommandFailure.notFound("The rating")
+            }
+        }
+        router.register(ChatCommands.RepoRating.self) { [unowned self] command in
+            guard let rating = try database.repoRating(id: command.ratingID) else { throw CommandFailure.notFound("The rating") }
+            return rating.detail(previous: try database.previousRating(before: rating))
+        }
         router.register(ChatCommands.OpenOnboarding.self) { [unowned self] command in
             let project = try requireProject(command.projectID)
             guard !project.isRemote else { throw CommandFailure(code: .failed, message: "Remote projects aren’t onboarded with the Lead.") }

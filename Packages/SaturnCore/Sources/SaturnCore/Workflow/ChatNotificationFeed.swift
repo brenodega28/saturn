@@ -51,6 +51,12 @@ public struct ChatNotification: Sendable, Hashable {
                 event: .leadReply, projectId: message.projectId, taskId: message.taskId,
                 title: "The lead replied", body: Self.excerpt(message.text), dedupeKey: key
             )
+        case .repoRating:
+            guard let card = message.repoRating else { return nil }
+            self.init(
+                event: .leadReply, projectId: message.projectId, taskId: message.taskId,
+                title: "Repo rated \(card.score) · \(card.band)", body: Self.excerpt(card.summary), dedupeKey: key, messageId: id
+            )
         case .user, .note, .specFeedback, .specDraft, .setupProposal:
             return nil
         }

@@ -215,6 +215,8 @@ struct RequestChat: View {
             PermissionCard(card: message, project: project)
         case .setupProposal:
             SetupProposalCard(card: message, project: project)
+        case .repoRating:
+            RepoRatingCard(card: message, task: task, project: project)
         }
     }
 

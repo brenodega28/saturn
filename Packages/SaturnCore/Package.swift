@@ -23,7 +23,7 @@ let package = Package(
                 .product(name: "Hummingbird", package: "hummingbird"),
                 .product(name: "HummingbirdWebSocket", package: "hummingbird-websocket"),
             ],
-            resources: [.copy("Resources/Defaults"), .copy("Resources/Templates"), .copy("Resources/Lavish"), .copy("Resources/Onboarding"), .copy("Resources/Remote")]
+            resources: [.copy("Resources/Defaults"), .copy("Resources/Templates"), .copy("Resources/Lavish"), .copy("Resources/Onboarding"), .copy("Resources/Remote"), .copy("Resources/Skills")]
         ),
         .executableTarget(
             name: "saturnd",

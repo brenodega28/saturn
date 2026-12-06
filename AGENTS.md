@@ -3,11 +3,24 @@
 Only what an agent can't work out from the code. Keep this under a page; enforce anything that matters with a check or a hook instead.
 
 ## Commands
-- Add the exact commands to build, lint and test this project.
+Run from the repo root unless noted:
+- Engine and daemon tests: `swift test --package-path Packages/SaturnCore`
+- Generate the Xcode project: `xcodegen generate`
+- Build the app: `xcodebuild -scheme Saturn build`
+- SaturnUI tests: `swift test --package-path Packages/SaturnUI`
+- Web client (in `web/`): `npm test`, `npm run build`, `npm run screenshots`
+
+There is no separate linter; the Swift compiler's warnings and `tsc` in `npm run build` are the lint.
 
 ## Conventions
+- Each area has its own AGENTS.md with its rules: `Packages/SaturnCore/AGENTS.md`, `Saturn/AGENTS.md` (also covers `Packages/SaturnUI`) and `web/AGENTS.md`. Read it before changing that area.
+- Logic lives in SaturnCore; the app and the web client only render state and send daemon commands.
+- Short, well-named types and functions; comment only when really necessary.
 
 ## Gotchas
+- `Saturn.xcodeproj` is generated and git-ignored: run `xcodegen generate` after adding or removing files.
+- A daemon protocol change must be mirrored in `web/src/protocol.ts`, and `web/` is often built by a different agent: state the exact command names and JSON shapes in your report.
+- `swift test` for SaturnCore spawns fake `claude` processes and takes several minutes; filter to a suite while iterating.
 
 ## Stack
 

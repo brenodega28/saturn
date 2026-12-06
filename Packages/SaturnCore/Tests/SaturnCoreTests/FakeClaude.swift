@@ -89,6 +89,13 @@ enum FakeClaude {
       stream '{"type":"message_stop"}'
     }
     workflow_turn() {
+      if printf '%s' "$1" | grep -q 'saturn:rate-repo'; then
+        rating='{"categories":[{"id":"instructions","points":15},{"id":"tests","points":12},{"id":"build","points":15},{"id":"types","points":9},{"id":"structure","points":11},{"id":"tooling","points":10}],"fixes":[{"id":"env","title":"Document the environment variables","detail":"Seven variables are undocumented.","category":"instructions","points":3,"effort":"~10 min","where":"AGENTS.md","prompt":"FIX-ENV Document every environment variable in AGENTS.md."},{"id":"tests","title":"Add one command that runs every test","detail":"Suites run separately.","category":"tests","points":6,"effort":"~10 min","where":"Makefile","prompt":"FIX-TESTS Add a make test target that runs every suite."},{"id":"strict","title":"Turn on strict mode in TypeScript","detail":"312 implicit anys.","category":"types","points":5,"effort":"~2 h","where":"frontend/tsconfig.json","prompt":"FIX-STRICT Turn on strict mode and fix the errors."}],"report":"# Agent readiness: 72/100 · Good\n\nMostly ready.","summary":"Agents can do most work here."}'
+        [ -f "$FAKE_DIR/rating.json" ] && rating="$(cat "$FAKE_DIR/rating.json")"
+        call_tool post_repo_rating "$rating"
+        say "Rated the repo."
+        return
+      fi
       if printf '%s' "$1" | grep -q 'CHAT-PROPOSE'; then
         call_tool propose_run '{"workflow":"feature-delivery","title":"Add alpha and beta","brief":"Create alpha.txt and beta.txt, as agreed."}'
         say "I proposed a run for that."

@@ -359,6 +359,68 @@ public enum ChatCommands {
         public init(chatID: Int64) { self.chatID = chatID }
     }
 
+    public struct RerateRepo: DaemonCommand {
+        public static let name = "chat.rerateRepo"
+        public var chatID: Int64
+        public init(chatID: Int64) { self.chatID = chatID }
+
+        enum CodingKeys: String, CodingKey { case chatID, taskId }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            chatID = try container.decodeIfPresent(Int64.self, forKey: .chatID) ?? container.decode(Int64.self, forKey: .taskId)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(chatID, forKey: .chatID)
+        }
+    }
+
+    public struct StartFixChats: DaemonCommand {
+        public static let name = "chat.startFixChats"
+        public typealias Response = [Int64]
+        public var ratingID: Int64
+        public var fixIDs: [String]
+        public init(ratingID: Int64, fixIDs: [String]) {
+            self.ratingID = ratingID
+            self.fixIDs = fixIDs
+        }
+
+        enum CodingKeys: String, CodingKey { case ratingID, fixIDs, ratingId, fixIds }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            ratingID = try container.decodeIfPresent(Int64.self, forKey: .ratingID) ?? container.decode(Int64.self, forKey: .ratingId)
+            fixIDs = try container.decodeIfPresent([String].self, forKey: .fixIDs) ?? container.decode([String].self, forKey: .fixIds)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(ratingID, forKey: .ratingID)
+            try container.encode(fixIDs, forKey: .fixIDs)
+        }
+    }
+
+    public struct RepoRating: DaemonCommand {
+        public static let name = "chat.repoRating"
+        public typealias Response = RepoRatingDetail
+        public var ratingID: Int64
+        public init(ratingID: Int64) { self.ratingID = ratingID }
+
+        enum CodingKeys: String, CodingKey { case ratingID, ratingId }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            ratingID = try container.decodeIfPresent(Int64.self, forKey: .ratingID) ?? container.decode(Int64.self, forKey: .ratingId)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(ratingID, forKey: .ratingID)
+        }
+    }
+
     public struct PostNotice: DaemonCommand {
         public static let name = "chat.postNotice"
         public var request: ChatRequest

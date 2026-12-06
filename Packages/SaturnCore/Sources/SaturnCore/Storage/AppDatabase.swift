@@ -423,6 +423,23 @@ public final class AppDatabase: Sendable {
                 t.add(column: "permissionMode", .text)
             }
         }
+        migrator.registerMigration("v31-repo-rating") { db in
+            try db.create(table: RepoRating.databaseTableName) { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("projectId", .integer).notNull().indexed().references("project", onDelete: .cascade)
+                t.column("taskId", .integer).notNull().indexed().references("task", onDelete: .cascade)
+                t.column("branch", .text).notNull()
+                t.column("commit", .text).notNull()
+                t.column("score", .integer).notNull()
+                t.column("categories", .text).notNull()
+                t.column("fixes", .text).notNull()
+                t.column("report", .text).notNull()
+                t.column("summary", .text).notNull()
+                t.column("durationSeconds", .integer).notNull()
+                t.column("createdAt", .datetime).notNull()
+                t.column("startedChats", .text).notNull().defaults(to: "{}")
+            }
+        }
 
         return migrator
     }

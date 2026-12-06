@@ -18,11 +18,17 @@ public struct AgentsMdSections: Sendable, Hashable, Codable {
     public var stack: String
     public var purpose: String
     public var testing: String
+    public var commands: String
+    public var conventions: String
+    public var gotchas: String
 
-    public init(stack: String, purpose: String, testing: String) {
+    public init(stack: String, purpose: String, testing: String, commands: String = "", conventions: String = "", gotchas: String = "") {
         self.stack = stack
         self.purpose = purpose
         self.testing = testing
+        self.commands = commands
+        self.conventions = conventions
+        self.gotchas = gotchas
     }
 
     public init(from decoder: Decoder) throws {
@@ -33,10 +39,58 @@ public struct AgentsMdSections: Sendable, Hashable, Codable {
         self.stack = try text(.stack)
         self.purpose = try text(.purpose)
         self.testing = try text(.testing)
+        self.commands = try text(.commands)
+        self.conventions = try text(.conventions)
+        self.gotchas = try text(.gotchas)
+    }
+
+    public var requiredSections: [(heading: String, body: String)] {
+        [("Commands", commands), ("Stack", stack), ("Purpose", purpose), ("Testing", testing)]
     }
 
     public var sections: [(heading: String, body: String)] {
-        [("Stack", stack), ("Purpose", purpose), ("Testing", testing)]
+        requiredSections + [("Conventions", conventions), ("Gotchas", gotchas)].filter { !$0.1.isEmpty }
+    }
+}
+
+public struct AreaDoc: Sendable, Hashable, Codable, Identifiable {
+    public var path: String
+    public var body: String
+
+    public var id: String { path }
+
+    public init(path: String, body: String) {
+        self.path = path
+        self.body = body
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        path = try container.decode(String.self, forKey: .path).trimmingCharacters(in: .whitespacesAndNewlines)
+        body = (try container.decodeIfPresent(String.self, forKey: .body) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public var pathProblem: String? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        let folders = parts.dropLast()
+        guard parts.last == AgentInstructions.fileName, !folders.isEmpty,
+              !path.hasPrefix("/"), !path.hasPrefix("~"), !path.contains("\\"),
+              !folders.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else {
+            return "must be a relative <dir>/AGENTS.md path inside the repo, like backend/AGENTS.md"
+        }
+        if let first = folders.first, [".git", ProjectConfig.directoryName].contains(first) {
+            return "can’t be inside \(first)/"
+        }
+        return nil
+    }
+
+    public func isInside(_ repository: URL) -> Bool {
+        let root = realPath(of: repository) + "/"
+        var folder = repository.appending(path: path).deletingLastPathComponent()
+        while !FileManager.default.fileExists(atPath: folder.path), folder.path.count > repository.path.count {
+            folder = folder.deletingLastPathComponent()
+        }
+        return (realPath(of: folder) + "/").hasPrefix(root)
     }
 }
 
@@ -51,12 +105,14 @@ public struct SetupProposal: Sendable, Hashable, Codable {
     public var makeDefault: Bool
     public var agentsMd: AgentsMdSections
     public var testing: TestingExpectations
+    public var areaDocs: [AreaDoc] = []
     var missingFields: [String] = []
 
     public init(
         mission: String, specFolder: String, agents: [AgentProfile], workflow: WorkflowDefinition, makeDefault: Bool,
-        agentsMd: AgentsMdSections, testing: TestingExpectations
+        agentsMd: AgentsMdSections, testing: TestingExpectations, areaDocs: [AreaDoc] = []
     ) {
+        self.areaDocs = areaDocs
         self.mission = mission
         self.specFolder = specFolder
         self.agents = agents
@@ -71,7 +127,10 @@ public struct SetupProposal: Sendable, Hashable, Codable {
         case specFolder = "spec_folder"
         case makeDefault = "make_default"
         case agentsMd = "agents_md"
+        case areaDocs = "area_docs"
     }
+
+    public static let developerID = "developer"
 
     private struct WorkflowID: Decodable {
         var id: String?
@@ -102,6 +161,7 @@ public struct SetupProposal: Sendable, Hashable, Codable {
         let testing = try container.decodeIfPresent(TestingExpectations.self, forKey: .testing)
         self.agentsMd = agentsMd ?? AgentsMdSections(stack: "", purpose: "", testing: "")
         self.testing = testing ?? TestingExpectations(expectations: [])
+        self.areaDocs = try container.decodeIfPresent([AreaDoc].self, forKey: .areaDocs) ?? []
         self.missingFields = [(CodingKeys.agentsMd, agentsMd == nil), (CodingKeys.testing, testing == nil)].filter(\.1).map(\.0.rawValue)
     }
 
@@ -114,6 +174,7 @@ public struct SetupProposal: Sendable, Hashable, Codable {
         try container.encode(makeDefault, forKey: .makeDefault)
         try container.encode(agentsMd, forKey: .agentsMd)
         if !missingFields.contains(CodingKeys.testing.rawValue) { try container.encode(testing, forKey: .testing) }
+        try container.encode(areaDocs, forKey: .areaDocs)
     }
 
     public var json: String {
@@ -138,8 +199,10 @@ public struct SetupProposal: Sendable, Hashable, Codable {
         if mission.isEmpty { errors.append("mission can’t be empty") }
         errors += missingFields.map { "\($0) is required" }
         if !missingFields.contains(CodingKeys.agentsMd.rawValue) {
-            errors += agentsMd.sections.filter { $0.body.isEmpty }.map { "agents_md.\($0.heading.lowercased()) can’t be empty" }
+            errors += agentsMd.requiredSections.filter { $0.body.isEmpty }.map { "agents_md.\($0.heading.lowercased()) can’t be empty" }
         }
+        errors += developerProblems()
+        errors += areaDocProblems()
         errors += testing.problems.map { "testing: \($0)" }
         var seen = Set<String>()
         for agent in agents {
@@ -156,6 +219,31 @@ public struct SetupProposal: Sendable, Hashable, Codable {
         proposed.workflows = config.workflows.filter { $0.id != workflow.id } + [workflow]
         if makeDefault { proposed.preferences.defaultWorkflow = workflow.id }
         errors += ConfigValidator.validate(proposed).filter { $0.file == workflowPath }.map { "workflow: \($0.message)" }
+        return errors
+    }
+
+    func developerProblems() -> [String] {
+        let builders = agents.filter { $0.kind == .builder }.map(\.id)
+        var errors: [String] = []
+        if builders != [Self.developerID] {
+            let found = builders.isEmpty ? "none" : builders.map { "“\($0)”" }.joined(separator: ", ")
+            errors.append("agents: propose exactly one builder profile, with the id \(Self.developerID) (found \(found)); put each area’s rules in area_docs instead of a builder per area")
+        }
+        for step in workflow.steps where step.type == .spawn && step.profile != Self.developerID {
+            errors.append("workflow: steps.\(step.id): build steps must use agent \(Self.developerID), not \(step.agentChoice ?? "nothing")")
+        }
+        return errors
+    }
+
+    func areaDocProblems() -> [String] {
+        var errors: [String] = []
+        var seen = Set<String>()
+        for doc in areaDocs {
+            let label = "area_docs “\(doc.path)”"
+            if let problem = doc.pathProblem { errors.append("\(label): \(problem)") }
+            if !seen.insert(doc.path).inserted { errors.append("\(label) is listed more than once") }
+            if doc.body.isEmpty { errors.append("\(label): body can’t be empty") }
+        }
         return errors
     }
 
@@ -176,6 +264,7 @@ public struct SetupProposal: Sendable, Hashable, Codable {
         if let claude = AgentInstructions.claudeContents(repository: repository) {
             entries.append((AgentInstructions.claudeFileName, claude))
         }
+        entries += areaDocs.map { ($0.path, $0.body + "\n") }
         entries.append((TestingExpectations.relativePath, yaml(testing)))
         entries.append((OnboardingRecord.relativePath, yaml(OnboardingRecord(version: onboardingVersion, completedAt: now))))
         return entries.map { path, contents in
@@ -185,6 +274,8 @@ public struct SetupProposal: Sendable, Hashable, Codable {
 
     @discardableResult
     public func apply(to repository: URL, onboardingVersion: Int = OnboardingDefinition.bundled.version, now: Date = .now) throws -> [SetupFile] {
+        let outside = areaDocs.filter { $0.pathProblem != nil || !$0.isInside(repository) }.map(\.path)
+        guard outside.isEmpty else { throw SetupProposalError.outsideRepository(outside) }
         let files = files(in: repository, onboardingVersion: onboardingVersion, now: now)
         for file in files {
             let url = repository.appending(path: file.path)
@@ -192,5 +283,15 @@ public struct SetupProposal: Sendable, Hashable, Codable {
             try file.contents.write(to: url, atomically: true, encoding: .utf8)
         }
         return files
+    }
+}
+
+public enum SetupProposalError: Error, LocalizedError, Equatable {
+    case outsideRepository([String])
+
+    public var errorDescription: String? {
+        switch self {
+        case .outsideRepository(let paths): "Saturn won’t write \(paths.joined(separator: ", ")): area docs must stay inside the repo."
+        }
     }
 }

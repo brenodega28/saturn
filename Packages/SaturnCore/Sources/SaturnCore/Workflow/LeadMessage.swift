@@ -10,6 +10,7 @@ public enum LeadMessageKind: String, Codable, Sendable, Hashable {
     case specFeedback
     case specDraft
     case setupProposal
+    case repoRating
 }
 
 public enum ProposalStatus: String, Codable, Sendable, Hashable {
@@ -82,6 +83,11 @@ public struct LeadMessage: Codable, Sendable, Hashable, Identifiable, FetchableR
     public var setupProposal: SetupProposal? {
         guard kind == .setupProposal else { return nil }
         return SetupProposal.decode(json: text)
+    }
+
+    public var repoRating: RepoRatingCard? {
+        guard kind == .repoRating else { return nil }
+        return RepoRatingCard.decode(json: text)
     }
 
     public var specDraft: SpecDraftInfo? {

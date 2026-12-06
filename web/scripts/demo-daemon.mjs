@@ -14,7 +14,9 @@ const port = Number(portIndex >= 0 ? process.argv[portIndex + 1] : 7979)
 const lines = readFileSync(resolve(root, 'fixtures/mobile-v6.jsonl'), 'utf8').split('\n').filter((line) => line.trim())
 const TOKEN = 'demo-token'
 const DIFF = { paths: ['src/Hamburger.tsx', 'src/MobileMenu.tsx', 'src/nav.module.css', 'src/nav.spec.ts', 'src/App.tsx', 'src/index.css', 'e2e/menu.spec.ts'], added: 186, deleted: 24 }
-const ANSWERS = { 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'run.push': 'Pushed.' }
+const RATING = JSON.parse(readFileSync(resolve(root, 'fixtures/repo-rating.json'), 'utf8'))
+const RATING_DETAIL = { ...RATING.payload, report: RATING.report, fixes: RATING.payload.fixes.map((fix) => ({ ...fix, prompt: RATING.prompts[fix.id] })) }
+const ANSWERS = { 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'run.push': 'Pushed.', 'chat.repoRating': RATING_DETAIL }
 
 const server = createServer((request, response) => {
   if (request.method === 'POST' && request.url === '/pair') {
@@ -42,8 +44,11 @@ sockets.on('connection', (socket, request) => {
     if (message.hello) {
       for (const line of lines) socket.send(line)
     } else if (message.command) {
-      const { id, name } = message.command._0
-      const ok = Buffer.from(JSON.stringify(ANSWERS[name] ?? {})).toString('base64')
+      const { id, name, args } = message.command._0
+      const answer = name === 'chat.startFixChats'
+        ? JSON.parse(Buffer.from(args, 'base64').toString()).fixIDs.map((_, index) => 100 + index)
+        : ANSWERS[name] ?? {}
+      const ok = Buffer.from(JSON.stringify(answer)).toString('base64')
       socket.send(JSON.stringify({ result: { _0: { id, ok } } }))
     } else if (message.file) {
       const { requestID } = message.file._0

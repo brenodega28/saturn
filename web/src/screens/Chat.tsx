@@ -9,6 +9,7 @@ import type { ChatRequest, LeadMessage } from '../records'
 import { selectAttentionCount, selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import type { RunEvent, ThreadItem } from '../thread'
 import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady } from '../thread'
+import { RepoRatingMessage } from './RepoRatingCard'
 import { Avatar, Dots, Icon, IconButton, ProjectTile, StatusDot } from '../ui'
 
 export function ChatScreen({ composing, onComposed }: { composing: boolean; onComposed: () => void }) {
@@ -144,6 +145,7 @@ function ThreadRow({ item }: { item: ThreadItem }) {
     case 'spec': return <SpecCard message={item.message} criteria={item.info.criteria} version={item.info.version} />
     case 'proposal': return <ProposalCard message={item.message} />
     case 'permission': return <PermissionCard message={item.message} />
+    case 'repoRating': return <RepoRatingMessage message={item.message} />
     case 'question': return <QuestionCard request={item.request} />
     case 'approval': return <ApprovalCard request={item.request} />
     case 'problem': return <ProblemCard request={item.request} />

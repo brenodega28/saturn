@@ -1,0 +1,37 @@
+{
+  "payload": {
+    "ratingId": 7,
+    "score": 72,
+    "band": "Good",
+    "previous": { "score": 58, "createdAt": "2026-11-18T10:00:00Z" },
+    "branch": "main",
+    "commit": "4f2c9e1a7d3b5c60e81f9a2b4c6d8e0f1a2b3c4d",
+    "createdAt": "2026-11-25T14:31:00Z",
+    "durationSeconds": 48,
+    "summary": "Agents can do most work here.",
+    "categories": [
+      { "id": "instructions", "name": "Instructions and docs", "points": 15, "max": 20 },
+      { "id": "tests", "name": "Tests", "points": 12, "max": 20 },
+      { "id": "build", "name": "Build and run", "points": 15, "max": 15 },
+      { "id": "types", "name": "Type safety", "points": 9, "max": 15 },
+      { "id": "structure", "name": "Code structure", "points": 11, "max": 15 },
+      { "id": "tooling", "name": "Agent tooling", "points": 10, "max": 15 }
+    ],
+    "fixes": [
+      { "id": "tests", "title": "Add one command that runs every test", "detail": "Agents run pytest and pnpm test separately and often skip one. A make test that runs both lets every worker check its own work.", "category": "tests", "points": 6, "effort": "~10 min", "where": "Makefile" },
+      { "id": "strict", "title": "Turn on strict mode in TypeScript", "detail": "312 implicit any’s in frontend/. Without types, agents guess at shapes and the Reviewer catches it late.", "category": "types", "points": 5, "effort": "~2 h · agent", "where": "frontend/tsconfig.json" },
+      { "id": "hooks", "title": "Run ruff and eslint before each commit", "detail": "Nothing stops a worker from committing unformatted code, so reviews fill up with style noise.", "category": "tooling", "points": 4, "effort": "~15 min", "where": ".pre-commit-config.yaml" },
+      { "id": "env", "title": "Document the environment variables", "detail": "7 variables are read in backend/settings.py but not mentioned in CLAUDE.md. Workers stall when the app won’t start.", "category": "instructions", "points": 3, "effort": "~10 min", "where": "CLAUDE.md" },
+      { "id": "split", "title": "Split the 2,400-line views file", "detail": "backend/api/views.py is too big to read in one go, so agents edit the wrong view about once a week.", "category": "structure", "points": 2, "effort": "~3 h · agent", "where": "backend/api/views.py" }
+    ],
+    "started": { "env": 10 }
+  },
+  "report": "# Agent readiness: monorepo\n\nmonorepo scores **72** (Good), up from 58 on 18 Nov. Build and run is in great shape; tests and types hold it back.\n\n## Instructions and docs · 15/20\n\n- `CLAUDE.md` explains the layout and the dev server.\n- Seven environment variables in `backend/settings.py` aren’t documented.\n\n## Tests · 12/20\n\n- `pytest` covers the API well, and `pnpm test` covers the frontend.\n- There is no single command that runs both, so agents often skip one.\n\n## Build and run · 15/15\n\n`make dev` starts everything in one step.\n\n## Type safety · 9/15\n\n1. `frontend/tsconfig.json` has `strict: false`.\n2. 312 implicit `any`s in `frontend/`.\n\n## Code structure · 11/15\n\n> `backend/api/views.py` is 2,400 lines long.\n\n## Agent tooling · 10/15\n\nNo pre-commit hooks. Add them:\n\n```yaml\nrepos:\n  - repo: https://github.com/astral-sh/ruff-pre-commit\n    hooks: [{ id: ruff }]\n```\n",
+  "prompts": {
+    "tests": "Add a `make test` target to the Makefile that runs pytest and pnpm test, and document it in CLAUDE.md under Commands.",
+    "strict": "Turn on `strict` in frontend/tsconfig.json and fix the type errors it reports.",
+    "hooks": "Add a .pre-commit-config.yaml that runs ruff and eslint, and document how to install it.",
+    "env": "Document every environment variable read in backend/settings.py in CLAUDE.md.",
+    "split": "Split backend/api/views.py into one module per resource without changing behavior."
+  }
+}

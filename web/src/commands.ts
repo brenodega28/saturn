@@ -1,4 +1,5 @@
-import { type ChatReply, RERUN_ONBOARDING } from './protocol'
+import type { ChatReply, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs } from './protocol'
+import { REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
 
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
 export type PermissionDecision = 'allow' | 'deny'
@@ -56,6 +57,9 @@ export function commands(sender: Sender) {
     merge: (runID: number, method: MergeMethod = 'mergeCommit') => sender.send<Record<string, never>>('run.merge', { runID, method }),
     push: (runID: number) => sender.send<string>('run.push', { runID }),
     diffSummary: (runID: number) => sender.send<DiffInfo>('run.diffSummary', { runID }),
+    rerateRepo: (chatID: number) => sender.send<Record<string, never>>(RERATE_REPO, { chatID } satisfies RerateRepoArgs),
+    startFixChats: (ratingID: number, fixIDs: string[]) => sender.send<number[]>(START_FIX_CHATS, { ratingID, fixIDs } satisfies StartFixChatsArgs),
+    repoRating: (ratingID: number) => sender.send<RepoRatingDetail>(REPO_RATING, { ratingID } satisfies RepoRatingArgs),
   }
 }
 

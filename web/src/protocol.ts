@@ -70,6 +70,51 @@ export interface CommandEnvelope {
 
 export const RERUN_ONBOARDING = 'chat.rerunOnboarding'
 
+export const RERATE_REPO = 'chat.rerateRepo'
+export const START_FIX_CHATS = 'chat.startFixChats'
+export const REPO_RATING = 'chat.repoRating'
+
+export interface RerateRepoArgs { chatID: number }
+export interface StartFixChatsArgs { ratingID: number; fixIDs: string[] }
+export interface RepoRatingArgs { ratingID: number }
+
+export interface RepoRatingCategory {
+  id: string
+  name: string
+  points: number
+  max: number
+}
+
+export interface RepoRatingFix {
+  id: string
+  title: string
+  detail: string
+  category: string
+  points: number
+  effort: string
+  where: string
+}
+
+export interface RepoRatingPayload {
+  ratingId: number
+  score: number
+  band: string
+  previous: { score: number; createdAt: ISODate } | null
+  branch: string
+  commit: string
+  createdAt: ISODate
+  durationSeconds: number
+  summary: string
+  categories: RepoRatingCategory[]
+  fixes: RepoRatingFix[]
+  started: Record<string, number>
+}
+
+export interface RepoRatingDetail extends Omit<RepoRatingPayload, 'fixes'> {
+  report: string
+  fixes: Array<RepoRatingFix & { prompt: string }>
+}
+
 export interface ChatReply {
   id: number
   projectId: number

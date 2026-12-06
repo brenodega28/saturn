@@ -74,9 +74,9 @@ extension DaemonWorkspace {
     }
 
     func closeSpecTabs(chatID: Int64) {
-        pages.close { page in
-            guard case .spec(let path, let project) = page.kind, project.daemon == id else { return false }
-            return specChatID(atPath: path) == chatID
+        pages.retain { page in
+            guard case .spec(let path, let project) = page.kind, project.daemon == id else { return true }
+            return specChatID(atPath: path) != chatID
         }
     }
 

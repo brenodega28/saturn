@@ -188,6 +188,21 @@ final class ApprovalLog {
         #expect(log.delivered.count == 1 && sent.ids == [task.id!, task.id!])
     }
 
+    @Test func aFailedApprovalDoesNotReportFeedbackSentButANoteStillDoes() async throws {
+        let (setup, _, reviews, fake, task) = try await drafted()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let sent = DraftLog()
+        reviews.approve = { _ in throw LeadChatError.runInProgress }
+        reviews.deliver = { _, _ in }
+        reviews.feedbackSent = { sent.ids.append($0) }
+
+        await reviews.received([LavishPrompt(prompt: "approve", selector: "#spec-approve")], taskId: task.id!)
+        #expect(sent.ids.isEmpty)
+        #expect(fake.commands("reply").last?.last?.hasPrefix("Not started: ") == true)
+        await reviews.received([LavishPrompt(prompt: "approve", selector: "#spec-approve"), LavishPrompt(prompt: "Shorter", selector: "main")], taskId: task.id!)
+        #expect(sent.ids == [task.id!])
+    }
+
     @Test func aFailedApprovalRepliesWithTheReasonAndDeliversNothing() async throws {
         let (setup, _, reviews, fake, _) = try await drafted()
         defer { reviews.stopListening(); setup.harness.cleanUp() }

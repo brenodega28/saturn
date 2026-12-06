@@ -188,10 +188,6 @@ final class MainPages {
         update { $0.close(id) }
     }
 
-    func close(where matches: (MainPage) -> Bool) {
-        update { list in list.retain { !matches($0) } }
-    }
-
     func closeActive() {
         if let activeID { close(activeID) }
     }

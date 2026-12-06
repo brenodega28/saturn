@@ -227,23 +227,29 @@ public final class SpecReviews: SpecReviewHost {
         let document = try? store.draft(projectId: chat.projectId, taskId: taskId)
         let message = SpecFeedback.message(for: notes, document: document)
         if let message { await deliver(taskId, message) }
-        if !approvals.isEmpty { await approveFromPage(taskId: taskId) }
-        if message != nil || !approvals.isEmpty { feedbackSent(taskId) }
+        let approved = approvals.isEmpty ? false : await approveFromPage(taskId: taskId)
+        if message != nil || approved { feedbackSent(taskId) }
     }
 
-    func approveFromPage(taskId: Int64) async {
+    @discardableResult
+    func approveFromPage(taskId: Int64) async -> Bool {
         approving.insert(taskId)
         let reply: String
+        let approved: Bool
         do {
             try await approve(taskId)
             reply = "Approved, run started."
+            approved = true
         } catch {
             reply = "Not started: \(error.localizedDescription)"
+            approved = false
         }
         try? await sessions[taskId]?.reply(reply)
         approving.remove(taskId)
-        guard endAfterApproval.remove(taskId) != nil else { return }
-        Task { await self.endSpecReview(taskId: taskId) }
+        if endAfterApproval.remove(taskId) != nil {
+            Task { await self.endSpecReview(taskId: taskId) }
+        }
+        return approved
     }
 
     func draftPage(taskId: Int64) throws -> URL {

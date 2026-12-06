@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Builds fixtures/mobile-v6.jsonl: the lines saturnd sends a new client (welcome, snapshot, live),
 // with a SQLite snapshot that uses saturnd's schema (Storage/AppDatabase.swift, migrations v1–v29) and made-up rows.
-import { writeFileSync, mkdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import initSqlJs from 'sql.js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const out = resolve(root, 'fixtures/mobile-v6.jsonl')
+const RATING = JSON.parse(readFileSync(resolve(root, 'fixtures/repo-rating.json'), 'utf8'))
 
 const SCHEMA = `
 CREATE TABLE grdb_migrations (identifier TEXT NOT NULL PRIMARY KEY);
@@ -76,6 +77,8 @@ const rows = {
     { id: 7, projectId: 1, title: 'Given the new pricing table, update the checkout copy', source: 'chat', status: 'done', createdAt: at('09:00:00', '2026-11-24'), updatedAt: at('12:00:00', '2026-11-24'), finishedAt: at('12:00:00', '2026-11-24'), viewedAt: at('12:30:00', '2026-11-24') },
     { id: 8, projectId: 3, title: 'Try a WebGL renderer', source: 'chat', status: 'dismissed', createdAt: at('09:00:00', '2026-11-20'), updatedAt: at('09:30:00', '2026-11-20'), closedAt: at('09:30:00', '2026-11-20'), closeReason: 'dropped' },
     { id: 9, projectId: 3, title: 'Add a CHANGELOG entry for 2.4', source: 'chat', status: 'waitingOnYou', createdAt: at('12:00:00'), updatedAt: at('12:05:00') },
+    { id: 10, projectId: 1, title: 'Document the environment variables', source: 'chat', status: 'incoming', createdAt: at('14:33:00'), updatedAt: at('14:33:00'), viewedAt: at('14:33:00') },
+    { id: 11, projectId: 1, title: 'Rate the repo', source: 'chat', status: 'incoming', createdAt: at('14:30:00'), updatedAt: at('14:31:00'), viewedAt: at('14:32:00') },
   ],
   run: [
     { id: 2, projectId: 3, taskId: 2, workflow: 'feature-delivery', currentStep: 'build', status: 'failed', costUSD: 7.8, startedAt: at('10:10:00', '2026-11-01'), endedAt: at('11:00:00', '2026-11-01'), title: 'Phase 1', workflowSnapshot: WORKFLOW, lastError: 'The build step failed twice.', engineState: '{}' },
@@ -122,6 +125,10 @@ const rows = {
     { id: 70, projectId: 3, taskId: 9, kind: 'user', text: 'Add a CHANGELOG entry for 2.4', createdAt: at('12:00:00') },
     { id: 71, projectId: 3, taskId: 9, kind: 'permission', text: 'Lead wants to run git log --oneline -20 in perigee.', capability: 'shell', permissionRequestId: 5, permissionStatus: 'pending', createdAt: at('12:05:00') },
     { id: 80, projectId: 3, taskId: 2, kind: 'user', text: 'Let’s work on phase 1', createdAt: at('10:00:00', '2026-11-01') },
+    { id: 90, projectId: 1, taskId: 10, kind: 'user', text: RATING.prompts.env, createdAt: at('14:33:00') },
+    { id: 95, projectId: 1, taskId: 11, kind: 'user', text: '/rate-repo', createdAt: at('14:30:00') },
+    { id: 96, projectId: 1, taskId: 11, kind: 'lead', text: 'I read the repo the way a new worker would: instructions, tests, build, types and layout. monorepo scores 72. Pick the fixes you want and I’ll hand them to workers.', createdAt: at('14:31:00') },
+    { id: 97, projectId: 1, taskId: 11, kind: 'repoRating', text: JSON.stringify(RATING.payload), createdAt: at('14:31:01') },
   ],
   chatRequest: [
     { id: 11, projectId: 1, taskId: 1, agentId: 1, kind: 'question', title: 'How strict should the limit be?', body: '', status: 'open',

@@ -151,13 +151,14 @@ public final class LeadChat {
         current.status = .applied
         try database.save(current)
         if let task = try database.task(id: current.taskId), let session = leadSession(for: task) {
+            driver.ratingStarted(taskId: current.taskId, at: now)
             session.send(Self.setupAppliedNote(files))
         }
         return files
     }
 
     static func setupAppliedNote(_ files: [SetupFile]) -> String {
-        "Saturn note (not written by the user): the user applied your setup. Saturn wrote \(files.map(\.path).joined(separator: ", ")) and reloaded the project config. Confirm briefly what changed."
+        "Saturn note (not written by the user): the user applied your setup. Saturn wrote \(files.map(\.path).joined(separator: ", ")) and reloaded the project config. Confirm briefly what changed, then finish onboarding by rating the repo: invoke the `\(SaturnSkills.qualifiedRateRepo)` skill with the Skill tool and end with `\(HandoffTool.postRepoRating.qualifiedName)`."
     }
 
     public func dismissSetup(_ message: LeadMessage) throws {
@@ -194,7 +195,8 @@ public final class LeadChat {
             projectId: task.projectId, taskId: taskId, kind: .user, text: body, createdAt: now,
             attachments: try ChatAttachmentStore(paths: runtime.paths).store(attachments)
         ))
-        let prompt = ChatAttachment.prompt(text: body, attachments: attachments)
+        if SaturnSkills.isRateRepo(body) { driver.ratingStarted(taskId: taskId, at: now) }
+        let prompt = ChatAttachment.prompt(text: SaturnSkills.qualifyingCommand(body), attachments: attachments)
         #if DEBUG
         runtime.debugTrace?.chatMessage(body, direction: "user_to_agent", chat: "lead", agent: session.agent, at: now)
         #endif
@@ -505,5 +507,50 @@ public final class LeadChat {
         case .timedOut: "a timed-out step"
         case .gates: "a decision on gate findings"
         }
+    }
+}
+
+public enum RepoRatingError: Error, LocalizedError, Equatable {
+    case notFound
+    case unknownFixes([String])
+    case noFixes
+
+    public var errorDescription: String? {
+        switch self {
+        case .notFound: "This rating no longer exists."
+        case .unknownFixes(let ids): "This rating has no fix \(ids.map { "“\($0)”" }.joined(separator: ", "))."
+        case .noFixes: "Pick at least one fix."
+        }
+    }
+}
+
+extension LeadChat {
+    public func rerateRepo(in chat: Chat, project: Project, now: Date = .now) async throws {
+        try await send(SaturnSkills.rateRepoCommand, to: chat, in: project, now: now)
+    }
+
+    @discardableResult
+    public func startFixChats(ratingId: Int64, fixIds: [String], now: Date = .now) async throws -> [Int64] {
+        guard let rating = try database.repoRating(id: ratingId), let project = try database.project(id: rating.projectId) else {
+            throw RepoRatingError.notFound
+        }
+        var seen = Set<String>()
+        let ids = fixIds.filter { seen.insert($0).inserted }
+        guard !ids.isEmpty else { throw RepoRatingError.noFixes }
+        let unknown = ids.filter { rating.fix($0) == nil }
+        guard unknown.isEmpty else { throw RepoRatingError.unknownFixes(unknown) }
+        var chats: [Int64] = []
+        for id in ids {
+            if let existing = rating.startedChats[id] {
+                chats.append(existing)
+                continue
+            }
+            guard let fix = rating.fix(id) else { continue }
+            let chat = try await createRequest(fix.prompt, in: project, now: now)
+            guard let chatId = chat.id else { continue }
+            try database.recordStartedChats([id: chatId], ratingId: ratingId)
+            chats.append(chatId)
+        }
+        return chats
     }
 }

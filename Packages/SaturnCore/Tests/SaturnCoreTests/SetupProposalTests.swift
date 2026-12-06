@@ -9,8 +9,8 @@ import Testing
         "spec_folder": .string(".saturn/specs"),
         "agents": .array([
             .object([
-                "id": .string("django-builder"), "name": .string("Django Builder"), "kind": .string("builder"), "model": .string("opus"),
-                "description": .string("Builds the API."), "instructions": .string("Use the service layer."),
+                "id": .string("developer"), "name": .string("Developer"), "kind": .string("builder"), "model": .string("opus"),
+                "description": .string("Builds every task."), "instructions": .string("Follow the AGENTS.md of the area you change."),
             ]),
             .object([
                 "id": .string("api-reviewer"), "name": .string("API Reviewer"), "kind": .string("checker"),
@@ -21,7 +21,7 @@ import Testing
             "id": .string("django-delivery"), "name": .string("Django delivery"), "description": .string("Plan, build, review."),
             "steps": .array([
                 .object(["id": .string("plan"), "type": .string("agent"), "agent": .string("lead"), "next": .string("build")]),
-                .object(["id": .string("build"), "type": .string("spawn"), "agent": .string("django-builder"), "next": .string("review")]),
+                .object(["id": .string("build"), "type": .string("spawn"), "agent": .string("developer"), "next": .string("review")]),
                 .object([
                     "id": .string("review"), "type": .string("agent"), "agent": .string("api-reviewer"),
                     "routes": .object(["approved": .string("end"), "changes_requested": .string("build")]),
@@ -30,11 +30,14 @@ import Testing
         ]),
         "make_default": .bool(true),
         "agents_md": .object([
+            "commands": .string("- Test: `pytest`\n- Lint: `ruff check .`"),
+            "conventions": .string("- Keep views thin."),
             "stack": .string("Python 3.12, Django 5, PostgreSQL. An API/backend."),
             "purpose": .string("A shared todo API for small teams."),
             "testing": .string("Unit tests for new logic and integration tests against Postgres."),
         ]),
         "testing": .object(["expectations": .array([.string("unit"), .string("integration")])]),
+        "area_docs": .array([.object(["path": .string("api/AGENTS.md"), "body": .string("# API\n\n- Use the service layer.")])]),
     ])
 
     func arguments(_ change: (inout [String: JSONValue]) -> Void) -> JSONValue {
@@ -66,17 +69,19 @@ import Testing
     @Test func theToolArgumentsDecodeWithTheWorkflowID() throws {
         let proposal = try proposal()
         #expect(proposal.specFolder == ".saturn/specs")
-        #expect(proposal.agents.map(\.id) == ["django-builder", "api-reviewer"])
+        #expect(proposal.agents.map(\.id) == ["developer", "api-reviewer"])
         #expect(proposal.agents.first?.kind == .builder)
         #expect(proposal.workflow.id == "django-delivery")
-        #expect(proposal.workflow.step("build")?.profile == "django-builder")
+        #expect(proposal.workflow.step("build")?.profile == "developer")
+        #expect(proposal.agentsMd.commands == "- Test: `pytest`\n- Lint: `ruff check .`")
+        #expect(proposal.areaDocs == [AreaDoc(path: "api/AGENTS.md", body: "# API\n\n- Use the service layer.")])
         #expect(proposal.makeDefault)
         #expect(proposal.agentsMd.purpose == "A shared todo API for small teams.")
         #expect(proposal.testing.expectations == [.unit, .integration])
         #expect(SetupProposal.decode(json: proposal.json) == proposal)
         let required = ["mission", "spec_folder", "agents", "workflow", "make_default", "agents_md", "testing"]
         #expect(HandoffTool.proposeSetup.inputSchema["required"] == .array(required.map(JSONValue.string)))
-        #expect(HandoffTool.proposeSetup.inputSchema["properties"]?["agents_md"]?["required"] == .array(["stack", "purpose", "testing"].map(JSONValue.string)))
+        #expect(HandoffTool.proposeSetup.inputSchema["properties"]?["agents_md"]?["required"] == .array(["commands", "stack", "purpose", "testing"].map(JSONValue.string)))
     }
 
     @Test func aValidProposalHasNoErrors() throws {
@@ -94,7 +99,7 @@ import Testing
 
         let errors = bad.validate(against: ProjectConfig())
         #expect(errors.contains("spec_folder must be “spec” or “.saturn/specs”, not “docs”"))
-        #expect(errors.contains("agent id “django-builder” is used more than once"))
+        #expect(errors.contains("agent id “developer” is used more than once"))
         #expect(errors.contains("agent “builder”: “builder” is reserved for the built-in agent kinds"))
         #expect(errors.contains("agent “Big_Agent”: “Big_Agent” must be lowercase kebab-case, like django-builder"))
         #expect(errors.contains("workflow: steps.review: routes to unknown step “nowhere”"))
@@ -110,7 +115,7 @@ import Testing
         #expect(missing == ["agents_md is required", "testing is required"])
 
         let empty = try validationErrors(arguments {
-            $0["agents_md"] = .object(["stack": .string("Django"), "purpose": .string("  ")])
+            $0["agents_md"] = .object(["commands": .string("- `pytest`"), "stack": .string("Django"), "purpose": .string("  ")])
             $0["testing"] = .object(["expectations": .array([.string("unit"), .string("vibes")])])
         })
         #expect(empty == [
@@ -120,6 +125,87 @@ import Testing
 
         let yolo = try validationErrors(arguments { $0["testing"] = .object(["expectations": .array([])]) })
         #expect(yolo == [])
+    }
+
+    @Test func onboardingProposesExactlyOneDeveloperBuilder() throws {
+        let perArea = try validationErrors(arguments {
+            $0["agents"] = .array([
+                .object(["id": .string("django-builder"), "name": .string("Django"), "kind": .string("builder"), "description": .string("API"), "instructions": .string("i")]),
+                .object(["id": .string("react-builder"), "name": .string("React"), "kind": .string("builder"), "description": .string("UI"), "instructions": .string("i")]),
+            ])
+            $0["workflow"] = .object([
+                "id": .string("django-delivery"), "name": .string("Django delivery"),
+                "steps": .array([.object(["id": .string("build"), "type": .string("spawn"), "agent": .string("django-builder")])]),
+            ])
+        })
+        #expect(perArea.contains("agents: propose exactly one builder profile, with the id developer (found “django-builder”, “react-builder”); put each area’s rules in area_docs instead of a builder per area"))
+        #expect(perArea.contains("workflow: steps.build: build steps must use agent developer, not django-builder"))
+
+        var renamed = try proposal()
+        renamed.agents[0].id = "engineer"
+        renamed.workflow.steps[1].agentChoice = "engineer"
+        #expect(renamed.validate(against: ProjectConfig()).contains { $0.hasPrefix("agents: propose exactly one builder profile, with the id developer (found “engineer”)") })
+
+        var plainBuilder = try proposal()
+        plainBuilder.workflow.steps[1].agentChoice = "builder"
+        #expect(plainBuilder.validate(against: ProjectConfig()) == ["workflow: steps.build: build steps must use agent developer, not builder"])
+
+        let valid = try proposal()
+        #expect(valid.agents.filter { $0.kind == .builder }.map(\.id) == [SetupProposal.developerID])
+        #expect(valid.validate(against: ProjectConfig()) == [])
+    }
+
+    @Test func areaDocsMustBeNestedAgentsFilesInsideTheRepo() throws {
+        var bad = try proposal()
+        bad.areaDocs = [
+            AreaDoc(path: "AGENTS.md", body: "root"),
+            AreaDoc(path: "../elsewhere/AGENTS.md", body: "x"),
+            AreaDoc(path: "/etc/AGENTS.md", body: "x"),
+            AreaDoc(path: "web/README.md", body: "x"),
+            AreaDoc(path: ".saturn/AGENTS.md", body: "x"),
+            AreaDoc(path: "web/AGENTS.md", body: ""),
+            AreaDoc(path: "api/AGENTS.md", body: "a"),
+            AreaDoc(path: "api/AGENTS.md", body: "b"),
+        ]
+        let shape = "must be a relative <dir>/AGENTS.md path inside the repo, like backend/AGENTS.md"
+        #expect(bad.validate(against: ProjectConfig()) == [
+            "area_docs “AGENTS.md”: \(shape)",
+            "area_docs “../elsewhere/AGENTS.md”: \(shape)",
+            "area_docs “/etc/AGENTS.md”: \(shape)",
+            "area_docs “web/README.md”: \(shape)",
+            "area_docs “.saturn/AGENTS.md”: can’t be inside .saturn/",
+            "area_docs “web/AGENTS.md”: body can’t be empty",
+            "area_docs “api/AGENTS.md” is listed more than once",
+        ])
+    }
+
+    @Test func applyWritesNestedAreaDocsAndRefusesSymlinksOutOfTheRepo() throws {
+        let repository = try makeRepository()
+        let outside = FileManager.default.temporaryDirectory.appending(path: "saturn-outside-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer {
+            try? FileManager.default.removeItem(at: repository)
+            try? FileManager.default.removeItem(at: outside)
+        }
+        var proposal = try proposal()
+        proposal.areaDocs = [
+            AreaDoc(path: "backend/AGENTS.md", body: "# Backend\n\n- Run `pytest` here."),
+            AreaDoc(path: "apps/web/AGENTS.md", body: "# Web\n\n- Run `pnpm test` here."),
+        ]
+        try "old".write(to: repository.appending(path: "README.md"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: repository.appending(path: "backend"), withIntermediateDirectories: true)
+        try "# Old".write(to: repository.appending(path: "backend/AGENTS.md"), atomically: true, encoding: .utf8)
+
+        let files = try proposal.apply(to: repository)
+        #expect(files.first { $0.path == "backend/AGENTS.md" }?.overwrites == true)
+        #expect(files.first { $0.path == "apps/web/AGENTS.md" }?.overwrites == false)
+        #expect(try String(contentsOf: repository.appending(path: "backend/AGENTS.md"), encoding: .utf8) == "# Backend\n\n- Run `pytest` here.\n")
+        #expect(try String(contentsOf: repository.appending(path: "apps/web/AGENTS.md"), encoding: .utf8) == "# Web\n\n- Run `pnpm test` here.\n")
+
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: repository.appending(path: "linked"), withDestinationURL: outside)
+        proposal.areaDocs = [AreaDoc(path: "linked/AGENTS.md", body: "escape")]
+        #expect(throws: SetupProposalError.outsideRepository(["linked/AGENTS.md"])) { try proposal.apply(to: repository) }
+        #expect(!FileManager.default.fileExists(atPath: outside.appending(path: "AGENTS.md").path))
     }
 
     @Test func aMalformedTestingFieldIsAReadableToolError() {
@@ -142,14 +228,16 @@ import Testing
         defer { try? FileManager.default.removeItem(at: repository) }
         let files = try proposal().files(in: repository, onboardingVersion: 1, now: Date(timeIntervalSince1970: 0))
         #expect(files.map(\.path) == [
-            ".saturn/specs/mission.md", ".saturn/specs.yaml", ".saturn/agents/django-builder.yaml", ".saturn/agents/api-reviewer.yaml",
-            ".saturn/workflows/django-delivery.yaml", ".saturn/project.yaml", "AGENTS.md", "CLAUDE.md", ".saturn/testing.yaml", ".saturn/onboarding.yaml",
+            ".saturn/specs/mission.md", ".saturn/specs.yaml", ".saturn/agents/developer.yaml", ".saturn/agents/api-reviewer.yaml",
+            ".saturn/workflows/django-delivery.yaml", ".saturn/project.yaml", "AGENTS.md", "CLAUDE.md", "api/AGENTS.md", ".saturn/testing.yaml", ".saturn/onboarding.yaml",
         ])
         #expect(files.filter(\.overwrites).map(\.path) == [])
         #expect(files[1].contents == "folder: .saturn/specs\n")
         #expect(files.last?.contents == "version: 1\ncompleted_at: '1970-01-01T00:00:00Z'\n")
         let agents = try #require(files.first { $0.path == "AGENTS.md" }?.contents)
         #expect(agents.hasPrefix("# Agent instructions"))
+        #expect(agents.contains("## Commands\n\n- Test: `pytest`\n- Lint: `ruff check .`\n\n## Conventions\n\n- Keep views thin.\n\n## Gotchas\n"))
+        #expect(files.first { $0.path == "api/AGENTS.md" }?.contents == "# API\n\n- Use the service layer.\n")
         #expect(agents.hasSuffix("## Stack\n\nPython 3.12, Django 5, PostgreSQL. An API/backend.\n\n## Purpose\n\nA shared todo API for small teams.\n\n## Testing\n\nUnit tests for new logic and integration tests against Postgres.\n"))
         #expect(files.first { $0.path == "CLAUDE.md" }?.contents == "@AGENTS.md\n")
         #expect(files.first { $0.path == ".saturn/testing.yaml" }?.contents == "expectations:\n- unit\n- integration\n")
@@ -160,7 +248,7 @@ import Testing
         let again = try proposal().files(in: repository)
         #expect(again.filter(\.overwrites).map(\.path) == [".saturn/project.yaml", "AGENTS.md"])
         #expect(!again.contains { $0.path == "CLAUDE.md" })
-        #expect(again.first { $0.path == "AGENTS.md" }?.contents.hasPrefix("# Rules\n\n- Be kind.\n\n## Stack\n") == true)
+        #expect(again.first { $0.path == "AGENTS.md" }?.contents.hasPrefix("# Rules\n\n- Be kind.\n\n## Commands\n\n- Test: `pytest`") == true)
         #expect(!FileManager.default.fileExists(atPath: repository.appending(path: ".saturn/specs/mission.md").path))
     }
 
@@ -173,7 +261,8 @@ import Testing
         let config = ProjectConfigLoader.load(repository: repository)
         #expect(config.issues.isEmpty)
         #expect(config.specs.folder == ".saturn/specs")
-        #expect(config.agents.map(\.id) == ["api-reviewer", "django-builder"])
+        #expect(config.agents.map(\.id) == ["api-reviewer", "developer"])
+        #expect(try String(contentsOf: repository.appending(path: "api/AGENTS.md"), encoding: .utf8) == "# API\n\n- Use the service layer.\n")
         #expect(config.workflow("django-delivery")?.step("review")?.profile == "api-reviewer")
         #expect(config.workflow("feature-delivery") != nil)
         #expect(config.preferences.defaultWorkflow == "django-delivery")

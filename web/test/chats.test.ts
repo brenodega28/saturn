@@ -66,7 +66,7 @@ describe('chat summaries from the fixture', () => {
     }
     const { open, closed } = chatSummaries(readRecords(replica), live)
     const stages = Object.fromEntries([...open, ...closed].map((summary) => [summary.chat.id, summary.stage]))
-    expect(stages).toEqual({ 1: 'needsYou', 2: 'stuck', 3: 'needsYou', 4: 'building', 5: 'idle', 6: 'idle', 7: 'finished', 8: 'dropped', 9: 'needsYou' })
+    expect(stages).toEqual({ 1: 'needsYou', 2: 'stuck', 3: 'needsYou', 4: 'building', 5: 'idle', 6: 'idle', 7: 'finished', 8: 'dropped', 9: 'needsYou', 10: 'idle', 11: 'idle' })
     const hamburger = open.find((summary) => summary.chat.id === 3)!
     expect(hamburger.costUSD).toBeCloseTo(4.15)
     expect(hamburger.workers.map((agent) => agent.name)).toEqual(['Front-end Dev', 'Reviewer'])

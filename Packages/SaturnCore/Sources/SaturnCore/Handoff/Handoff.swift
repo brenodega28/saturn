@@ -348,6 +348,7 @@ public enum HandoffMessage: Sendable, Hashable {
     case readChat(ChatReadRequest)
     case draftSpec(SpecDraftRequest)
     case setupProposal(SetupProposal)
+    case repoRating(RepoRatingDraft)
     case replySpec(String)
     case setChatStatus(ChatStatusTarget, reason: String?)
     case resolveRunHold(runID: Int64, action: HoldAction, note: String?)
@@ -472,6 +473,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
     case setChatStatus = "set_chat_status"
     case proposeSetup = "propose_setup"
     case resolveRunHold = "resolve_run_hold"
+    case postRepoRating = "post_repo_rating"
 
     public static let leadTools: Set<HandoffTool> = [.messageAgent, .listAgents, .spawnAgent, .stopAgent, .deleteAgent]
 
@@ -514,9 +516,11 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .replySpec:
             "Answer the user on this request’s spec review page in Lavish, after you handled their spec feedback. The reply shows in the page’s conversation panel and marks the notes you received as done. Keep it short."
         case .proposeSetup:
-            "Propose this project's Saturn setup at the end of onboarding: the mission (markdown), where specs live (spec or .saturn/specs), named agent profiles tailored to the stack, a custom workflow that uses them (same shape as a .saturn/workflows YAML file, plus its id), whether it becomes the default, the Stack, Purpose and Testing sections for AGENTS.md (agents_md), and the agreed testing expectations (testing, written to .saturn/testing.yaml; an empty list means yolo). Saturn merges those three sections into the existing AGENTS.md and keeps everything else in it. Saturn checks it and returns any problems for you to fix. A valid setup shows the user a card listing every file Saturn will write; nothing is written until they click Apply. Then end your turn."
+            "Propose this project's Saturn setup at the end of onboarding: the mission (markdown), where specs live (spec or .saturn/specs), the agent profiles (exactly one builder, with the id developer, plus checkers such as review and QA), a custom workflow that uses them and builds with developer (same shape as a .saturn/workflows YAML file, plus its id), whether it becomes the default, the Commands, Stack, Purpose and Testing sections for AGENTS.md plus optional Conventions and Gotchas (agents_md), nested AGENTS.md files with each area's rules (area_docs), and the agreed testing expectations (testing, written to .saturn/testing.yaml; an empty list means yolo). Saturn merges those sections into the existing AGENTS.md and keeps everything else in it. Saturn checks it and returns any problems for you to fix. A valid setup shows the user a card listing every file Saturn will write; nothing is written until they click Apply. Then end your turn."
         case .setChatStatus:
             "Set this request chat’s status. finished: the work is done and waits on the user; agents, worktrees and branches stay. resolved: the user confirmed the goal is met. closed: the user abandoned it. Resolving or closing deletes the request’s agents, worktrees and branches after your turn ends. open: work resumes. Only open works while a run is going."
+        case .postRepoRating:
+            "Post this repo's agent-readiness rating as a card in the chat, at the end of the rate-repo skill. Give points for all six rubric categories (\(RepoRubric.categories.map { "\($0.id) 0–\($0.max)" }.joined(separator: ", "))), the fixes that would raise the score (each with a prompt a fresh Lead chat can act on alone, and points no higher than its category is missing), a markdown report and a one-line summary. Saturn checks it, fills in the branch, commit and duration, stores it and returns any problems for you to fix. Then end your turn."
         case .resolveRunHold:
             "Resolve a run hold Saturn sent you: a failed, timed-out or looping step of this chat’s run. Fix the problem first, then pick retry (run the failed step again), continue (allow one more loop round) or fail (stop the run). These do exactly what the user’s Retry, Continue once and Fail buttons do."
         }
@@ -682,10 +686,17 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                 ]),
                 "make_default": .object(["type": .string("boolean"), "description": .string("Make this workflow the project's default")]),
                 "agents_md": object([
+                    "commands": string("Markdown body of AGENTS.md's ## Commands section: the exact build, lint and test commands you ran and saw work, one per line"),
                     "stack": string("Markdown body of AGENTS.md's ## Stack section: languages, frameworks and the kind of app"),
                     "purpose": string("Markdown body of the ## Purpose section: what the repo is for and who uses it"),
                     "testing": string("Markdown body of the ## Testing section: what every change must include, in plain words"),
-                ], required: ["stack", "purpose", "testing"]),
+                    "conventions": string("Optional markdown body of the ## Conventions section: repo-wide rules an agent can't work out from the code"),
+                    "gotchas": string("Optional markdown body of the ## Gotchas section: traps that cost agents time"),
+                ], required: ["commands", "stack", "purpose", "testing"]),
+                "area_docs": array(object([
+                    "path": string("Relative path of a nested AGENTS.md for one area of the code, such as backend/AGENTS.md"),
+                    "body": string("The whole file in markdown: that area's commands, conventions and rules"),
+                ], required: ["path", "body"])),
                 "testing": object([
                     "expectations": .object([
                         "type": .string("array"),
@@ -702,6 +713,27 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                 "status": .object(["type": .string("string"), "enum": .array(ChatStatusTarget.allCases.map { JSONValue.string($0.rawValue) })]),
                 "reason": string("One line shown to the user"),
             ], required: ["status"])
+        case .postRepoRating:
+            let categoryIDs = JSONValue.array(RepoRubric.ids.map(JSONValue.string))
+            let integer: (String) -> JSONValue = { .object(["type": .string("integer"), "minimum": .number(0), "description": .string($0)]) }
+            return object([
+                "categories": array(object([
+                    "id": .object(["type": .string("string"), "enum": categoryIDs]),
+                    "points": integer("Points awarded, from 0 to the category's maximum"),
+                ], required: ["id", "points"])),
+                "fixes": array(object([
+                    "id": string("Short unique kebab-case id, such as one-test-command"),
+                    "title": string("Imperative title, such as Add one command that runs every test"),
+                    "detail": string("One or two sentences: what is wrong today and why it slows agents down"),
+                    "category": .object(["type": .string("string"), "enum": categoryIDs]),
+                    "points": integer("Points the fix adds; never more than the category is missing"),
+                    "effort": string("Rough effort, such as ~10 min or ~2 h · agent"),
+                    "where": string("The main file or folder the fix touches"),
+                    "prompt": string("The first message of a new Lead chat that makes this fix, complete enough to act on alone"),
+                ], required: ["id", "title", "detail", "category", "points", "effort", "where", "prompt"])),
+                "report": string("The full report in markdown: the score, each category with its evidence, and the fixes"),
+                "summary": string("One sentence for the card, such as Agents can do most work here"),
+            ], required: ["categories", "fixes", "report", "summary"])
         case .resolveRunHold:
             return object([
                 "run_id": .object(["type": .string("integer"), "description": .string("The run id from Saturn’s message")]),
@@ -782,6 +814,12 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                 return .setupProposal(try decoder.decode(SetupProposal.self, from: data))
             } catch let error as DecodingError {
                 throw HandoffError.notAllowed("The setup isn’t valid: \(ProjectConfigLoader.describe(error)). Fix it and call \(rawValue) again.")
+            }
+        case .postRepoRating:
+            do {
+                return .repoRating(try decoder.decode(RepoRatingDraft.self, from: data))
+            } catch let error as DecodingError {
+                throw HandoffError.notAllowed("The rating isn’t valid: \(ProjectConfigLoader.describe(error)). Fix it and call \(rawValue) again.")
             }
         case .replySpec:
             guard let text = arguments["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { throw HandoffError.missing("text") }

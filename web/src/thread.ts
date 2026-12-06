@@ -19,6 +19,7 @@ export type ThreadItem =
   | { type: 'spec'; id: string; at: Date; message: LeadMessage; info: SpecInfo }
   | { type: 'proposal'; id: string; at: Date; message: LeadMessage }
   | { type: 'permission'; id: string; at: Date; message: LeadMessage }
+  | { type: 'repoRating'; id: string; at: Date; message: LeadMessage }
   | { type: 'question'; id: string; at: Date; request: ChatRequest }
   | { type: 'approval'; id: string; at: Date; request: ChatRequest }
   | { type: 'problem'; id: string; at: Date; request: ChatRequest }
@@ -115,6 +116,7 @@ export function chatThread(records: Records, chatID: number): ThreadItem[] {
       case 'specDraft': items.push({ type: 'spec', ...base, info: specInfo(message) }); break
       case 'proposal': items.push({ type: 'proposal', ...base }); break
       case 'permission': items.push({ type: 'permission', ...base }); break
+      case 'repoRating': items.push({ type: 'repoRating', ...base }); break
       case 'note':
       case 'specFeedback':
         items.push({ type: 'note', id: base.id, at: base.at, text: message.text })

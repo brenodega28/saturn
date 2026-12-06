@@ -72,6 +72,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     private var serverStart: Task<SaturnMCPServer, Error>?
     var specCommits: [Int64: Task<Void, Error>] = [:]
     var closingTasks: Set<Int64> = []
+    var ratingStarts: [Int64: Date] = [:]
     public weak var specReviews: (any SpecReviewHost)?
     public weak var chatRouting: (any ChatRouting)?
     public weak var engine: RunEngine?
@@ -118,7 +119,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         var leadTools: Set<HandoffTool> = isLead ? HandoffTool.leadTools : []
         if isLead, agent.readOnly, agent.worktreePath == nil { leadTools.insert(.openWorktree) }
         var chatTools: Set<HandoffTool> = agent.taskId == nil ? [] : [.proposeRun, .draftSpec, .messageAgent, .askHuman]
-        if isLead, agent.taskId != nil { chatTools.formUnion([.setChatStatus, .replySpec, .resolveRunHold]) }
+        if isLead, agent.taskId != nil { chatTools.formUnion([.setChatStatus, .replySpec, .resolveRunHold, .postRepoRating]) }
         if isLead, let taskId = agent.taskId, (try? runtime.database.task(id: taskId))??.isOnboarding == true { chatTools.insert(.proposeSetup) }
         let spawnedTools: Set<HandoffTool> = agent.spawnedById == nil ? [] : [.messageAgent, .askHuman, .submitResult]
         let requestTools = chatTools.union(leadTools).union(spawnedTools).union([.readChat])
@@ -312,6 +313,8 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             return try await postSpecDraft(try draftSpec(request, from: agent), from: agent)
         case .setupProposal(let proposal):
             return try postSetupProposal(proposal, from: agent)
+        case .repoRating(let draft):
+            return try await postRepoRating(draft, from: agent)
         case .replySpec(let text):
             return try await replySpec(text, from: agent)
         case .setChatStatus(let status, let reason):
@@ -1080,7 +1083,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         }
     }
 
-    private func projectAndConfig(for agent: Agent) throws -> (Project, ProjectConfig) {
+    func projectAndConfig(for agent: Agent) throws -> (Project, ProjectConfig) {
         guard let project = try runtime.database.project(id: agent.projectId) else { throw HandoffError.notAllowed("The project is gone.") }
         return (project, ProjectConfigLoader.load(repository: project.filesRoot))
     }

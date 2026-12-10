@@ -16,6 +16,6 @@ struct GeneralRow: View {
             }
         }
         .environment(workspace)
-        .task(id: workspace.isConnected) { await workspace.ensureGlobalChat() }
+        .task(id: workspace.isConnected) { await workspace.ensureGeneralChat() }
     }
 }

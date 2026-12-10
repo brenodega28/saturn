@@ -59,6 +59,7 @@ struct RequestChat: View {
             }
             .scrollIndicators(.never)
             .defaultScrollAnchor(.bottom)
+            .safeAreaInset(edge: .bottom, spacing: 0) { mergeQueue }
             .followsBottom(
                 of: FollowSignature(
                     items: data?.thread.items.map(\.id) ?? [],
@@ -86,6 +87,18 @@ struct RequestChat: View {
         }
         .onChange(of: model.chatRevision) { reload() }
         .onChange(of: workspace.connection.revision) { reload() }
+    }
+
+    @ViewBuilder private var mergeQueue: some View {
+        let entries = task.isMainChat && !task.isClosed
+            ? MergeQueueEntry.shown(in: task, isGlobal: project.isGlobal, entries: workspace.live.mergeQueue ?? [])
+            : []
+        if !entries.isEmpty {
+            MergeQueueCard(entries: entries)
+                .frame(maxWidth: .infinity)
+                .padding(EdgeInsets(top: 6, leading: 28, bottom: 8, trailing: 28))
+                .transition(.opacity)
+        }
     }
 
     private static let thinkingID = "thinking"

@@ -119,7 +119,7 @@ import Testing
         #expect(text.hasPrefix("Request chat \(f.taskID): Fix the login loop"))
         #expect(text.contains("Project: \(f.harness.project.name) (\(f.harness.project.path))"))
         #expect(text.contains("Login redirects forever."))
-        #expect(text.contains("Lead: Lead (tech-lead, id \(f.owner.id!))"))
+        #expect(text.contains("Owner: Lead (tech-lead, id \(f.owner.id!))"))
         #expect(text.contains("- run \(f.run.id!) · workflow small-task · status succeeded · step review"))
         #expect(text.contains("Agents: Dev 1 (claude-code, id \(f.builder.id!))"))
         #expect(text.contains("Message number 0\nAttachments: Pasted text #1 · 2 lines"))

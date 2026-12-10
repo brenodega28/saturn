@@ -221,10 +221,12 @@ public struct FinishResult: Sendable, Hashable, Codable {
     public var deliveryBranch: String?
     public var baseBranch: String?
     public var mergedIntoBase: Bool
+    public var queuedToMerge: Bool
 
-    public init(summary: String? = nil, deliveryBranch: String? = nil, baseBranch: String? = nil, mergedIntoBase: Bool = false) {
+    public init(summary: String? = nil, deliveryBranch: String? = nil, baseBranch: String? = nil, mergedIntoBase: Bool = false, queuedToMerge: Bool = false) {
         self.summary = summary
         self.mergedIntoBase = mergedIntoBase
+        self.queuedToMerge = queuedToMerge
         self.deliveryBranch = deliveryBranch
         self.baseBranch = baseBranch
     }

@@ -279,7 +279,7 @@ import Testing
         defer { Task { await h.cleanUp() } }
         let general = try await h.host.perform(ChatCommands.GeneralChat())
 
-        let old = await h.host.handle(CommandEnvelope(name: "chat.globalChat", args: Data("{}".utf8)), origin: .remote(deviceID: UUID()))
+        let old = await h.host.handle(CommandEnvelope(name: "chat.generalChat", args: Data("{}".utf8)), origin: .remote(deviceID: UUID()))
         #expect(old.error == nil)
         #expect(try CommandCoding.response(of: ChatCommands.GeneralChat.self, from: old).id == general.id)
 

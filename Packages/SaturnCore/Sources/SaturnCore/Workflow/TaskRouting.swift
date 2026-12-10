@@ -15,6 +15,7 @@ extension AgentWorkflowDriver {
     func commanderTools(_ agent: Agent, chat: Chat) -> Set<HandoffTool> {
         if isGlobal(chat) { return General.tools }
         var tools: Set<HandoffTool> = [.askHuman, .readChat, .listAgents, .draftSpec, .replySpec, .createTask, .listTasks, .messageTask, .postRepoRating]
+        tools.formUnion(HandoffTool.mergeQueueTools)
         if agent.readOnly, agent.worktreePath == nil { tools.insert(.openWorktree) }
         if chat.isOnboarding { tools.insert(.proposeSetup) }
         return tools

@@ -15,7 +15,7 @@ struct LegacyAgentNamesHint: View {
             Text("Uses old agent names")
                 .font(.system(size: 13))
                 .foregroundStyle(Tokens.text2)
-                .help("Lead and global-lead still work. Updating renames them to General, Commander and Pilot in \(files.joined(separator: ", ")).")
+                .help("The old ids still work. Updating renames them to General, Commander and Pilot in \(files.joined(separator: ", ")).")
             Spacer()
             Button("Update .saturn files") { workspace.updateAgentNames(in: project) }
                 .buttonStyle(SecondaryPillStyle())

@@ -211,7 +211,7 @@ final class DaemonWorkspace: Identifiable {
         openProjects.first { $0.id == id } ?? globalProject.flatMap { $0.id == id ? $0 : nil }
     }
 
-    func ensureGlobalChat() async {
+    func ensureGeneralChat() async {
         guard !isRemote, globalProject == nil, await command("Couldn’t open the General chat", ChatCommands.GeneralChat()) != nil else { return }
         reloadProjects()
     }

@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 enum AgentTierMigration {
-    static let identifier = "v35-agent-tiers"
+    static let identifier = "v36-agent-tiers"
     static let legacyRoles = ["lead", "global-lead"]
 
     static func migrate(_ db: Database) throws {

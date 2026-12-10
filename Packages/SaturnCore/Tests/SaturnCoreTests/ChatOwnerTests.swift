@@ -227,7 +227,7 @@ struct NewChatTests {
     @Test func thePilotIsToldToRunCommandsItselfAndHandOffOnlyAfterADenial() {
         let rules = ClaudeLaunch.shellRules(owner)
         let prompt = ClaudeLaunch.readOnlySystemPrompt(
-            agentName: "Lead", directory: directory, canOpenWorktree: true, shellRules: rules, selfService: ClaudeLaunch.selfService(for: owner)
+            agentName: "Pilot", directory: directory, canOpenWorktree: true, shellRules: rules, selfService: ClaudeLaunch.selfService(for: owner)
         )
         #expect(prompt.contains(Self.ownerHandOff))
         #expect(prompt.contains("Do everything you can yourself: run the commands, read the files, fix the environment. " + Self.ownerHandOff))

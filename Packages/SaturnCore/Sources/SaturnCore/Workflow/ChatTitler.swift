@@ -5,29 +5,55 @@ public final class ChatTitler {
     public struct Launch: Sendable {
         public var executable: URL
         public var environment: [String: String]
+        public var provider: AgentProvider
 
-        public init(executable: URL, environment: [String: String]) {
+        public init(executable: URL, environment: [String: String], provider: AgentProvider = .claude) {
             self.executable = executable
             self.environment = environment
+            self.provider = provider
         }
     }
 
     let database: AppDatabase
     let timeout: Duration
-    private let launch: @MainActor () -> Launch?
+    private let launch: @MainActor (Chat) -> Launch?
 
     public init(database: AppDatabase, timeout: Duration = .seconds(20), launch: @escaping @MainActor () -> Launch?) {
         self.database = database
         self.timeout = timeout
-        self.launch = launch
+        self.launch = { _ in launch() }
     }
 
     public convenience init(runtime: AgentRuntime, timeout: Duration = .seconds(20)) {
-        self.init(database: runtime.database, timeout: timeout) { [weak runtime] in
-            guard let runtime, let executable = runtime.claudeExecutable,
-                  let environment = try? runtime.launchEnvironment() else { return nil }
-            return Launch(executable: executable, environment: environment)
-        }
+        self.init(database: runtime.database, timeout: timeout, launchForChat: { [weak runtime] chat in
+            guard let runtime else { return nil }
+            let preferred: AgentProvider = (chat.chatModel.map { ModelCatalog.agentProvider(for: $0) } ?? .claude)
+            let order: [AgentProvider] = {
+                if runtime.autoFailover, runtime.isProviderLimited(preferred), runtime.isProviderAvailable(preferred.other) {
+                    return [preferred.other, preferred]
+                }
+                return [preferred, preferred.other]
+            }()
+            for provider in order {
+                switch provider {
+                case .antigravity:
+                    if let agy = runtime.agyExecutable {
+                        return Launch(executable: agy, environment: runtime.processEnvironment, provider: .antigravity)
+                    }
+                case .claude:
+                    if let claude = runtime.claudeExecutable, let environment = try? runtime.launchEnvironment() {
+                        return Launch(executable: claude, environment: environment, provider: .claude)
+                    }
+                }
+            }
+            return nil
+        })
+    }
+
+    private init(database: AppDatabase, timeout: Duration, launchForChat: @escaping @MainActor (Chat) -> Launch?) {
+        self.database = database
+        self.timeout = timeout
+        self.launch = launchForChat
     }
 
     nonisolated static let maxPromptCharacters = 2000
@@ -42,22 +68,32 @@ public final class ChatTitler {
         """
     }
 
-    nonisolated static func arguments(prompt: String) -> [String] {
-        [
-            "-p", prompt,
-            "--model", AgentModel.haiku.rawValue,
-            "--output-format", "text",
-            "--tools", "",
-            "--no-session-persistence",
-            "--setting-sources", "",
-            "--strict-mcp-config",
-        ]
+    nonisolated static func arguments(prompt: String, provider: AgentProvider = .claude) -> [String] {
+        switch provider {
+        case .claude:
+            [
+                "-p", prompt,
+                "--model", AgentModel.haiku.rawValue,
+                "--output-format", "text",
+                "--tools", "",
+                "--no-session-persistence",
+                "--setting-sources", "",
+                "--strict-mcp-config",
+            ]
+        case .antigravity:
+            [
+                "-p", prompt,
+                "--model", AntigravityModels.defaultTitleModel,
+                "--output-format", "text",
+                "--disable-slash-commands",
+            ]
+        }
     }
 
     public func generateTitle(for chat: Chat, text: String) async {
         let request = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let id = chat.id, !request.isEmpty, let launch = launch(),
-              let reply = await run(launch, arguments: Self.arguments(prompt: Self.prompt(for: request))),
+        guard let id = chat.id, !request.isEmpty, let launch = launch(chat),
+              let reply = await run(launch, arguments: Self.arguments(prompt: Self.prompt(for: request), provider: launch.provider)),
               let title = Self.cleanTitle(reply), title != chat.title else { return }
         _ = try? database.renameChatIfUntitled(id: id, from: chat.title, to: title)
     }

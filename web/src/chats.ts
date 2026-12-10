@@ -2,7 +2,7 @@ import type { LiveState } from './protocol'
 import type { Agent, AgentKind, Chat, Project, Records, Run, RunHold, WorkflowStep } from './records'
 import { agentKind, isActiveRun, KIND_NAMES, ownsChat, runHold, runWorkflow } from './records'
 
-export type ChatStage = 'readyToMerge' | 'needsYou' | 'stuck' | 'building' | 'inReview' | 'finished' | 'done' | 'dropped' | 'idle'
+export type ChatStage = 'readyToMerge' | 'queuedToMerge' | 'needsYou' | 'stuck' | 'building' | 'inReview' | 'finished' | 'done' | 'dropped' | 'idle'
 export type ChatGroup = 'readyToMerge' | 'needsYou' | 'inProgress' | 'notStarted' | 'finished'
 
 export const GROUPS: ChatGroup[] = ['readyToMerge', 'needsYou', 'inProgress', 'notStarted', 'finished']
@@ -11,12 +11,12 @@ export const GROUP_TITLES: Record<ChatGroup, string> = {
 }
 
 export const STAGE_TITLES: Record<ChatStage, string> = {
-  readyToMerge: 'Ready to merge', needsYou: 'Needs you', stuck: 'Stuck · needs you', building: 'Building', inReview: 'In review',
+  readyToMerge: 'Ready to merge', queuedToMerge: 'Queued to merge', needsYou: 'Needs you', stuck: 'Stuck · needs you', building: 'Building', inReview: 'In review',
   finished: 'Finished', done: 'Resolved', dropped: 'Closed', idle: 'Open',
 }
 
 export const STAGE_TONE: Record<ChatStage, string> = {
-  readyToMerge: 'ready', needsYou: 'need', stuck: 'stuck', building: 'build', inReview: 'review', finished: 'done', done: 'done', idle: 'idle', dropped: 'text2',
+  readyToMerge: 'ready', queuedToMerge: 'ready', needsYou: 'need', stuck: 'stuck', building: 'build', inReview: 'review', finished: 'done', done: 'done', idle: 'idle', dropped: 'text2',
 }
 
 export interface StageFacts {
@@ -46,6 +46,7 @@ export function chatStage(facts: StageFacts): ChatStage {
   if (facts.hold?.reason === 'approval' && isOnlyAwaitingApproval(facts, requests)) return 'readyToMerge'
   if (facts.hold || (facts.pendingPermissions ?? 0) > 0 || facts.hasOpenProposal) return 'needsYou'
   if (requests.some((kind) => kind !== 'notice' && kind !== 'pin_review')) return 'needsYou'
+  if (run?.status === 'queuedToMerge') return 'queuedToMerge'
   if (run && isActiveRun(run)) {
     return facts.currentStep?.agent === 'checker' || facts.currentStep?.type === 'gates' ? 'inReview' : 'building'
   }
@@ -70,6 +71,7 @@ export function groupOf(stage: ChatStage): ChatGroup | null {
     case 'needsYou':
     case 'stuck':
       return 'needsYou'
+    case 'queuedToMerge':
     case 'inReview':
     case 'building':
       return 'inProgress'
@@ -82,7 +84,7 @@ export function groupOf(stage: ChatStage): ChatGroup | null {
   }
 }
 
-const GROUP_RANK: Record<ChatStage, number> = { readyToMerge: 0, needsYou: 1, stuck: 2, inReview: 3, building: 4, idle: 5, finished: 6, done: 7, dropped: 8 }
+const GROUP_RANK: Record<ChatStage, number> = { readyToMerge: 0, needsYou: 1, stuck: 2, queuedToMerge: 3, inReview: 3, building: 4, idle: 5, finished: 6, done: 7, dropped: 8 }
 
 export function groupChats<T extends { stage: ChatStage; lastActivity: Date }>(items: T[]): Record<ChatGroup, T[]> {
   const sorted = items

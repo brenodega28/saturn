@@ -84,7 +84,7 @@ public struct ChatReader {
         if !task.body.isEmpty { lines.append("\nRequest:\n" + Self.truncated(task.body, to: Self.headerTextLimit)) }
 
         let agents = try database.requestAgents(taskId: taskID)
-        if let owner = agents.first(where: { $0.taskId == taskID }) { lines.append("\nLead: \(Self.describe(owner, config: config))") }
+        if let owner = agents.first(where: { $0.taskId == taskID }) { lines.append("\n\(owner.kind?.name ?? "Owner"): \(Self.describe(owner, config: config))") }
         let spawned = try database.spawnedAgents(taskId: taskID)
         if !spawned.isEmpty {
             lines.append("Spawned agents: " + spawned.map { Self.describe($0, config: config) + Self.spawner(of: $0, among: agents, config: config) }.joined(separator: ", "))

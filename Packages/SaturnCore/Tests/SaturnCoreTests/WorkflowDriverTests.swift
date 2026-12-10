@@ -162,6 +162,27 @@ import Testing
         }
     }
 
+    @Test func qaIntegrationWorktreeRunsTheProjectSetupScript() async throws {
+        let setup = try await makeSetup()
+        defer { setup.harness.cleanUp() }
+        var settings = setup.project.settings
+        settings.setupScript = "echo \"$SATURN_AGENT\" > warmed.txt"
+        try setup.harness.database.updateSettings(settings, forProject: setup.project.id!)
+        let project = try #require(try setup.harness.database.project(id: setup.project.id!))
+        setup.harness.runtime.worktreePrepared = { [runtime = setup.harness.runtime] in try await runtime.runSetupScript($0) }
+        let run = try startRun(setup)
+        try await waitForHold(setup, run: run, .planApproval)
+
+        let qa = try await setup.driver.prepareIntegrationWorktree(for: run, project: project, git: setup.harness.repo.git, purpose: "qa")
+        guard case .ready(let qaPath, _) = qa else { Issue.record("QA worktree had a conflict"); return }
+        let marker = try String(contentsOf: qaPath.appending(path: "warmed.txt"), encoding: .utf8)
+        #expect(marker == "qa-run-\(run.id!)\n")
+
+        let delivery = try await setup.driver.prepareIntegrationWorktree(for: run, project: project, git: setup.harness.repo.git, purpose: "delivery")
+        guard case .ready(let deliveryPath, _) = delivery else { Issue.record("Delivery worktree had a conflict"); return }
+        #expect(!FileManager.default.fileExists(atPath: deliveryPath.appending(path: "warmed.txt").path))
+    }
+
     @Test func conflictingBranchesAreResolvedByTheBuilderAfterQAFails() async throws {
         let setup = try await makeSetup()
         defer { setup.harness.cleanUp() }

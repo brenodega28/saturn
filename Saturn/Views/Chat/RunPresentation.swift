@@ -10,6 +10,7 @@ extension RunStatus {
         case .waitingOnYou: "Waiting for you"
         case .paused: "Paused"
         case .interrupted: "Interrupted"
+        case .queuedToMerge: "Queued to merge"
         case .succeeded: "Done"
         case .failed: "Failed"
         case .cancelled: "Cancelled"
@@ -18,7 +19,7 @@ extension RunStatus {
 
     var color: Color {
         switch self {
-        case .running: Theme.success
+        case .running, .queuedToMerge: Theme.success
         case .waitingOnYou, .interrupted: Theme.warning
         case .paused: Theme.paused
         case .succeeded: Theme.info

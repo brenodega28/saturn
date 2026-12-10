@@ -282,7 +282,8 @@ private struct ChatModelPicker: View {
             effort: Binding(
                 get: { effort },
                 set: { workspace.setChatModel(model: current, effort: $0, for: chat, in: project) }
-            )
+            ),
+            popoverEdge: .top
         )
         .help("The model and effort for this chat")
     }

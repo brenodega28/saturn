@@ -221,7 +221,7 @@ import Testing
 
         let reader = ChatReader(database: setup.harness.database, paths: setup.harness.runtime.paths)
         let overview = try reader.read(ChatReadRequest(requestID: taskId))
-        #expect(overview.contains("Lead: \(ChatReader.describe(owner.agent))"))
+        #expect(overview.contains("Commander: \(ChatReader.describe(owner.agent))"))
         #expect(overview.contains("Spawned agents: \(ChatReader.describe(runner.agent)), spawned by \(owner.agent.name)"))
 
         let transcript = try reader.read(ChatReadRequest(requestID: taskId, section: .transcript, agent: "runner"))

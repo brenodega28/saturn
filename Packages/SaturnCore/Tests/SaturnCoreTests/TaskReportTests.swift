@@ -13,7 +13,7 @@ import Testing
 
     func question(_ setup: Setup, task: Chat) throws {
         _ = try setup.harness.database.createChatRequest(ChatRequest(
-            projectId: task.projectId, taskId: task.id, kind: .question, title: "Sub-lead asks", body: "Blue or green?", createdAt: .now
+            projectId: task.projectId, taskId: task.id, kind: .question, title: "Pilot asks", body: "Blue or green?", createdAt: .now
         ))
     }
 

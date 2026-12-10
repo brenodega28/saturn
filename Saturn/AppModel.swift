@@ -223,6 +223,9 @@ final class AppModel {
         dropStalePages()
         apply(pages.active)
         local.start()
+        planUsage.onUsageChange = { [weak self] usage in
+            self?.syncClaudePlanLimit(usage)
+        }
         requestNotifier.onOpen = { [weak self] target, daemon in self?.openNotification(target, on: daemon) }
         requestNotifier.onAction = { [weak self] action, messageID, daemon in
             self?.workspace(for: daemon ?? self?.localID ?? UUID())?.performNotificationAction(action, messageID: messageID)
@@ -234,6 +237,42 @@ final class AppModel {
         await local.refreshAllProjects()
         Task { await connectRemoteDaemons() }
         connectivity = ConnectivityMonitor { [weak self] offline in self?.isOffline = offline }
+    }
+
+    var availableAntigravityModels: [ModelOption]? {
+        environment?.agyModels ?? local.connection.live.environment.agyModels
+    }
+
+    var modelProviders: [ModelProvider] {
+        ModelCatalog.providers(antigravityModels: availableAntigravityModels)
+    }
+
+    var autoFailover: Bool {
+        local.connection.live.environment.autoFailover ?? true
+    }
+
+    var activeProviderLimits: [String: Date] {
+        local.connection.live.providerLimits ?? [:]
+    }
+
+    func setAutoFailover(_ enabled: Bool) async {
+        await local.command("Couldn’t update subscription failover", SettingsCommands.SetAutoFailover(enabled: enabled))
+    }
+
+    private func syncClaudePlanLimit(_ usage: PlanUsage?) {
+        let resetsAt: Date? = {
+            if let session = usage?.session, session.utilization >= 100 {
+                return session.resetsAt ?? Date.now.addingTimeInterval(15 * 60)
+            }
+            if let week = usage?.week, week.utilization >= 100 {
+                return week.resetsAt ?? Date.now.addingTimeInterval(15 * 60)
+            }
+            return nil
+        }()
+        let reason = resetsAt != nil ? "Claude plan usage reached 100%" : nil
+        Task { [local] in
+            _ = try? await local.send(SettingsCommands.ReportProviderLimit(provider: .claude, until: resetsAt, reason: reason))
+        }
     }
 
     func checkEnvironment() async {

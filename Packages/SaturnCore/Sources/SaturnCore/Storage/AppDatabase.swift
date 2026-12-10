@@ -466,6 +466,23 @@ public final class AppDatabase: Sendable {
                 t.add(column: "kind", .text).notNull().defaults(to: ProjectKind.project.rawValue)
             }
         }
+        migrator.registerMigration("v35-merge-queue") { db in
+            try db.create(table: MergeQueueItem.databaseTableName) { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("projectId", .integer).notNull().indexed().references("project", onDelete: .cascade)
+                t.column("runId", .integer).notNull().indexed().references("run", onDelete: .cascade)
+                t.column("taskId", .integer).notNull().indexed().references("task", onDelete: .cascade)
+                t.column("parentChatId", .integer).references("task", onDelete: .setNull)
+                t.column("position", .integer).notNull()
+                t.column("state", .text).notNull()
+                t.column("conflictFiles", .text).notNull().defaults(to: "[]")
+                t.column("holdUntilTaskId", .integer)
+                t.column("note", .text)
+                t.column("error", .text)
+                t.column("enqueuedAt", .datetime).notNull()
+                t.column("updatedAt", .datetime).notNull()
+            }
+        }
         migrator.registerMigration(AgentTierMigration.identifier, migrate: AgentTierMigration.migrate)
 
         return migrator

@@ -90,6 +90,7 @@ export function statusTitle(status: string): string {
     case 'failed': return 'Failed'
     case 'cancelled': return 'Cancelled'
     case 'interrupted': return 'Interrupted'
+    case 'queuedToMerge': return 'Queued to merge'
     default: return status
   }
 }
@@ -283,7 +284,9 @@ export function stageIndex(stage: ChatStage, hasRun: boolean): number {
       return hasRun ? 1 : 0
     case 'building': return 1
     case 'inReview': return 2
-    case 'readyToMerge': return 3
+    case 'readyToMerge':
+    case 'queuedToMerge':
+      return 3
     case 'finished':
     case 'done':
       return STAGE_NAMES.length

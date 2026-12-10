@@ -125,7 +125,7 @@ struct StatusLabel: View {
 
 extension String {
     var modelTitle: String {
-        AgentModel(rawValue: self)?.title ?? self
+        ModelCatalog.title(for: self)
     }
 }
 

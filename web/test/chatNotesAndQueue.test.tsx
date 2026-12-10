@@ -53,11 +53,11 @@ describe('Chat notes and queued messages', () => {
   it('marks queued user bubbles until the Commander picks them up', async () => {
     server = await startFixture()
     await renderApp(server)
-    const lead = chatOwner(selectRecords(useApp.getState()), 3)!
+    const owner = chatOwner(selectRecords(useApp.getState()), 3)!
     const live = (ids: number[]) => ({
       drivingRunIDs: [], waitingForCapacity: [], usageRevision: 3,
       environment: { hostName: 'studio.local', homeDirectory: '/Users/dev', providerReady: true },
-      agents: [lead.id, { canResume: false, isUpdatingMemory: false, setupFailed: false, isQueued: false, isSettingUp: false, isRunning: true, isStopping: false, queuedMessages: ids.map(String), queuedMessageIds: ids }],
+      agents: [owner.id, { canResume: false, isUpdatingMemory: false, setupFailed: false, isQueued: false, isSettingUp: false, isRunning: true, isStopping: false, queuedMessages: ids.map(String), queuedMessageIds: ids }],
     })
     server.pushChanges([
       upsert('chatMessage', 610, { projectId: 1, taskId: 3, kind: 'user', text: 'First follow-up', createdAt: '2026-11-25 15:00:00.000' }),

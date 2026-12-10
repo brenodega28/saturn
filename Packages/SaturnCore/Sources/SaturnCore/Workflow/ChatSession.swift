@@ -472,8 +472,7 @@ public final class ChatSession {
     func ownerSession(for task: Chat, in project: Project) throws -> AgentSession {
         if let session = ownerSession(for: task) { return session }
         guard let taskId = task.id else { throw AgentError.emptyTask }
-        let session = try runtime.createChatOwner(in: project, taskId: taskId)
-        if let model = task.chatModel { session.setModel(model) }
+        let session = try runtime.createChatOwner(in: project, taskId: taskId, model: task.chatModel)
         if let seed = seedPrompt(for: task) { session.send(seed) }
         return session
     }
@@ -512,6 +511,7 @@ public final class ChatSession {
         case .waitingOnYou: "waiting for the user"
         case .paused: "paused"
         case .interrupted: "interrupted"
+        case .queuedToMerge: "queued to merge"
         case .succeeded: "finished"
         case .failed: "failed"
         case .cancelled: "cancelled"

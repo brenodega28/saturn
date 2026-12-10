@@ -75,7 +75,7 @@ public struct ChatNotification: Sendable, Hashable {
         case .succeeded: "succeeded"
         case .failed: "failed"
         case .cancelled: "cancelled"
-        case .pending, .running, .waitingOnYou, .paused, .interrupted: nil
+        case .pending, .running, .waitingOnYou, .paused, .interrupted, .queuedToMerge: nil
         }
     }
 

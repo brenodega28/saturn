@@ -479,6 +479,7 @@ extension Run {
         case .waitingOnYou: "Waiting on you"
         case .paused: "Paused"
         case .interrupted: "Interrupted"
+        case .queuedToMerge: "Queued to merge"
         case .succeeded: "Done"
         case .failed: "Failed"
         case .cancelled: "Cancelled"

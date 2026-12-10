@@ -38,6 +38,7 @@ public final class RunEngine {
     @ObservationIgnored public var approvedWorkers: @MainActor (_ runID: Int64) -> [SpecWorker]? = { _ in nil }
     @ObservationIgnored public var pilotShouldHandle: (@MainActor (_ run: Run, _ hold: RunHold, _ brief: String) -> Void)?
     @ObservationIgnored public var mergeFailed: (@MainActor (_ run: Run, _ error: String) -> Void)?
+    @ObservationIgnored public var queuedToMerge: (@MainActor (_ run: Run) -> Void)?
 
     @ObservationIgnored let driver: any WorkflowDriver
     @ObservationIgnored let minute: Duration
@@ -367,6 +368,30 @@ public final class RunEngine {
         refresh(updated, state: try database.engineState(runId: runID))
     }
 
+    @discardableResult
+    public func completeQueuedMerge(runID: Int64, summary: String) throws -> Run? {
+        var loaded = try load(runID)
+        guard loaded.run.status == .queuedToMerge else { return nil }
+        let now = clock()
+        let steps = try database.runSteps(runId: runID)
+            .filter { $0.stepId == WorkflowDefinition.endStepID && $0.status == .running }
+            .map { step in
+                var done = step
+                done.status = .succeeded
+                done.outcome = StepOutcome.done
+                done.output = encode(StepOutput(summary: summary))
+                done.endedAt = now
+                return done
+            }
+        loaded.run.status = .succeeded
+        loaded.run.mergedAt = now
+        loaded.run.outcome = summary
+        loaded.run.lastError = nil
+        loaded.run.endedAt = now
+        try commit(loaded, steps: steps)
+        return loaded.run
+    }
+
     public func push(_ run: Run) async throws -> String {
         guard let runID = run.id, let current = try database.run(id: runID) else { throw RunEngineError.runNotFound }
         guard current.mergedAt != nil else { throw RunEngineError.invalidState("Only a run merged into its base branch can be pushed.") }
@@ -402,7 +427,7 @@ public final class RunEngine {
                 failures.append("“\(run.title.isEmpty ? run.workflow : run.title)”: \(error.localizedDescription)")
             }
         }
-        for run in try database.runs(status: [.waitingOnYou, .paused]) {
+        for run in try database.runs(status: [.waitingOnYou, .paused, .queuedToMerge]) {
             guard let runID = run.id else { continue }
             do {
                 refresh(run, state: try database.engineState(runId: runID))
@@ -601,7 +626,7 @@ extension RunEngine {
 
     static func taskStatus(for status: RunStatus) -> ChatStatus {
         switch status {
-        case .pending, .running, .interrupted: .running
+        case .pending, .running, .interrupted, .queuedToMerge: .running
         case .waitingOnYou, .paused: .waitingOnYou
         case .succeeded: .done
         case .failed: .failed

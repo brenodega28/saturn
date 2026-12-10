@@ -3,7 +3,7 @@ import type { ChatSummary } from '../chats'
 import { chatOwner, ownerKind, ownerTitle, projectLabel, STAGE_TITLES, STAGE_TONE, visibleProjects, withoutGlobal } from '../chats'
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
 import { slashCommand, slashSuggestions } from '../commands'
-import { clockTime, effortTitle, formatCost, hostTitle, modelTitle, plural, workflowTitle } from '../format'
+import { clockTime, effortTitle, formatCost, hostTitle, modelSupportsEffort, modelTitle, plural, workflowTitle } from '../format'
 import { newUUID, toBase64 } from '../protocol'
 import type { LiveState } from '../protocol'
 import type { AgentKind, ChatRequest, ChatMessage, Records } from '../records'
@@ -12,6 +12,7 @@ import { selectAttentionCount, selectCurrent, selectRecords, selectSummaries, us
 import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
 import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
+import { MergeQueueCard, shownMergeQueue } from '../components/MergeQueueCard'
 import { Avatar, Dots, Icon, IconButton, ProjectTile, StatusDot } from '../ui'
 
 export function ChatScreen({ composing, onComposed }: { composing: boolean; onComposed: () => void }) {
@@ -42,9 +43,17 @@ export function ChatScreen({ composing, onComposed }: { composing: boolean; onCo
           <IconButton label="Dismiss" icon="close" className="muted" onClick={() => state.showNotice(null)} />
         </div>
       )}
+      {summary && !composing && <MergeQueueDock summary={summary} />}
       <Composer summary={composing ? null : summary} onComposed={onComposed} />
     </main>
   )
+}
+
+function MergeQueueDock({ summary }: { summary: ChatSummary }) {
+  const entries = useApp((state) => state.live.mergeQueue)
+  const shown = shownMergeQueue(summary.chat, summary.project, entries)
+  if (shown.length === 0) return null
+  return <div className="merge-queue-dock"><MergeQueueCard entries={shown} /></div>
 }
 
 export function OfflineBanner() {
@@ -143,8 +152,8 @@ function NewChatLog() {
 }
 
 export function queuedMessageIDs(records: Records, chatID: number, live: LiveState): Set<number> {
-  const lead = chatOwner(records, chatID)
-  return new Set(lead ? live.agents.get(lead.id)?.queuedMessageIds ?? [] : [])
+  const owner = chatOwner(records, chatID)
+  return new Set(owner ? live.agents.get(owner.id)?.queuedMessageIds ?? [] : [])
 }
 
 export type NotePart = { text: string } | { text: string; chatID: number; messageID?: number }
@@ -656,7 +665,10 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
         </form>
         <div className="composer-meta">
           <span><Icon name="workflow" size={13} />{workflowTitle(chat?.workflow ?? summary?.latestRun?.workflow)}</span>
-          <span>{modelTitle(chat?.chatModel)} · {effortTitle(chat?.chatEffort)}</span>
+          <span>
+            {modelTitle(chat?.chatModel, state.live.agyModels)}
+            {modelSupportsEffort(chat?.chatModel) && <> · {effortTitle(chat?.chatEffort)}</>}
+          </span>
         </div>
       </div>
     </div>

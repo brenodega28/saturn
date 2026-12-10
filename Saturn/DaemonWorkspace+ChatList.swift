@@ -258,6 +258,7 @@ extension ChatStage {
     var title: String {
         switch self {
         case .readyToMerge: "Ready to merge"
+        case .queuedToMerge: "Queued to merge"
         case .needsYou: "Needs you"
         case .stuck: "Stuck · needs you"
         case .building: "Building"
@@ -271,7 +272,7 @@ extension ChatStage {
 
     var color: Color {
         switch self {
-        case .readyToMerge: Tokens.ready
+        case .readyToMerge, .queuedToMerge: Tokens.ready
         case .needsYou: Tokens.need
         case .stuck: Tokens.stuck
         case .building: Tokens.build
@@ -284,7 +285,7 @@ extension ChatStage {
 
     var background: Color {
         switch self {
-        case .readyToMerge: Tokens.readyBackground
+        case .readyToMerge, .queuedToMerge: Tokens.readyBackground
         case .needsYou: Tokens.needBackground
         case .stuck: Tokens.stuckBackground
         case .building: Tokens.buildBackground

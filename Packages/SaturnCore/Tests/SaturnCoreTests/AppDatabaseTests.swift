@@ -9,12 +9,12 @@ import Testing
         let tables = try database.writer.read { db in
             try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'grdb_%' ORDER BY name")
         }
-        #expect(tables == ["agent", "changeLog", "chatMessage", "chatRequest", "correction", "evidence", "hostCapabilities", "permissionRequest", "pin", "project", "repoRating", "reviewViewedFile", "run", "runStep", "task", "usage"])
+        #expect(tables == ["agent", "changeLog", "chatMessage", "chatRequest", "correction", "evidence", "hostCapabilities", "mergeQueue", "permissionRequest", "pin", "project", "repoRating", "reviewViewedFile", "run", "runStep", "task", "usage"])
     }
 
     @Test func agentTiersMigrationRewritesPilotsByChatKindAndKeepsEveryMessage() throws {
         let queue = try DatabaseQueue()
-        try AppDatabase.migrator.migrate(queue, upTo: "v34-global-project")
+        try AppDatabase.migrator.migrate(queue, upTo: "v35-merge-queue")
         let now = Date()
         try queue.write { db in
             try db.execute(sql: "INSERT INTO project (id, name, path, isOpen, createdAt, lastOpenedAt) VALUES (1, 'p', '/tmp/p', 1, ?, ?)", arguments: [now, now])

@@ -1,6 +1,20 @@
 import Foundation
 
-public struct ModelOption: Sendable, Hashable, Identifiable {
+public enum AgentProvider: String, Sendable, Hashable, Codable, CaseIterable, Identifiable {
+    case claude = "claude-code"
+    case antigravity = "antigravity"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .claude: "Claude"
+        case .antigravity: "Antigravity"
+        }
+    }
+}
+
+public struct ModelOption: Sendable, Hashable, Identifiable, Codable {
     public let id: String
     public let title: String
     public let detail: String
@@ -14,7 +28,7 @@ public struct ModelOption: Sendable, Hashable, Identifiable {
     }
 }
 
-public struct ModelProvider: Sendable, Hashable, Identifiable {
+public struct ModelProvider: Sendable, Hashable, Identifiable, Codable {
     public let id: String
     public let title: String
     public let models: [ModelOption]
@@ -30,14 +44,89 @@ public struct ModelProvider: Sendable, Hashable, Identifiable {
     public var allModels: [ModelOption] { models + pinned }
 }
 
+public enum AntigravityModels {
+    public static let idPrefix = "agy:"
+    public static let defaultTitleModel = "gemini-4-hydrogen-low"
+
+    public static let defaultModels: [ModelOption] = [
+        ("gemini-4-neon-high", "Gemini 4 Neon (High)"),
+        ("gemini-4-neon-xhigh", "Gemini 4 Neon (XHigh)"),
+        ("gemini-4-neon-medium", "Gemini 4 Neon (Medium)"),
+        ("gemini-4-neon-low", "Gemini 4 Neon (Low)"),
+        ("gemini-4-carbon-high", "Gemini 4 Carbon (High)"),
+        ("gemini-4-carbon-medium", "Gemini 4 Carbon (Medium)"),
+        ("gemini-4-carbon-low", "Gemini 4 Carbon (Low)"),
+        ("gemini-4-hydrogen-high", "Gemini 4 Hydrogen (High)"),
+        ("gemini-4-hydrogen-xhigh", "Gemini 4 Hydrogen (XHigh)"),
+        ("gemini-4-hydrogen-medium", "Gemini 4 Hydrogen (Medium)"),
+        ("gemini-4-hydrogen-low", "Gemini 4 Hydrogen (Low)"),
+        ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
+        ("gemini-pro-orchestrator", "Orchestrator (Carbon)"),
+        ("gemini-pro-orchestrator-argon", "Orchestrator (Argon)"),
+        ("claude-opus-5-5-high", "Claude Opus 5.5 (High)"),
+        ("claude-opus-5-5-medium", "Claude Opus 5.5 (Medium)"),
+        ("claude-opus-5-5-low", "Claude Opus 5.5 (Low)"),
+        ("claude-sonnet-5-5-high", "Claude Sonnet 5.5 (High)"),
+        ("claude-sonnet-5-5-medium", "Claude Sonnet 5.5 (Medium)"),
+        ("claude-sonnet-5-5-low", "Claude Sonnet 5.5 (Low)"),
+    ].map { slug, title in
+        option(slug: slug, title: title)
+    }
+
+    public static func option(slug: String, title: String) -> ModelOption {
+        ModelOption(
+            id: idPrefix + slug,
+            title: title,
+            detail: detail(for: slug),
+            providerID: ModelCatalog.antigravityProviderID
+        )
+    }
+
+    public static func parse(_ output: String) -> [ModelOption] {
+        let cleaned = stripANSI(output)
+        var seen = Set<String>()
+        var options: [ModelOption] = []
+        for rawLine in cleaned.split(whereSeparator: \.isNewline) {
+            let segment = rawLine.split(separator: "\r").last.map(String.init) ?? String(rawLine)
+            let line = segment.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty,
+                  let range = line.range(of: #"(?:\t+|\s{2,})"#, options: .regularExpression) else { continue }
+            let slug = String(line[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
+            let title = String(line[range.upperBound...]).trimmingCharacters(in: .whitespaces)
+            guard isValidSlug(slug), !title.isEmpty, seen.insert(slug).inserted else { continue }
+            options.append(option(slug: slug, title: title))
+        }
+        return options
+    }
+
+    static func detail(for slug: String) -> String {
+        if slug.contains("orchestrator") { return "Planner + executor" }
+        return ""
+    }
+
+    static func isValidSlug(_ slug: String) -> Bool {
+        guard !slug.isEmpty, !slug.contains(where: \.isWhitespace) else { return false }
+        return slug.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "." || $0 == "_") }
+    }
+
+    private static func stripANSI(_ text: String) -> String {
+        text.replacingOccurrences(of: #"\u{001B}\[[0-9;?]*[ -/]*[@-~]"#, with: "", options: .regularExpression)
+    }
+}
+
 public enum ModelCatalog {
     public static let fullNames = ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
 
-    public static let claudeProviderID = "claude-code"
+    public static let claudeProviderID = AgentProvider.claude.rawValue
+    public static let antigravityProviderID = AgentProvider.antigravity.rawValue
 
-    public static let providers: [ModelProvider] = [claude]
+    public static let providers: [ModelProvider] = [claude, antigravity()]
 
-    static let claude: ModelProvider = {
+    public static func providers(antigravityModels: [ModelOption]?) -> [ModelProvider] {
+        [claude, antigravity(models: antigravityModels)]
+    }
+
+    public static let claude: ModelProvider = {
         let aliases: [(AgentModel, String)] = [
             (.opus, "Best plans and specs"),
             (.sonnet, "Faster, good for small changes"),
@@ -52,40 +141,118 @@ public enum ModelCatalog {
         )
     }()
 
-    public static func option(for model: String) -> ModelOption? {
-        providers.lazy.flatMap(\.allModels).first { $0.id == model }
+    public static func antigravity(models: [ModelOption]? = nil) -> ModelProvider {
+        let resolved = (models?.isEmpty == false) ? models! : AntigravityModels.defaultModels
+        return ModelProvider(
+            id: antigravityProviderID,
+            title: "Antigravity",
+            models: resolved,
+            pinned: []
+        )
     }
 
-    public static func provider(for model: String) -> ModelProvider? {
-        if let option = option(for: model) { return providers.first { $0.id == option.providerID } }
-        return model.hasPrefix("claude-") && isValid(model) ? claude : nil
+    public static func option(for model: String, in providers: [ModelProvider] = ModelCatalog.providers) -> ModelOption? {
+        let all = providers.lazy.flatMap(\.allModels)
+        if let exact = all.first(where: { $0.id == model }) { return exact }
+        if !model.hasPrefix(AntigravityModels.idPrefix) {
+            return all.first(where: { $0.id == AntigravityModels.idPrefix + model })
+        }
+        return nil
+    }
+
+    public static func agentProvider(for model: String) -> AgentProvider {
+        if model.hasPrefix(AntigravityModels.idPrefix) || model.hasPrefix("gemini-") {
+            return .antigravity
+        }
+        return .claude
+    }
+
+    public static func provider(for model: String, in providers: [ModelProvider] = ModelCatalog.providers) -> ModelProvider? {
+        if let option = option(for: model, in: providers) {
+            return providers.first { $0.id == option.providerID }
+        }
+        guard isValid(model) else { return nil }
+        let id = agentProvider(for: model).rawValue
+        return providers.first { $0.id == id }
+    }
+
+    public static func cliModelName(for model: String) -> String {
+        if model.hasPrefix(AntigravityModels.idPrefix) {
+            return String(model.dropFirst(AntigravityModels.idPrefix.count))
+        }
+        return model
+    }
+
+    public static func supportsEffort(_ model: String) -> Bool {
+        agentProvider(for: model) == .claude
     }
 
     public static var knownModels: [String] {
-        AgentModel.allCases.map(\.rawValue) + fullNames
+        knownModels(in: providers)
+    }
+
+    public static func knownModels(in providers: [ModelProvider]) -> [String] {
+        var result: [String] = []
+        for model in AgentModel.allCases.map(\.rawValue) + fullNames {
+            if !result.contains(model) { result.append(model) }
+        }
+        for option in providers.flatMap(\.allModels) where !result.contains(option.id) {
+            result.append(option.id)
+        }
+        return result
     }
 
     public static func isValid(_ model: String) -> Bool {
-        AgentModel(rawValue: model) != nil || (model.hasPrefix("claude-") && model.count > "claude-".count && !model.contains(where: \.isWhitespace))
+        if AgentModel(rawValue: model) != nil { return true }
+        if model.hasPrefix("claude-") {
+            return model.count > "claude-".count && !model.contains(where: \.isWhitespace)
+        }
+        if model.hasPrefix(AntigravityModels.idPrefix) {
+            let slug = String(model.dropFirst(AntigravityModels.idPrefix.count))
+            return AntigravityModels.isValidSlug(slug)
+        }
+        if model.hasPrefix("gemini-") {
+            return model.count > "gemini-".count && AntigravityModels.isValidSlug(model)
+        }
+        return false
     }
 
-    public static func suggestions(matching query: String, including extraModels: [String] = []) -> [String] {
-        let candidates = (knownModels + extraModels.filter(isValid)).reduce(into: [String]()) { result, model in
+    public static func suggestions(
+        matching query: String,
+        including extraModels: [String] = [],
+        in providers: [ModelProvider] = ModelCatalog.providers
+    ) -> [String] {
+        let candidates = (knownModels(in: providers) + extraModels.filter(isValid)).reduce(into: [String]()) { result, model in
             if !result.contains(model) { result.append(model) }
         }
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !needle.isEmpty else { return candidates }
         let matches = candidates.filter { model in
-            model.lowercased().contains(needle) || title(for: model).lowercased().contains(needle)
+            model.lowercased().contains(needle)
+                || cliModelName(for: model).lowercased().contains(needle)
+                || title(for: model, in: providers).lowercased().contains(needle)
         }
-        return matches.filter { $0.lowercased().hasPrefix(needle) } + matches.filter { !$0.lowercased().hasPrefix(needle) }
+        return matches.filter {
+            $0.lowercased().hasPrefix(needle) || cliModelName(for: $0).lowercased().hasPrefix(needle)
+        } + matches.filter {
+            !$0.lowercased().hasPrefix(needle) && !cliModelName(for: $0).lowercased().hasPrefix(needle)
+        }
     }
 
-    public static func title(for model: String) -> String {
-        AgentModel(rawValue: model)?.title ?? model
+    public static func title(for model: String, in providers: [ModelProvider] = ModelCatalog.providers) -> String {
+        if let option = option(for: model, in: providers) { return option.title }
+        if let alias = AgentModel(rawValue: model) { return alias.title }
+        return cliModelName(for: model)
     }
 
-    public static func detail(for model: String) -> String {
-        AgentModel(rawValue: model) != nil ? "Latest" : "Pinned"
+    public static func detail(for model: String, in providers: [ModelProvider] = ModelCatalog.providers) -> String {
+        if let option = option(for: model, in: providers) {
+            if option.providerID == antigravityProviderID {
+                return option.detail.isEmpty ? "Antigravity" : "Antigravity · \(option.detail)"
+            }
+            return AgentModel(rawValue: model) != nil ? "Latest" : option.detail
+        }
+        if agentProvider(for: model) == .antigravity { return "Antigravity" }
+        return AgentModel(rawValue: model) != nil ? "Latest" : "Pinned"
     }
 }

@@ -327,7 +327,7 @@ struct StageBar: View {
         case .needsYou, .stuck: hasRun ? 1 : 0
         case .building: 1
         case .inReview: 2
-        case .readyToMerge: 3
+        case .readyToMerge, .queuedToMerge: 3
         case .finished, .done: names.count
         }
     }

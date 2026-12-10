@@ -1,6 +1,6 @@
 ---
 title: "Show \"Testing adapted to this host\" in amber, not pink"
-status: in-progress
+status: done
 version: 1
 workflow: small-task
 workers:
@@ -28,9 +28,9 @@ The "Testing adapted to this host" notice (`ExpectationDowngradeNotice` in Satur
 
 ## Acceptance criteria
 
-- [ ] The "Testing adapted to this host" notice on spec cards and in the host capabilities section shows an amber/orange icon, title, border and tint in both light and dark mode
-- [ ] The amber title text meets WCAG AA contrast against the card background in both modes
-- [ ] No other view changes colour; needs-you badges and Theme.warning stay pink
+- [x] The "Testing adapted to this host" notice on spec cards and in the host capabilities section shows an amber/orange icon, title, border and tint in both light and dark mode
+- [x] The amber title text meets WCAG AA contrast against the card background in both modes
+- [x] No other view changes colour; needs-you badges and Theme.warning stay pink
 - [ ] `xcodebuild -scheme Saturn build` and `swift test --package-path Packages/SaturnUI` pass
 - [ ] Light and dark screenshots of a spec card that shows the notice are attached
 

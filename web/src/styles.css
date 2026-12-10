@@ -120,6 +120,10 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .lead-byline .time { color: var(--text3); }
 .lead-text { margin: 0; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .note-line { align-self: center; max-width: 100%; font-size: 12.5px; color: var(--text2); text-align: center; overflow-wrap: anywhere; }
+.note-link { color: var(--link); text-decoration: underline; padding: 14px 0; }
+.user-message { align-self: flex-end; max-width: 82%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.user-message .bubble { max-width: 100%; }
+.queued-mark { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--text3); }
 .card { border-radius: 14px; background: var(--raised); border: 1px solid var(--hair); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .card-title { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; min-width: 0; }
 .card-title > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -128,6 +132,13 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .kv > span:first-child { color: var(--text2); }
 .kv > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+.quick-view-toggle { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; border: 0; background: transparent; font-size: 13px; font-weight: 600; color: var(--text2); text-align: left; }
+.quick-view-toggle .icon { transition: transform .15s; }
+.quick-view-toggle[aria-expanded='false'] .icon { transform: rotate(-90deg); }
+.quick-view-body { display: flex; flex-direction: column; gap: 6px; padding: 0 0 4px 22px; }
+.quick-view-body[hidden] { display: none; }
+.quick-view-brief { margin: 0; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.quick-view-criteria { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .spec-text { margin: 0; max-height: 320px; overflow: auto; padding: 10px; border-radius: 10px; background: var(--code); border: 1px solid var(--hair); font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .question-text { margin: 0; font-size: 15px; line-height: 1.45; }
 .options { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -412,3 +423,17 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .markdown blockquote { padding-left: 12px; border-left: 3px solid var(--hair2); color: var(--text2); }
 .markdown hr { border: 0; border-top: 1px solid var(--hair); margin: 16px 0; }
 .markdown a { color: var(--link); }
+.task-approval-task { font-size: 13px; color: var(--text2); overflow-wrap: anywhere; }
+.task-approval-outcome {
+  display: flex; align-items: center; gap: 8px; padding: 2px 14px; border-radius: 12px; border: 1px solid var(--hair); background: var(--raised);
+  font-size: 13.5px; line-height: 1.4; min-width: 0;
+}
+.task-approval-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.task-approval-changes { display: flex; flex-direction: column; gap: 8px; }
+.task-approval-changes textarea {
+  min-height: 44px; resize: none; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--hair2); background: var(--card);
+  color: var(--text); font-size: 16px; line-height: 22px; outline: none;
+}
+.text-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; border: 0; padding: 0; background: none; color: var(--link); font: inherit; font-size: 13px; cursor: pointer; flex: none; text-decoration: underline; }
+.task-approval-task { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.task-approval-task > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

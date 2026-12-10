@@ -4,10 +4,12 @@ import Observation
 public struct AgentTurn: Sendable, Hashable {
     public var text: String
     public var images: [ChatAttachment]
+    public var messageId: Int64?
 
-    public init(_ text: String, images: [ChatAttachment] = []) {
+    public init(_ text: String, images: [ChatAttachment] = [], messageId: Int64? = nil) {
         self.text = text
         self.images = images
+        self.messageId = messageId
     }
 
     static func joining(_ turns: [AgentTurn]) -> AgentTurn {
@@ -64,6 +66,8 @@ public final class AgentSession: Identifiable {
     }
 
     public var queuedMessages: [String] { queuedTurns.map(\.text) }
+
+    public var queuedMessageIds: [Int64] { queuedTurns.compactMap(\.messageId) }
 
     public var isRunning: Bool { handle != nil }
 
@@ -125,8 +129,8 @@ public final class AgentSession: Identifiable {
         persist()
     }
 
-    public func send(_ message: String, images: [ChatAttachment] = []) {
-        let turn = AgentTurn(message.trimmingCharacters(in: .whitespacesAndNewlines), images: images.filter(\.isImage))
+    public func send(_ message: String, images: [ChatAttachment] = [], messageId: Int64? = nil) {
+        let turn = AgentTurn(message.trimmingCharacters(in: .whitespacesAndNewlines), images: images.filter(\.isImage), messageId: messageId)
         guard !turn.text.isEmpty || !turn.images.isEmpty else { return }
         if handle != nil || isQueued || isRestoringWorktree {
             queuedTurns.append(turn)

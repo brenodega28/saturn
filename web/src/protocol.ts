@@ -117,6 +117,16 @@ export interface RepoRatingDetail extends Omit<RepoRatingPayload, 'fixes'> {
 
 export const RECHECK_HOST_CAPABILITIES = 'project.recheckHostCapabilities'
 
+export interface SpecDraftInfo {
+  version: number
+  criteria: number
+  url?: string
+  reason?: string
+  draftId?: string
+  brief?: string
+  criteriaText?: string[]
+}
+
 export interface RecheckHostCapabilitiesArgs { projectID: number }
 
 export type HostCapability = 'display' | 'headless_browser' | 'xcodebuild' | 'docker' | 'network_egress' | 'sudo'
@@ -213,6 +223,7 @@ export interface LiveAgent {
   setupFailed: boolean
   isUpdatingMemory: boolean
   queuedMessages: string[]
+  queuedMessageIds?: number[]
   lastOutputAt?: ISODate
   retryingAt?: ISODate
   apiRetry?: LiveRetry

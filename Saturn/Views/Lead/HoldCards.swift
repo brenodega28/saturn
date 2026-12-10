@@ -106,7 +106,7 @@ private struct DecisionButtons: View {
     }
 }
 
-private struct ApprovalCard: View {
+struct ApprovalCard: View {
     @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
     let run: Run

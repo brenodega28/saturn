@@ -75,6 +75,30 @@ import Testing
         #expect(session.queuedMessages.isEmpty)
     }
 
+    @Test func queuedTurnsCarryTheirMessageIdsUntilTheTurnStarts() async throws {
+        let harness = try await AgentHarness.make(mode: "slow")
+        defer { harness.cleanUp() }
+        let session = try await harness.spawn()
+        try await waitUntil { session.transcript.activeTool?.name == "Bash" }
+
+        session.send("first note", messageId: 11)
+        session.send("a nudge")
+        session.send("second note", messageId: 12)
+        #expect(session.queuedTurns.map(\.messageId) == [11, nil, 12])
+        #expect(session.queuedMessageIds == [11, 12])
+
+        try harness.setMode("normal")
+        session.pause()
+        try await waitUntil { session.agent.status == .paused }
+        #expect(session.queuedMessageIds == [11, 12])
+
+        session.resume()
+        try await waitUntil { session.queuedMessageIds.isEmpty && harness.launches().count == 3 }
+        #expect(session.queuedTurns.isEmpty)
+        try await waitUntil { session.agent.status == .idle }
+        #expect(userMessages(session).last == "first note\n\na nudge\n\nsecond note")
+    }
+
     @Test func pauseInterruptsTheTurnAndResumeContinues() async throws {
         let harness = try await AgentHarness.make(mode: "slow")
         defer { harness.cleanUp() }

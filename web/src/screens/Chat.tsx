@@ -1,11 +1,12 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChatSummary } from '../chats'
-import { STAGE_TITLES, STAGE_TONE } from '../chats'
+import { leadAgent, STAGE_TITLES, STAGE_TONE } from '../chats'
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
 import { slashCommand, slashSuggestions } from '../commands'
 import { clockTime, effortTitle, formatCost, hostTitle, modelTitle, plural, workflowTitle } from '../format'
 import { newUUID, toBase64 } from '../protocol'
-import type { ChatRequest, LeadMessage } from '../records'
+import type { LiveState } from '../protocol'
+import type { ChatRequest, LeadMessage, Records } from '../records'
 import { selectAttentionCount, selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import type { RunEvent, ThreadItem } from '../thread'
 import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady } from '../thread'
@@ -101,12 +102,13 @@ function ChatLog({ summary }: { summary: ChatSummary }) {
     [records, summary.chat.id, review?.requestID],
   )
   const activity = currentActivity(records, summary, state.live)
+  const queued = queuedMessageIDs(records, summary.chat.id, state.live)
   const ref = useStickToBottom(`${summary.chat.id}-${items.length}-${activity?.text}-${review?.run.id}`)
   return (
     <div className="chat-log" role="log" aria-label="Chat with the Lead" ref={ref}>
       <div className="chat-log-inner">
         {items.length === 0 && <p className="note-line">No messages yet.</p>}
-        {items.map((item) => <ThreadRow key={item.id} item={item} />)}
+        {items.map((item) => <ThreadRow key={item.id} item={item} queued={queued} />)}
         {review && <ReviewCard summary={summary} />}
         {activity && (
           <span className="typing" role="status">
@@ -137,11 +139,60 @@ function NewChatLog() {
   )
 }
 
-function ThreadRow({ item }: { item: ThreadItem }) {
+export function queuedMessageIDs(records: Records, chatID: number, live: LiveState): Set<number> {
+  const lead = leadAgent(records, chatID)
+  return new Set(lead ? live.agents.get(lead.id)?.queuedMessageIds ?? [] : [])
+}
+
+export type NotePart = { text: string } | { text: string; chatID: number; messageID?: number }
+
+const CHAT_LINK = /(?:saturn|ensemble):\/\/chat\/(\d+)(?:\?(?:daemon=[0-9a-f-]{36}|message=(\d+))(?:&(?:daemon=[0-9a-f-]{36}|message=(\d+)))?)?/gi
+
+export function noteParts(text: string): NotePart[] {
+  const parts: NotePart[] = []
+  let last = 0
+  for (const match of text.matchAll(CHAT_LINK)) {
+    const start = match.index ?? 0
+    if (start > last) parts.push({ text: text.slice(last, start) })
+    const message = match[2] ?? match[3]
+    parts.push({ text: match[0], chatID: Number(match[1]), ...(message ? { messageID: Number(message) } : {}) })
+    last = start + match[0].length
+  }
+  if (last < text.length) parts.push({ text: text.slice(last) })
+  return parts
+}
+
+function NoteLine({ text }: { text: string }) {
+  const openChat = useApp((state) => state.openChat)
+  return (
+    <p className="note-line">
+      {noteParts(text).map((part, index) => 'chatID' in part
+        ? <a key={index} className="note-link" href={`#chat-${part.chatID}`} onClick={(event) => { event.preventDefault(); openChat(part.chatID) }}>{part.text}</a>
+        : <span key={index}>{part.text}</span>)}
+    </p>
+  )
+}
+
+function UserBubble({ message, queued }: { message: LeadMessage; queued: boolean }) {
+  if (!queued) return <div className="bubble">{message.text}</div>
+  return (
+    <div className="user-message">
+      <div className="bubble">{message.text}</div>
+      <span className="queued-mark" role="img" aria-label="Queued, not read yet">
+        <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+          <circle cx={12} cy={12} r={9} /><path d="M12 7v5l3 2" />
+        </svg>
+        Queued
+      </span>
+    </div>
+  )
+}
+
+function ThreadRow({ item, queued }: { item: ThreadItem; queued: Set<number> }) {
   switch (item.type) {
-    case 'user': return <div className="bubble">{item.message.text}</div>
+    case 'user': return <UserBubble message={item.message} queued={queued.has(item.message.id)} />
     case 'lead': return <LeadText message={item.message} />
-    case 'note': return <p className="note-line">{item.text}</p>
+    case 'note': return <NoteLine text={item.text} />
     case 'spec': return <SpecCard message={item.message} criteria={item.info.criteria} version={item.info.version} />
     case 'proposal': return <ProposalCard message={item.message} />
     case 'permission': return <PermissionCard message={item.message} />

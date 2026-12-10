@@ -21,6 +21,11 @@ public final class AppDatabase: Sendable {
         migrator.migrations.last ?? ""
     }
 
+    public static func isOlderThanApp(schema: String?) -> Bool {
+        guard let schema, let index = migrator.migrations.firstIndex(of: schema) else { return false }
+        return index < migrator.migrations.count - 1
+    }
+
     public static func open(at url: URL) throws -> AppDatabase {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         var configuration = Configuration()

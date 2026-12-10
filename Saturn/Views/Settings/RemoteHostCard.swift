@@ -33,11 +33,12 @@ struct RemoteHostCard: View {
                 row("System", status.info?.system ?? "—")
                 row("git", status.info.map { $0.gitPath ?? "Not found on the host" } ?? "—")
                 row("claude", status.info.map { $0.claudePath ?? "Not found on the host" } ?? "—")
+                row("agy", status.info.map { $0.agyPath ?? "Not found on the host" } ?? "—")
                 row("Agent tools", tunnel.map { "Tunnel open on the host’s port \($0)" } ?? "Opens when the first agent starts")
             }
 
-            if let info = status.info, info.claudePath == nil {
-                notice("Agents can’t run until Claude Code is installed on \(destination). Run `curl -fsSL https://claude.ai/install.sh | bash` there, then `claude` once to sign in.")
+            if let info = status.info, info.claudePath == nil, info.agyPath == nil {
+                notice("Agents can’t run until Claude Code or Antigravity is installed on \(destination).")
             }
             if let info = status.info, info.gitPath != nil, !info.hasGitIdentity {
                 notice("git on \(destination) has no user name or email, so agents’ commits and merges will fail. Set them there with `git config --global user.name` and `git config --global user.email`.")

@@ -135,7 +135,7 @@ function TaskPane({ summary }: { summary: ChatSummary }) {
               <Avatar kind={agentKind(agent)} name={agent.name} size={34} busy={worker === 'working'} />
               <span className="body">
                 <span className="name">{agent.name}</span>
-                <span className="sub">{firstLine(agent.task) || agent.branch || modelTitle(agent.model)}</span>
+                <span className="sub">{firstLine(agent.task) || agent.branch || modelTitle(agent.model, state.live.agyModels)}</span>
               </span>
               <span className={`state tone-${WORKER_TONE[worker]}`}>{WORKER_LABEL[worker]}</span>
             </div>
@@ -238,7 +238,7 @@ function ProjectPane({ summary }: { summary: ChatSummary }) {
               <Avatar kind={agentKind(agent)} name={agent.name} size={36} busy={worker === 'working'} />
               <span className="body">
                 <span className="name" style={{ fontWeight: 600 }}>{agent.name}</span>
-                <span className="sub">{modelTitle(agent.model)} · {agentKind(agent) === 'lead' ? 'Lead' : agentKind(agent) === 'checker' ? 'Checker' : 'Builder'}</span>
+                <span className="sub">{modelTitle(agent.model, state.live.agyModels)} · {agentKind(agent) === 'lead' ? 'Lead' : agentKind(agent) === 'checker' ? 'Checker' : 'Builder'}</span>
               </span>
               <span className={`state tone-${tone}`}><span className={`fill-${tone}`} aria-hidden="true" />{WORKER_LABEL[worker]}</span>
             </div>

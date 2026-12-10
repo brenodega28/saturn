@@ -36,7 +36,7 @@ export function Pairing({ onPaired, reason }: { onPaired: (token: string) => voi
       if (window.location.hash.startsWith('#pair')) history.replaceState(null, '', window.location.pathname + window.location.search)
       onPaired(result.token)
     } catch (failure) {
-      setError(failure instanceof TypeError ? 'Couldn’t reach Saturn. Check that Remote access is on and this device is on the same network or Tailscale.' : (failure as Error).message)
+      setError(failure instanceof TypeError ? 'Couldn’t reach Saturn. Check that Remote access is on and this device is on the same network as the Mac.' : (failure as Error).message)
     } finally {
       setBusy(false)
     }

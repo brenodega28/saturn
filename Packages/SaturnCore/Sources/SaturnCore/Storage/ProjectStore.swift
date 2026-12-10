@@ -15,6 +15,10 @@ extension AppDatabase {
 
     private func openProject(path: String, host: String?, name: String, now: Date) throws -> Project {
         try writer.write { db in
+            if var global = try Project.filter(Project.Columns.path == path && Project.Columns.host == host).fetchOne(db), global.isGlobal {
+                global.path = AppDatabase.globalPath(home: path)
+                try global.update(db)
+            }
             if var project = try Project.filter(Project.Columns.path == path && Project.Columns.host == host).fetchOne(db) {
                 project.isOpen = true
                 project.lastOpenedAt = now
@@ -62,7 +66,7 @@ extension AppDatabase {
     public func openProjects() throws -> [Project] {
         try writer.read { db in
             try Project
-                .filter(Project.Columns.isOpen == true)
+                .filter(Project.Columns.isOpen == true && Project.Columns.kind != ProjectKind.global.rawValue)
                 .order(Project.Columns.name.collating(.localizedCaseInsensitiveCompare))
                 .fetchAll(db)
         }
@@ -71,6 +75,7 @@ extension AppDatabase {
     public func recentProjects(limit: Int = 10) throws -> [Project] {
         try writer.read { db in
             try Project
+                .filter(Project.Columns.kind != ProjectKind.global.rawValue)
                 .order(Project.Columns.lastOpenedAt.desc)
                 .limit(limit)
                 .fetchAll(db)

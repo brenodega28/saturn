@@ -312,7 +312,7 @@ extension DaemonWorkspace {
         case .step(_, let entry): entry.endedAt ?? entry.startedAt
         case .answeredQuestion(let question): question.resolvedAt ?? question.createdAt
         case .runEnded(let run): run.endedAt
-        case .openQuestion, .hold: nil
+        case .openQuestion, .hold, .taskApproval: nil
         case .notice(let request): request.status == .open ? nil : request.createdAt
         case .activity(let line): line.startedAt
         }

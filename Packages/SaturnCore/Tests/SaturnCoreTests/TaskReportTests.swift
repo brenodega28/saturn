@@ -72,6 +72,58 @@ import Testing
         ])
     }
 
+    @Test func aTaskHeldAtTheFinalApprovalReportsReadyToMerge() async throws {
+        let (setup, chat, reviews, _) = try await helper.make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let (main, lead) = try await helper.mainChat(setup, chat)
+        let task = try helper.task(setup, parent: main, title: "Ship it")
+        let database = setup.harness.database
+
+        let runId = try await database.writer.write { db in
+            var run = Run(projectId: main.projectId, taskId: task.id!, workflow: "small-task", status: .waitingOnYou, startedAt: .now)
+            try run.insert(db)
+            return run.id!
+        }
+        try database.save(RunEngineState(hold: RunHold(reason: .approval, stepId: "approve", message: "Approve?")), runId: runId)
+        _ = try database.createChatRequest(ChatRequest(
+            projectId: task.projectId, taskId: task.id, runId: runId, kind: .approval, title: "Approve", body: "Merge?", createdAt: .now
+        ))
+
+        try await waitUntil { !reports(setup, in: main).isEmpty }
+        #expect(reports(setup, in: main).map(\.text) == ["Task “Ship it” is ready to merge — saturn://chat/\(task.id!)"])
+        #expect(reports(setup, in: main).first?.title == "task-report:\(task.id!):ready-to-merge")
+        try await waitUntil { helper.sent(setup, to: lead).contains { $0.contains("Saturn task update") && $0.contains("is ready to merge") } }
+    }
+
+    @Test func eachFinalApprovalStepPostsItsOwnNoteWithRunAndStepIds() async throws {
+        let (setup, chat, reviews, _) = try await helper.make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let (main, _) = try await helper.mainChat(setup, chat)
+        let task = try helper.task(setup, parent: main, title: "Twice")
+        let database = setup.harness.database
+
+        let runId = try await database.writer.write { db in
+            var run = Run(projectId: main.projectId, taskId: task.id!, workflow: "small-task", status: .waitingOnYou, startedAt: .now)
+            try run.insert(db)
+            return run.id!
+        }
+        try database.save(RunEngineState(hold: RunHold(reason: .approval, stepId: "approve", runStepId: 30, message: "Approve?")), runId: runId)
+        try await waitUntil { reports(setup, in: main).count == 1 }
+        #expect(reports(setup, in: main).first?.title == "task-report:\(task.id!):ready-to-merge:\(runId):30")
+
+        try database.save(RunEngineState(hold: RunHold(reason: .approval, stepId: "approve", runStepId: 44, message: "Approve?")), runId: runId)
+        try await waitUntil { reports(setup, in: main).count == 2 }
+        #expect(reports(setup, in: main).map(\.title) == [
+            "task-report:\(task.id!):ready-to-merge:\(runId):30", "task-report:\(task.id!):ready-to-merge:\(runId):44",
+        ])
+        let thread = RequestThread(task: main, messages: helper.messages(setup, main), runs: [], timelines: [:], requests: [], heldRunIDs: [])
+        #expect(thread.items.filter { if case .taskApproval = $0 { true } else { false } }.map(\.id) == ["task-approval-\(runId)-30", "task-approval-\(runId)-44"])
+
+        chat.taskReport.check()
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(reports(setup, in: main).count == 2)
+    }
+
     @Test func anArchivedParentStillGetsTheUpdateAndItsExistingLeadWakes() async throws {
         let (setup, chat, reviews, _) = try await helper.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
@@ -125,6 +177,9 @@ import Testing
         #expect(state == .finished)
         #expect(TaskReportState.of(ChatStage.Facts(latestRun: Run(projectId: 1, taskId: 1, workflow: "w", status: .failed, startedAt: .now))) == .failed)
         #expect(TaskReportState.of(ChatStage.Facts(openRequests: [.question])) == .needsYou)
+        #expect(TaskReportState.of(ChatStage.Facts(hold: RunHold(reason: .approval, stepId: "approve", message: "x"), openRequests: [.approval])) == .readyToMerge)
+        #expect(TaskReportState.readyToMerge.rawValue == "ready-to-merge")
+        #expect(TaskReportState.readyToMerge.phrase == "is ready to merge")
         #expect(TaskReportState.of(ChatStage.Facts(hold: RunHold(reason: .stepFailed, stepId: "build", message: "x", handledBy: .lead))) == nil)
     }
 }

@@ -59,7 +59,7 @@ import Testing
         await host.stop()
     }
 
-    @Test func listenerBindsOnlyToLoopbackAndTailscale() async throws {
+    @Test func listenerBindsOnlyToLoopbackAndLocalNetwork() async throws {
         let h = try await DaemonHarness.make()
         let port = try await h.enableRemoteAccess()
         let status = try await h.host.perform(RemoteAccessCommands.Status())
@@ -78,7 +78,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: directory) }
         let server = RemoteAccessServer(
             devicesFile: AppPaths(root: directory).remoteDevices, webRoot: nil,
-            addresses: { ["0.0.0.0", "10.0.0.1", "192.168.1.20", "127.0.0.1"] }
+            addresses: { ["0.0.0.0", "100.64.0.1", "8.8.8.8", "169.254.1.1", "127.0.0.1"] }
         ) { channel, _ in channel.close() }
         try await server.start(port: 0)
         let port = try #require(server.port)
@@ -140,7 +140,7 @@ import Testing
         let port = try await h.enableRemoteAccess()
         let pairing = try await h.host.perform(RemoteAccessCommands.BeginPairing())
         #expect(pairing.code.count == 6)
-        #expect(pairing.url.hasSuffix(":\(port)/#pair"))
+        #expect(pairing.url.hasSuffix(":\(port)/#pair=\(pairing.code)"))
         #expect(pairing.url.hasPrefix("http://"))
         let host = pairing.url.dropFirst("http://".count).split(separator: ":").first.map(String.init) ?? ""
         #expect(RemoteAccessAddresses.isAllowed(host))
@@ -178,7 +178,7 @@ import Testing
         try await server.start(port: 0)
         let port = try #require(server.port)
         let pairing = server.beginPairing()
-        #expect(pairing.url == "http://127.0.0.1:\(port)/#pair")
+        #expect(pairing.url == "http://127.0.0.1:\(port)/#pair=\(pairing.code)")
         #expect(pairing.expiresAt == clock.now.addingTimeInterval(300))
         clock.advance(301)
         #expect(try await RemoteTestHTTP.pair(port: port, code: pairing.code).status == 401)

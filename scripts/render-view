@@ -1,0 +1,41 @@
+#!/bin/bash
+# Renders a SwiftUI view from Saturn/ or SaturnUI with fixture data into light and dark PNGs.
+#   scripts/render-view --view <TypeName> [--fixture <name>] [--size WxH] [--scale N] --out <dir>
+#   scripts/render-view --list
+# Fixtures live in tools/render-view/Sources/Tool/Fixtures.swift.
+# The checkout is synced by content into one shared cache, so every worktree reuses the same incremental build.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CACHE="${SATURN_RENDER_VIEW_CACHE:-$HOME/Library/Caches/saturn-render-view}"
+SRC="$CACHE/src"
+mkdir -p "$CACHE"
+
+if [ -z "${RENDER_VIEW_LOCKED:-}" ]; then
+  RENDER_VIEW_LOCKED=1 exec /usr/bin/lockf -k "$CACHE/lock" "$0" "$@"
+fi
+
+sync_dir() {
+  mkdir -p "$2"
+  rsync -r --checksum --delete --exclude .build --exclude .swiftpm "${@:3}" "$1/" "$2/"
+}
+
+sync_dir "$ROOT/Packages/SaturnCore" "$SRC/Packages/SaturnCore"
+sync_dir "$ROOT/Packages/SaturnUI" "$SRC/Packages/SaturnUI"
+sync_dir "$ROOT/Saturn" "$SRC/Sources/RenderView/App" --exclude SaturnApp.swift --include '*/' --include '*.swift' --exclude '*' --prune-empty-dirs
+sync_dir "$ROOT/tools/render-view/Sources/Tool" "$SRC/Sources/RenderView/Tool"
+rsync --checksum "$ROOT/tools/render-view/Package.swift" "$SRC/Package.swift"
+
+APP_ENTRY="$SRC/Sources/RenderView/Entry/SaturnApp.swift"
+mkdir -p "$(dirname "$APP_ENTRY")"
+sed '/^@main$/d' "$ROOT/Saturn/SaturnApp.swift" > "$APP_ENTRY.new"
+if cmp -s "$APP_ENTRY.new" "$APP_ENTRY"; then rm "$APP_ENTRY.new"; else mv "$APP_ENTRY.new" "$APP_ENTRY"; fi
+
+LOG="$CACHE/build.log"
+if ! /usr/bin/xcrun swift build --package-path "$SRC" --product render-view >"$LOG" 2>&1; then
+  grep -E "error:" "$LOG" | sort -u | head -20 >&2 || tail -20 "$LOG" >&2
+  echo "render-view: build failed, full log in $LOG" >&2
+  exit 1
+fi
+
+"$SRC/.build/debug/render-view" "$@"

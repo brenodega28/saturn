@@ -1,6 +1,7 @@
 import Foundation
 
 public enum ChatGroup: String, CaseIterable, Sendable {
+    case readyToMerge
     case needsYou
     case inProgress
     case notStarted
@@ -8,6 +9,7 @@ public enum ChatGroup: String, CaseIterable, Sendable {
 
     public static func of(_ stage: ChatStage) -> ChatGroup? {
         switch stage {
+        case .readyToMerge: .readyToMerge
         case .needsYou, .stuck: .needsYou
         case .inReview, .building: .inProgress
         case .idle: .notStarted
@@ -44,14 +46,15 @@ public enum ChatGroup: String, CaseIterable, Sendable {
 private extension ChatStage {
     var groupRank: Int {
         switch self {
-        case .needsYou: 0
-        case .stuck: 1
-        case .inReview: 2
-        case .building: 3
-        case .idle: 4
-        case .finished: 5
-        case .done: 6
-        case .dropped: 7
+        case .readyToMerge: 0
+        case .needsYou: 1
+        case .stuck: 2
+        case .inReview: 3
+        case .building: 4
+        case .idle: 5
+        case .finished: 6
+        case .done: 7
+        case .dropped: 8
         }
     }
 }

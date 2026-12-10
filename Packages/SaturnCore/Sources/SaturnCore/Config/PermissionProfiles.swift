@@ -133,6 +133,14 @@ public struct PermissionsConfig: Sendable, Hashable, Codable {
         ], extraCommands: ["xcodegen", "open", "screencapture", "pkill", "killall"]),
     ]
 
+    public static let globalLeadProfile = PermissionProfileDefinition(id: GlobalLead.permissionProfileID, name: "Global Lead", levels: [
+        .editFiles: .ask, .runShell: .allow, .network: .allow, .installPackages: .ask, .gitPush: .ask, .riskyCommands: .ask,
+    ])
+
+    public func globalLeadPolicy() -> PermissionPolicy {
+        PermissionPolicy(profile: profile(GlobalLead.permissionProfileID) ?? Self.globalLeadProfile, readOnly: false, writeGuard: .worktree)
+    }
+
     public func profile(_ id: String) -> PermissionProfileDefinition? {
         profiles.first { $0.id == id }
     }

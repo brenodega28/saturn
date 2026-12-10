@@ -6,37 +6,19 @@ struct PinnedLeadRow: View {
     @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
     let project: Project
+    var title: String?
+    var subtitle: String?
     @State private var isHovered = false
 
     var body: some View {
+        let title = title ?? project.name
+        let subtitle = subtitle ?? Self.location(of: workspace)
         let main = workspace.mainChat(in: project)
         let badge = workspace.leadBadge(in: project)
         let isSelected = main?.id.map { model.activePage?.kind.shows(chat: $0, on: workspace.id) == true } ?? false
         HStack(spacing: 2) {
             Button { workspace.openMainChat(in: project) } label: {
-                HStack(spacing: 9) {
-                    leadGlyph(badge)
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 6) {
-                            Text(project.name)
-                                .font(.system(size: 13.5, weight: badge == .none ? .semibold : .bold))
-                                .foregroundStyle(Tokens.text)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                            if badge == .needsYou {
-                                Text("Needs you").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.need).fixedSize()
-                            }
-                        }
-                        Text(Self.location(of: workspace))
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(Tokens.text2)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                    Spacer(minLength: 4)
-                }
-                .padding(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 4))
-                .contentShape(.rect)
+                LeadRowLabel(title: title, subtitle: subtitle, badge: badge)
             }
             .buttonStyle(.plain)
             HistoryMenu(project: project)
@@ -45,7 +27,7 @@ struct PinnedLeadRow: View {
         .onHover { isHovered = $0 }
         .contextMenu { LeadHistoryItems(project: project) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Lead chat, \(project.name), \(Self.location(of: workspace))\(badge == .needsYou ? ", a task needs you" : badge == .unread ? ", new task updates" : "")")
+        .accessibilityLabel("Lead chat, \(title), \(subtitle)\(badge == .needsYou ? ", a task needs you" : badge == .readyToMerge ? ", a task is ready to merge" : badge == .unread ? ", new task updates" : "")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -55,6 +37,40 @@ struct PinnedLeadRow: View {
 
     static func location(remoteHost: String?) -> String {
         remoteHost.map { "SSH · \($0)" } ?? "Local"
+    }
+}
+
+struct LeadRowLabel: View {
+    let title: String
+    let subtitle: String
+    let badge: LeadBadge
+
+    var body: some View {
+        HStack(spacing: 9) {
+            leadGlyph(badge)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 13.5, weight: badge == .none ? .semibold : .bold))
+                        .foregroundStyle(Tokens.text)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if badge == .needsYou {
+                        Text("Needs you").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.need).fixedSize()
+                    } else if badge == .readyToMerge {
+                        Text("Ready to merge").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.ready).fixedSize()
+                    }
+                }
+                Text(subtitle)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Tokens.text2)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: 4)
+        }
+        .padding(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 4))
+        .contentShape(.rect)
     }
 
     private func leadGlyph(_ badge: LeadBadge) -> some View {
@@ -66,13 +82,23 @@ struct PinnedLeadRow: View {
             .overlay(alignment: .topTrailing) {
                 if badge != .none {
                     Circle()
-                        .fill(badge == .needsYou ? Tokens.need : Tokens.accent)
+                        .fill(badge.dotColor)
                         .frame(width: 8, height: 8)
                         .overlay(Circle().strokeBorder(Tokens.side, lineWidth: 1.5))
                         .offset(x: 3, y: -3)
                 }
             }
             .accessibilityHidden(true)
+    }
+}
+
+private extension LeadBadge {
+    var dotColor: Color {
+        switch self {
+        case .needsYou: Tokens.need
+        case .readyToMerge: Tokens.ready
+        case .unread, .none: Tokens.accent
+        }
     }
 }
 
@@ -193,7 +219,7 @@ struct TaskParentLink: View {
                 HStack(spacing: 5) {
                     Image(systemName: "arrow.turn.left.up").font(.system(size: 10, weight: .semibold))
                     Text("from").foregroundStyle(Tokens.text2)
-                    Text(parent.isArchived ? "\(parent.title) (history)" : parent.title).foregroundStyle(Tokens.link).lineLimit(1)
+                    Text(Self.label(of: parent, global: workspace.project(withID: parent.projectId)?.isGlobal == true)).foregroundStyle(Tokens.link).lineLimit(1)
                 }
                 .font(.system(size: 12))
                 .padding(.horizontal, 10)
@@ -205,5 +231,12 @@ struct TaskParentLink: View {
             .help("Open the Lead chat this task came from")
             .accessibilityLabel("From Lead chat \(parent.title)")
         }
+    }
+}
+
+extension TaskParentLink {
+    static func label(of parent: Chat, global: Bool) -> String {
+        let title = global ? "Lead (all projects)" : parent.title
+        return parent.isArchived ? "\(title) (history)" : title
     }
 }

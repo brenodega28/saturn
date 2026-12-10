@@ -1,5 +1,5 @@
-import type { ChatActivityArgs, ChatReply, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
-import { CHAT_ACTIVITY, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
+import type { ApproveSpecArgs, ChatActivityArgs, ChatReply, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
+import { CHAT_ACTIVITY, GLOBAL_CHAT, NEW_GLOBAL_CHAT, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
 
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
 export type PermissionDecision = 'allow' | 'deny'
@@ -45,7 +45,10 @@ export function commands(sender: Sender) {
     createEmptyChat: (projectID: number, title: string) => sender.send<ChatReply>('chat.createEmpty', { projectID, title, body: '' }),
     deleteChat: (chatID: number) => sender.send<Record<string, never>>('chat.delete', { chatID }),
     rerunOnboarding: (chatID: number) => sender.send<ChatReply>(RERUN_ONBOARDING, { chatID }),
-    approveSpec: (chatID: number) => sender.send<number>('chat.approveSpec', { chatID }),
+    approveSpec: (chatID: number, draftID?: string) =>
+      sender.send<number>('chat.approveSpec', { chatID, ...(draftID ? { draftID } : {}) } satisfies ApproveSpecArgs),
+    globalChat: () => sender.send<ChatReply>(GLOBAL_CHAT, {}),
+    newGlobalChat: () => sender.send<ChatReply>(NEW_GLOBAL_CHAT, {}),
     markViewed: (chatID: number) => sender.send<Record<string, never>>('chat.markViewed', { chatID }),
     answerQuestion: (requestID: number, text: string) => sender.send<Record<string, never>>('approval.answerQuestion', { requestID, text }),
     answerPermission: (decision: PermissionDecision, ids: { permissionRequestID?: number; chatRequestID?: number }) =>

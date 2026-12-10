@@ -188,6 +188,8 @@ struct RequestChat: View {
             ChatRequestCard(item: request)
         case .activity(let line):
             ActivityLineRow(line: line) { workspace.openAgentTranscript(agentId: line.agentId, in: project) }
+        case .taskApproval(let taskId, let runId, let stepId):
+            TaskApprovalCard(taskId: taskId, runId: runId, stepId: stepId)
         }
     }
 
@@ -195,7 +197,7 @@ struct RequestChat: View {
     private func messageRow(_ message: LeadMessage, data: RequestThreadData) -> some View {
         switch message.kind {
         case .user:
-            RequestBubble(text: message.text, date: message.createdAt, attachments: message.storedAttachments)
+            RequestBubble(text: message.text, date: message.createdAt, attachments: message.storedAttachments, isQueued: isQueued(message))
         case .lead:
             LeadBubble(role: data.leadRole, name: data.leadName, date: message.createdAt) {
                 ChatText(message.text)
@@ -222,6 +224,11 @@ struct RequestChat: View {
         case .repoRating:
             RepoRatingCard(card: message, task: task, project: project)
         }
+    }
+
+    private func isQueued(_ message: LeadMessage) -> Bool {
+        guard let id = message.id else { return false }
+        return workspace.leadSession(for: task)?.queuedMessageIds.contains(id) ?? false
     }
 
     private func activeRun(in data: RequestThreadData) -> Run? {
@@ -449,6 +456,16 @@ private struct ProposalAgents: View {
     }
 }
 
+struct SpecTargetLabel: View {
+    let project: String
+
+    var body: some View {
+        Label("in \(project)", systemImage: "folder")
+            .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tokens.accent)
+            .accessibilityLabel("Runs in project \(project)")
+    }
+}
+
 struct SpecCard: View {
     @Environment(DaemonWorkspace.self) private var workspace
     let card: LeadMessage
@@ -475,6 +492,7 @@ struct SpecCard: View {
                 statusLabel
             }
             Text(card.title ?? "Spec").font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            if let target = info?.projectName { SpecTargetLabel(project: target) }
             if let info {
                 Text("\(info.criteria) acceptance criteri\(info.criteria == 1 ? "on" : "a")")
                     .font(.system(size: 12.5)).foregroundStyle(Theme.secondaryText)
@@ -482,6 +500,9 @@ struct SpecCard: View {
                     Label(reason, systemImage: "exclamationmark.triangle")
                         .font(.system(size: 12.5)).foregroundStyle(Theme.warning)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if info.hasQuickView {
+                    SpecQuickView(brief: info.brief, criteria: info.criteriaText ?? [])
                 }
             }
             if let runID = card.runId, let expectations = workspace.effectiveExpectations(runID: runID) {
@@ -522,6 +543,53 @@ struct SpecCard: View {
         default:
             let status = spec?.status ?? .draft
             Text(status.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(status.color)
+        }
+    }
+}
+
+struct SpecQuickView: View {
+    let brief: String?
+    let criteria: [String]
+    @State private var isExpanded: Bool
+
+    init(brief: String?, criteria: [String], isExpanded: Bool = false) {
+        self.brief = brief
+        self.criteria = criteria
+        _isExpanded = State(initialValue: isExpanded)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.snappy(duration: 0.15)) { isExpanded.toggle() } } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    Text("Quick view").font(.system(size: 12.5, weight: .medium))
+                }
+                .foregroundStyle(Tokens.text2)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .help(isExpanded ? "Hide the brief and criteria" : "Show the brief and criteria")
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let brief {
+                        Text(brief).font(.system(size: 13)).foregroundStyle(Tokens.text)
+                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    }
+                    ForEach(Array(criteria.enumerated()), id: \.offset) { _, criterion in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("•").foregroundStyle(Tokens.text2)
+                            Text(criterion).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        }
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Tokens.text)
+                    }
+                }
+                .padding(.leading, 14)
+            }
         }
     }
 }
@@ -593,11 +661,13 @@ private struct AnsweredQuestion: View {
 struct RequestBubble: View {
     let text: String
     let date: Date
+    var isQueued = false
     private let attachments: [SentAttachment]
 
-    init(text: String, date: Date, attachments: [StoredChatAttachment] = []) {
+    init(text: String, date: Date, attachments: [StoredChatAttachment] = [], isQueued: Bool = false) {
         self.text = text
         self.date = date
+        self.isQueued = isQueued
         self.attachments = attachments.map(SentAttachment.init)
     }
 
@@ -623,6 +693,9 @@ struct RequestBubble: View {
                     .background(Tokens.bubble, in: .rect(cornerRadius: 14, style: .continuous))
                     .accessibilityLabel("You: \(text)")
             }
+            if isQueued {
+                QueuedMark()
+            }
         }
         .help(date.formatted(date: .abbreviated, time: .shortened))
         .frame(maxWidth: Tokens.Size.transcript * 0.8, alignment: .trailing)
@@ -630,13 +703,23 @@ struct RequestBubble: View {
         .accessibilityElement(children: attachments.isEmpty ? .combine : .contain)
     }
 
-    private static func linked(_ text: String) -> AttributedString {
+    static func linked(_ text: String) -> AttributedString {
         var linked = MarkdownText.linkingChatLinks(AttributedString(text))
         for run in linked.runs where run.link != nil {
             linked[run.range].foregroundColor = Tokens.link
             linked[run.range].underlineStyle = .single
         }
         return linked
+    }
+}
+
+private struct QueuedMark: View {
+    var body: some View {
+        Label("Queued", systemImage: "clock")
+            .font(.system(size: 11))
+            .foregroundStyle(Tokens.text3)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Queued, not read yet")
     }
 }
 
@@ -1058,7 +1141,7 @@ private struct ChatNote: View {
 
     var body: some View {
         Label {
-            Text(text)
+            Text(RequestBubble.linked(text))
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)

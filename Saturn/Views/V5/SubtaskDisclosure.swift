@@ -12,13 +12,32 @@ struct SubtaskDisclosure: View {
             SubtaskList(
                 subtasks: workers.map { Subtask(worker: $0) },
                 project: summary.project,
-                storageKey: Self.storageKey(daemon: summary.daemon, chatID: chatID)
+                storageKey: Self.storageKey(daemon: summary.daemon, chatID: chatID),
+                opensByDefault: SubtaskDefaults.opensByDefault(summary.chat, since: SubtaskDefaults.cutoff())
             )
         }
     }
 
     static func storageKey(daemon: DaemonID, chatID: Int64) -> String {
         "sidebar.subtasksOpen.\(daemon.uuidString)-\(chatID)"
+    }
+}
+
+enum SubtaskDefaults {
+    static let cutoffKey = "sidebar.subtasksOpenByDefaultSince"
+
+    static func recordCutoff(in store: UserDefaults = AppDefaults.store, now: Date = .now) {
+        guard store.object(forKey: cutoffKey) == nil else { return }
+        store.set(now.timeIntervalSince1970, forKey: cutoffKey)
+    }
+
+    static func cutoff(in store: UserDefaults = AppDefaults.store) -> Date? {
+        (store.object(forKey: cutoffKey) as? Double).map(Date.init(timeIntervalSince1970:))
+    }
+
+    static func opensByDefault(_ chat: Chat, since cutoff: Date?) -> Bool {
+        guard chat.kind == .task, let cutoff else { return false }
+        return chat.createdAt >= cutoff
     }
 }
 
@@ -46,10 +65,10 @@ private struct SubtaskList: View {
     let project: Project
     @AppStorage private var isOpen: Bool
 
-    init(subtasks: [Subtask], project: Project, storageKey: String) {
+    init(subtasks: [Subtask], project: Project, storageKey: String, opensByDefault: Bool) {
         self.subtasks = subtasks
         self.project = project
-        _isOpen = AppStorage(wrappedValue: false, storageKey, store: AppDefaults.store)
+        _isOpen = AppStorage(wrappedValue: opensByDefault, storageKey, store: AppDefaults.store)
     }
 
     var body: some View {

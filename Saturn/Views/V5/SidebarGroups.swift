@@ -74,6 +74,7 @@ struct ProjectFilterBar: View {
 extension ChatGroup {
     var title: String {
         switch self {
+        case .readyToMerge: "Ready to merge"
         case .needsYou: "Needs you"
         case .inProgress: "In progress"
         case .notStarted: "Not started"
@@ -81,7 +82,13 @@ extension ChatGroup {
         }
     }
 
-    var titleColor: Color { self == .needsYou ? Tokens.need : Tokens.text2 }
+    var titleColor: Color {
+        switch self {
+        case .readyToMerge: Tokens.ready
+        case .needsYou: Tokens.need
+        case .inProgress, .notStarted, .finished: Tokens.text2
+        }
+    }
 
     var collapsedKey: String { "sidebar.group.\(rawValue)" }
 }
@@ -273,6 +280,7 @@ struct StageGlyph: View {
 
     private var mark: (path: Path, color: Color)? {
         switch stage {
+        case .readyToMerge: (Self.check, Tokens.ready)
         case .needsYou: (Self.exclamation, Tokens.need)
         case .stuck: (Self.exclamation, Color(hex: 0x1A0806))
         case .finished, .done: (Self.check, Color(hex: 0x04210D))

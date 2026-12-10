@@ -512,6 +512,7 @@ public final class LeadChat {
         case .waitingOnYou: "waiting for the user"
         case .paused: "paused"
         case .interrupted: "interrupted"
+        case .queuedToMerge: "queued to merge"
         case .succeeded: "finished"
         case .failed: "failed"
         case .cancelled: "cancelled"

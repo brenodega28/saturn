@@ -191,23 +191,26 @@ extension RunEngine {
             var done = try load(runID)
             guard var row = try database.runStep(id: runStepID) else { throw RunEngineError.runNotFound }
             let now = clock()
-            row.status = .succeeded
-            row.outcome = StepOutcome.done
             row.output = encode(StepOutput(summary: finished.summary))
-            row.endedAt = now
+            if !finished.queuedToMerge {
+                row.status = .succeeded
+                row.outcome = StepOutcome.done
+                row.endedAt = now
+                done.run.endedAt = now
+            }
             done.run.deliveryBranch = finished.deliveryBranch ?? done.run.deliveryBranch
             done.run.baseBranch = finished.baseBranch ?? done.run.baseBranch
             if finished.mergedIntoBase { done.run.mergedAt = now }
-            done.run.status = .succeeded
+            done.run.status = finished.queuedToMerge ? .queuedToMerge : .succeeded
             done.run.linesChanged = size.lines
             done.run.filesChanged = size.paths.count
             done.run.currentStep = WorkflowDefinition.endStepID
             done.run.lastError = nil
-            done.run.endedAt = now
             done.state.cursor = nil
             done.state.feedback = nil
             try commit(done, steps: [row])
             loaded = done
+            if finished.queuedToMerge { queuedToMerge?(done.run) }
             return false
         }
     }

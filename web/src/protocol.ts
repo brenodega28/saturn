@@ -257,6 +257,24 @@ export interface LiveStateWire {
   environment: DaemonEnvironment
   mcpReady: boolean
   startedAt: ISODate
+  mergeQueue?: MergeQueueEntry[]
+}
+
+export type MergeQueueState = 'queued' | 'merging' | 'conflict' | 'resolving' | 'held' | 'merged' | 'failed'
+
+export interface MergeQueueEntry {
+  id: number
+  projectId: number
+  taskId: number
+  runId: number
+  ownerChatId?: number
+  title: string
+  state: MergeQueueState
+  position: number
+  conflictFiles: string[]
+  holdUntilTaskId?: number
+  holdUntilTitle?: string
+  error?: string
 }
 
 export interface LiveState {
@@ -265,6 +283,7 @@ export interface LiveState {
   waitingForCapacity: Set<number>
   usageRevision: number
   hostName: string
+  mergeQueue: MergeQueueEntry[]
 }
 
 export type DaemonEvent =
@@ -349,11 +368,12 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     waitingForCapacity: new Set(wire.waitingForCapacity ?? []),
     usageRevision: wire.usageRevision ?? 0,
     hostName: wire.environment?.hostName ?? '',
+    mergeQueue: wire.mergeQueue ?? [],
   }
 }
 
 export function emptyLive(): LiveState {
-  return { agents: new Map(), drivingRunIDs: new Set(), waitingForCapacity: new Set(), usageRevision: 0, hostName: '' }
+  return { agents: new Map(), drivingRunIDs: new Set(), waitingForCapacity: new Set(), usageRevision: 0, hostName: '', mergeQueue: [] }
 }
 
 export function toBase64(bytes: Uint8Array): string {

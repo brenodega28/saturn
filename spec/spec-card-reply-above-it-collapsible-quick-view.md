@@ -1,6 +1,6 @@
 ---
 title: "Spec card: reply above it, collapsible quick view"
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -41,16 +41,16 @@ The daemon, app and web parts share one data shape, so one developer builds all 
 
 ## Acceptance criteria
 
-- [ ] When the Lead calls draft_spec and then replies in the same turn, the chat shows the reply first and the spec card directly below it, in both the macOS app and Saturn Remote
-- [ ] When the Lead drafts two specs in one turn, both cards appear below that turn's reply, in the order they were drafted
-- [ ] A spec card whose turn ended without a reply still appears at its own time
-- [ ] draft_spec accepts an optional `brief`; the brief is saved in the spec's front matter and survives a revision that omits it only if the Lead resends it (a resend replaces the whole spec, as today)
-- [ ] The spec card shows a "Quick view" disclosure, closed by default; expanding it shows the brief and every acceptance criterion as a list
-- [ ] A card with no brief and no stored criteria texts (older cards) shows no quick view and otherwise renders as before
-- [ ] The Saturn Remote spec card has the same closed-by-default quick view at phone width, keyboard-accessible with aria-expanded
-- [ ] The draft_spec tool description tells the Lead to write the brief in 1–2 plain sentences
-- [ ] SaturnCore unit tests cover the RequestThread ordering (reply after card, two cards, no reply) and the SpecDraftInfo/SpecDocument brief round trip; web Vitest tests cover thread.ts ordering and the quick view toggle
-- [ ] `swift test --package-path Packages/SaturnCore`, `xcodebuild -scheme Saturn build`, and in web/ `npm test` and `npm run build` pass
+- [x] When the Lead calls draft_spec and then replies in the same turn, the chat shows the reply first and the spec card directly below it, in both the macOS app and Saturn Remote
+- [x] When the Lead drafts two specs in one turn, both cards appear below that turn's reply, in the order they were drafted
+- [x] A spec card whose turn ended without a reply still appears at its own time
+- [x] draft_spec accepts an optional `brief`; the brief is saved in the spec's front matter and survives a revision that omits it only if the Lead resends it (a resend replaces the whole spec, as today)
+- [x] The spec card shows a "Quick view" disclosure, closed by default; expanding it shows the brief and every acceptance criterion as a list
+- [x] A card with no brief and no stored criteria texts (older cards) shows no quick view and otherwise renders as before
+- [x] The Saturn Remote spec card has the same closed-by-default quick view at phone width, keyboard-accessible with aria-expanded
+- [x] The draft_spec tool description tells the Lead to write the brief in 1–2 plain sentences
+- [x] SaturnCore unit tests cover the RequestThread ordering (reply after card, two cards, no reply) and the SpecDraftInfo/SpecDocument brief round trip; web Vitest tests cover thread.ts ordering and the quick view toggle
+- [x] `swift test --package-path Packages/SaturnCore`, `xcodebuild -scheme Saturn build`, and in web/ `npm test` and `npm run build` pass
 
 ## Verification
 

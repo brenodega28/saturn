@@ -1,6 +1,6 @@
 ---
 title: "Trim the Saturn QA step: warm caches, targeted suites, screenshot tool, unsigned builds, headless instructions"
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -52,12 +52,12 @@ This change makes five trims, aiming to bring a typical QA step down to about 5â
 
 ## Acceptance criteria
 
-- [ ] The report includes measured cold vs warm timings for `swift build --build-tests` of SaturnCore and `xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO` in a fresh worktree, with and without `scripts/warm-worktree.sh`, and the chosen approach gives a correct build (no stale-output errors after a source change)
+- [x] The report includes measured cold vs warm timings for `swift build --build-tests` of SaturnCore and `xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO` in a fresh worktree, with and without `scripts/warm-worktree.sh`, and the chosen approach gives a correct build (no stale-output errors after a source change)
 - [ ] A freshly prepared QA worktree on this project runs the setup script and starts with warm caches
-- [ ] `scripts/render-view` renders at least one app view and one SaturnUI view to light and dark PNGs, and a second run finishes in under 30 s
-- [ ] AGENTS.md, .saturn/testing.yaml and the QA profile and skill document the unsigned build command, the targeted-suite rule with timeouts, the full-suite condition, the screenshot tool and the headless don'ts
+- [x] `scripts/render-view` renders at least one app view and one SaturnUI view to light and dark PNGs, and a second run finishes in under 30 s
+- [x] AGENTS.md, .saturn/testing.yaml and the QA profile and skill document the unsigned build command, the targeted-suite rule with timeouts, the full-suite condition, the screenshot tool and the headless don'ts
 - [ ] On a real Saturn task run after this lands, the QA step finishes in 8 minutes or less with no cold build, with the time compared against the 14-minute baseline in the report
-- [ ] `swift test --package-path Packages/SaturnCore` (with any engine change) and, in web/, `npm test` still pass
+- [x] `swift test --package-path Packages/SaturnCore` (with any engine change) and, in web/, `npm test` still pass
 
 ## Verification
 

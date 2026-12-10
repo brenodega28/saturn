@@ -15,8 +15,11 @@ extension AppDatabase {
 
     private func openProject(path: String, host: String?, name: String, now: Date) throws -> Project {
         try writer.write { db in
+            if var global = try Project.filter(Project.Columns.path == path && Project.Columns.host == host).fetchOne(db), global.isGlobal {
+                global.path = AppDatabase.globalPath(home: path)
+                try global.update(db)
+            }
             if var project = try Project.filter(Project.Columns.path == path && Project.Columns.host == host).fetchOne(db) {
-                guard !project.isGlobal else { throw ProjectStoreError.homeIsGlobal }
                 project.isOpen = true
                 project.lastOpenedAt = now
                 try project.update(db)
@@ -86,13 +89,5 @@ extension AppDatabase {
                 .select(sum(UsageEntry.Columns.costUSD), as: Double?.self)
                 .fetchOne(db) ?? nil
         } ?? 0
-    }
-}
-
-public enum ProjectStoreError: Error, LocalizedError, Equatable {
-    case homeIsGlobal
-
-    public var errorDescription: String? {
-        "Your home folder belongs to the Lead for all projects, so it can’t be opened as a project. Open a folder inside it instead."
     }
 }

@@ -64,11 +64,33 @@ import Testing
         #expect(try database.existingGlobalProject()?.id == global.id)
         #expect(try database.openProjects().map(\.id) == [repo.id])
         #expect(try database.recentProjects().map(\.id) == [repo.id])
-        #expect(throws: ProjectStoreError.homeIsGlobal) { try database.openProject(at: home) }
+        #expect(try database.liveProjects().map(\.id) == [repo.id, global.id])
+
+        let opened = try database.openProject(at: home)
+        #expect(!opened.isGlobal && opened.id != global.id && opened.path == home.path)
+        #expect(try database.existingGlobalProject()?.path == home.path + "/")
+        #expect(Set(try database.openProjects().map(\.id)) == [repo.id, opened.id])
 
         let chat = try database.globalChat()
         #expect(chat.projectId == global.id && chat.isMainChat)
         #expect(try database.globalChat().id == chat.id)
+    }
+
+    @Test func aProjectAlreadyAtTheHomePathKeepsItsRowAndChats() throws {
+        let database = try AppDatabase.inMemory()
+        let home = URL(fileURLWithPath: "/tmp/global-lead-home")
+        let mine = try database.openProject(at: home)
+        let chat = try database.insert(Chat(projectId: mine.id!, title: "Dotfiles", body: "", source: .chat, status: .incoming, kind: .task, createdAt: .now, updatedAt: .now))
+
+        let global = try database.globalProject(home: home)
+
+        #expect(global.id != mine.id && global.isGlobal && global.path == home.path + "/")
+        let kept = try #require(try database.project(id: mine.id!))
+        #expect(!kept.isGlobal && kept.name == mine.name && kept.path == home.path)
+        #expect(try database.openProjects().map(\.id) == [mine.id])
+        #expect(try database.task(id: chat.id!)?.projectId == mine.id)
+        #expect(try database.openProject(at: home).id == mine.id)
+        #expect(try database.globalProject(home: home).id == global.id)
     }
 
     @Test func newGlobalChatArchivesTheCurrentOneIntoHistory() throws {
@@ -250,5 +272,18 @@ import Testing
         #expect(fresh.id != chat.id && fresh.projectId == global.id)
         #expect(try h.host.database.archivedChats(projectId: global.id!).map(\.id) == [chat.id])
         #expect(try await h.host.perform(ChatCommands.MainChat(projectID: global.id!)).id == fresh.id)
+    }
+
+    @Test func theGlobalLeadsSessionReachesTheLiveState() async throws {
+        let h = try await DaemonHarness.make()
+        defer { Task { await h.cleanUp() } }
+        let chat = try await h.host.perform(ChatCommands.GlobalChat())
+        _ = try await h.host.perform(ChatCommands.Send(chatID: chat.id!, text: "CHAT what's in Downloads?"))
+        let lead = try #require(try h.host.database.leadAgent(taskId: chat.id!))
+
+        try await waitUntil {
+            h.host.publishLive()
+            return h.host.live.agents[lead.id!].map { $0.isRunning || $0.isQueued } == true
+        }
     }
 }

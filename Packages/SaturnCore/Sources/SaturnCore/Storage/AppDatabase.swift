@@ -611,18 +611,23 @@ extension AppDatabase {
     public func globalProject(home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true), now: Date = .now) throws -> Project {
         try writer.write { db in
             if let global = try Self.globalProject(db: db) { return global }
-            let path = home.standardizedFileURL.path
-            if var existing = try Project.filter(Project.Columns.path == path && Project.Columns.host == nil).fetchOne(db) {
-                existing.kind = .global
-                existing.name = Self.globalProjectName
-                existing.isOpen = true
-                try existing.update(db)
-                return existing
+            var path = home.standardizedFileURL.path
+            if try Project.filter(Project.Columns.path == path && Project.Columns.host == nil).fetchCount(db) > 0 {
+                path = Self.globalPath(home: path)
             }
             var project = Project(name: Self.globalProjectName, path: path, isOpen: true, createdAt: now, lastOpenedAt: now, kind: .global)
             try project.insert(db)
             return project
         }
+    }
+
+    static func globalPath(home: String) -> String {
+        home.hasSuffix("/") ? home : home + "/"
+    }
+
+    public func liveProjects() throws -> [Project] {
+        let global = try existingGlobalProject().map { [$0] } ?? []
+        return try openProjects() + global
     }
 
     public func existingGlobalProject() throws -> Project? {

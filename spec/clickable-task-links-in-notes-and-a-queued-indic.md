@@ -1,6 +1,6 @@
 ---
 title: "Clickable task links in notes, and a queued indicator on unsent messages"
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -41,16 +41,16 @@ Two small chat fixes, in the macOS app and Saturn Remote.
 ## Acceptance criteria
 
 - [ ] In the main Lead chat, the 'Created task “…” — saturn://chat/<id>' note shows the link styled as a link, and clicking it opens that task's chat
-- [ ] Task report notes ('… finished', '… needs you') link the same way
-- [ ] In Saturn Remote, the same notes have a tappable link that opens the task's chat
-- [ ] Sending a message while the Lead is mid-turn shows the user bubble with a 'Queued' indicator straight away
-- [ ] The indicator disappears as soon as the Lead's turn that carries that message starts, with no reload
-- [ ] A message sent while the Lead is idle never shows the indicator (or only for a moment)
-- [ ] Several messages queued in a row are each marked, and each loses its mark when it is delivered
-- [ ] Saturn Remote shows the same queued indicator at phone width
-- [ ] The protocol change is mirrored in web/src/protocol.ts
-- [ ] SaturnCore unit tests cover the message id on queued turns and the live queuedMessageIds; Vitest tests cover the note link parsing and the queued indicator
-- [ ] `swift test --package-path Packages/SaturnCore`, `xcodebuild -scheme Saturn build`, and in web/ `npm test` and `npm run build` pass
+- [x] Task report notes ('… finished', '… needs you') link the same way
+- [x] In Saturn Remote, the same notes have a tappable link that opens the task's chat
+- [x] Sending a message while the Lead is mid-turn shows the user bubble with a 'Queued' indicator straight away
+- [x] The indicator disappears as soon as the Lead's turn that carries that message starts, with no reload
+- [x] A message sent while the Lead is idle never shows the indicator (or only for a moment)
+- [x] Several messages queued in a row are each marked, and each loses its mark when it is delivered
+- [x] Saturn Remote shows the same queued indicator at phone width
+- [x] The protocol change is mirrored in web/src/protocol.ts
+- [x] SaturnCore unit tests cover the message id on queued turns and the live queuedMessageIds; Vitest tests cover the note link parsing and the queued indicator
+- [x] `swift test --package-path Packages/SaturnCore`, `xcodebuild -scheme Saturn build`, and in web/ `npm test` and `npm run build` pass
 
 ## Verification
 

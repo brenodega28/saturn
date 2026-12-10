@@ -12,9 +12,14 @@ public struct Project: Codable, Sendable, Hashable, Identifiable, FetchableRecor
     public var createdAt: Date
     public var lastOpenedAt: Date
     public var settings: ProjectSettings
+    public var kind: ProjectKind
 
-    public init(id: Int64? = nil, name: String, path: String, host: String? = nil, isOpen: Bool, createdAt: Date, lastOpenedAt: Date, settings: ProjectSettings = ProjectSettings()) {
+    public init(
+        id: Int64? = nil, name: String, path: String, host: String? = nil, isOpen: Bool, createdAt: Date, lastOpenedAt: Date,
+        settings: ProjectSettings = ProjectSettings(), kind: ProjectKind = .project
+    ) {
         self.id = id
+        self.kind = kind
         self.name = name
         self.path = path
         self.host = host
@@ -28,6 +33,8 @@ public struct Project: Codable, Sendable, Hashable, Identifiable, FetchableRecor
 
     public var isRemote: Bool { host != nil }
 
+    public var isGlobal: Bool { kind == .global }
+
     public var location: String {
         host.map { "\(SSHDestination.displayName($0)):\(path)" } ?? path
     }
@@ -36,13 +43,53 @@ public struct Project: Codable, Sendable, Hashable, Identifiable, FetchableRecor
         id = inserted.rowID
     }
 
+    enum CodingKeys: String, CodingKey {
+        case id, name, path, host, isOpen, createdAt, lastOpenedAt, settings, kind
+    }
+
     public enum Columns {
         public static let path = Column(CodingKeys.path)
         public static let host = Column(CodingKeys.host)
         public static let name = Column(CodingKeys.name)
         public static let isOpen = Column(CodingKeys.isOpen)
         public static let lastOpenedAt = Column(CodingKeys.lastOpenedAt)
+        public static let kind = Column(CodingKeys.kind)
     }
+}
+
+extension Project {
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decodeIfPresent(Int64.self, forKey: .id),
+            name: try container.decode(String.self, forKey: .name),
+            path: try container.decode(String.self, forKey: .path),
+            host: try container.decodeIfPresent(String.self, forKey: .host),
+            isOpen: try container.decode(Bool.self, forKey: .isOpen),
+            createdAt: try container.decode(Date.self, forKey: .createdAt),
+            lastOpenedAt: try container.decode(Date.self, forKey: .lastOpenedAt),
+            settings: try container.decode(ProjectSettings.self, forKey: .settings),
+            kind: try container.decodeIfPresent(ProjectKind.self, forKey: .kind) ?? .project
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(path, forKey: .path)
+        try container.encodeIfPresent(host, forKey: .host)
+        try container.encode(isOpen, forKey: .isOpen)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(lastOpenedAt, forKey: .lastOpenedAt)
+        try container.encode(settings, forKey: .settings)
+        if kind != .project { try container.encode(kind, forKey: .kind) }
+    }
+}
+
+public enum ProjectKind: String, Codable, Sendable, CaseIterable {
+    case project
+    case global
 }
 
 public enum ChatSource: String, Codable, Sendable, CaseIterable {

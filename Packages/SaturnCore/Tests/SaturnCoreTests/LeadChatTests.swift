@@ -819,6 +819,31 @@ import Testing
         #expect(thread.items.map(\.id) == ["message-1", "message-3", "message-2", "message-4", "message-5"])
     }
 
+    @Test func aSpecCardShowsAfterTheLeadsReplyFromTheSameTurn() {
+        let thread = RequestThread(
+            task: task, messages: [message(1, .user, 1), message(2, .specDraft, 2), message(3, .lead, 3)],
+            runs: [], timelines: [:], requests: [], heldRunIDs: []
+        )
+        #expect(thread.items.map(\.id) == ["message-1", "message-3", "message-2"])
+    }
+
+    @Test func twoSpecCardsShowBelowTheReplyInDraftOrder() {
+        let thread = RequestThread(
+            task: task, messages: [message(1, .user, 1), message(2, .specDraft, 2), message(3, .specDraft, 2.5), message(4, .lead, 3), message(5, .user, 4)],
+            runs: [], timelines: [:], requests: [], heldRunIDs: []
+        )
+        #expect(thread.items.map(\.id) == ["message-1", "message-4", "message-2", "message-3", "message-5"])
+    }
+
+    @Test func aSpecCardWithoutAReplyKeepsItsOwnTime() {
+        let run = Run(id: 9, projectId: 1, taskId: 1, workflow: "w", status: .running, startedAt: at(2.5))
+        let thread = RequestThread(
+            task: task, messages: [message(1, .user, 1), message(2, .specDraft, 2), message(3, .user, 3)],
+            runs: [run], timelines: [:], requests: [], heldRunIDs: []
+        )
+        #expect(thread.items.map(\.id) == ["message-1", "message-2", "run-9", "message-3"])
+    }
+
     @Test func permissionCardsStayOutOfTheThread() {
         let thread = RequestThread(
             task: task, messages: [message(1, .user, 1), message(2, .proposal, 2), message(3, .permission, 3), message(4, .lead, 4)],

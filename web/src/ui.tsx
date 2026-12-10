@@ -93,6 +93,7 @@ export const ICONS = {
   check: 'M5 12.5l4.5 4.5L19 7.5',
   cross: 'M7 7l10 10M17 7L7 17',
   external: 'M14 4h6v6M20 4l-9 9M18 14v5H5V6h5',
+  sparkles: 'M10 3l1.8 4.7L16.5 9.5l-4.7 1.8L10 16l-1.8-4.7L3.5 9.5l4.7-1.8zM18 14l.9 2.1 2.1.9-2.1.9L18 20l-.9-2.1-2.1-.9 2.1-.9z',
 }
 
 export function Icon({ name, size = 20, stroke = 1.8 }: { name: keyof typeof ICONS; size?: number; stroke?: number }) {

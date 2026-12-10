@@ -32,6 +32,30 @@ enum FixtureCatalog {
             ])
             .padding(16)
         },
+        ViewFixture(view: "ProviderIcon", name: "sizes", size: CGSize(width: 240, height: 120)) {
+            Grid(horizontalSpacing: 20, verticalSpacing: 16) {
+                ForEach([ModelCatalog.claudeProviderID, ModelCatalog.antigravityProviderID], id: \.self) { providerID in
+                    GridRow {
+                        ForEach([14, 15, 18, 48] as [CGFloat], id: \.self) { size in
+                            ProviderIcon(providerID: providerID, size: size)
+                        }
+                    }
+                }
+            }
+        },
+        ViewFixture(view: "ModelPicker", name: "default", size: CGSize(width: 260, height: 60)) {
+            ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelCatalog.providers)
+        },
+        ViewFixture(view: "ModelPickerPopover", name: "default", size: CGSize(width: 368, height: 348)) {
+            ModelPickerPopover(
+                selection: "opus",
+                providers: ModelCatalog.providers,
+                onSelect: { _ in },
+                effort: nil,
+                defaultOptionTitle: nil,
+                onDismiss: {}
+            )
+        },
     ]
 
     static func find(view: String, name: String?) -> ViewFixture? {

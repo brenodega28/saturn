@@ -73,24 +73,72 @@ struct PinnedLeadRow: View {
 
 private struct HistoryMenu: View {
     let project: Project
+    @State private var isOpen = false
 
     var body: some View {
-        Menu {
-            LeadHistoryItems(project: project)
-        } label: {
+        Button { isOpen.toggle() } label: {
             Image(systemName: "chevron.down")
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(Tokens.text2)
                 .frame(width: 24, height: 24)
                 .contentShape(.rect)
         }
-        .menuStyle(.button)
         .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
         .padding(.trailing, 4)
         .help("Lead chat history")
         .accessibilityLabel("Lead chat history")
+        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+            LeadHistoryPanel(project: project) { isOpen = false }
+        }
+    }
+}
+
+private struct LeadHistoryPanel: View {
+    @Environment(DaemonWorkspace.self) private var workspace
+    let project: Project
+    let close: () -> Void
+
+    var body: some View {
+        let archived = workspace.archivedChats(in: project)
+        VStack(alignment: .leading, spacing: 4) {
+            row("New Lead chat", symbol: "square.and.pencil") { workspace.startNewMainChat(in: project) }
+            Rectangle().fill(Tokens.hair).frame(height: 1).padding(.vertical, 4)
+            Text("History").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Tokens.text3).padding(.horizontal, 8)
+            if archived.isEmpty {
+                Text("No earlier Lead chats").font(.system(size: 12.5)).foregroundStyle(Tokens.text2).padding(8)
+            }
+            ForEach(archived.prefix(20), id: \.id) { chat in
+                row(chat.title, symbol: "clock.arrow.circlepath", detail: (chat.closedAt ?? chat.updatedAt).formatted(.dateTime.month(.abbreviated).day())) {
+                    workspace.openChat(chat)
+                }
+            }
+        }
+        .padding(8)
+        .frame(width: 280, alignment: .leading)
+    }
+
+    private func row(_ title: String, symbol: String, detail: String? = nil, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            close()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.text2).frame(width: 16)
+                Text(title).font(.system(size: 13)).foregroundStyle(Tokens.text).lineLimit(1)
+                Spacer(minLength: 6)
+                if let detail { Text(detail).font(.system(size: 11.5)).foregroundStyle(Tokens.text3) }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .contentShape(.rect)
+        }
+        .buttonStyle(HistoryRowStyle())
+    }
+}
+
+private struct HistoryRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.background(configuration.isPressed ? Tokens.hover : .clear, in: .rect(cornerRadius: 7, style: .continuous))
     }
 }
 

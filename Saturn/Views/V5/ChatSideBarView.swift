@@ -205,7 +205,9 @@ private struct TaskPane: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     TaskHeading(chat: chat, stage: stage)
-                    StageBar(current: StageBar.current(stage, hasRun: run != nil), color: stage.color)
+                    if chat.isTask {
+                        StageBar(current: StageBar.current(stage, hasRun: run != nil), color: stage.color)
+                    }
                     AppCard(project: project)
                     ChangesSection(project: project, diff: diff)
                     ChecksSection(project: project, chat: chat, run: run)
@@ -242,16 +244,16 @@ private struct TaskHeading: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
-                    Circle().fill(stage.color).frame(width: 6, height: 6).accessibilityHidden(true)
-                    Text(stage.title)
+                    Circle().fill(pillColor).frame(width: 6, height: 6).accessibilityHidden(true)
+                    Text(pillTitle)
                 }
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(stage.color)
+                .foregroundStyle(pillColor)
                 .padding(.horizontal, 9)
                 .frame(height: 22)
-                .background(stage.background, in: Capsule())
+                .background(chat.isMainChat ? Tokens.fill : stage.background, in: Capsule())
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Status: \(stage.title)")
+                .accessibilityLabel("Status: \(pillTitle)")
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     Text("Started \(ChatTime.label(chat.createdAt, now: context.date)) · \(ElapsedTime.label(since: chat.createdAt, now: context.date))")
                         .font(.system(size: 11.5))
@@ -275,6 +277,13 @@ private struct TaskHeading: View {
             }
         }
     }
+
+    private var pillTitle: String {
+        guard chat.isMainChat else { return stage.title }
+        return chat.isArchived ? "Lead chat · history" : "Lead chat"
+    }
+
+    private var pillColor: Color { chat.isMainChat ? Tokens.text2 : stage.color }
 
     static func goal(of chat: Chat) -> String? {
         let body = chat.body.trimmingCharacters(in: .whitespacesAndNewlines)

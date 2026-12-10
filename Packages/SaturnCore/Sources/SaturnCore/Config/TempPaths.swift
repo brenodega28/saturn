@@ -90,13 +90,16 @@ struct ShellContext {
     var cwd: String?
     var receivesArguments = false
     var workspace: String?
+    var shellDirectory: String?
+    private var changedDirectory = false
     private var lastEnding = ""
     private var lastStatementEnding = ""
     private var madeTempPath = false
     private var trusted = true
 
-    init(cwd: String? = nil) {
+    init(cwd: String? = nil, shellDirectory: String? = nil) {
         self.cwd = cwd
+        self.shellDirectory = shellDirectory
     }
 
     func receivingArguments() -> ShellContext {
@@ -111,6 +114,13 @@ struct ShellContext {
 
     func holdsOnlyTemp(_ paths: [String]) -> Bool {
         !receivesArguments && !paths.isEmpty && paths.allSatisfy(isTemp)
+    }
+
+    func absolutePath(_ path: String) -> String? {
+        guard let expanded = TempPaths.expanded(path, variables: variables), !expanded.isEmpty, !expanded.hasPrefix("~"),
+              !expanded.contains(where: TempPaths.globCharacters.contains) else { return nil }
+        if expanded.hasPrefix("/") { return TempPaths.standardized(expanded) }
+        return shellDirectory.map { TempPaths.standardized($0 + "/" + expanded) }
     }
 
     mutating func record(_ command: ShellCommandLine.Command) {
@@ -135,6 +145,7 @@ struct ShellContext {
         if !trusted {
             variables = [:]
             cwd = nil
+            shellDirectory = nil
         }
     }
 
@@ -143,10 +154,17 @@ struct ShellContext {
         case "cd":
             let reliable = command.ending == "&&" && (Self.unconditional.contains(lastEnding) || lastEnding == "&&")
             cwd = reliable ? directory(after: arguments) : nil
+            shellDirectory = reliable ? ShellRisk.operands(arguments).first.flatMap { $0 == "-" ? nil : absolutePath($0) } : nil
+            changedDirectory = true
         case "pushd", "popd":
             cwd = nil
+            shellDirectory = nil
+            changedDirectory = true
         default:
-            if !Self.continuing.contains(command.ending) { cwd = nil }
+            if !Self.continuing.contains(command.ending) {
+                cwd = nil
+                if changedDirectory { shellDirectory = nil }
+            }
         }
     }
 

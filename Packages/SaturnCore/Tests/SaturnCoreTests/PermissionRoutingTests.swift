@@ -304,6 +304,56 @@ import Testing
         #expect(try setup.requests().map(\.rules) == [["mv"]])
     }
 
+    @Test func theLeadBuildsAndGeneratesWithoutAskingButSourceWritesWaitForAnOK() async throws {
+        let setup = try await makeRun()
+        defer { setup.harness.cleanUp() }
+        try "build/\n*.xcodeproj\n".write(to: setup.harness.repo.root.appending(path: ".gitignore"), atomically: true, encoding: .utf8)
+
+        for command in [
+            "xcodegen generate", "xcodebuild -scheme Saturn build", "swift test --package-path Packages/SaturnCore",
+            "npm run build", "mkdir -p build/logs && swift build > build/logs/build.log 2>&1", "cp README.md /tmp/lead-routing.md",
+        ] {
+            #expect(Self.decision(await setup.hook(command, from: setup.lead)) == "allow", "\(command)")
+        }
+        #expect(try setup.requests().isEmpty)
+        #expect(Self.reason(await setup.hook("echo more >> README.md", from: setup.lead)) == AgentRuntime.leadChatReason)
+        #expect(try setup.requests().map(\.rules) == [["write files with >"]])
+        #expect(Self.decision(await setup.hook("git push origin main", from: setup.lead)) == "deny")
+    }
+
+    @Test func theLeadsSourceGuardResolvesTargetsAgainstTheShellsCurrentDirectory() async throws {
+        let setup = try await makeRun()
+        defer { setup.harness.cleanUp() }
+        let root = setup.harness.repo.root
+        try "/notes.txt\n".write(to: root.appending(path: ".gitignore"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: root.appending(path: "web"), withIntermediateDirectories: true)
+        func hook(_ command: String, cwd: String) async -> JSONValue {
+            let input = JSONValue.object([
+                "hook_event_name": .string("PreToolUse"), "tool_name": .string("Bash"), "cwd": .string(cwd),
+                "tool_input": .object(["command": .string(command)]),
+            ])
+            return await setup.harness.runtime.handleHook(input, agentID: setup.lead.id)
+        }
+
+        #expect(Self.decision(await hook("echo x > notes.txt", cwd: root.path)) == "allow")
+        #expect(Self.decision(await hook("echo x > notes.txt", cwd: "/opt/elsewhere")) == "allow")
+        #expect(Self.reason(await hook("echo x > notes.txt", cwd: root.appending(path: "web").path)) == AgentRuntime.leadChatReason)
+        #expect(try setup.requests().map(\.rules) == [["write files with >"]])
+    }
+
+    @Test func theLeadRunsBuildsWithoutAskingInAutoModeToo() async throws {
+        let setup = try await makeRun()
+        defer { setup.harness.cleanUp() }
+        try setup.harness.setPermissionMode(.auto)
+
+        for command in ["xcodegen generate", "xcodebuild -scheme Saturn build", "swift test", "npm run build"] {
+            #expect(Self.decision(await setup.hook(command, from: setup.lead)) == "allow", "\(command)")
+        }
+        #expect(Self.decision(await setup.hook("echo more >> README.md", from: setup.lead)) == nil)
+        #expect(Self.decision(await setup.hook("xcodegen generate", from: setup.builders[0])) == nil)
+        #expect(try setup.requests().isEmpty)
+    }
+
     @Test func anAgentInARunWithoutALeadStepAsksInThatRunsChat() async throws {
         let setup = try await makeRun(workflow: "small-task")
         defer { setup.harness.cleanUp() }

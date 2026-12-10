@@ -70,6 +70,53 @@ export interface CommandEnvelope {
 
 export const RERUN_ONBOARDING = 'chat.rerunOnboarding'
 
+export const CHAT_ACTIVITY = 'chat.activity'
+
+export interface ChatActivityArgs { chatID: number }
+
+export type ActivityKind = 'edited' | 'ranTests' | 'ranE2ETests' | 'builtApp' | 'tookScreenshots' | 'checkedScreenshots'
+  | 'ranCommands' | 'read' | 'searched' | 'fetchedWeb' | 'other'
+
+export interface ActivityAction {
+  kind: ActivityKind
+  key: string
+  label: string
+  count: number
+  files?: string[]
+  name?: string
+}
+
+export interface ActivityToolCall {
+  id: string
+  name: string
+  target: string
+  isError: boolean
+  isFinished: boolean
+  actionKeys: string[]
+}
+
+export interface TaskActivityLineWire {
+  id: string
+  agentId: number
+  agentName: string
+  role: string
+  startedAt: ISODate
+  updatedAt: ISODate
+  isRunning: boolean
+  failureCount: number
+  actions: ActivityAction[]
+  tools: ActivityToolCall[]
+}
+
+export interface TaskActivityLine extends Omit<TaskActivityLineWire, 'startedAt' | 'updatedAt'> {
+  startedAt: Date
+  updatedAt: Date
+}
+
+export function decodeActivityLine(wire: TaskActivityLineWire): TaskActivityLine {
+  return { ...wire, startedAt: new Date(wire.startedAt), updatedAt: new Date(wire.updatedAt) }
+}
+
 export const RERATE_REPO = 'chat.rerateRepo'
 export const START_FIX_CHATS = 'chat.startFixChats'
 export const REPO_RATING = 'chat.repoRating'
@@ -252,6 +299,7 @@ export type DaemonEvent =
   | { specReviewEnded: { taskId: number } }
   | { specFeedbackSent: { taskId: number } }
   | { readChat: Record<string, unknown> }
+  | { taskActivity: { taskId: number; lines: TaskActivityLineWire[] } }
   | { shuttingDown: Record<string, never> }
 
 type Payload<T> = { _0: T }

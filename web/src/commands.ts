@@ -1,5 +1,5 @@
-import type { ChatReply, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs } from './protocol'
-import { REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
+import type { ChatActivityArgs, ChatReply, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
+import { CHAT_ACTIVITY, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
 
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
 export type PermissionDecision = 'allow' | 'deny'
@@ -59,6 +59,7 @@ export function commands(sender: Sender) {
     diffSummary: (runID: number) => sender.send<DiffInfo>('run.diffSummary', { runID }),
     rerateRepo: (chatID: number) => sender.send<Record<string, never>>(RERATE_REPO, { chatID } satisfies RerateRepoArgs),
     startFixChats: (ratingID: number, fixIDs: string[]) => sender.send<number[]>(START_FIX_CHATS, { ratingID, fixIDs } satisfies StartFixChatsArgs),
+    activity: (chatID: number) => sender.send<TaskActivityLineWire[]>(CHAT_ACTIVITY, { chatID } satisfies ChatActivityArgs),
     repoRating: (ratingID: number) => sender.send<RepoRatingDetail>(REPO_RATING, { ratingID } satisfies RepoRatingArgs),
   }
 }

@@ -190,7 +190,7 @@ final class DaemonWorkspace: Identifiable {
             closeSpecTabs(chatID: taskId)
         case .readChat(let relayID, let daemon, let request):
             Task { await relayChat(relayID, daemon: daemon, request: request) }
-        case .agentReplied, .shuttingDown:
+        case .agentReplied, .shuttingDown, .taskActivity:
             break
         }
     }

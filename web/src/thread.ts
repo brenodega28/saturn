@@ -1,4 +1,4 @@
-import type { LiveState } from './protocol'
+import type { LiveState, TaskActivityLine } from './protocol'
 import type { ChatStage, ChatSummary } from './chats'
 import { chatOfAgent, leadAgent, needsAttention } from './chats'
 import type { Agent, ChatRequest, LeadMessage, Records, Run, RunHold, RunStep, Workflow } from './records'
@@ -24,6 +24,7 @@ export type ThreadItem =
   | { type: 'approval'; id: string; at: Date; request: ChatRequest }
   | { type: 'problem'; id: string; at: Date; request: ChatRequest }
   | { type: 'events'; id: string; at: Date; run: Run; events: RunEvent[] }
+  | { type: 'activity'; id: string; at: Date; line: TaskActivityLine }
 
 export interface RunEvent {
   id: string
@@ -105,7 +106,7 @@ export function runEvents(records: Records, run: Run): RunEvent[] {
     })
 }
 
-export function chatThread(records: Records, chatID: number): ThreadItem[] {
+export function chatThread(records: Records, chatID: number, activity: TaskActivityLine[] = []): ThreadItem[] {
   const items: ThreadItem[] = []
   for (const message of records.messages) {
     if (message.taskId !== chatID) continue
@@ -137,6 +138,7 @@ export function chatThread(records: Records, chatID: number): ThreadItem[] {
     const events = runEvents(records, run)
     if (events.length > 0) items.push({ type: 'events', id: `run-${run.id}`, at: run.startedAt, run, events })
   }
+  for (const line of activity) items.push({ type: 'activity', id: line.id, at: line.startedAt, line })
   return items.sort((a, b) => a.at.getTime() - b.at.getTime() || a.id.localeCompare(b.id))
 }
 

@@ -416,6 +416,13 @@ public enum ChatCommands {
         }
     }
 
+    public struct Activity: DaemonCommand {
+        public static let name = "chat.activity"
+        public typealias Response = [TaskActivityLine]
+        public var chatID: Int64
+        public init(chatID: Int64) { self.chatID = chatID }
+    }
+
     public struct StartFixChats: DaemonCommand {
         public static let name = "chat.startFixChats"
         public typealias Response = [Int64]

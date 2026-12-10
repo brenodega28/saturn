@@ -1,6 +1,6 @@
 ---
 title: "\"Ready to merge\" stage for tasks awaiting final approval"
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -39,16 +39,16 @@ When a task's run reaches its final approval step (the "You approve" step before
 
 ## Acceptance criteria
 
-- [ ] A task whose run is held only at the final approval step shows the stage "Ready to merge" in the light-blue ready colour, not "Needs you"
-- [ ] Such tasks sit in a new "Ready to merge" sidebar group above "Needs you", with the usual count, collapse toggle and subtask dropdown
-- [ ] A task held for plan approval or gates, or with a failed step, open question, permission request or open proposal, still shows Needs you or Stuck
-- [ ] When a task reaches that step, the main Lead chat gets a "Task “…” is ready to merge — saturn://chat/<id>" note and the main Lead is woken with the same phrase
-- [ ] The pinned Lead row shows a light-blue dot for an unread ready-to-merge report and a pink dot whenever an unread needs-you or failed report exists
-- [ ] After approval, the task moves to Finished as before
-- [ ] Saturn Remote shows the same stage label, colour and group order at phone width
-- [ ] The colour is near-white light blue in dark mode and a readable blue in light mode (WCAG AA for the label text)
-- [ ] SaturnCore unit tests cover ChatStage.of for approval-only, approval plus a question, plan approval and stuck cases, the group order and the new report state; Vitest tests cover chatStage() and the group order
-- [ ] `swift test --package-path Packages/SaturnCore`, `xcodebuild -scheme Saturn build`, and in web/ `npm test` and `npm run build` pass
+- [x] A task whose run is held only at the final approval step shows the stage "Ready to merge" in the light-blue ready colour, not "Needs you"
+- [x] Such tasks sit in a new "Ready to merge" sidebar group above "Needs you", with the usual count, collapse toggle and subtask dropdown
+- [x] A task held for plan approval or gates, or with a failed step, open question, permission request or open proposal, still shows Needs you or Stuck
+- [x] When a task reaches that step, the main Lead chat gets a "Task “…” is ready to merge — saturn://chat/<id>" note and the main Lead is woken with the same phrase
+- [x] The pinned Lead row shows a light-blue dot for an unread ready-to-merge report and a pink dot whenever an unread needs-you or failed report exists
+- [x] After approval, the task moves to Finished as before
+- [x] Saturn Remote shows the same stage label, colour and group order at phone width
+- [x] The colour is near-white light blue in dark mode and a readable blue in light mode (WCAG AA for the label text)
+- [x] SaturnCore unit tests cover ChatStage.of for approval-only, approval plus a question, plan approval and stuck cases, the group order and the new report state; Vitest tests cover chatStage() and the group order
+- [x] `swift test --package-path Packages/SaturnCore`, `xcodebuild -scheme Saturn build`, and in web/ `npm test` and `npm run build` pass
 
 ## Verification
 

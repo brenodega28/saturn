@@ -47,6 +47,17 @@ struct ChatGroupTests {
         #expect(groups.values.flatMap(\.self).count == 8)
     }
 
+    @Test func onlyTasksAreGroupedAndMainChatsNeverAre() {
+        let now = Date()
+        func row(_ id: Int64, _ kind: RequestKind, parent: Int64? = nil) -> Chat {
+            Chat(id: id, projectId: 1, title: "\(id)", body: "", source: .chat, status: .incoming, kind: kind, parentChatId: parent, createdAt: now, updatedAt: now)
+        }
+        let rows = [row(1, .chat), row(2, .task, parent: 1), row(3, .chat), row(4, .task, parent: 3), row(5, .task)]
+        let groups = ChatGroup.groupedTasks(rows, chat: { $0 }, stage: { _ in .idle }, lastActivity: { _ in now })
+        #expect(groups[.notStarted]?.compactMap(\.id).sorted() == [2, 4, 5])
+        #expect(groups.values.joined().allSatisfy { $0.isTask })
+    }
+
     @Test func emptyGroupsAreAbsent() {
         let groups = grouped([Item(name: "x", stage: .building, minutesAgo: 1)])
         #expect(groups.keys.sorted { $0.rawValue < $1.rawValue } == [.inProgress])

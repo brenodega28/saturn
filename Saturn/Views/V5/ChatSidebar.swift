@@ -12,7 +12,8 @@ struct ChatSidebar: View {
         @Bindable var model = model
         let summaries = model.chatSummaries()
         let filter = ProjectFilterKey.resolve(projectFilter, among: model.allOpenProjects.map { ProjectFilterBar.key($0.workspace, $0.project) })
-        let groups = ChatGroup.grouped(Self.only(filter, summaries.open), stage: \.stage, lastActivity: \.lastActivity)
+        let groups = ChatGroup.groupedTasks(Self.only(filter, summaries.open), chat: \.chat, stage: \.stage, lastActivity: \.lastActivity)
+        let closedTasks = ChatGroup.sidebarRows(Self.only(filter, summaries.closed), chat: \.chat)
         let drafts = model.draftSummaries().sorted { ($0.draft.updatedAt, $0.id) > ($1.draft.updatedAt, $1.id) }
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 2) {
@@ -35,11 +36,12 @@ struct ChatSidebar: View {
             .frame(height: 30)
             SearchChatsButton()
             if model.hasOpenProjects { ProjectFilterBar(filter: $projectFilter) }
+            PinnedLeadRows(filter: filter)
             ScrollView {
-                ChatList(groups: groups, drafts: Self.only(filter, drafts), isEmpty: summaries.open.isEmpty && summaries.closed.isEmpty && drafts.isEmpty)
+                ChatList(groups: groups, drafts: Self.only(filter, drafts), isEmpty: groups.isEmpty && closedTasks.isEmpty && drafts.isEmpty)
             }
             .scrollIndicators(.never)
-            FinishedPanel(finished: groups[.finished] ?? [], closed: Self.only(filter, summaries.closed))
+            FinishedPanel(finished: groups[.finished] ?? [], closed: closedTasks)
             ForEach(model.systemAlerts) { SidebarAlertCard(alert: $0) }
             SidebarFooter()
         }
@@ -106,13 +108,13 @@ private struct ChatList: View {
     var body: some View {
         if isEmpty {
             SidebarEmptyState(
-                title: model.hasOpenProjects ? "No chats yet" : "No projects yet",
+                title: model.hasOpenProjects ? "No tasks yet" : "No projects yet",
                 message: !model.hasOpenProjects
                     ? "Add a folder on this Mac or on an SSH host. Chats and workers live inside a project."
-                    : "Tell the Lead what you need. It writes a spec, starts the workers and brings the result back here.",
-                action: model.hasOpenProjects ? "New chat" : "Add project"
+                    : "Tell the Lead what you need in its chat above. Each spec you approve becomes a task here, with its own workers.",
+                action: model.hasOpenProjects ? "Open Lead chat" : "Add project"
             ) {
-                if model.hasOpenProjects { model.requestNewChat() } else { model.isOpenPanelPresented = true }
+                if let first = model.allOpenProjects.first { first.workspace.openMainChat(in: first.project) } else { model.isOpenPanelPresented = true }
             }
         } else {
             LazyVStack(alignment: .leading, spacing: 8) {

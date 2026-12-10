@@ -49,7 +49,7 @@ extension RequestCloseReason {
     var color: Color {
         switch self {
         case .done: Theme.successText
-        case .dropped: Theme.neutral
+        case .dropped, .archived: Theme.neutral
         }
     }
 }

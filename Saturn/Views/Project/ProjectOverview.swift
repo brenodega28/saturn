@@ -26,6 +26,7 @@ struct ProjectOverview: View {
                 WeekSpendCard(project: project)
                 AgentsStrip(project: project) { select(.agents) }
                 RepositoryFacts(project: project)
+                HostCapabilitiesSection(project: project)
             }
             .frame(width: 320)
         }

@@ -27,7 +27,7 @@ import Testing
     }
 
     func leadChat(_ setup: Setup, _ chat: LeadChat, text: String = "CHAT hi", waitFor kind: LeadMessageKind = .lead) async throws -> (Chat, Agent) {
-        let task = try await chat.createRequest(text, in: setup.project)
+        let task = try await chat.createRequest(text, in: setup.project, kind: .task)
         try await waitUntil { ((try? setup.harness.database.leadMessages(taskId: task.id!)) ?? []).contains { $0.kind == kind } }
         return (task, try #require(try setup.harness.database.leadAgent(taskId: task.id!)))
     }

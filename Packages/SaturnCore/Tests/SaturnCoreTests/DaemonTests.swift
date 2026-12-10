@@ -21,7 +21,7 @@ import Testing
     func rollBackLatestMigration(replicaAt url: URL) throws {
         let stale = try DatabaseQueue(path: url.path)
         try stale.writeWithoutTransaction { db in
-            try db.execute(sql: "ALTER TABLE task DROP COLUMN isOnboarding")
+            try db.execute(sql: "ALTER TABLE task DROP COLUMN body")
             try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = ?", arguments: [AppDatabase.latestMigration])
         }
         try stale.close()
@@ -361,6 +361,27 @@ import Testing
         await h.cleanUp()
     }
 
+    @Test func createEmptyArchivesTheCurrentLeadChatSoOnlyOneStaysOpen() async throws {
+        let h = try await DaemonHarness.make()
+        let client = try await h.connectedClient()
+        defer { client.stop() }
+        let project = try await client.send(ProjectCommands.Open(path: h.repo.root.path))
+        let projectID = try #require(project.id)
+        let database = await h.host.database
+        let first = try #require(try database.mainChat(projectId: projectID))
+        try database.insert(LeadMessage(projectId: projectID, taskId: first.id!, kind: .user, text: "hi", createdAt: .now))
+
+        let created = try await client.send(ChatCommands.CreateEmpty(projectID: projectID, title: "Set up", body: "Onboard"))
+
+        #expect(created.isMainChat && created.title == "Set up" && created.body == "Onboard")
+        #expect(try database.mainChat(projectId: projectID)?.id == created.id)
+        #expect(try database.task(id: first.id!)?.closeReason == .archived)
+        let open = try await database.writer.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM task WHERE projectId = ? AND kind = 'chat' AND closedAt IS NULL", arguments: [projectID])
+        }
+        #expect(open == 1)
+    }
+
     @Test func featureDeliveryRunsEndToEndThroughProtocolCommands() async throws {
         let h = try await DaemonHarness.make()
         try await h.installWorkflows()
@@ -408,6 +429,63 @@ import Testing
         let builder = try #require(try client.database?.agents(inProject: projectID).first { $0.planTaskId != nil })
         let transcript = try await client.readFile(.transcript, id: "\(builder.id!)")
         #expect(String(decoding: transcript, as: UTF8.self).contains("submit_result"))
+        await h.cleanUp()
+    }
+}
+
+@MainActor
+@Suite(.serialized) struct HostCapabilityDaemonTests {
+    @Test func openingRecheckingAndStartingARunProbeTheHostAndReplicateTheResult() async throws {
+        let h = try await DaemonHarness.make()
+        try await h.installWorkflows()
+        try "expectations: [unit, screenshots]\n".write(to: TestingExpectations.file(in: h.repo.root), atomically: true, encoding: .utf8)
+        var probes = 0
+        h.host.leadChat.capabilities.probe = { _ in
+            probes += 1
+            return HostCapabilities(available: [.docker], details: [.display: "No display."], checkedAt: .now)
+        }
+        let client = try await h.connectedClient()
+        defer { client.stop() }
+
+        let project = try await client.send(ProjectCommands.Open(path: h.repo.root.path))
+        let projectID = try #require(project.id)
+        try await waitUntil { (try? client.database?.hostCapabilities(host: nil)) != nil }
+        #expect(probes == 1)
+        let status = try await client.send(ProjectCommands.Refresh(projectID: projectID))
+        #expect(status.hostCapabilities?.available == [.docker])
+        #expect(status.hostCapabilities?.detail(.display) == "No display.")
+
+        let rechecked = try await client.send(ProjectCommands.RecheckHostCapabilities(projectID: projectID))
+        #expect(probes == 2)
+        #expect(rechecked.capabilities.available == [.docker])
+        try await waitUntil {
+            guard let replicated = (try? client.database?.hostCapabilities(host: nil)) ?? nil else { return false }
+            return abs(replicated.checkedAt.timeIntervalSince(rechecked.capabilities.checkedAt)) < 1 && replicated.available == [.docker]
+        }
+
+        let chat = try await client.send(ChatCommands.CreateEmpty(projectID: projectID, title: "Add alpha", body: "One file."))
+        let run = try await client.send(RunCommands.Start(chatID: chat.id!, workflow: "feature-delivery"))
+        #expect(probes == 2)
+        let runID = try #require(run.id)
+        try await waitUntil { (try? client.database?.effectiveExpectations(runId: runID)) != nil }
+        let effective = try #require(try client.database?.effectiveExpectations(runId: runID))
+        #expect(effective.downgrades.map(\.summary) == ["Screenshots → recording or terminal log"])
+        try await client.send(RunCommands.Cancel(runID: runID))
+        await h.cleanUp()
+    }
+
+    @Test func aFailedRecheckIsReportedAsACommandFailure() async throws {
+        let h = try await DaemonHarness.make()
+        h.host.leadChat.capabilities.probe = { _ in throw HostCapabilityProbeError.timedOut(seconds: 30) }
+        let client = try await h.connectedClient()
+        defer { client.stop() }
+        let project = try await client.send(ProjectCommands.Open(path: h.repo.root.path))
+        do {
+            _ = try await client.send(ProjectCommands.RecheckHostCapabilities(projectID: project.id!))
+            Issue.record("Expected the recheck to fail")
+        } catch let failure as CommandFailure {
+            #expect(failure.message.contains("didn’t finish within 30 seconds"))
+        }
         await h.cleanUp()
     }
 }

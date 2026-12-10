@@ -342,8 +342,14 @@ public final class AgentRuntime {
                 if let guide = Self.agentProfilesGuide(config) { prompt += "\n\n" + guide }
             }
             if let taskId = agent.taskId {
-                prompt += "\n\n" + Self.leadChatGuide(workflows: config.workflows, defaultWorkflow: config.preferences.defaultWorkflow)
-                if isLead, try database.task(id: taskId)?.isOnboarding == true {
+                let request = try database.task(id: taskId)
+                if isLead, request?.isMainChat == true {
+                    prompt += "\n\n" + AgentKind.mainChatPrompt + "\n" + Self.webToolsGuide
+                } else {
+                    prompt += "\n\n" + Self.leadChatGuide(workflows: config.workflows, defaultWorkflow: config.preferences.defaultWorkflow)
+                    if isLead, request?.isTask == true { prompt += "\n\n" + AgentKind.taskLeadPrompt }
+                }
+                if isLead, request?.isOnboarding == true {
                     prompt += "\n\n" + OnboardingDefinition.bundled.instructions
                 }
             } else if agent.runId != nil {

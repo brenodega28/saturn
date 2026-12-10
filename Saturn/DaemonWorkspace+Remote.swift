@@ -82,6 +82,32 @@ extension DaemonWorkspace {
         }
     }
 
+    func hostCapabilities(for project: Project) -> HostCapabilities? {
+        _ = connection.revision
+        return (try? database.hostCapabilities(host: project.host)) ?? nil
+    }
+
+    func hostName(for project: Project) -> String {
+        (shellDestination(for: project)).map(SSHDestination.displayName) ?? "This Mac"
+    }
+
+    func recheckHostCapabilities(for project: Project) async {
+        guard let id = project.id else { return }
+        await command("Couldn’t check \(hostName(for: project))", ProjectCommands.RecheckHostCapabilities(projectID: id))
+    }
+
+    func effectiveExpectations(runID: Int64) -> EffectiveExpectations? {
+        _ = connection.revision
+        return (try? database.effectiveExpectations(runId: runID)) ?? nil
+    }
+
+    func specExpectations(atPath path: String) -> EffectiveExpectations? {
+        _ = connection.revision
+        guard let chatID = specChatID(atPath: path),
+              let runID = ((try? database.runs(taskId: chatID)) ?? []).last?.id else { return nil }
+        return effectiveExpectations(runID: runID)
+    }
+
     func remoteStatus(for project: Project) -> RemoteProjectStatus {
         project.id.flatMap { remoteStatuses[$0] } ?? RemoteProjectStatus()
     }

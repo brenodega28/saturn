@@ -2,19 +2,18 @@ import Foundation
 
 extension SaturnHost {
     func wireSpecReviews() {
+        SpecStore(paths: paths, database: database).adoptMigratedTaskSpecs()
         driver.specReviews = specReviews
         specReviews.makeRuntime = { [weak self] in
             guard let self else { throw LavishError.packageMissing }
             return try await self.lavishRuntime()
         }
-        specReviews.deliver = { [weak self] taskId, message in
-            try? await self?.leadChat.deliverSpecFeedback(message, taskId: taskId)
+        specReviews.deliver = { [weak self] key, message in
+            try? await self?.leadChat.deliverSpecFeedback(message, taskId: key.taskId)
         }
-        specReviews.approve = { [weak self] taskId in
+        specReviews.approve = { [weak self] key in
             guard let self else { throw SpecReviewError.approvalUnavailable }
-            guard let chat = try database.task(id: taskId), let project = try database.project(id: chat.projectId) else { throw SpecReviewError.noDraft }
-            if chat.isClosed { throw SpecReviewError.closed }
-            _ = try await leadChat.approveSpec(taskId: taskId, in: project)
+            try await approveSpec(key)
         }
         specReviews.drafted = { [weak self] projectId, taskId, path in
             self?.server?.broadcast(.event(.specDrafted(projectId: projectId, taskId: taskId, path: path)))
@@ -25,6 +24,17 @@ extension SaturnHost {
         specReviews.feedbackSent = { [weak self] taskId in
             self?.server?.broadcast(.event(.specFeedbackSent(taskId: taskId)))
         }
+    }
+
+    @discardableResult
+    func approveSpec(_ key: SpecKey) async throws -> Int64? {
+        guard let chat = try database.task(id: key.taskId), let project = try database.project(id: chat.projectId) else { throw SpecReviewError.noDraft }
+        if chat.isClosed { throw SpecReviewError.closed }
+        if chat.isMainChat {
+            let task = try await leadChat.approveMainChatSpec(chatId: key.taskId, draftId: key.draftId, in: project)
+            return try task.id.flatMap { try database.runs(taskId: $0).last?.id }
+        }
+        return try await leadChat.approveSpec(taskId: key.taskId, in: project).id
     }
 
     func wireChatRelay() {

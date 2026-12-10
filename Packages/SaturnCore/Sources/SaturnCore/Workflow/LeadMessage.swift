@@ -123,8 +123,10 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
     public var criteria: Int
     public var url: String?
     public var reason: String?
+    public var draftId: String?
 
-    public init(version: Int, criteria: Int, review: SpecReviewStatus) {
+    public init(version: Int, criteria: Int, review: SpecReviewStatus, draftId: String? = nil) {
+        self.draftId = draftId
         self.version = version
         self.criteria = criteria
         self.url = review.url
@@ -149,8 +151,8 @@ extension AppDatabase {
     public func insertSpecDraft(projectId: Int64, taskId: Int64, title: String, info: SpecDraftInfo, at date: Date = .now) throws -> LeadMessage {
         try writer.write { db in
             try db.execute(
-                sql: "UPDATE leadMessage SET status = ? WHERE taskId = ? AND kind = ? AND status = ?",
-                arguments: [ProposalStatus.dismissed.rawValue, taskId, LeadMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue]
+                sql: "UPDATE leadMessage SET status = ? WHERE taskId = ? AND kind = ? AND status = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?",
+                arguments: [ProposalStatus.dismissed.rawValue, taskId, LeadMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue, info.draftId ?? ""]
             )
             var message = LeadMessage(projectId: projectId, taskId: taskId, kind: .specDraft, text: info.json, title: title, status: .open, createdAt: date)
             try message.insert(db)
@@ -187,6 +189,15 @@ extension AppDatabase {
             try db.execute(
                 sql: "UPDATE leadMessage SET status = ?, runId = ? WHERE taskId = ? AND kind = ? AND status = ?",
                 arguments: [ProposalStatus.started.rawValue, runId, taskId, LeadMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue]
+            )
+        }
+    }
+
+    public func markSpecDraftStarted(chatId: Int64, draftId: String?, runId: Int64?) throws {
+        try writer.write { db in
+            try db.execute(
+                sql: "UPDATE leadMessage SET status = ?, runId = ? WHERE taskId = ? AND kind = ? AND status = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?",
+                arguments: [ProposalStatus.started.rawValue, runId, chatId, LeadMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue, draftId ?? ""]
             )
         }
     }

@@ -267,7 +267,7 @@ final class DraftLog {
         let fake = FakeLavish()
         let paths = setup.harness.runtime.paths
         let reviews = SpecReviews(paths: paths, database: setup.harness.database) { fake.runtime(paths: paths) }
-        reviews.deliver = { taskId, message in try? await chat.deliverSpecFeedback(message, taskId: taskId) }
+        reviews.deliver = { key, message in try? await chat.deliverSpecFeedback(message, taskId: key.taskId) }
         setup.driver.specReviews = reviews
         return (setup, chat, reviews, fake)
     }
@@ -284,7 +284,7 @@ final class DraftLog {
             drafted.ids.append(taskId)
             drafted.paths.append(path)
         }
-        let task = try await chat.createRequest("CHAT hi", in: setup.project)
+        let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
         let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
 
@@ -312,7 +312,7 @@ final class DraftLog {
         #expect(sent.last?.contains("Spec feedback from the review page") == true)
         #expect(sent.last?.contains(HandoffTool.replySpec.qualifiedName) == true)
         try await waitUntil { fake.commands("poll").count == 2 }
-        #expect(reviews.sessions[task.id!]?.isListening == true)
+        #expect(reviews.session(taskId: task.id!)?.isListening == true)
     }
 
     @Test func specFeedbackSentRoundTripsThroughJSON() throws {
@@ -329,7 +329,7 @@ final class DraftLog {
     @Test func deliveredNotesReportFeedbackSentOnceAndEmptyBatchesDoNot() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let task = try await chat.createRequest("CHAT hi", in: setup.project)
+        let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
         let sent = DraftLog()
         reviews.deliver = { _, _ in }
         reviews.feedbackSent = { sent.ids.append($0) }
@@ -345,7 +345,7 @@ final class DraftLog {
     @Test func replySpecPostsToTheOpenSessionAndOnlyTheLeadHasIt() async throws {
         let (setup, chat, reviews, fake) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let task = try await chat.createRequest("CHAT hi", in: setup.project)
+        let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
         let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
         #expect(setup.driver.tools(for: lead).contains(.replySpec))
@@ -366,7 +366,7 @@ final class DraftLog {
     @Test func startingTheRunEndsTheSessionAndRestartResumesWithTakeover() async throws {
         let (setup, chat, reviews, fake) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project)
+        let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
         _ = try await setup.driver.receive(.draftSpec(request), from: lead.id!)
@@ -382,7 +382,7 @@ final class DraftLog {
 
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
         try await waitUntil { fake.commands("end").count == 1 }
-        #expect(restarted.sessions[task.id!] == nil)
+        #expect(restarted.session(taskId: task.id!) == nil)
         let status = await restarted.status(taskId: task.id!)
         #expect(status.url == nil && status.reason == SpecReviewError.committed.localizedDescription)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
@@ -391,7 +391,7 @@ final class DraftLog {
     @Test func remoteProjectsAndMissingNodeFallBackWithAReason() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let task = try await chat.createRequest("CHAT hi", in: setup.project)
+        let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
         #expect(await reviews.status(taskId: task.id!).reason == SpecReviewError.noDraft.localizedDescription)
         let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))

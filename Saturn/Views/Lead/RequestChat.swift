@@ -208,7 +208,8 @@ struct RequestChat: View {
             SpecFeedbackBubble(message: message) { workspace.openSpecTab(for: task, in: project) }
         case .specDraft:
             let hasActiveRun = data.thread.items.contains { if case .hold = $0 { true } else { false } } || activeRun(in: data) != nil
-            SpecCard(card: message, task: task, project: project, spec: spec?.document, hasActiveRun: hasActiveRun)
+            let draftId = message.specDraft?.draftId
+            SpecCard(card: message, task: task, project: project, spec: draftId == nil ? spec?.document : workspace.specDraft(for: task, draftId: draftId)?.document, hasActiveRun: hasActiveRun)
         case .note:
             ChatNote(text: message.text)
         case .permission:
@@ -480,21 +481,24 @@ struct SpecCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if let runID = card.runId, let expectations = workspace.effectiveExpectations(runID: runID) {
+                ExpectationDowngradeNotice(expectations: expectations)
+            }
             HStack(spacing: 8) {
-                Button("Open spec") { workspace.openSpecTab(for: task, in: project) }
+                Button("Open spec") { workspace.openSpecTab(for: task, draftId: info?.draftId, in: project) }
                     .buttonStyle(.plain)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(Tokens.link)
                     .help("Open the spec’s review page")
                 Spacer(minLength: 0)
                 if card.status == .open {
-                    Button("Request changes") { workspace.openSpecTab(for: task, in: project) }
+                    Button("Request changes") { workspace.openSpecTab(for: task, draftId: info?.draftId, in: project) }
                         .buttonStyle(SecondaryPillStyle())
                         .help("Annotate the spec page; your notes go to the lead")
-                    Button("Approve") { workspace.approveSpec(for: task) }
+                    Button("Approve") { workspace.approveSpec(for: task, draftId: info?.draftId) }
                         .buttonStyle(PrimaryPillStyle())
                         .disabled(blocked != nil)
-                        .help(blocked ?? "Approve the spec and start the run")
+                        .help(blocked ?? (task.isMainChat ? "Approve the spec and start it as a task" : "Approve the spec and start the run"))
                 }
             }
         }
@@ -511,7 +515,7 @@ struct SpecCard: View {
         case .dismissed:
             Text("Superseded").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.tertiaryText)
         case .started:
-            Text(card.runId.map { "Run \($0) started" } ?? "Run started").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tokens.done)
+            Text(task.isMainChat ? "Task started" : card.runId.map { "Run \($0) started" } ?? "Run started").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tokens.done)
         default:
             let status = spec?.status ?? .draft
             Text(status.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(status.color)

@@ -23,17 +23,18 @@ extension DaemonWorkspace {
         return SpecStore(paths: app.daemonPaths)
     }
 
-    func specDraftURL(for task: Chat) -> URL? {
+    func specDraftURL(for task: Chat, draftId: String? = nil) -> URL? {
         guard let taskID = task.id else { return nil }
-        let url = specStore.draftURL(projectId: task.projectId, taskId: taskID)
+        let url = specStore.draftURL(projectId: task.projectId, taskId: taskID, draftId: draftId)
         guard connection.isRemote else { return url }
-        return cachedDaemonFile(.specDraft, id: "\(task.projectId)/\(taskID)", name: url.lastPathComponent, maximumAge: 3)
+        return cachedDaemonFile(.specDraft, id: "\(task.projectId)/\(SpecKey(taskId: taskID, draftId: draftId).stem)", name: url.lastPathComponent, maximumAge: 3)
     }
 
-    func specDraft(for task: Chat) -> SpecFile? {
-        guard let taskID = task.id, let url = specDraftURL(for: task), FileManager.default.fileExists(atPath: url.path) else { return nil }
+    func specDraft(for task: Chat, draftId: String? = nil) -> SpecFile? {
+        guard let taskID = task.id, let url = specDraftURL(for: task, draftId: draftId), FileManager.default.fileExists(atPath: url.path) else { return nil }
         let document = (try? String(contentsOf: url, encoding: .utf8)).flatMap { try? SpecDocument(markdown: $0) }
-        return SpecFile(url: url, relativePath: specStore.committedPath(projectId: task.projectId, taskId: taskID), document: document, taskId: taskID)
+        let committed = draftId == nil ? specStore.committedPath(projectId: task.projectId, taskId: taskID) : nil
+        return SpecFile(url: url, relativePath: committed, document: document, taskId: taskID, draftId: draftId)
     }
 
     func specFiles(in project: Project) -> [SpecFile] {
@@ -60,12 +61,16 @@ extension DaemonWorkspace {
         (try? String(contentsOf: URL(fileURLWithPath: path), encoding: .utf8)).flatMap { try? SpecDocument(markdown: $0) }
     }
 
-    func specChatID(atPath path: String) -> Int64? {
-        Int64(URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent)
+    func specKey(atPath path: String) -> SpecKey? {
+        SpecKey(stem: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent)
     }
 
-    func openSpecTab(for task: Chat, in project: Project) {
-        guard let url = specDraftURL(for: task) else { return }
+    func specChatID(atPath path: String) -> Int64? {
+        specKey(atPath: path)?.taskId
+    }
+
+    func openSpecTab(for task: Chat, draftId: String? = nil, in project: Project) {
+        guard let url = specDraftURL(for: task, draftId: draftId) else { return }
         openSpecScreen(url.path, in: project)
     }
 
@@ -80,11 +85,11 @@ extension DaemonWorkspace {
         }
     }
 
-    func specReview(chatID: Int64, in project: Project) async -> SpecReviewStatus {
+    func specReview(chatID: Int64, draftID: String? = nil, in project: Project) async -> SpecReviewStatus {
         if project.isRemote { return SpecReviewStatus(reason: SpecReviewError.remote.localizedDescription) }
         let review: SpecReviewStatus
         do {
-            review = try await connection.send(ChatCommands.ReviewSpec(chatID: chatID))
+            review = try await connection.send(ChatCommands.ReviewSpec(chatID: chatID, draftID: draftID))
         } catch {
             return SpecReviewStatus(reason: error.localizedDescription)
         }
@@ -130,14 +135,14 @@ extension DaemonWorkspace {
         specTunnelPorts = [:]
     }
 
-    func approveSpec(for task: Chat) {
+    func approveSpec(for task: Chat, draftId: String? = nil) {
         guard let taskID = task.id else { return }
         if task.isClosed {
             alert = AppAlert(title: "Couldn’t approve the spec", message: "This request is closed. Send a message to reopen it first.")
             return
         }
         Task {
-            await command("Couldn’t approve the spec", ChatCommands.ApproveSpec(chatID: taskID))
+            await command("Couldn’t approve the spec", ChatCommands.ApproveSpec(chatID: taskID, draftID: draftId))
             closeSpecTunnel(chatID: taskID)
             leadChatRevision += 1
         }

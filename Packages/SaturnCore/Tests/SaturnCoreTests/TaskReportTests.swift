@@ -1,0 +1,130 @@
+import Foundation
+import Testing
+@testable import SaturnCore
+
+@MainActor
+@Suite(.serialized) struct TaskReportTests {
+    typealias Setup = WorkflowDriverTests.Setup
+    let helper = MainChatTaskTests()
+
+    func reports(_ setup: Setup, in chat: Chat) -> [LeadMessage] {
+        helper.messages(setup, chat).filter { $0.title?.hasPrefix("task-report:") == true }
+    }
+
+    func question(_ setup: Setup, task: Chat) throws {
+        _ = try setup.harness.database.createChatRequest(ChatRequest(
+            projectId: task.projectId, taskId: task.id, kind: .question, title: "Sub-lead asks", body: "Blue or green?", createdAt: .now
+        ))
+    }
+
+    @Test func aTaskThatNeedsTheUserPostsOneLinkedUpdateAndWakesTheMainLead() async throws {
+        let (setup, chat, reviews, _) = try await helper.make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let (main, lead) = try await helper.mainChat(setup, chat)
+        let task = try helper.task(setup, parent: main, title: "Colours")
+
+        try question(setup, task: task)
+        try await waitUntil { !reports(setup, in: main).isEmpty }
+        try question(setup, task: task)
+        chat.taskReport.check()
+        try await Task.sleep(for: .milliseconds(600))
+
+        let posted = reports(setup, in: main)
+        #expect(posted.map(\.text) == ["Task “Colours” needs you — saturn://chat/\(task.id!)"])
+        try await waitUntil { helper.sent(setup, to: lead).contains { $0.contains("Saturn task update") && $0.contains("needs you") } }
+        let unread = try #require(try setup.harness.database.lastActivity(projectId: main.projectId)[main.id!])
+        #expect(ChatActivity.isUnread(viewedAt: .now.addingTimeInterval(-60), createdAt: main.createdAt, lastActivity: unread))
+    }
+
+    @Test func aPendingPermissionPromptReportsNeedsYou() async throws {
+        let (setup, chat, reviews, _) = try await helper.make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let (main, _) = try await helper.mainChat(setup, chat)
+        let task = try helper.task(setup, parent: main, title: "Needs a curl")
+
+        try setup.harness.database.insert(LeadMessage(
+            projectId: task.projectId, taskId: task.id!, kind: .permission, text: "curl example.com", title: "Builder",
+            createdAt: .now, permissionRequestId: 1, permissionStatus: .pending, capability: .network
+        ))
+
+        try await waitUntil { !reports(setup, in: main).isEmpty }
+        #expect(reports(setup, in: main).map(\.text) == ["Task “Needs a curl” needs you — saturn://chat/\(task.id!)"])
+        #expect(setup.driver.taskFacts(task).pendingPermissions == 1)
+    }
+
+    @Test func finishedAndFailedTasksReportBack() async throws {
+        let (setup, chat, reviews, _) = try await helper.make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let (main, _) = try await helper.mainChat(setup, chat)
+        let finished = try helper.task(setup, parent: main, title: "Done")
+        let failed = try helper.task(setup, parent: main, title: "Broken")
+
+        try setup.harness.database.setFinished(taskId: finished.id!, at: .now)
+        try await setup.harness.database.writer.write { db in
+            var run = Run(projectId: main.projectId, taskId: failed.id!, workflow: "small-task", status: .failed, startedAt: .now, endedAt: .now)
+            try run.insert(db)
+        }
+
+        try await waitUntil { reports(setup, in: main).count == 2 }
+        #expect(Set(reports(setup, in: main).map(\.text)) == [
+            "Task “Done” finished — saturn://chat/\(finished.id!)",
+            "Task “Broken” failed — saturn://chat/\(failed.id!)",
+        ])
+    }
+
+    @Test func anArchivedParentStillGetsTheUpdateAndItsExistingLeadWakes() async throws {
+        let (setup, chat, reviews, _) = try await helper.make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let (main, lead) = try await helper.mainChat(setup, chat)
+        let task = try helper.task(setup, parent: main, title: "Keeps running")
+        let fresh = try setup.harness.database.startNewMainChat(projectId: main.projectId, reusingEmpty: true)
+
+        try setup.harness.database.setFinished(taskId: task.id!, at: .now)
+
+        try await waitUntil { reports(setup, in: main).count == 1 }
+        #expect(reports(setup, in: fresh).isEmpty)
+        try await waitUntil { helper.sent(setup, to: lead).contains { $0.contains("Keeps running") } }
+        #expect(try setup.harness.database.leadAgent(taskId: fresh.id!) == nil)
+    }
+
+    @Test func anArchivedParentWithoutALeadOnlyStoresTheUpdate() async throws {
+        let (setup, chat, reviews, _) = try await helper.make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let database = setup.harness.database
+        let old = try database.insert(Chat(projectId: setup.project.id!, title: "Old", body: "", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now))
+        _ = try database.startNewMainChat(projectId: setup.project.id!)
+        let task = try helper.task(setup, parent: old, title: "Orphan")
+
+        try database.setFinished(taskId: task.id!, at: .now)
+
+        try await waitUntil { reports(setup, in: old).count == 1 }
+        #expect(try database.leadAgent(taskId: old.id!) == nil)
+    }
+
+    @Test func aTaskReportsAgainOnlyAfterLeavingThatState() async throws {
+        let (setup, chat, reviews, _) = try await helper.make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let (main, _) = try await helper.mainChat(setup, chat)
+        let task = try helper.task(setup, parent: main, title: "Loop")
+        let database = setup.harness.database
+
+        try database.setFinished(taskId: task.id!, at: .now)
+        try await waitUntil { reports(setup, in: main).count == 1 }
+        try database.setFinished(taskId: task.id!, at: .now)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(reports(setup, in: main).count == 1)
+
+        try database.setClosed(taskId: task.id!, reason: nil, at: .now)
+        try await Task.sleep(for: .milliseconds(600))
+        try database.setFinished(taskId: task.id!, at: .now)
+        try await waitUntil { reports(setup, in: main).count == 2 }
+    }
+
+    @Test func reportStatesFollowTheTaskStage() throws {
+        let state = TaskReportState.of(ChatStage.Facts(isFinished: true))
+        #expect(state == .finished)
+        #expect(TaskReportState.of(ChatStage.Facts(latestRun: Run(projectId: 1, taskId: 1, workflow: "w", status: .failed, startedAt: .now))) == .failed)
+        #expect(TaskReportState.of(ChatStage.Facts(openRequests: [.question])) == .needsYou)
+        #expect(TaskReportState.of(ChatStage.Facts(hold: RunHold(reason: .stepFailed, stepId: "build", message: "x", handledBy: .lead))) == nil)
+    }
+}

@@ -115,10 +115,54 @@ export interface RepoRatingDetail extends Omit<RepoRatingPayload, 'fixes'> {
   fixes: Array<RepoRatingFix & { prompt: string }>
 }
 
+export const RECHECK_HOST_CAPABILITIES = 'project.recheckHostCapabilities'
+
+export interface RecheckHostCapabilitiesArgs { projectID: number }
+
+export type HostCapability = 'display' | 'headless_browser' | 'xcodebuild' | 'docker' | 'network_egress' | 'sudo'
+
+export interface HostCapabilities {
+  host?: string
+  available: HostCapability[]
+  details: Partial<Record<HostCapability, string>>
+  checkedAt: ISODate
+}
+
+export interface HostCapabilitiesResult {
+  capabilities: HostCapabilities
+}
+
+export interface ProjectStatus {
+  branch?: string
+  worktrees: Array<{ path: string; head?: string; branch?: string; isLocked: boolean; isPrunable: boolean }>
+  pruned: Array<{ path: string; head?: string; branch?: string; isLocked: boolean; isPrunable: boolean }>
+  orphanedDirectories: string[]
+  missing: boolean
+  hostCapabilities?: HostCapabilities
+}
+
+export type TestingExpectation = 'unit' | 'integration' | 'e2e' | 'screenshots' | 'use_app'
+
+export interface EffectiveExpectationEntry {
+  expectation: TestingExpectation
+  status: 'kept' | 'fallback' | 'dropped'
+  detail?: string
+  instruction?: string
+}
+
+export interface EffectiveExpectations {
+  testing: { expectations: TestingExpectation[]; notes?: string }
+  entries: EffectiveExpectationEntry[]
+  capabilitiesCheckedAt?: ISODate
+  note?: string
+}
+
 export interface ChatReply {
   id: number
   projectId: number
   isOnboarding?: boolean
+  kind?: 'chat' | 'task'
+  parentChatId?: number | null
 }
 
 export type CommandErrorCode = 'alreadyAnswered' | 'notFound' | 'unknownCommand' | 'invalidArguments' | 'failed' | 'forbidden'

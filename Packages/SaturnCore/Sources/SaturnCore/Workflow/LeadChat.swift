@@ -7,6 +7,7 @@ public enum LeadChatError: Error, LocalizedError, Equatable {
     case unknownWorkflow(String)
     case remoteOnboarding
     case onboardingDuringRun
+    case archivedChat
 
     public var errorDescription: String? {
         switch self {
@@ -16,6 +17,7 @@ public enum LeadChatError: Error, LocalizedError, Equatable {
         case .unknownWorkflow(let id): "The workflow “\(id)” no longer exists in .saturn/workflows."
         case .remoteOnboarding: "Remote projects can’t be onboarded with the Lead."
         case .onboardingDuringRun: "Onboarding can’t restart while a run in this chat is going. Wait for it to end, or cancel it first."
+        case .archivedChat: "This Lead chat is in history and read-only. Talk with the Lead in the project’s current Lead chat."
         }
     }
 }
@@ -26,6 +28,8 @@ public final class LeadChat {
     public let engine: RunEngine
     public let driver: AgentWorkflowDriver
     public let titler: ChatTitler
+    public let capabilities: HostCapabilityMonitor
+    public private(set) lazy var taskReport = TaskReport(chat: self)
     var database: AppDatabase { runtime.database }
 
     public init(runtime: AgentRuntime, engine: RunEngine, driver: AgentWorkflowDriver, titler: ChatTitler? = nil) {
@@ -33,11 +37,17 @@ public final class LeadChat {
         self.engine = engine
         self.driver = driver
         self.titler = titler ?? ChatTitler(runtime: runtime)
+        self.capabilities = HostCapabilityMonitor(database: runtime.database) { [weak runtime] project in
+            if let override = HostCapabilityMonitor.probeOverride.withLock({ $0 }) { return try await override(project) }
+            return try await HostCapabilityProbe(project: project, runner: CommandRunner(environment: runtime?.processEnvironment ?? [:])).probe()
+        }
         runtime.observeReplies { [weak self] agent, reply in self?.record(reply: reply, from: agent) }
         runtime.observeTurnEnds { [weak self] session in self?.cleanUpAfterLeadTurn(session) }
         driver.engine = engine
+        driver.taskHost = self
         engine.leadShouldHandle = { [weak self] run, hold, brief in self?.handOff(hold, of: run, brief: brief) }
         engine.mergeFailed = { [weak self] run, error in self?.handOffMergeFailure(of: run, error: error) }
+        taskReport.start()
     }
 
     func handOff(_ hold: RunHold, of run: Run, brief: String) {
@@ -80,15 +90,21 @@ public final class LeadChat {
     @discardableResult
     public func createRequest(
         _ text: String, attachments: [ChatAttachment] = [], in project: Project, workflow: String? = nil,
-        leadModel: String? = nil, leadEffort: LeadEffort? = nil, now: Date = .now
+        leadModel: String? = nil, leadEffort: LeadEffort? = nil, kind: RequestKind = .chat, now: Date = .now
     ) async throws -> Chat {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let projectId = project.id, !typed.isEmpty || !attachments.isEmpty else { throw AgentError.emptyTask }
-        let task = try database.insert(Chat(
-            projectId: projectId, title: Self.title(text: typed, attachments: attachments),
-            body: ChatAttachment.prompt(text: typed, attachments: attachments), source: .chat,
-            workflow: workflow, status: .incoming, leadModel: leadModel, leadEffort: leadEffort, createdAt: now, updatedAt: now
-        ))
+        var task = kind == .task
+            ? try database.insert(Chat(projectId: projectId, title: "", body: "", source: .chat, status: .incoming, kind: .task, createdAt: now, updatedAt: now))
+            : try database.startNewMainChat(projectId: projectId, reusingEmpty: true, now: now)
+        task.title = Self.title(text: typed, attachments: attachments)
+        task.body = ChatAttachment.prompt(text: typed, attachments: attachments)
+        task.workflow = workflow
+        task.leadModel = leadModel
+        task.leadEffort = leadEffort
+        task.createdAt = now
+        task.updatedAt = now
+        try database.save(task)
         let source = Self.titleSource(text: typed, attachments: attachments)
         if !source.isEmpty {
             Task { [titler] in await titler.generateTitle(for: task, text: source) }
@@ -102,10 +118,13 @@ public final class LeadChat {
         guard let projectId = project.id else { throw AgentError.emptyTask }
         if let open = try database.openOnboardingChat(projectId: projectId) { return open }
         let summary = scan.onboardingSummary
-        let chat = try database.insert(Chat(
-            projectId: projectId, title: "Set up \(project.name)", body: summary, source: .chat,
-            status: .incoming, isOnboarding: true, createdAt: now, updatedAt: now
-        ))
+        var chat = try database.startNewMainChat(projectId: projectId, reusingEmpty: true, now: now)
+        chat.title = "Set up \(project.name)"
+        chat.body = summary
+        chat.isOnboarding = true
+        chat.createdAt = now
+        chat.updatedAt = now
+        try database.save(chat)
         guard let chatId = chat.id else { return chat }
         try database.insert(LeadMessage(projectId: projectId, taskId: chatId, kind: .note, text: summary, createdAt: now))
         try await driver.ensureServer()
@@ -186,6 +205,7 @@ public final class LeadChat {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let taskId = task.id, !body.isEmpty || !attachments.isEmpty else { return }
         try await driver.ensureServer()
+        if let current = try database.task(id: taskId), current.isMainChat, current.isArchived { throw LeadChatError.archivedChat }
         let session = try leadSession(for: task, in: project)
         if let current = try database.task(id: taskId), current.isClosed || current.isFinished {
             try database.setClosed(taskId: taskId, reason: nil, at: now)
@@ -312,6 +332,11 @@ public final class LeadChat {
     @discardableResult
     public func approveSpec(taskId: Int64, in project: Project) async throws -> Run {
         guard let task = try database.task(id: taskId) else { throw RunEngineError.invalidState("The request is gone.") }
+        if task.isMainChat {
+            let created = try await approveMainChatSpec(chatId: taskId, draftId: nil, in: project)
+            guard let run = try created.id.flatMap({ try database.runs(taskId: $0).last }) else { throw RunEngineError.invalidState("The task’s run didn’t start.") }
+            return run
+        }
         guard !(try hasActiveRun(taskId: taskId)) else { throw LeadChatError.runInProgress }
         let store = SpecStore(paths: runtime.paths, database: database)
         guard FileManager.default.fileExists(atPath: store.draftURL(projectId: task.projectId, taskId: taskId).path),
@@ -354,13 +379,14 @@ public final class LeadChat {
         var brief: String
     }
 
-    private func start(_ launch: RunLaunch, in project: Project, recheck: () throws -> Void) async throws -> Run {
+    func start(_ launch: RunLaunch, in project: Project, recheck: () throws -> Void) async throws -> Run {
         let taskId = launch.taskId
         guard try database.task(id: taskId) != nil else { throw RunEngineError.invalidState("The request is gone.") }
         guard try !database.runs(taskId: taskId).contains(where: \.isActive) else { throw LeadChatError.runInProgress }
         let config = ProjectConfigLoader.load(repository: project.filesRoot)
         guard let workflow = config.workflow(launch.workflow) else { throw LeadChatError.unknownWorkflow(launch.workflow) }
         try await clearPreviousRunAgents(taskId: taskId, in: project)
+        let adapted = await capabilities.expectations(for: project, testing: config.testing)
         try recheck()
         guard let task = try database.task(id: taskId) else { throw RunEngineError.invalidState("The request is gone.") }
         guard try !database.runs(taskId: taskId).contains(where: \.isActive) else { throw LeadChatError.runInProgress }
@@ -370,6 +396,7 @@ public final class LeadChat {
             try database.setClosed(taskId: taskId, reason: nil, at: .now)
         }
         let run = try engine.start(task: task, workflow: workflow, project: project, title: launch.title, brief: launch.brief)
+        record(adapted.expectations, problem: adapted.problem, on: run)
         if let spec {
             try attachSpec(to: run, taskId: taskId, document: spec, project: project, config: config)
             Task { [weak self] in await self?.driver.specReviews?.endSpecReview(taskId: taskId) }
@@ -381,7 +408,14 @@ public final class LeadChat {
         return run
     }
 
-    private func setSpecStatus(_ status: SpecStatus, of document: SpecDocument, in task: Chat) throws {
+    func record(_ expectations: EffectiveExpectations?, problem: String?, on run: Run) {
+        guard let runId = run.id else { return }
+        try? database.setEffectiveExpectations(expectations, runId: runId)
+        guard let problem else { return }
+        _ = try? database.insert(LeadMessage(projectId: run.projectId, taskId: run.taskId, kind: .note, text: problem, runId: runId, createdAt: .now))
+    }
+
+    func setSpecStatus(_ status: SpecStatus, of document: SpecDocument, in task: Chat) throws {
         guard let taskId = task.id else { return }
         let store = SpecStore(paths: runtime.paths, database: database)
         var updated = document
@@ -435,11 +469,12 @@ public final class LeadChat {
         #endif
     }
 
-    private func leadSession(for task: Chat, in project: Project) throws -> AgentSession {
+    func leadSession(for task: Chat, in project: Project) throws -> AgentSession {
         if let session = leadSession(for: task) { return session }
         guard let taskId = task.id else { throw AgentError.emptyTask }
         let session = try runtime.createLeadAgent(in: project, taskId: taskId)
         if let model = task.leadModel { session.setModel(model) }
+        if let seed = seedPrompt(for: task) { session.send(seed) }
         return session
     }
 
@@ -546,7 +581,7 @@ extension LeadChat {
                 continue
             }
             guard let fix = rating.fix(id) else { continue }
-            let chat = try await createRequest(fix.prompt, in: project, now: now)
+            let chat = try await createFixTask(fix.prompt, parentChatId: rating.taskId, in: project, now: now)
             guard let chatId = chat.id else { continue }
             try database.recordStartedChats([id: chatId], ratingId: ratingId)
             chats.append(chatId)

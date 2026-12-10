@@ -34,6 +34,15 @@ struct ChatColumn: View {
                     .padding(.horizontal, 28)
                     .padding(.vertical, 6)
             }
+            if let selected, selected.isTask {
+                HStack {
+                    TaskParentLink(chat: selected)
+                    Spacer()
+                }
+                .frame(maxWidth: Tokens.Size.transcript)
+                .padding(.horizontal, 28)
+                .padding(.top, 8)
+            }
             Group {
                 if let selected {
                     RequestChat(task: selected, project: project)
@@ -51,9 +60,11 @@ struct ChatColumn: View {
                         AppOutputPanel(project: project)
                             .padding(.horizontal, 28)
                     }
-                    LeadComposer(project: project, request: selected, draftID: draftID)
-                        .frame(maxWidth: Tokens.Size.transcript)
-                        .padding(.horizontal, 28)
+                    if selected.map({ $0.isMainChat && $0.isArchived }) != true {
+                        LeadComposer(project: project, request: selected, draftID: draftID)
+                            .frame(maxWidth: Tokens.Size.transcript)
+                            .padding(.horizontal, 28)
+                    }
                 }
                 .padding(.bottom, 16)
             }

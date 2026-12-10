@@ -2,6 +2,7 @@ import Foundation
 
 extension SaturnHost {
     func registerCommands() {
+        ensureMainChats()
         registerProjectCommands()
         registerChatCommands()
         registerRunCommands()
@@ -10,6 +11,13 @@ extension SaturnHost {
         registerSettingsCommands()
         registerCodeCommands()
         registerRemoteAccessCommands()
+    }
+
+    func ensureMainChats() {
+        for project in (try? database.openProjects()) ?? [] {
+            guard let id = project.id else { continue }
+            _ = try? database.ensureMainChat(projectId: id)
+        }
     }
 
     public func perform<C: DaemonCommand>(_ command: C) async throws -> C.Response {
@@ -74,13 +82,17 @@ extension SaturnHost {
                 throw CommandFailure(code: .failed, message: "\(command.path) isn’t inside a git repository. Saturn needs git to give each agent its own worktree.")
             }
             let project = try database.openProject(at: root)
+            if let id = project.id { try database.ensureMainChat(projectId: id) }
             _ = try? await refresh(project)
             return project
         }
         router.register(ProjectCommands.OpenRemote.self) { [unowned self] command in
             let host = RemoteHost(client: SSHClient(destination: command.host, runner: runner))
             let root = try await host.repositoryRoot(containing: command.path)
-            return try database.openRemoteProject(path: root, host: command.host)
+            let project = try database.openRemoteProject(path: root, host: command.host)
+            checkHostCapabilities(of: project)
+            if let id = project.id { try database.ensureMainChat(projectId: id) }
+            return project
         }
         router.register(ProjectCommands.Clone.self) { [unowned self] command in
             let destination = URL(fileURLWithPath: command.destination, isDirectory: true)
@@ -113,6 +125,14 @@ extension SaturnHost {
         }
         router.register(ProjectCommands.ConfigFiles.self) { [unowned self] command in
             ProjectConfigFiles.collect(in: try requireProject(command.projectID).url)
+        }
+        router.register(ProjectCommands.RecheckHostCapabilities.self) { [unowned self] command in
+            let project = try requireProject(command.projectID)
+            do {
+                return HostCapabilitiesResult(capabilities: try await leadChat.capabilities.recheck(project))
+            } catch {
+                throw CommandFailure(code: .failed, message: "Couldn’t check \(project.name)’s host: \(error.localizedDescription)")
+            }
         }
         router.register(ProjectCommands.CheckHarness.self) { [unowned self] command in
             let project = try requireProject(command.projectID)
@@ -161,10 +181,15 @@ extension SaturnHost {
             reportMigration(RoleMigration.takeNotices(for: project.filesRoot), in: project)
             _ = try? CheckSetupNotice.postIfNeeded(for: project, config: config, database: database)
         }
+        checkHostCapabilities(of: project)
         return ProjectStatus(
             branch: branch, worktrees: recovery.worktrees.map(WorktreeInfo.init), pruned: recovery.pruned.map(WorktreeInfo.init),
-            orphanedDirectories: recovery.orphanedDirectories.map(\.path)
+            orphanedDirectories: recovery.orphanedDirectories.map(\.path), hostCapabilities: leadChat.capabilities.latest(for: project)
         )
+    }
+
+    private func checkHostCapabilities(of project: Project) {
+        Task { [leadChat] in _ = try? await leadChat.capabilities.current(for: project) }
     }
 
     private func reportMigration(_ notices: [MigrationNotice], in project: Project) {
@@ -185,11 +210,8 @@ extension SaturnHost {
             )
         }
         router.register(ChatCommands.CreateEmpty.self) { [unowned self] command in
-            let now = Date()
-            return try database.insert(Chat(
-                projectId: command.projectID, title: command.title, body: command.body, source: .chat,
-                status: .incoming, createdAt: now, updatedAt: now
-            ))
+            _ = try requireProject(command.projectID)
+            return try database.startNewMainChat(projectId: command.projectID, title: command.title, body: command.body)
         }
         router.register(ChatCommands.Send.self) { [unowned self] command in
             let chat = try requireChat(command.chatID)
@@ -203,18 +225,25 @@ extension SaturnHost {
         }
         router.register(ChatCommands.ReviewSpec.self) { [unowned self] command in
             _ = try requireChat(command.chatID)
-            return await specReviews.status(taskId: command.chatID)
+            return await specReviews.status(taskId: command.chatID, draftId: command.draftID)
         }
         router.register(ChatCommands.ApproveSpec.self) { [unowned self] command in
             let chat = try requireChat(command.chatID)
             if chat.isClosed {
                 throw CommandFailure(code: .failed, message: "This request is closed. Send a message to reopen it first.")
             }
-            let project = try requireProject(chat.projectId)
-            guard let runID = try await leadChat.approveSpec(taskId: command.chatID, in: project).id else {
+            guard let runID = try await approveSpec(SpecKey(taskId: command.chatID, draftId: command.draftID)) else {
                 throw CommandFailure(code: .failed, message: "The run started without an id.")
             }
             return runID
+        }
+        router.register(ChatCommands.NewMainChat.self) { [unowned self] command in
+            _ = try requireProject(command.projectID)
+            return try database.startNewMainChat(projectId: command.projectID, reusingEmpty: true)
+        }
+        router.register(ChatCommands.MainChat.self) { [unowned self] command in
+            _ = try requireProject(command.projectID)
+            return try database.ensureMainChat(projectId: command.projectID)
         }
         router.register(ChatCommands.Read.self) { [unowned self] command in
             var request = command.request
@@ -344,10 +373,14 @@ extension SaturnHost {
         router.register(RunCommands.Start.self) { [unowned self] command in
             let chat = try requireChat(command.chatID)
             let project = try requireProject(chat.projectId)
-            guard let workflow = ProjectConfigLoader.load(repository: project.filesRoot).workflow(command.workflow) else {
+            let config = ProjectConfigLoader.load(repository: project.filesRoot)
+            guard let workflow = config.workflow(command.workflow) else {
                 throw LeadChatError.unknownWorkflow(command.workflow)
             }
-            return try engine.start(task: chat, workflow: workflow, project: project, title: command.title, brief: command.brief)
+            let adapted = await leadChat.capabilities.expectations(for: project, testing: config.testing)
+            let run = try engine.start(task: chat, workflow: workflow, project: project, title: command.title, brief: command.brief)
+            leadChat.record(adapted.expectations, problem: adapted.problem, on: run)
+            return run
         }
         router.register(RunCommands.ApprovePlan.self) { [unowned self] command in
             try engine.approvePlan(try heldRun(command.runID, requestID: command.requestID, reasons: [.planApproval]), plan: command.plan)

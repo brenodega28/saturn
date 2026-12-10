@@ -75,6 +75,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     var ratingStarts: [Int64: Date] = [:]
     public weak var specReviews: (any SpecReviewHost)?
     public weak var chatRouting: (any ChatRouting)?
+    public weak var taskHost: (any TaskHost)?
     public weak var engine: RunEngine?
     public var daemonID: DaemonID?
     private(set) lazy var questionRelay = QuestionRelay { [weak self] runId, batch in self?.deliverQuestions(batch, runId: runId) }
@@ -116,6 +117,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
 
     func tools(for agent: Agent) -> Set<HandoffTool> {
         let isLead = agent.kind == .lead
+        if isLead, let request = mainChat(of: agent) { return mainLeadTools(agent, chat: request) }
         var leadTools: Set<HandoffTool> = isLead ? HandoffTool.leadTools : []
         if isLead, agent.readOnly, agent.worktreePath == nil { leadTools.insert(.openWorktree) }
         var chatTools: Set<HandoffTool> = agent.taskId == nil ? [] : [.proposeRun, .draftSpec, .messageAgent, .askHuman]
@@ -309,20 +311,27 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             return "Worktree ready at \(path)\(branch). End your turn now; your next turn runs there with write access."
         case .readChat(let request):
             return try await readChat(request)
-        case .draftSpec(let request):
-            return try await postSpecDraft(try draftSpec(request, from: agent), from: agent)
+        case .draftSpec(var request):
+            if mainChat(of: agent) == nil { request.draftId = nil }
+            return try await postSpecDraft(try draftSpec(request, from: agent), draftId: request.draftId, from: agent)
         case .setupProposal(let proposal):
             return try postSetupProposal(proposal, from: agent)
         case .repoRating(let draft):
             return try await postRepoRating(draft, from: agent)
-        case .replySpec(let text):
-            return try await replySpec(text, from: agent)
+        case .replySpec(let text, let draftId):
+            return try await replySpec(text, draftId: draftId, from: agent)
         case .setChatStatus(let status, let reason):
             let reply = try setChatStatus(status, reason: reason, from: agent)
             if status.closeReason != nil, let taskId = agent.taskId { await specReviews?.endSpecReview(taskId: taskId) }
             return reply
         case .resolveRunHold(let runID, let action, let note):
             return try resolveRunHold(runID, action: action, note: note, from: agent)
+        case .createTask(let draftId):
+            return try await createTask(fromDraft: draftId, from: agent)
+        case .listTasks:
+            return try listTasks(from: agent)
+        case .messageTask(let taskID, let message):
+            return try await messageTask(taskID, message: message, from: agent)
         }
     }
 
@@ -647,7 +656,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
                 continue
             } else {
                 clearHandoffs(session.id)
-                active.append((session, buildMessage(task: task, context: context, testing: config.testing)))
+                active.append((session, buildMessage(task: task, context: context, testing: effectiveTesting(for: context.step.run, config: config))))
             }
         }
 
@@ -926,7 +935,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             if let lastCheck = previousCheck(in: context) {
                 parts.append(lastCheck)
             }
-            if let testing = config.testing, context.kind == .checker {
+            if let testing = effectiveTesting(for: context.run, config: config), context.kind == .checker {
                 parts.append(isTestingStep(context.step) ? testing.qaGuide : testing.promptBlock)
             }
             if isTestingStep(context.step) {
@@ -940,7 +949,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             } else if let guide = testFirstGuide(for: context.run) {
                 parts.append(guide)
             }
-            if let testing = config.testing, context.kind == .builder { parts.append(testing.promptBlock) }
+            if let testing = effectiveTesting(for: context.run, config: config), context.kind == .builder { parts.append(testing.promptBlock) }
             parts.append("When you’re done and tests pass, commit, then call `\(HandoffTool.submitResult.qualifiedName)` with what you changed and how you verified it. Then end your turn. \(Self.stopBackgroundTasksGuide)")
         }
         return parts.joined(separator: "\n\n")
@@ -999,7 +1008,12 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         "Saturn restarted while you were working. Continue where you left off, then call `\(expected.tool.qualifiedName)` and end your turn."
     }
 
-    private func buildMessage(task: PlanTask, context: SpawnContext, testing: TestingExpectations?) -> String {
+    func effectiveTesting(for run: Run, config: ProjectConfig) -> EffectiveExpectations? {
+        if let runId = run.id, let stored = try? runtime.database.effectiveExpectations(runId: runId) { return stored }
+        return config.testing.map { EffectiveExpectations.unadapted($0) }
+    }
+
+    private func buildMessage(task: PlanTask, context: SpawnContext, testing: EffectiveExpectations?) -> String {
         var parts = ["# Your task: \(task.title)"]
         if !task.details.isEmpty { parts.append(task.details) }
         if !task.files.isEmpty { parts.append("You own: \(task.files.joined(separator: ", ")). Don’t change files other tasks own.") }

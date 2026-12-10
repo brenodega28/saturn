@@ -90,7 +90,7 @@ function Workspace() {
     <div className={`app ${dockLeft ? 'docked-left' : ''} ${dockRight ? 'docked-right' : ''}`}>
       <AvatarDefs />
       {showLeft && <ChatsDrawer onNewChat={() => state.setComposing(true)} />}
-      <ChatScreen composing={state.composing || empty} onComposed={() => state.setComposing(false)} />
+      <ChatScreen composing={state.composing || (empty && state.chatID === null)} onComposed={() => state.setComposing(false)} />
       {showRight && <DetailsDrawer />}
       {scrim && <button type="button" className="scrim" aria-label="Close panel" tabIndex={-1} onClick={() => state.setDrawer('none')} />}
       {state.reviewing && <ReviewChanges />}

@@ -7,7 +7,7 @@ import type { Records } from '../src/records'
 import { selectGroups, selectRecords, useApp } from '../src/store'
 import { chatThread } from '../src/thread'
 import type { FixtureServer } from './fixtureServer'
-import { upsert } from './fixtureServer'
+import { remove, upsert } from './fixtureServer'
 import { renderApp, startFixture } from './helpers'
 
 let server: FixtureServer | undefined
@@ -108,6 +108,21 @@ describe('Global Lead in the chats drawer', () => {
     await waitFor(() => expect(lastCommand('chat.globalChat')?.args).toEqual({}))
     expect(await screen.findByRole('heading', { name: 'Lead', level: 1 })).toBeInTheDocument()
     expect(useApp.getState().chatID).toBe(GLOBAL_CHAT)
+  })
+
+  it('opens the global chat when it is the only chat', async () => {
+    server = await startFixture({ 'chat.globalChat': () => ({ id: GLOBAL_CHAT, projectId: GLOBAL_PROJECT, kind: 'chat' }) })
+    await renderApp(server, null)
+    const chats = selectRecords(useApp.getState()).chats.map((chat) => chat.id)
+    server.pushChanges([...chats.map((id) => remove('task', id)), ...globalRows()])
+    await waitFor(() => expect(selectRecords(useApp.getState()).chats.map((chat) => chat.id)).toEqual([GLOBAL_CHAT]))
+    expect(await screen.findByRole('heading', { name: 'No chats yet' })).toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Open chats' }))
+    await user.click(within(screen.getByRole('navigation', { name: 'Chats' })).getByRole('button', { name: /^Lead, all projects/ }))
+
+    expect(await screen.findByRole('heading', { name: 'Lead', level: 1 })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'No chats yet' })).not.toBeInTheDocument()
   })
 
   it('shows the target project on a global spec card and approves it with its draft id', async () => {

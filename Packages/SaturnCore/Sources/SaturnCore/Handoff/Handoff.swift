@@ -370,7 +370,7 @@ public enum HandoffMessage: Sendable, Hashable {
     case resolveRunHold(runID: Int64, action: HoldAction, note: String?)
     case createTask(draftId: String?)
     case listTasks
-    case messageTask(taskID: Int64, message: String)
+    case messageTask(taskID: Int64, message: String, daemon: DaemonID? = nil)
     case listProjects
     case mergeQueue
     case takeMergeConflict(taskID: Int64)
@@ -560,11 +560,11 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .createTask:
             "Create a task from an approved spec draft in this Lead chat. Pass the draft_id you gave draft_spec (leave it out for the draft without one). Saturn refuses drafts the user hasn't approved. The task gets its own sub-lead chat seeded with the spec and brief, and its run starts on the spec's workflow without another approval. The task reports back here when it finishes, needs the user or fails. Then end your turn."
         case .listTasks:
-            "List the tasks this Lead chat created, with each task's id, title, status, stage, current run step and cost."
+            "List the tasks this Lead chat created, with each task's id, title, status, stage, current run step and cost. Tasks on SSH hosts show their host and daemon id."
         case .listProjects:
-            "List the open projects on this Mac you can create tasks in, with each project's id, name, path and host. Pass a project's name or id as `project` to draft_spec."
+            "List the open projects you can create tasks in, with each project's id, name, path and host. Projects on connected SSH hosts carry their host. Pass a project's name or id as `project` to draft_spec, or name@host for a project on an SSH host."
         case .messageTask:
-            "Send a message to the sub-lead of one of this Lead chat's tasks, by its task id from list_tasks. It arrives as that sub-lead's next message."
+            "Send a message to the sub-lead of one of this Lead chat's tasks, by its task id from list_tasks (and its daemon id when the task runs on an SSH host). It arrives as that sub-lead's next message."
         case .mergeQueue:
             "List the merge queue: the approved tasks waiting to merge into their project's base branch, in order, with each one's state (queued, merging, conflict, resolving, held, failed), conflict files, hold and error."
         case .takeMergeConflict:
@@ -712,7 +712,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                 "verification": string("How to verify the whole change end to end"),
                 "workflow": string("The workflow id the run uses, such as feature-delivery; defaults to the open proposal's workflow or feature-delivery"),
                 "draft_id": string("In the Lead chat: a short kebab-case id naming this draft, one per prospective task, so several specs can be drafted side by side. Reuse it to revise that draft"),
-                "project": string("In the global Lead chat (required there): the name or id of the open project the task runs in, from list_projects. Leave it out in a project's chat"),
+                "project": string("In the global Lead chat (required there): the name or id of the open project the task runs in, from list_projects; for a project on an SSH host pass name@host, such as api@build-box. Leave it out in a project's chat"),
                 "workers": array(object([
                     "role": string("The role id from .saturn/roles that does this part"),
                     "name": string("The worker's display name, such as Django Dev 1"),
@@ -792,6 +792,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             return object([
                 "task_id": .object(["type": .string("integer"), "description": .string("The task id from list_tasks")]),
                 "message": string("The message for the task's sub-lead"),
+                "daemon": string("The daemon id list_tasks shows for a task on an SSH host; omit it for tasks on this machine"),
             ], required: ["task_id", "message"])
         case .setChatStatus:
             return object([
@@ -934,7 +935,12 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                 throw HandoffError.missing("task_id")
             }
             guard let message = arguments["message"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty else { throw HandoffError.missing("message") }
-            return .messageTask(taskID: Int64(taskID), message: message)
+            let daemonText = arguments["daemon"]?.string?.trimmingCharacters(in: .whitespaces).nilIfEmpty
+            let daemon = daemonText.flatMap(DaemonID.init(uuidString:))
+            if let daemonText, daemon == nil {
+                throw HandoffError.notAllowed("“\(daemonText)” isn’t a daemon id. Pass the daemon id list_tasks shows, or leave daemon out.")
+            }
+            return .messageTask(taskID: Int64(taskID), message: message, daemon: daemon)
         case .setChatStatus:
             let name = arguments["status"]?.string?.trimmingCharacters(in: .whitespaces).lowercased()
             guard let name, !name.isEmpty else { throw HandoffError.missing("status") }

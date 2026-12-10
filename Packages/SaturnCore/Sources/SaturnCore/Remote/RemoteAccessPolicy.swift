@@ -2,7 +2,7 @@ import Foundation
 
 public enum RemoteAccessPolicy {
     static let allowedPrefixes = ["chat.", "run.", "approval."]
-    static let deniedCommands: Set<String> = ["chat.delete", "run.stageForMergeTool"]
+    static let deniedCommands: Set<String> = ["chat.delete", "run.stageForMergeTool", "chat.createTaskFromSpec", "chat.messageTask"]
     static let allowedCommands: Set<String> = ["agent.send", "agent.perform", "agent.setModel", "settings.status"]
     static let allowedFiles: Set<FileKind> = [.transcript, .specDraft, .attachment]
 

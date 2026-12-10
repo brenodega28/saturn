@@ -25,6 +25,18 @@ enum FixtureCatalog {
             ])
             .padding(16)
         },
+        ViewFixture(view: "SpecTargetLabel", name: "remote", size: CGSize(width: 420, height: 150)) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Healthz endpoint").font(.system(size: 14, weight: .semibold))
+                SpecTargetLabel(project: SpecDraftInfo(version: 1, criteria: 2, review: SpecReviewStatus(), target: Project(
+                    id: 4, name: "api", path: "/srv/api", host: "build-box", isOpen: true, createdAt: .now, lastOpenedAt: .now
+                )).targetLabel ?? "")
+                SpecTargetLabel(project: "saturn")
+                Text("Task “Healthz endpoint” in api · SSH · build-box is ready to merge")
+                    .font(.system(size: 12.5)).foregroundStyle(Theme.secondaryText)
+            }
+            .padding(16)
+        },
         ViewFixture(view: "TodoChecklist", name: "all-done", size: CGSize(width: 460, height: 160)) {
             TodoChecklist(todos: [
                 TodoItem(content: "Plan", status: .completed),

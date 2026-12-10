@@ -13,6 +13,8 @@ public struct HostOptions: Sendable {
     public var runsBackgroundLoops: Bool
     public var providerMode: ProviderMode?
     public var lavishLauncher: LavishLauncher?
+    public var fleetTransport: FleetBridge.Transport?
+    public var fleetBackoff: [Duration]?
 
     public init(
         claudeExecutable: URL? = nil,
@@ -26,9 +28,13 @@ public struct HostOptions: Sendable {
         livePublishInterval: Duration = .milliseconds(200),
         runsBackgroundLoops: Bool = true,
         providerMode: ProviderMode? = nil,
-        lavishLauncher: LavishLauncher? = nil
+        lavishLauncher: LavishLauncher? = nil,
+        fleetTransport: FleetBridge.Transport? = nil,
+        fleetBackoff: [Duration]? = nil
     ) {
         self.lavishLauncher = lavishLauncher
+        self.fleetTransport = fleetTransport
+        self.fleetBackoff = fleetBackoff
         self.claudeExecutable = claudeExecutable
         self.agyExecutable = agyExecutable
         self.processEnvironment = processEnvironment
@@ -58,6 +64,10 @@ public final class SaturnHost {
     public let stallReporter: StallReporter
     public let specReviews: SpecReviews
     public let activityFeed: TaskActivityFeed
+    public let fleet: FleetBridge
+    public private(set) lazy var remoteTasks = RemoteTaskReports(
+        fleet: fleet, database: database, origin: identity, relay: chatRelay, leadChat: leadChat
+    )
     public private(set) lazy var chatRelay = ChatRelay { [weak self] event in
         guard let server = self?.server, server.clientCount > 0 else { return false }
         server.broadcast(.event(event))
@@ -133,6 +143,11 @@ public final class SaturnHost {
         self.stallReporter = StallReporter(database: database)
         self.specReviews = SpecReviews(paths: paths, database: database) { throw LavishError.packageMissing }
         self.activityFeed = TaskActivityFeed(database: database, paths: paths)
+        self.fleet = FleetBridge(
+            database: database, clientID: identity.id, replicasDirectory: paths.root.appending(path: "fleet", directoryHint: .isDirectory),
+            transport: options.fleetTransport
+        )
+        fleet.backoff = options.fleetBackoff
     }
 
     private func wire() {
@@ -167,6 +182,7 @@ public final class SaturnHost {
         mergeQueue.onChange = { [weak self] in self?.publishLive() }
         wireSpecReviews()
         wireChatRelay()
+        wireFleet()
         registerCommands()
     }
 
@@ -208,6 +224,7 @@ public final class SaturnHost {
         if options.listens {
             server = try DaemonServer(host: self, socket: options.socketPath ?? paths.daemonSocket)
         }
+        fleet.start()
     }
 
     private func startLoops() {
@@ -241,6 +258,12 @@ public final class SaturnHost {
             }
         })
         loops.append(Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                await self?.syncRemoteTasks()
+            }
+        })
+        loops.append(Task { [weak self] in
             var lastRevision = -1
             while !Task.isCancelled {
                 guard let self else { return }
@@ -264,6 +287,7 @@ public final class SaturnHost {
         idleCleanup.stop()
         specReviews.stopListening()
         engine.stopOrphanWatchdog()
+        fleet.stop()
         runtime.terminateAll()
         changeLog.waitUntilFlushed()
         lock?.release()

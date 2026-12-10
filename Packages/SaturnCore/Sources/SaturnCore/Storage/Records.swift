@@ -188,7 +188,8 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
 
     enum CodingKeys: String, CodingKey {
         case id, projectId, title, body, source, workflow, status, labels, closedAt, closeReason, finishedAt, viewedAt
-        case leadModel, leadEffort, isOnboarding, kind, parentChatId, createdAt, updatedAt
+        case leadModel = "chatModel", leadEffort = "chatEffort"
+        case isOnboarding, kind, parentChatId, createdAt, updatedAt
     }
 
     public init(from decoder: Decoder) throws {

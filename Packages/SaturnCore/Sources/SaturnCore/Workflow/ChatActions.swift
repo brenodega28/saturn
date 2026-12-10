@@ -50,7 +50,7 @@ extension AppDatabase {
 
     public func setLead(model: String?, effort: LeadEffort?, chatId: Int64) throws {
         try writer.write { db in
-            try db.execute(sql: "UPDATE task SET leadModel = ?, leadEffort = ? WHERE id = ?", arguments: [model, effort?.rawValue, chatId])
+            try db.execute(sql: "UPDATE task SET chatModel = ?, chatEffort = ? WHERE id = ?", arguments: [model, effort?.rawValue, chatId])
         }
     }
 

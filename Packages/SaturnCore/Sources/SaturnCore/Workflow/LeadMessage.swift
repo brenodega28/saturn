@@ -45,7 +45,7 @@ public enum PermissionCardStatus: String, Codable, Sendable, Hashable {
 }
 
 public struct LeadMessage: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
-    public static let databaseTableName = "leadMessage"
+    public static let databaseTableName = "chatMessage"
 
     public var id: Int64?
     public var projectId: Int64
@@ -180,7 +180,7 @@ extension AppDatabase {
     public func insertSpecDraft(projectId: Int64, taskId: Int64, title: String, info: SpecDraftInfo, at date: Date = .now) throws -> LeadMessage {
         try writer.write { db in
             try db.execute(
-                sql: "UPDATE leadMessage SET status = ? WHERE taskId = ? AND kind = ? AND status = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?",
+                sql: "UPDATE chatMessage SET status = ? WHERE taskId = ? AND kind = ? AND status = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?",
                 arguments: [ProposalStatus.dismissed.rawValue, taskId, LeadMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue, info.draftId ?? ""]
             )
             var message = LeadMessage(projectId: projectId, taskId: taskId, kind: .specDraft, text: info.json, title: title, status: .open, createdAt: date)
@@ -194,7 +194,7 @@ extension AppDatabase {
     public func insertSetupProposal(_ proposal: SetupProposal, projectId: Int64, taskId: Int64, at date: Date = .now) throws -> LeadMessage {
         try writer.write { db in
             try db.execute(
-                sql: "UPDATE leadMessage SET status = ? WHERE taskId = ? AND kind = ? AND status = ?",
+                sql: "UPDATE chatMessage SET status = ? WHERE taskId = ? AND kind = ? AND status = ?",
                 arguments: [ProposalStatus.dismissed.rawValue, taskId, LeadMessageKind.setupProposal.rawValue, ProposalStatus.open.rawValue]
             )
             var message = LeadMessage(projectId: projectId, taskId: taskId, kind: .setupProposal, text: proposal.json, title: "Project setup", status: .open, createdAt: date)
@@ -216,7 +216,7 @@ extension AppDatabase {
     public func markSpecDraftStarted(taskId: Int64, runId: Int64?) throws {
         try writer.write { db in
             try db.execute(
-                sql: "UPDATE leadMessage SET status = ?, runId = ? WHERE taskId = ? AND kind = ? AND status = ?",
+                sql: "UPDATE chatMessage SET status = ?, runId = ? WHERE taskId = ? AND kind = ? AND status = ?",
                 arguments: [ProposalStatus.started.rawValue, runId, taskId, LeadMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue]
             )
         }
@@ -225,7 +225,7 @@ extension AppDatabase {
     public func markSpecDraftStarted(chatId: Int64, draftId: String?, runId: Int64?) throws {
         try writer.write { db in
             try db.execute(
-                sql: "UPDATE leadMessage SET status = ?, runId = ? WHERE taskId = ? AND kind = ? AND status = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?",
+                sql: "UPDATE chatMessage SET status = ?, runId = ? WHERE taskId = ? AND kind = ? AND status = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?",
                 arguments: [ProposalStatus.started.rawValue, runId, chatId, LeadMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue, draftId ?? ""]
             )
         }
@@ -362,7 +362,7 @@ extension AppDatabase {
                 SELECT task.* FROM task
                 WHERE task.projectId = ?
                   AND (EXISTS (SELECT 1 FROM run WHERE run.taskId = task.id)
-                       OR EXISTS (SELECT 1 FROM leadMessage WHERE leadMessage.taskId = task.id)
+                       OR EXISTS (SELECT 1 FROM chatMessage WHERE chatMessage.taskId = task.id)
                        OR EXISTS (SELECT 1 FROM chatRequest WHERE chatRequest.taskId = task.id))
                 ORDER BY task.updatedAt DESC, task.id DESC
                 """, arguments: [projectId])

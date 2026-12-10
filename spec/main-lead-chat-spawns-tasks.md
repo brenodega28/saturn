@@ -1,6 +1,6 @@
 ---
 title: Main Lead chat spawns tasks
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -40,21 +40,21 @@ Split today's "one chat = one sidebar row" into two things. Each project gets a 
 
 ## Acceptance criteria
 
-- [ ] Opening a project shows one pinned 'Lead' row at the top of the sidebar, and clicking it opens that project's main chat
-- [ ] In the main chat the Lead can draft two specs (different draft_id) side by side, each with its own Lavish page
-- [ ] Approve & start on a main-chat spec creates a task row in the sidebar (Not started → In progress). Its sub-lead session starts with the spec and brief and the run starts without a second approval
-- [ ] Selecting the task opens its own chat with the sub-lead, separate from the main chat. The header links back to the main chat
-- [ ] Holds, agent ask_human questions and review reports of a task's run go to that task's sub-lead, never to the main Lead
-- [ ] When a task finishes, needs the user or fails, a task-update message with a link appears in its parent main chat and the main Lead receives it
-- [ ] list_tasks in the main chat returns only that chat's tasks with correct status. message_task delivers to the right sub-lead
-- [ ] Tasks from every chat in the project (current and history) show in the Needs you / In progress / Not started / Finished groups with working subtask dropdowns. Main chats never appear in the groups
-- [ ] 'New Lead chat' archives the current main chat into the history menu and opens a fresh one. Tasks of the archived chat keep running, stay linked to it, and still report into it
-- [ ] The history menu lists archived main chats and opens their conversation
-- [ ] After migration an existing chat with two runs appears as a history chat with its full old conversation, plus two task rows. Each task holds its run, spec, workers and status, and has a sub-lead chat seeded with the run's brief and spec. A chat with no runs stays a plain chat
-- [ ] The migration runs once and is safe to run on an already-migrated database, with a unit test
-- [ ] Unit tests cover the migration, create_task, list_tasks, message_task, report-back routing and sidebar grouping of tasks vs main chats
-- [ ] Saturn Remote still loads and lists rows against the new daemon. `npm test` and `npm run build` in web/ pass
-- [ ] `swift test --package-path Packages/SaturnCore` and `xcodebuild -scheme Saturn build` pass. Light and dark screenshots of the pinned Lead row, the history menu, task rows and the task chat header are attached
+- [x] Opening a project shows one pinned 'Lead' row at the top of the sidebar, and clicking it opens that project's main chat
+- [x] In the main chat the Lead can draft two specs (different draft_id) side by side, each with its own Lavish page
+- [x] Approve & start on a main-chat spec creates a task row in the sidebar (Not started → In progress). Its sub-lead session starts with the spec and brief and the run starts without a second approval
+- [x] Selecting the task opens its own chat with the sub-lead, separate from the main chat. The header links back to the main chat
+- [x] Holds, agent ask_human questions and review reports of a task's run go to that task's sub-lead, never to the main Lead
+- [x] When a task finishes, needs the user or fails, a task-update message with a link appears in its parent main chat and the main Lead receives it
+- [x] list_tasks in the main chat returns only that chat's tasks with correct status. message_task delivers to the right sub-lead
+- [x] Tasks from every chat in the project (current and history) show in the Needs you / In progress / Not started / Finished groups with working subtask dropdowns. Main chats never appear in the groups
+- [x] 'New Lead chat' archives the current main chat into the history menu and opens a fresh one. Tasks of the archived chat keep running, stay linked to it, and still report into it
+- [x] The history menu lists archived main chats and opens their conversation
+- [x] After migration an existing chat with two runs appears as a history chat with its full old conversation, plus two task rows. Each task holds its run, spec, workers and status, and has a sub-lead chat seeded with the run's brief and spec. A chat with no runs stays a plain chat
+- [x] The migration runs once and is safe to run on an already-migrated database, with a unit test
+- [x] Unit tests cover the migration, create_task, list_tasks, message_task, report-back routing and sidebar grouping of tasks vs main chats
+- [x] Saturn Remote still loads and lists rows against the new daemon. `npm test` and `npm run build` in web/ pass
+- [x] `swift test --package-path Packages/SaturnCore` and `xcodebuild -scheme Saturn build` pass. Light and dark screenshots of the pinned Lead row, the history menu, task rows and the task chat header are attached
 
 ## Verification
 

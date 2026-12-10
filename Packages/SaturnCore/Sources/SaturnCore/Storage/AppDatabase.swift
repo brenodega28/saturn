@@ -453,8 +453,80 @@ public final class AppDatabase: Sendable {
                 t.add(column: "effectiveExpectations", .text)
             }
         }
+        migrator.registerMigration("v33-chat-tasks") { db in
+            try db.alter(table: "task") { t in
+                t.add(column: "kind", .text).notNull().defaults(to: RequestKind.chat.rawValue)
+                t.add(column: "parentChatId", .integer).references("task", onDelete: .setNull)
+            }
+            try db.create(index: "task_on_parentChatId", on: "task", columns: ["parentChatId"])
+            try splitChatsIntoTasks(db)
+        }
 
         return migrator
+    }
+
+    static func splitChatsIntoTasks(_ db: Database, now: Date = .now) throws {
+        let chats = try Row.fetchAll(db, sql: """
+            SELECT * FROM task
+            WHERE kind = 'chat'
+              AND EXISTS (SELECT 1 FROM run WHERE run.taskId = task.id)
+              AND NOT EXISTS (SELECT 1 FROM task AS child WHERE child.parentChatId = task.id)
+            ORDER BY id
+            """)
+        let newest = Dictionary(
+            try Row.fetchAll(db, sql: "SELECT projectId, MAX(id) AS id FROM task WHERE kind = 'chat' GROUP BY projectId")
+                .map { ($0["projectId"] as Int64, $0["id"] as Int64) },
+            uniquingKeysWith: max
+        )
+        for chat in chats {
+            let chatId: Int64 = chat["id"]
+            let runs = try Row.fetchAll(db, sql: "SELECT * FROM run WHERE taskId = ? ORDER BY startedAt, id", arguments: [chatId])
+            for run in runs {
+                try moveRun(run, outOf: chat, db: db)
+            }
+            try db.execute(sql: "UPDATE agent SET runId = NULL WHERE taskId = ? AND role = ?", arguments: [chatId, AgentKind.lead.rawValue])
+            if newest[chat["projectId"] as Int64] == chatId {
+                try db.execute(sql: "UPDATE task SET closedAt = NULL, closeReason = NULL, finishedAt = NULL WHERE id = ?", arguments: [chatId])
+            } else {
+                try db.execute(sql: """
+                    UPDATE task SET closedAt = coalesce(closedAt, ?), closeReason = ?, finishedAt = NULL WHERE id = ?
+                    """, arguments: [now, RequestCloseReason.archived.rawValue, chatId])
+            }
+        }
+        try db.execute(sql: """
+            UPDATE task SET closedAt = ?, closeReason = ?, finishedAt = NULL
+            WHERE kind = 'chat' AND closedAt IS NULL
+              AND id NOT IN (SELECT MAX(id) FROM task WHERE kind = 'chat' GROUP BY projectId)
+            """, arguments: [now, RequestCloseReason.archived.rawValue])
+    }
+
+    private static func moveRun(_ run: Row, outOf chat: Row, db: Database) throws {
+        let chatId: Int64 = chat["id"]
+        let runId: Int64 = run["id"]
+        let runTitle: String = run["title"]
+        let brief: String = (run["brief"] as String?) ?? ""
+        let closedAt: Date? = chat["closedAt"]
+        let succeeded = (run["status"] as String) == RunStatus.succeeded.rawValue
+        let finishedAt: Date? = closedAt == nil && succeeded ? (run["endedAt"] as Date?) ?? (run["startedAt"] as Date) : nil
+        let startedAt: Date = run["startedAt"]
+        try db.execute(sql: """
+            INSERT INTO task (
+                projectId, title, body, source, workflow, status, labels, closedAt, closeReason, finishedAt, viewedAt,
+                leadModel, leadEffort, isOnboarding, kind, parentChatId, createdAt, updatedAt
+            ) VALUES (?, ?, ?, 'chat', ?, ?, '[]', ?, ?, ?, ?, ?, ?, 0, 'task', ?, ?, ?)
+            """, arguments: [
+                chat["projectId"], runTitle.isEmpty ? chat["title"] : runTitle, brief, run["workflow"], chat["status"],
+                closedAt, closedAt == nil ? nil : chat["closeReason"] as String?, finishedAt, chat["viewedAt"],
+                chat["leadModel"], chat["leadEffort"], chatId, startedAt, (run["endedAt"] as Date?) ?? startedAt,
+            ])
+        let taskId = db.lastInsertedRowID
+        try db.execute(sql: "UPDATE run SET taskId = ? WHERE id = ?", arguments: [taskId, runId])
+        try db.execute(sql: "UPDATE chatRequest SET taskId = ? WHERE runId = ?", arguments: [taskId, runId])
+        try db.execute(sql: "UPDATE permissionRequest SET taskId = ? WHERE runId = ? AND taskId = ?", arguments: [taskId, runId, chatId])
+        try db.execute(sql: "UPDATE agent SET taskId = ? WHERE runId = ? AND taskId = ? AND role <> ?", arguments: [taskId, runId, chatId, AgentKind.lead.rawValue])
+        try db.execute(sql: """
+            INSERT INTO leadMessage (projectId, taskId, kind, text, runId, createdAt) VALUES (?, ?, 'note', ?, ?, ?)
+            """, arguments: [chat["projectId"], taskId, TaskSeed.note(parentTitle: chat["title"], brief: brief), runId, startedAt])
     }
 
     static func releaseBudgetHolds(_ db: Database) throws {
@@ -524,5 +596,73 @@ public final class AppDatabase: Sendable {
             t.rename(column: "inboxItemId", to: "requestId")
         }
         try db.execute(sql: "UPDATE run SET engineState = replace(engineState, '\"inboxItemId\"', '\"requestId\"')")
+    }
+}
+
+extension AppDatabase {
+    public func mainChat(projectId: Int64) throws -> Chat? {
+        try writer.read { db in try Self.mainChat(projectId: projectId, db: db) }
+    }
+
+    static func mainChat(projectId: Int64, db: Database) throws -> Chat? {
+        try Chat
+            .filter(Chat.Columns.projectId == projectId && Chat.Columns.kind == RequestKind.chat.rawValue && Chat.Columns.closedAt == nil)
+            .order(Column("id").desc)
+            .fetchOne(db)
+    }
+
+    public func tasks(parentChatId: Int64) throws -> [Chat] {
+        try writer.read { db in
+            try Chat.filter(Chat.Columns.parentChatId == parentChatId && Chat.Columns.kind == RequestKind.task.rawValue).order(Column("id")).fetchAll(db)
+        }
+    }
+
+    public func tasks(projectId: Int64) throws -> [Chat] {
+        try writer.read { db in
+            try Chat.filter(Chat.Columns.projectId == projectId && Chat.Columns.kind == RequestKind.task.rawValue).order(Column("id")).fetchAll(db)
+        }
+    }
+
+    public func childTasks() throws -> [Chat] {
+        try writer.read { db in
+            try Chat.filter(Chat.Columns.kind == RequestKind.task.rawValue && Chat.Columns.parentChatId != nil).order(Column("id")).fetchAll(db)
+        }
+    }
+
+    public func archivedChats(projectId: Int64) throws -> [Chat] {
+        try writer.read { db in
+            let main = try Self.mainChat(projectId: projectId, db: db)?.id ?? -1
+            return try Chat.fetchAll(db, sql: """
+                SELECT task.* FROM task
+                WHERE task.projectId = ? AND task.kind = 'chat' AND task.id <> ?
+                  AND (task.closeReason = 'archived'
+                       OR EXISTS (SELECT 1 FROM leadMessage WHERE leadMessage.taskId = task.id)
+                       OR EXISTS (SELECT 1 FROM task AS child WHERE child.parentChatId = task.id))
+                ORDER BY task.updatedAt DESC, task.id DESC
+                """, arguments: [projectId, main])
+        }
+    }
+
+    @discardableResult
+    public func ensureMainChat(projectId: Int64, now: Date = .now) throws -> Chat {
+        try writer.write { db in
+            if let main = try Self.mainChat(projectId: projectId, db: db) { return main }
+            var chat = Chat(projectId: projectId, title: "Lead", body: "", source: .chat, status: .incoming, createdAt: now, updatedAt: now)
+            try chat.insert(db)
+            return chat
+        }
+    }
+
+    @discardableResult
+    public func startNewMainChat(projectId: Int64, now: Date = .now) throws -> Chat {
+        try writer.write { db in
+            try db.execute(sql: """
+                UPDATE task SET closedAt = ?, closeReason = ?, finishedAt = NULL, updatedAt = ?
+                WHERE projectId = ? AND kind = 'chat' AND closedAt IS NULL
+                """, arguments: [now, RequestCloseReason.archived.rawValue, now, projectId])
+            var chat = Chat(projectId: projectId, title: "Lead", body: "", source: .chat, status: .incoming, createdAt: now, updatedAt: now)
+            try chat.insert(db)
+            return chat
+        }
     }
 }

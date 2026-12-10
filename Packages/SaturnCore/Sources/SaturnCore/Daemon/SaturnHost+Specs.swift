@@ -2,6 +2,7 @@ import Foundation
 
 extension SaturnHost {
     func wireSpecReviews() {
+        SpecStore(paths: paths, database: database).adoptMigratedTaskSpecs()
         driver.specReviews = specReviews
         specReviews.makeRuntime = { [weak self] in
             guard let self else { throw LavishError.packageMissing }

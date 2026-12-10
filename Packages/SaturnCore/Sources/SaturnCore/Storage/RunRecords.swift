@@ -272,6 +272,9 @@ public struct ChatRequest: Codable, Sendable, Hashable, Identifiable, FetchableR
 
 extension Chat {
     public enum Columns {
+        public static let kind = Column("kind")
+        public static let parentChatId = Column("parentChatId")
+        public static let closedAt = Column("closedAt")
         public static let projectId = Column("projectId")
         public static let status = Column("status")
         public static let source = Column("source")

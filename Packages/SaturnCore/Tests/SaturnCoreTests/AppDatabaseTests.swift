@@ -81,7 +81,9 @@ import Testing
 
         let requests = try database.writer.read { db in try ChatRequest.order(Column("id")).fetchAll(db) }
         #expect(requests.map(\.id) == [40, 41, 42, 43])
-        #expect(requests.map(\.taskId) == [10, 11, requests[2].taskId, requests[2].taskId])
+        let runTask = try database.run(id: 5)?.taskId
+        #expect(try database.task(id: try #require(runTask))?.parentChatId == 10)
+        #expect(requests.map(\.taskId) == [runTask, 11, requests[2].taskId, requests[2].taskId])
         #expect(requests.map(\.status) == [.open, .answered, .open, .dismissed])
         let startedID = try #require(requests[2].taskId)
         let started = try #require(try database.task(id: startedID))

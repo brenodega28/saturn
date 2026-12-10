@@ -166,3 +166,32 @@ public struct SpecStore: Sendable {
         Set(links().filter { $0.link.projectId == projectId && $0.link.taskId != taskId }.map(\.link.path))
     }
 }
+
+extension SpecStore {
+    public func adoptMigratedTaskSpecs() {
+        guard let database, let tasks = try? database.childTasks() else { return }
+        var latestLinked: [Int64: Int64] = [:]
+        for (runId, link) in links() where latestLinked[link.taskId].map({ runId > $0 }) ?? true {
+            latestLinked[link.taskId] = runId
+        }
+        for task in tasks {
+            guard let taskId = task.id, let parentId = task.parentChatId else { continue }
+            for run in (try? database.runs(taskId: taskId)) ?? [] {
+                guard let runId = run.id, var link = link(runId: runId), link.taskId == parentId else { continue }
+                adoptSpec(of: link, runId: runId, into: taskId, isLatest: latestLinked[parentId] == runId)
+                link.taskId = taskId
+                try? save(link, runId: runId)
+            }
+        }
+    }
+
+    private func adoptSpec(of link: RunSpecLink, runId: Int64, into taskId: Int64, isLatest: Bool) {
+        let target = draftURL(projectId: link.projectId, taskId: taskId)
+        guard !FileManager.default.fileExists(atPath: target.path) else { return }
+        let project = (try? database?.project(id: link.projectId)).flatMap { $0 }
+        let committed = project.flatMap { try? String(contentsOf: $0.filesRoot.appending(path: link.path), encoding: .utf8) }
+        let parentDraft = isLatest ? try? String(contentsOf: draftURL(projectId: link.projectId, taskId: link.taskId), encoding: .utf8) : nil
+        guard let text = parentDraft ?? committed, let document = try? SpecDocument(markdown: text) else { return }
+        try? write(document, to: target)
+    }
+}

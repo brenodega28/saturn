@@ -67,13 +67,20 @@ public enum LeadEffort: String, Codable, Sendable, CaseIterable {
 public enum RequestCloseReason: String, Codable, Sendable, CaseIterable {
     case done
     case dropped
+    case archived
 
     public var title: String {
         switch self {
         case .done: "Resolved"
         case .dropped: "Closed"
+        case .archived: "Archived"
         }
     }
+}
+
+public enum RequestKind: String, Codable, Sendable, CaseIterable {
+    case chat
+    case task
 }
 
 public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
@@ -94,6 +101,8 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var leadModel: String?
     public var leadEffort: LeadEffort?
     public var isOnboarding: Bool
+    public var kind: RequestKind
+    public var parentChatId: Int64?
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -101,8 +110,10 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         id: Int64? = nil, projectId: Int64, title: String, body: String, source: ChatSource,
         workflow: String? = nil, status: ChatStatus, labels: [String] = [], closedAt: Date? = nil, closeReason: RequestCloseReason? = nil,
         finishedAt: Date? = nil, viewedAt: Date? = nil, leadModel: String? = nil, leadEffort: LeadEffort? = nil,
-        isOnboarding: Bool = false, createdAt: Date, updatedAt: Date
+        isOnboarding: Bool = false, kind: RequestKind = .chat, parentChatId: Int64? = nil, createdAt: Date, updatedAt: Date
     ) {
+        self.kind = kind
+        self.parentChatId = parentChatId
         self.isOnboarding = isOnboarding
         self.viewedAt = viewedAt
         self.leadModel = leadModel
@@ -124,6 +135,37 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
 
     public var isClosed: Bool { closedAt != nil }
     public var isFinished: Bool { finishedAt != nil && closedAt == nil }
+    public var isTask: Bool { kind == .task }
+    public var isMainChat: Bool { kind == .chat }
+    public var isArchived: Bool { closeReason == .archived }
+
+    enum CodingKeys: String, CodingKey {
+        case id, projectId, title, body, source, workflow, status, labels, closedAt, closeReason, finishedAt, viewedAt
+        case leadModel, leadEffort, isOnboarding, kind, parentChatId, createdAt, updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(Int64.self, forKey: .id)
+        projectId = try container.decode(Int64.self, forKey: .projectId)
+        title = try container.decode(String.self, forKey: .title)
+        body = try container.decode(String.self, forKey: .body)
+        source = try container.decode(ChatSource.self, forKey: .source)
+        workflow = try container.decodeIfPresent(String.self, forKey: .workflow)
+        status = try container.decode(ChatStatus.self, forKey: .status)
+        labels = try container.decodeIfPresent([String].self, forKey: .labels) ?? []
+        closedAt = try container.decodeIfPresent(Date.self, forKey: .closedAt)
+        closeReason = try container.decodeIfPresent(RequestCloseReason.self, forKey: .closeReason)
+        finishedAt = try container.decodeIfPresent(Date.self, forKey: .finishedAt)
+        viewedAt = try container.decodeIfPresent(Date.self, forKey: .viewedAt)
+        leadModel = try container.decodeIfPresent(String.self, forKey: .leadModel)
+        leadEffort = try container.decodeIfPresent(LeadEffort.self, forKey: .leadEffort)
+        isOnboarding = try container.decodeIfPresent(Bool.self, forKey: .isOnboarding) ?? false
+        kind = try container.decodeIfPresent(RequestKind.self, forKey: .kind) ?? .chat
+        parentChatId = try container.decodeIfPresent(Int64.self, forKey: .parentChatId)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+    }
 
     public mutating func didInsert(_ inserted: InsertionSuccess) {
         id = inserted.rowID

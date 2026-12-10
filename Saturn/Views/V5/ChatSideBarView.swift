@@ -37,7 +37,7 @@ struct ChatSideBar: View {
 
     private func news(stage: ChatStage, log: [ChatLogEntry]) -> [SideBarTab: Color] {
         var news: [SideBarTab: Color] = [:]
-        if [.needsYou, .stuck, .inReview].contains(stage) { news[.task] = stage.color }
+        if [.readyToMerge, .needsYou, .stuck, .inReview].contains(stage) { news[.task] = stage.color }
         if let id = chat.id, let seen = logSeenAt[id], let latest = log.first?.date, latest > seen { news[.log] = Tokens.accent }
         return news
     }
@@ -326,6 +326,7 @@ struct StageBar: View {
         case .needsYou, .stuck: hasRun ? 1 : 0
         case .building: 1
         case .inReview: 2
+        case .readyToMerge: 3
         case .finished, .done: names.count
         }
     }

@@ -9,6 +9,7 @@
   --needBg: rgba(255,126,179,0.09); --needLine: rgba(255,126,179,0.38); --stuckBg: rgba(255,92,138,0.09); --stuckLine: rgba(255,92,138,0.38);
   --buildBg: rgba(169,155,255,0.13); --reviewBg: rgba(201,167,255,0.12); --reviewLine: rgba(201,167,255,0.32);
   --doneBg: rgba(79,209,197,0.12); --doneLine: rgba(79,209,197,0.35); --idleBg: rgba(140,155,184,0.12);
+  --ready: #E3F1FF; --readyBg: rgba(227,241,255,0.1); --readyLine: rgba(227,241,255,0.4);
   --danger: #FF5C8A; --live: #30D158; --shadow: 0 20px 50px rgba(0,0,0,0.7); --scrim: rgba(0,0,0,0.55);
   --accentSoft: rgba(142,197,255,0.10); --accentLine: rgba(142,197,255,0.34); --rim: rgba(142,197,255,0.18);
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
@@ -28,6 +29,7 @@
     --needBg: rgba(234,88,12,0.07); --needLine: rgba(234,88,12,0.38); --stuckBg: rgba(215,0,21,0.06); --stuckLine: rgba(215,0,21,0.35);
     --buildBg: rgba(0,102,204,0.08); --reviewBg: rgba(202,138,4,0.1); --reviewLine: rgba(202,138,4,0.32);
     --doneBg: rgba(23,128,58,0.08); --doneLine: rgba(23,128,58,0.3); --idleBg: rgba(0,0,0,0.05);
+    --ready: #2F6FB0; --readyBg: rgba(47,111,176,0.08); --readyLine: rgba(47,111,176,0.35);
     --danger: #C7000F; --live: #28A745; --shadow: 0 18px 44px rgba(0,0,0,0.16); --scrim: rgba(0,0,0,0.22);
     --accentSoft: rgba(10,132,255,0.07); --accentLine: rgba(10,132,255,0.3); --rim: rgba(0,0,0,0.14);
   }
@@ -52,11 +54,11 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 }
 
 .fill-need { background: var(--need); } .fill-stuck { background: var(--stuck); } .fill-build { background: var(--build); }
-.fill-review { background: var(--review); } .fill-done { background: var(--done); } .fill-idle { background: var(--idle); } .fill-text2 { background: var(--text2); }
+.fill-ready { background: var(--ready); } .fill-review { background: var(--review); } .fill-done { background: var(--done); } .fill-idle { background: var(--idle); } .fill-text2 { background: var(--text2); }
 .bg-need { background: var(--needBg); } .bg-stuck { background: var(--stuckBg); } .bg-build { background: var(--buildBg); }
-.bg-review { background: var(--reviewBg); } .bg-done { background: var(--doneBg); } .bg-idle, .bg-text2 { background: var(--idleBg); }
+.bg-ready { background: var(--readyBg); } .bg-review { background: var(--reviewBg); } .bg-done { background: var(--doneBg); } .bg-idle, .bg-text2 { background: var(--idleBg); }
 .tone-need { color: var(--need); } .tone-stuck { color: var(--stuck); } .tone-build { color: var(--build); }
-.tone-review { color: var(--review); } .tone-done { color: var(--done); } .tone-idle { color: var(--idle); } .tone-text2 { color: var(--text2); }
+.tone-ready { color: var(--ready); } .tone-review { color: var(--review); } .tone-done { color: var(--done); } .tone-idle { color: var(--idle); } .tone-text2 { color: var(--text2); }
 .tone-danger { color: var(--danger); }
 
 .avatar { flex: none; display: block; }
@@ -199,6 +201,7 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .drawer-footer { flex: none; display: flex; align-items: center; gap: 4px; padding: 10px 16px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hair); font-size: 13px; color: var(--text2); }
 .group-toggle { display: flex; align-items: center; gap: 6px; width: 100%; height: 44px; padding: 0 8px; border: 0; background: transparent; font-size: 13px; font-weight: 600; text-align: left; color: var(--text2); }
 .group-toggle.attention { color: var(--need); }
+.group-toggle.ready { color: var(--ready); }
 .group-toggle .count { font-weight: 400; color: var(--text3); }
 .group-toggle .icon { transition: transform .15s; }
 .group-toggle[aria-expanded='false'] .icon { transform: rotate(-90deg); }

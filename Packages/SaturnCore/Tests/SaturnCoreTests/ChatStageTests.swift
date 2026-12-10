@@ -28,11 +28,35 @@ struct ChatStageTests {
     @Test func approvalsQuestionsPermissionsAndSpecsNeedYou() {
         #expect(ChatStage.of(Facts(latestRun: run(.waitingOnYou), hold: hold(.planApproval))) == .needsYou)
         #expect(ChatStage.of(Facts(latestRun: run(.waitingOnYou), hold: hold(.gates))) == .needsYou)
-        #expect(ChatStage.of(Facts(latestRun: run(.waitingOnYou), hold: hold(.approval))) == .needsYou)
         #expect(ChatStage.of(Facts(openRequests: [.question])) == .needsYou)
         #expect(ChatStage.of(Facts(pendingPermissions: 1)) == .needsYou)
         #expect(ChatStage.of(Facts(hasOpenProposal: true)) == .needsYou)
         #expect(ChatStage.of(Facts(openRequests: [.notice])) == .idle)
+    }
+
+    @Test func anApprovalHoldAloneIsReadyToMerge() {
+        let held = Facts(latestRun: run(.waitingOnYou), hold: hold(.approval), openRequests: [.approval, .notice, .pinReview])
+        #expect(ChatStage.of(held) == .readyToMerge)
+        #expect(!ChatStage.readyToMerge.needsAttention)
+    }
+
+    @Test func anythingElseWaitingOnYouOutranksReadyToMerge() {
+        let held = Facts(latestRun: run(.waitingOnYou), hold: hold(.approval), openRequests: [.approval])
+        var question = held
+        question.openRequests.append(.question)
+        var permission = held
+        permission.pendingPermissions = 1
+        var proposal = held
+        proposal.hasOpenProposal = true
+        var failure = held
+        failure.openRequests.append(.failure)
+        #expect(ChatStage.of(question) == .needsYou)
+        #expect(ChatStage.of(permission) == .needsYou)
+        #expect(ChatStage.of(proposal) == .needsYou)
+        #expect(ChatStage.of(failure) == .stuck)
+        #expect(ChatStage.of(Facts(latestRun: run(.failed), hold: hold(.approval))) == .stuck)
+        #expect(ChatStage.of(Facts(latestRun: run(.waitingOnYou), hold: hold(.planApproval), openRequests: [.planApproval])) == .needsYou)
+        #expect(ChatStage.of(Facts(latestRun: run(.waitingOnYou), hold: hold(.gates), openRequests: [.gate])) == .needsYou)
     }
 
     @Test func activeReviewStepsAreInReview() {
@@ -45,7 +69,7 @@ struct ChatStageTests {
         #expect(ChatStage.of(Facts(closeReason: .done, isClosed: true, isFinished: true)) == .done)
         #expect(ChatStage.of(Facts(isFinished: true, latestRun: run(.failed))) == .stuck)
         #expect(ChatStage.of(Facts(isFinished: true, openRequests: [.question])) == .needsYou)
-        #expect(ChatStage.of(Facts(isFinished: true, latestRun: run(.waitingOnYou), hold: hold(.approval))) == .needsYou)
+        #expect(ChatStage.of(Facts(isFinished: true, latestRun: run(.waitingOnYou), hold: hold(.approval))) == .readyToMerge)
         #expect(ChatStage.of(Facts(isFinished: true, leadIsWorking: true)) == .building)
         #expect(ChatStage.of(Facts(isFinished: true, latestRun: run(.cancelled))) == .finished)
     }

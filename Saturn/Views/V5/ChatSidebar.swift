@@ -118,7 +118,7 @@ private struct ChatList: View {
             }
         } else {
             LazyVStack(alignment: .leading, spacing: 8) {
-                ForEach([ChatGroup.needsYou, .inProgress, .notStarted], id: \.self) { group in
+                ForEach([ChatGroup.readyToMerge, .needsYou, .inProgress, .notStarted], id: \.self) { group in
                     StatusGroup(group: group, summaries: groups[group] ?? [], drafts: group == .notStarted ? drafts : [])
                 }
             }

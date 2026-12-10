@@ -52,6 +52,7 @@ struct TokensTests {
             ("link", Tokens.link, rgba(0x8EC5FF), rgba(0x0066CC)),
             ("accent", Tokens.accent, rgba(0x8EC5FF), rgba(0x0A84FF)),
             ("need", Tokens.need, rgba(0xFF7EB3), rgba(0xE7005F)),
+            ("caution", Tokens.caution, rgba(0xFFB547), rgba(0x9A5200)),
             ("stuck", Tokens.stuck, rgba(0xFF5C8A), rgba(0xE80042)),
             ("build", Tokens.build, rgba(0xA99BFF), rgba(0x7059FF)),
             ("review", Tokens.review, rgba(0xC9A7FF), rgba(0x8F49FF)),
@@ -59,6 +60,8 @@ struct TokensTests {
             ("idle", Tokens.idle, rgba(0x8C9BB8), rgba(0x60759C)),
             ("needBackground", Tokens.needBackground, rgba(0xFF7EB3, 0.08), rgba(0xE7005F, 0.07)),
             ("needLine", Tokens.needLine, rgba(0xFF7EB3, 0.4), rgba(0xE7005F, 0.38)),
+            ("cautionBackground", Tokens.cautionBackground, rgba(0xFFB547, 0.09), rgba(0x9A5200, 0.07)),
+            ("cautionLine", Tokens.cautionLine, rgba(0xFFB547, 0.4), rgba(0x9A5200, 0.38)),
             ("stuckBackground", Tokens.stuckBackground, rgba(0xFF5C8A, 0.09), rgba(0xE80042, 0.06)),
             ("stuckLine", Tokens.stuckLine, rgba(0xFF5C8A, 0.4), rgba(0xE80042, 0.35)),
             ("buildBackground", Tokens.buildBackground, rgba(0xA99BFF, 0.12), rgba(0x7059FF, 0.08)),
@@ -95,6 +98,37 @@ struct TokensTests {
             let luminance = 0.2126 * linear(c.red) + 0.7152 * linear(c.green) + 0.0722 * linear(c.blue)
             #expect(1.05 / (luminance + 0.05) >= 4.5, "\(name)")
         }
+    }
+
+    @Test func cautionTitleReadsOnItsTintedCard() {
+        func linear(_ value: Double) -> Double {
+            let v = value / 255
+            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        func luminance(_ c: (Double, Double, Double)) -> Double {
+            0.2126 * linear(c.0) + 0.7152 * linear(c.1) + 0.0722 * linear(c.2)
+        }
+        func over(_ top: RGBA, _ base: RGBA) -> (Double, Double, Double) {
+            func mix(_ a: Int, _ b: Int) -> Double { Double(a) * top.alpha + Double(b) * (1 - top.alpha) }
+            return (mix(top.red, base.red), mix(top.green, base.green), mix(top.blue, base.blue))
+        }
+        func opaque(_ c: RGBA) -> RGBA { (c.red, c.green, c.blue, 1) }
+        func rounded(_ c: (Double, Double, Double)) -> RGBA { (Int(c.0.rounded()), Int(c.1.rounded()), Int(c.2.rounded()), 1) }
+        for name in [NSAppearance.Name.darkAqua, .aqua] {
+            let specCard = rounded(over(resolved(Tokens.hover, name), opaque(resolved(Tokens.window, name))))
+            for base in [opaque(resolved(Tokens.card, name)), specCard] {
+                let title = resolved(Tokens.caution, name)
+                let tinted = luminance(over(resolved(Tokens.cautionBackground, name), base))
+                let text = luminance((Double(title.red), Double(title.green), Double(title.blue)))
+                let ratio = (max(text, tinted) + 0.05) / (min(text, tinted) + 0.05)
+                #expect(ratio >= 4.5, "\(name.rawValue)")
+            }
+        }
+    }
+
+    @Test func cautionIsNotNeedsYou() {
+        #expect(!matches(Tokens.caution, dark: rgba(0xFF7EB3), light: rgba(0xE7005F)))
+        #expect(matches(Theme.warning, dark: rgba(0xFF7EB3), light: rgba(0xE7005F)))
     }
 
     @Test func monoIsSFMono() {

@@ -81,6 +81,7 @@ public enum Tokens {
     public static let link = Color.adaptive(dark: 0x8EC5FF, light: 0x0066CC)
     public static let accent = Color.adaptive(dark: 0x8EC5FF, light: 0x0A84FF)
     public static let need = Color.adaptive(dark: 0xFF7EB3, light: 0xE7005F)
+    public static let caution = Color.adaptive(dark: 0xFFB547, light: 0x9A5200)
     public static let stuck = Color.adaptive(dark: 0xFF5C8A, light: 0xE80042)
     public static let build = Color.adaptive(dark: 0xA99BFF, light: 0x7059FF)
     public static let review = Color.adaptive(dark: 0xC9A7FF, light: 0x8F49FF)
@@ -88,6 +89,8 @@ public enum Tokens {
     public static let idle = Color.adaptive(dark: 0x8C9BB8, light: 0x60759C)
     public static let needBackground = Color.adaptive(dark: (0xFF7EB3, 0.08), light: (0xE7005F, 0.07))
     public static let needLine = Color.adaptive(dark: (0xFF7EB3, 0.4), light: (0xE7005F, 0.38))
+    public static let cautionBackground = Color.adaptive(dark: (0xFFB547, 0.09), light: (0x9A5200, 0.07))
+    public static let cautionLine = Color.adaptive(dark: (0xFFB547, 0.4), light: (0x9A5200, 0.38))
     public static let stuckBackground = Color.adaptive(dark: (0xFF5C8A, 0.09), light: (0xE80042, 0.06))
     public static let stuckLine = Color.adaptive(dark: (0xFF5C8A, 0.4), light: (0xE80042, 0.35))
     public static let buildBackground = Color.adaptive(dark: (0xA99BFF, 0.12), light: (0x7059FF, 0.08))
@@ -95,6 +98,11 @@ public enum Tokens {
     public static let doneBackground = Color.adaptive(dark: (0x4FD1C5, 0.12), light: (0x228178, 0.08))
     public static let doneLine = Color.adaptive(dark: (0x4FD1C5, 0.35), light: (0x228178, 0.3))
     public static let danger = stuck
+
+    public static let ready = Color.adaptive(dark: 0xE3F1FF, light: 0x2F6FB0)
+    public static let readyBackground = Color.adaptive(dark: (0xE3F1FF, 0.1), light: (0x2F6FB0, 0.08))
+    public static let readyLine = Color.adaptive(dark: (0xE3F1FF, 0.4), light: (0x2F6FB0, 0.35))
+
     public static let live = Color.adaptive(dark: 0x30D158, light: 0x28A745)
     public static let scrim = Color.adaptive(dark: (0x000000, 0.55), light: (0x000000, 0.22))
     public static let shadow = Color.adaptive(dark: (0x000000, 0.7), light: (0x000000, 0.16))

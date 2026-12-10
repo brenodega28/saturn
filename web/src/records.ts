@@ -1,4 +1,5 @@
 import { parse as parseYAML } from 'yaml'
+import type { ProjectKind } from './protocol'
 import type { Replica, Row, Value } from './replica'
 
 export interface Project {
@@ -8,6 +9,7 @@ export interface Project {
   host: string | null
   isOpen: boolean
   runCommand: string
+  kind: ProjectKind
 }
 
 export interface Chat {
@@ -22,6 +24,8 @@ export interface Chat {
   viewedAt: Date | null
   leadModel: string | null
   leadEffort: string | null
+  kind: 'chat' | 'task'
+  parentChatId: number | null
   createdAt: Date
   updatedAt: Date
 }
@@ -49,7 +53,7 @@ export interface Run {
   filesChanged: number | null
 }
 
-export type RunStatus = 'pending' | 'running' | 'waitingOnYou' | 'paused' | 'interrupted' | 'succeeded' | 'failed' | 'cancelled'
+export type RunStatus = 'pending' | 'running' | 'waitingOnYou' | 'paused' | 'interrupted' | 'queuedToMerge' | 'succeeded' | 'failed' | 'cancelled'
 export type AgentKind = 'lead' | 'builder' | 'checker'
 
 export interface Agent {
@@ -181,7 +185,7 @@ export function toProject(row: Row): Project {
   const settings = json<{ runCommand?: string }>(row.settings, {})
   return {
     id: row.rowid, name: text(row.name), path: text(row.path), host: optionalText(row.host),
-    isOpen: num(row.isOpen) === 1, runCommand: settings.runCommand ?? '',
+    isOpen: num(row.isOpen) === 1, runCommand: settings.runCommand ?? '', kind: optionalText(row.kind) === 'global' ? 'global' : 'project',
   }
 }
 
@@ -190,6 +194,7 @@ export function toChat(row: Row): Chat {
     id: row.rowid, projectId: num(row.projectId), title: text(row.title), workflow: optionalText(row.workflow), status: text(row.status),
     closedAt: date(row.closedAt), closeReason: optionalText(row.closeReason), finishedAt: date(row.finishedAt), viewedAt: date(row.viewedAt),
     leadModel: optionalText(row.leadModel), leadEffort: optionalText(row.leadEffort),
+    kind: optionalText(row.kind) === 'task' ? 'task' : 'chat', parentChatId: optionalNum(row.parentChatId),
     createdAt: date(row.createdAt) ?? new Date(0), updatedAt: date(row.updatedAt) ?? new Date(0),
   }
 }
@@ -294,7 +299,7 @@ export function runHold(run: Pick<Run, 'engineState' | 'status'>): RunHold | nul
 }
 
 export function isActiveRun(run: Pick<Run, 'status'>): boolean {
-  return ['pending', 'running', 'waitingOnYou', 'paused', 'interrupted'].includes(run.status)
+  return ['pending', 'running', 'waitingOnYou', 'paused', 'interrupted', 'queuedToMerge'].includes(run.status)
 }
 
 export interface Records {

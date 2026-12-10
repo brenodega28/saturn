@@ -71,13 +71,16 @@ extension AgentRuntime {
     }
 
     func handleHook(_ input: JSONValue, agentID: Int64) async -> JSONValue {
+        if input["hookEventName"]?.string != nil {
+            return await handleAntigravityHook(input, agentID: agentID)
+        }
         guard let agent = try? database.agent(id: agentID), let project = try? database.project(id: agent.projectId) else { return .object([:]) }
         let config = ProjectConfigLoader.load(repository: project.filesRoot)
-        let mode = permissionMode(for: agent, config: config)
+        let mode = permissionMode(for: agent, config: config, global: project.isGlobal)
         let directory = (agent.worktreeURL ?? project.url).path
         switch input["hook_event_name"]?.string {
         case "PreToolUse":
-            let policy = config.permissions.policy(for: agent.kind, readOnly: agent.readOnly, repository: directory)
+            let policy = permissionPolicy(for: agent, global: project.isGlobal, config: config, directory: directory)
             if let denial = Self.gitPushDenial(input) {
                 guard mode.isSupervised, Self.policyBlocksPush(input, policy: policy, directory: directory) else { return denial }
             }
@@ -156,6 +159,78 @@ extension AgentRuntime {
             "reason": .string("Don’t finish yet: the project’s checks fail on your worktree.\n\n" + report.failureDetails(outputLines: 30)
                 + "\n\nFix the code so they pass (don’t edit or skip existing tests), commit, then finish."),
         ])
+    }
+
+    func handleAntigravityHook(_ input: JSONValue, agentID: Int64) async -> JSONValue {
+        guard let event = input["hookEventName"]?.string else { return .object([:]) }
+        let normalized = Self.normalizeAntigravityHookInput(event: event, input: input)
+        let response = await handleHook(normalized, agentID: agentID)
+        return Self.translateAntigravityHookResponse(event: event, response: response)
+    }
+
+    nonisolated static func normalizeAntigravityHookInput(event: String, input: JSONValue) -> JSONValue {
+        var normalized: [String: JSONValue] = ["hook_event_name": .string(event)]
+        if let cwd = input["cwd"]?.string { normalized["cwd"] = .string(cwd) }
+        if event == "Stop", let active = input["continuationActive"]?.bool {
+            normalized["stop_hook_active"] = .bool(active)
+        }
+        if let toolCall = input["toolCall"], let name = toolCall["name"]?.string {
+            let args = toolCall["args"]
+            switch name {
+            case "run_command":
+                normalized["tool_name"] = .string("Bash")
+                normalized["tool_input"] = .object(["command": args?["CommandLine"] ?? .string("")])
+            case "write_file", "write_to_file":
+                normalized["tool_name"] = .string("Write")
+                let path = args?["Path"] ?? args?["TargetFile"] ?? .string("")
+                let content = args?["Content"] ?? args?["CodeContent"] ?? .string("")
+                normalized["tool_input"] = .object(["file_path": path, "content": content])
+            case "edit_file", "replace_file_content", "multi_replace_file_content", "sed_file":
+                normalized["tool_name"] = .string("Edit")
+                let path = args?["Path"] ?? args?["TargetFile"] ?? .string("")
+                normalized["tool_input"] = .object(["file_path": path])
+            case "notebook_edit":
+                normalized["tool_name"] = .string("NotebookEdit")
+                let path = args?["Path"] ?? args?["NotebookPath"] ?? args?["TargetFile"] ?? .string("")
+                normalized["tool_input"] = .object(["notebook_path": path])
+            case "search_web":
+                normalized["tool_name"] = .string("WebSearch")
+                normalized["tool_input"] = .object(["query": args?["query"] ?? .string("")])
+            case "read_url_content":
+                normalized["tool_name"] = .string("WebFetch")
+                normalized["tool_input"] = .object(["url": args?["Url"] ?? .string("")])
+            default:
+                normalized["tool_name"] = .string(name)
+                if let args { normalized["tool_input"] = args }
+            }
+        }
+        return .object(normalized)
+    }
+
+    nonisolated static func translateAntigravityHookResponse(event: String, response: JSONValue) -> JSONValue {
+        switch event {
+        case "PreToolUse":
+            if let specific = response["hookSpecificOutput"],
+               let decision = specific["permissionDecision"]?.string {
+                var result: [String: JSONValue] = ["decision": .string(decision == "deny" ? "deny" : "allow")]
+                if let reason = specific["permissionDecisionReason"]?.string {
+                    result["reason"] = .string(reason)
+                }
+                return .object(result)
+            }
+            return .object(["decision": .string("allow")])
+        case "Stop":
+            if response["decision"]?.string == "block" {
+                var result: [String: JSONValue] = ["decision": .string("continue")]
+                if let reason = response["reason"]?.string {
+                    result["reason"] = .string(reason)
+                }
+                return .object(result)
+            }
+            return .object(["decision": .string("allow")])
+        default:
+            return .object([:])
+        }
     }
 
     nonisolated static func relativePath(_ path: String, in worktree: URL) -> String? {

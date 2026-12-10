@@ -53,6 +53,7 @@ import Testing
         #expect(posted.map(\.title) == ["Alpha and beta files", "Alpha, beta and gamma"])
         #expect(posted.map { $0.specDraft?.version } == [1, 2])
         #expect(posted.map { $0.specDraft?.criteria } == [2, 3])
+        #expect(posted.last?.specDraft?.criteriaText == ["alpha.txt exists", "beta.txt exists", "gamma.txt exists"])
         #expect(posted.allSatisfy { $0.specDraft?.url == fake.url && $0.specDraft?.reason == nil })
         #expect(try setup.harness.database.openSpecDraft(taskId: task.id!)?.id == posted.last?.id)
 

@@ -1,4 +1,4 @@
-import type { LiveState } from './protocol'
+import type { LiveState, SpecDraftInfo, TaskActivityLine } from './protocol'
 import type { ChatStage, ChatSummary } from './chats'
 import { chatOfAgent, leadAgent, needsAttention } from './chats'
 import type { Agent, ChatRequest, LeadMessage, Records, Run, RunHold, RunStep, Workflow } from './records'
@@ -6,11 +6,7 @@ import { agentKind, isActiveRun, runWorkflow } from './records'
 
 export type Tone = 'need' | 'stuck' | 'build' | 'review' | 'done' | 'idle'
 
-export interface SpecInfo {
-  version: number
-  criteria: number
-  url?: string
-}
+export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText' | 'draftId' | 'projectName' | 'host'>
 
 export type ThreadItem =
   | { type: 'user'; id: string; at: Date; message: LeadMessage }
@@ -24,6 +20,39 @@ export type ThreadItem =
   | { type: 'approval'; id: string; at: Date; request: ChatRequest }
   | { type: 'problem'; id: string; at: Date; request: ChatRequest }
   | { type: 'events'; id: string; at: Date; run: Run; events: RunEvent[] }
+  | { type: 'activity'; id: string; at: Date; line: TaskActivityLine }
+  | { type: 'taskApproval'; id: string; at: Date; approval: TaskApprovalRef }
+
+export interface TaskApprovalRef {
+  taskId: number
+  runId: number
+  stepId: number
+}
+
+export type TaskApprovalState =
+  | { kind: 'waiting' }
+  | { kind: 'approved'; merged: boolean; error: string | null }
+  | { kind: 'changesRequested' }
+
+export function taskReportApproval(title: string | null): TaskApprovalRef | null {
+  const parts = (title ?? '').split(':')
+  if (parts.length !== 5 || parts[0] !== 'task-report' || parts[2] !== 'ready-to-merge') return null
+  const [taskId, runId, stepId] = [parts[1], parts[3], parts[4]].map(Number)
+  if (![taskId, runId, stepId].every(Number.isInteger)) return null
+  return { taskId, runId, stepId }
+}
+
+export function taskApprovalState(run: Run, steps: RunStep[], stepId: number): TaskApprovalState {
+  const step = steps.find((candidate) => candidate.id === stepId)
+  if (!step || (step.status === 'waitingOnYou' && isActiveRun(run))) return { kind: 'waiting' }
+  if (step.outcome !== 'approved') return { kind: 'changesRequested' }
+  if (run.status === 'succeeded') return { kind: 'approved', merged: true, error: null }
+  const finish = steps.filter((candidate) => candidate.runId === run.id && candidate.id > stepId && candidate.stepId === 'end').at(-1)
+  if (finish?.status === 'failed' || !isActiveRun(run)) {
+    return { kind: 'approved', merged: false, error: (finish && stepSummary(finish)) ?? run.lastError ?? 'The run stopped before merging.' }
+  }
+  return { kind: 'approved', merged: false, error: null }
+}
 
 export interface RunEvent {
   id: string
@@ -62,6 +91,7 @@ export function statusTitle(status: string): string {
     case 'failed': return 'Failed'
     case 'cancelled': return 'Cancelled'
     case 'interrupted': return 'Interrupted'
+    case 'queuedToMerge': return 'Queued to merge'
     default: return status
   }
 }
@@ -76,10 +106,21 @@ export function stepSummary(step: RunStep): string | undefined {
   }
 }
 
+export function specTargetLabel(info: Pick<SpecInfo, 'projectName' | 'host'>): string | undefined {
+  if (!info.projectName) return undefined
+  return info.host ? `${info.projectName} · SSH · ${info.host.replace(/^ssh:\/\//, '')}` : info.projectName
+}
+
 function specInfo(message: LeadMessage): SpecInfo {
   try {
     const info = JSON.parse(message.text) as Partial<SpecInfo>
-    return { version: info.version ?? 1, criteria: info.criteria ?? 0, url: info.url }
+    const criteriaText = Array.isArray(info.criteriaText) ? info.criteriaText.filter((text) => typeof text === 'string' && text.trim()) : []
+    return {
+      version: info.version ?? 1, criteria: info.criteria ?? 0, url: info.url,
+      brief: typeof info.brief === 'string' && info.brief.trim() ? info.brief : undefined,
+      criteriaText: criteriaText.length > 0 ? criteriaText : undefined,
+      draftId: info.draftId, projectName: info.projectName, host: info.host,
+    }
   } catch {
     return { version: 1, criteria: 0 }
   }
@@ -105,25 +146,44 @@ export function runEvents(records: Records, run: Run): RunEvent[] {
     })
 }
 
-export function chatThread(records: Records, chatID: number): ThreadItem[] {
+function byTimeThenID(a: LeadMessage, b: LeadMessage): number {
+  return a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id
+}
+
+export function chatThread(records: Records, chatID: number, activity: TaskActivityLine[] = []): ThreadItem[] {
   const items: ThreadItem[] = []
-  for (const message of records.messages) {
-    if (message.taskId !== chatID) continue
+  let awaitingReply: ThreadItem[] = []
+  const placeAwaitingReply = (at?: Date) => {
+    for (const card of awaitingReply) items.push(at ? { ...card, at } : card)
+    awaitingReply = []
+  }
+  for (const message of records.messages.filter((candidate) => candidate.taskId === chatID).sort(byTimeThenID)) {
     const base = { id: `m-${message.id}`, at: message.createdAt, message }
+    if (message.kind === 'specDraft' || message.kind === 'proposal') {
+      awaitingReply.push(message.kind === 'specDraft' ? { type: 'spec', ...base, info: specInfo(message) } : { type: 'proposal', ...base })
+      continue
+    }
+    if (message.kind === 'lead') {
+      items.push({ type: 'lead', ...base })
+      placeAwaitingReply(message.createdAt)
+      continue
+    }
+    if (message.kind !== 'permission') placeAwaitingReply()
     switch (message.kind) {
       case 'user': items.push({ type: 'user', ...base }); break
-      case 'lead': items.push({ type: 'lead', ...base }); break
-      case 'specDraft': items.push({ type: 'spec', ...base, info: specInfo(message) }); break
-      case 'proposal': items.push({ type: 'proposal', ...base }); break
       case 'permission': items.push({ type: 'permission', ...base }); break
       case 'repoRating': items.push({ type: 'repoRating', ...base }); break
       case 'note':
-      case 'specFeedback':
+      case 'specFeedback': {
         items.push({ type: 'note', id: base.id, at: base.at, text: message.text })
+        const approval = message.kind === 'note' ? taskReportApproval(message.title) : null
+        if (approval) items.push({ type: 'taskApproval', id: `task-approval-${approval.runId}-${approval.stepId}`, at: base.at, approval })
         break
+      }
       default: break
     }
   }
+  placeAwaitingReply()
   for (const request of records.requests) {
     if (request.taskId !== chatID) continue
     const base = { id: `r-${request.id}`, at: request.createdAt, request }
@@ -137,7 +197,9 @@ export function chatThread(records: Records, chatID: number): ThreadItem[] {
     const events = runEvents(records, run)
     if (events.length > 0) items.push({ type: 'events', id: `run-${run.id}`, at: run.startedAt, run, events })
   }
-  return items.sort((a, b) => a.at.getTime() - b.at.getTime() || a.id.localeCompare(b.id))
+  for (const line of activity) items.push({ type: 'activity', id: line.id, at: line.startedAt, line })
+  const order = new Map(items.map((item, index) => [item, index]))
+  return items.sort((a, b) => a.at.getTime() - b.at.getTime() || order.get(a)! - order.get(b)!)
 }
 
 export interface CheckRow {
@@ -229,7 +291,9 @@ export function stageIndex(stage: ChatStage, hasRun: boolean): number {
       return hasRun ? 1 : 0
     case 'building': return 1
     case 'inReview': return 2
-    case 'readyToMerge': return 3
+    case 'readyToMerge':
+    case 'queuedToMerge':
+      return 3
     case 'finished':
     case 'done':
       return STAGE_NAMES.length

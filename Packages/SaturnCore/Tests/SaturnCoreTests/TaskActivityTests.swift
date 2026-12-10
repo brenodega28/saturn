@@ -1,0 +1,341 @@
+import Foundation
+import Testing
+@testable import SaturnCore
+
+struct ActivityClassifierTests {
+    func tool(_ name: String, _ input: [String: JSONValue] = [:], error: Bool = false) -> ToolActivity {
+        ToolActivity(id: UUID().uuidString, name: name, input: .object(input), result: "ok", isError: error, startedAt: .now)
+    }
+
+    func bash(_ command: String) -> [ActivityAction] {
+        ActivityClassifier.actions(for: tool("Bash", ["command": .string(command)]))
+    }
+
+    @Test(arguments: ["Edit", "Write", "MultiEdit", "NotebookEdit"])
+    func editToolsEditFiles(name: String) {
+        #expect(ActivityClassifier.action(for: tool(name, ["file_path": .string("/r/a.swift")])) == .edited(files: ["/r/a.swift"]))
+    }
+
+    @Test(arguments: ["shot.png", "shot.JPG", "a.jpeg", "b.gif", "c.heic"])
+    func readingAnImageChecksAScreenshot(file: String) {
+        #expect(ActivityClassifier.action(for: tool("Read", ["file_path": .string("/tmp/\(file)")])) == .checkedScreenshots(count: 1))
+    }
+
+    @Test func readingOtherFilesReadsThem() {
+        #expect(ActivityClassifier.action(for: tool("Read", ["file_path": .string("/r/a.swift")])) == .read(files: ["/r/a.swift"]))
+    }
+
+    @Test(arguments: [
+        "swift test --package-path Packages/SaturnCore", "cd web && npm test", "npx vitest run", "xcodebuild -scheme Saturn test",
+        "pytest -q", "go test ./...", "cargo test", "npm run test",
+    ])
+    func unitTestCommandsRunTests(command: String) {
+        #expect(bash(command) == [.ranTests])
+    }
+
+    @Test(arguments: ["npx playwright test", "npx cypress run", "npm run test:e2e", "xcodebuild test -only-testing:SaturnUITests"])
+    func e2eCommandsRunE2ETests(command: String) {
+        #expect(bash(command) == [.ranE2ETests])
+    }
+
+    @Test func npmRunScreenshotsRunsE2ETestsAndTakesScreenshots() {
+        #expect(bash("cd web && npm run screenshots") == [.ranE2ETests, .tookScreenshots(count: 0)])
+    }
+
+    @Test func screencaptureTakesAScreenshot() {
+        #expect(bash("screencapture -x /tmp/a.png") == [.tookScreenshots(count: 1)])
+    }
+
+    @Test(arguments: ["xcodebuild -scheme Saturn build", "swift build", "npm run build", "xcodegen generate"])
+    func buildCommandsBuildTheApp(command: String) {
+        #expect(bash(command) == [.builtApp])
+    }
+
+    @Test func chainedCommandsCountEveryRecognisedPart() {
+        #expect(bash("xcodegen generate && xcodebuild -scheme Saturn build") == [.builtApp])
+        #expect(bash("cd web && npm test && npm run build") == [.ranTests, .builtApp])
+    }
+
+    @Test func otherShellCommandsAreCommands() {
+        #expect(bash("git status") == [.ranCommands(count: 1)])
+    }
+
+    @Test func searchAndWebTools() {
+        #expect(ActivityClassifier.action(for: tool("Grep")) == .searched(count: 1))
+        #expect(ActivityClassifier.action(for: tool("Glob")) == .searched(count: 1))
+        #expect(ActivityClassifier.action(for: tool("WebFetch")) == .fetchedWeb(count: 1))
+        #expect(ActivityClassifier.action(for: tool("WebSearch")) == .fetchedWeb(count: 1))
+    }
+
+    @Test func unknownToolsFallBackToOther() {
+        #expect(ActivityClassifier.action(for: tool("mcp__saturn__submit_result")) == .other(name: "submit result", count: 1))
+        #expect(ActivityClassifier.action(for: tool("Agent")) == .other(name: "Agent", count: 1))
+    }
+
+    @Test func labelsArePlain() {
+        #expect(ActivityAction.edited(files: ["a", "b", "c", "d"]).label == "Edited 4 files")
+        #expect(ActivityAction.edited(files: ["a"]).label == "Edited 1 file")
+        #expect(ActivityAction.ranTests.label == "Ran tests")
+        #expect(ActivityAction.ranE2ETests.label == "Ran e2e tests")
+        #expect(ActivityAction.builtApp.label == "Built the app")
+        #expect(ActivityAction.tookScreenshots(count: 0).label == "Took screenshots")
+        #expect(ActivityAction.tookScreenshots(count: 6).label == "Took 6 screenshots")
+        #expect(ActivityAction.checkedScreenshots(count: 3).label == "Checked 3 screenshots")
+        #expect(ActivityAction.read(files: ["a", "b"]).label == "Read 2 files")
+        #expect(ActivityAction.searched(count: 1).label == "Searched once")
+        #expect(ActivityAction.fetchedWeb(count: 2).label == "Browsed the web 2 times")
+        #expect(ActivityAction.ranCommands(count: 5).label == "Ran 5 commands")
+        #expect(ActivityAction.other(name: "Agent", count: 2).label == "Used Agent 2 times")
+    }
+}
+
+struct TaskActivityTests {
+    let base = Date(timeIntervalSince1970: 1_000_000)
+    func at(_ seconds: Double) -> Date { base.addingTimeInterval(seconds) }
+
+    func chat(_ kind: RequestKind = .task) -> Chat {
+        Chat(id: 1, projectId: 1, title: "T", body: "", source: .chat, status: .running, kind: kind, createdAt: at(0), updatedAt: at(0))
+    }
+
+    func message(_ id: Int64, _ kind: LeadMessageKind, _ seconds: Double) -> LeadMessage {
+        LeadMessage(id: id, projectId: 1, taskId: 1, kind: kind, text: "m", createdAt: at(seconds))
+    }
+
+    func tool(_ name: String, _ input: [String: JSONValue], at seconds: Double, error: Bool = false) -> ToolActivity {
+        ToolActivity(
+            id: "t\(seconds)", name: name, input: .object(input), result: "ok", isError: error,
+            startedAt: at(seconds), finishedAt: at(seconds + 0.5)
+        )
+    }
+
+    func edit(_ path: String, at seconds: Double) -> ToolActivity { tool("Edit", ["file_path": .string(path)], at: seconds) }
+    func bash(_ command: String, at seconds: Double, error: Bool = false) -> ToolActivity {
+        tool("Bash", ["command": .string(command)], at: seconds, error: error)
+    }
+    func read(_ path: String, at seconds: Double) -> ToolActivity { tool("Read", ["file_path": .string(path)], at: seconds) }
+
+    func transcript(_ id: Int64, _ name: String, working: Bool = false, _ tools: [ToolActivity]) -> AgentTranscript {
+        AgentTranscript(agentId: id, agentName: name, role: name.lowercased(), root: "/wt", isWorking: working, tools: tools)
+    }
+
+    @Test func aDeveloperStretchReadsInPlainWords() {
+        let developer = transcript(2, "Developer", [
+            edit("/wt/a.swift", at: 1), edit("/wt/b.swift", at: 2), edit("/wt/c.swift", at: 3), edit("/wt/a.swift", at: 4),
+            edit("/wt/d.swift", at: 5), bash("swift test", at: 6), bash("xcodebuild -scheme Saturn build", at: 7),
+        ])
+        let lines = TaskActivity.lines(chat: chat(), messages: [message(1, .user, 0)], transcripts: [developer])
+        #expect(lines.count == 1)
+        #expect(lines[0].summary == "Edited 4 files · Ran tests · Built the app")
+        #expect(lines[0].agentName == "Developer")
+        #expect(lines[0].startedAt == at(1))
+        #expect(lines[0].updatedAt == at(7.5))
+    }
+
+    @Test func aQAStretchShowsScreenshotsAndE2E() {
+        let qa = transcript(3, "QA Tester", [
+            bash("cd web && npm run screenshots", at: 1), read("/wt/s/1.png", at: 2), read("/wt/s/2.png", at: 3),
+            read("/wt/s/3.png", at: 4), bash("ls web/screenshots", at: 5), bash("git status", at: 6),
+        ])
+        let line = TaskActivity.lines(chat: chat(), messages: [], transcripts: [qa])[0]
+        #expect(line.summary == "Ran e2e tests · Took screenshots · Checked 3 screenshots · Ran 2 commands")
+    }
+
+    @Test func toolsAreCutIntoStretchesAtChatMessages() {
+        let developer = transcript(2, "Developer", [edit("/a", at: 1), edit("/b", at: 2), bash("swift test", at: 12), edit("/c", at: 22)])
+        let lead = transcript(1, "Lead", [read("/spec.md", at: 1.5), read("/plan.md", at: 13)])
+        let messages = [message(1, .user, 0), message(2, .lead, 10), message(3, .permission, 11), message(4, .user, 20)]
+
+        let lines = TaskActivity.lines(chat: chat(), messages: messages, transcripts: [developer, lead])
+
+        #expect(lines.map(\.agentName) == ["Developer", "Lead", "Developer", "Lead", "Developer"])
+        #expect(lines.map(\.summary) == ["Edited 2 files", "Read 1 file", "Ran tests", "Read 1 file", "Edited 1 file"])
+        #expect(lines.map(\.id) == ["activity-2-1", "activity-1-1", "activity-2-2", "activity-1-2", "activity-2-3"])
+    }
+
+    @Test func onlyTheLatestStretchOfAWorkingAgentIsRunning() {
+        let developer = transcript(2, "Developer", working: true, [edit("/a", at: 1), edit("/b", at: 12)])
+        let reviewer = transcript(3, "Reviewer", working: false, [read("/a", at: 13)])
+        let lines = TaskActivity.lines(chat: chat(), messages: [message(1, .user, 10)], transcripts: [developer, reviewer])
+        #expect(lines.map(\.isRunning) == [false, true, false])
+    }
+
+    @Test func repeatedActionsMergeWithCountsAndUniqueFiles() {
+        let developer = transcript(2, "Developer", [
+            read("/a", at: 1), read("/a", at: 2), read("/b", at: 3), bash("git status", at: 4), bash("git diff", at: 5),
+            tool("Grep", ["pattern": .string("x")], at: 6), tool("Glob", ["pattern": .string("*")], at: 7),
+            tool("WebFetch", ["url": .string("https://x")], at: 8), bash("swift test", at: 9), bash("swift test", at: 10),
+        ])
+        let line = TaskActivity.lines(chat: chat(), messages: [], transcripts: [developer])[0]
+        #expect(line.actions == [.ranTests, .ranCommands(count: 2), .read(files: ["/a", "/b"]), .searched(count: 2), .fetchedWeb(count: 1)])
+        #expect(line.tools(for: .ranTests).map(\.target) == ["swift test", "swift test"])
+        #expect(line.tools(for: .read(files: [])).map(\.target) == ["/a", "/a", "/b"])
+    }
+
+    @Test func expandedToolsShowPathsRelativeToTheWorktree() {
+        let developer = transcript(2, "Developer", [edit("/wt/Sources/a.swift", at: 1)])
+        let line = TaskActivity.lines(chat: chat(), messages: [], transcripts: [developer])[0]
+        #expect(line.tools.map(\.target) == ["Sources/a.swift"])
+    }
+
+    @Test func failedToolCallsAreCounted() {
+        let developer = transcript(2, "Developer", [
+            bash("swift test", at: 1, error: true), bash("swift test", at: 2), bash("make lint", at: 3, error: true),
+        ])
+        let line = TaskActivity.lines(chat: chat(), messages: [], transcripts: [developer])[0]
+        #expect(line.failureCount == 2)
+        #expect(line.tools.filter(\.isError).count == 2)
+    }
+
+    @Test func todoUpdatesAreNotActivity() {
+        let developer = transcript(2, "Developer", [tool("TodoWrite", [:], at: 1)])
+        #expect(TaskActivity.lines(chat: chat(), messages: [], transcripts: [developer]).isEmpty)
+    }
+
+    @Test func mainLeadChatsHaveNoLines() {
+        let lead = transcript(1, "Lead", [read("/a", at: 1)])
+        #expect(TaskActivity.lines(chat: chat(.chat), messages: [], transcripts: [lead]).isEmpty)
+    }
+
+    @Test func linesEncodeLabelsAndRoundTrip() throws {
+        let developer = transcript(2, "Developer", [edit("/wt/a.swift", at: 1), bash("swift test", at: 2, error: true)])
+        let line = TaskActivity.lines(chat: chat(), messages: [], transcripts: [developer])[0]
+        let data = try ProtocolMessage.encoder.encode(line)
+        let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let actions = try #require(json["actions"] as? [[String: Any]])
+        #expect(actions.first?["label"] as? String == "Edited 1 file")
+        #expect(actions.first?["key"] as? String == "edited")
+        #expect(actions.first?["files"] as? [String] == ["/wt/a.swift"])
+        let decoded = try ProtocolMessage.decoder.decode(TaskActivityLine.self, from: data)
+        #expect(decoded.actions == line.actions)
+        #expect(decoded.tools == line.tools)
+        #expect(decoded.failureCount == 1)
+    }
+}
+
+struct RequestThreadActivityTests {
+    let base = Date(timeIntervalSince1970: 1_000_000)
+    func at(_ seconds: Double) -> Date { base.addingTimeInterval(seconds) }
+
+    func line(_ agent: Int64, at seconds: Double) -> TaskActivityLine {
+        TaskActivityLine(
+            id: "activity-\(agent)-\(Int(seconds))", agentId: agent, agentName: "Developer", role: "developer", startedAt: at(seconds),
+            updatedAt: at(seconds), isRunning: false, failureCount: 0, actions: [.ranTests], tools: []
+        )
+    }
+
+    func thread(kind: RequestKind) -> RequestThread {
+        let chat = Chat(id: 1, projectId: 1, title: "T", body: "", source: .chat, status: .running, kind: kind, createdAt: at(0), updatedAt: at(0))
+        let messages = [
+            LeadMessage(id: 1, projectId: 1, taskId: 1, kind: .user, text: "go", createdAt: at(1)),
+            LeadMessage(id: 2, projectId: 1, taskId: 1, kind: .lead, text: "done", createdAt: at(10)),
+        ]
+        return RequestThread(
+            task: chat, messages: messages, runs: [], timelines: [:], requests: [], heldRunIDs: [],
+            activity: [line(3, at: 12), line(2, at: 2)]
+        )
+    }
+
+    @Test func taskChatsPlaceActivityByStretchStart() {
+        #expect(thread(kind: .task).items.map(\.id) == ["message-1", "activity-2-2", "message-2", "activity-3-12"])
+    }
+
+    @Test func otherChatsShowNoActivity() {
+        #expect(thread(kind: .chat).items.map(\.id) == ["message-1", "message-2"])
+    }
+}
+
+struct ToolLogTests {
+    @Test func toolCallsTakeTheirLineTimestamps() {
+        let lines = [
+            #"{"type":"assistant","timestamp":"2026-11-25T16:30:59.093Z","message":{"content":[{"type":"tool_use","id":"a","name":"Bash","input":{"command":"swift test"}}]}}"#,
+            #"{"type":"user","timestamp":"2026-11-25T16:31:10Z","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"boom","is_error":true}]}}"#,
+            #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"b","name":"Read","input":{"file_path":"/a"}}]}}"#,
+        ]
+        let log = ToolLog(lines: lines)
+        #expect(log.tools.count == 2)
+        #expect(abs((log.tools[0].startedAt?.timeIntervalSince1970 ?? 0) - 1_795_624_259.093) < 0.001)
+        #expect(log.tools[0].finishedAt == Date(timeIntervalSince1970: 1_795_624_270))
+        #expect(log.tools[0].isError)
+        #expect(log.tools[1].startedAt == log.tools[0].finishedAt)
+        #expect(!log.tools[1].isFinished)
+    }
+}
+
+@MainActor
+@Suite(.serialized) struct TaskActivityDaemonTests {
+    func toolLine(_ id: String, _ name: String, _ input: String, at time: String) -> String {
+        #"{"type":"assistant","timestamp":"\#(time)","message":{"content":[{"type":"tool_use","id":"\#(id)","name":"\#(name)","input":\#(input)}]}}"#
+    }
+
+    func resultLine(_ id: String, error: Bool = false, at time: String) -> String {
+        #"{"type":"user","timestamp":"\#(time)","message":{"content":[{"type":"tool_result","tool_use_id":"\#(id)","content":"done","is_error":\#(error)}]}}"#
+    }
+
+    func append(_ lines: [String], to url: URL) throws {
+        let data = Data(lines.map { $0 + "\n" }.joined().utf8)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            defer { try? handle.close() }
+            _ = try handle.seekToEnd()
+            try handle.write(contentsOf: data)
+        } else {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url)
+        }
+    }
+
+    @Test func theDaemonServesAndPushesTaskActivity() async throws {
+        let h = try await DaemonHarness.make()
+        let client = try await h.connectedClient()
+        var pushed: [(Int64, [TaskActivityLine])] = []
+        client.onEvent = { event in
+            if case .taskActivity(let taskId, let lines) = event { pushed.append((taskId, lines)) }
+        }
+        let start = ISO8601DateFormatter().date(from: "2026-12-10T10:00:00Z")!
+        let project = try h.host.database.openProject(at: h.repo.root)
+        let (task, chat, developer) = try await h.host.database.writer.write { db in
+            var task = Chat(projectId: project.id!, title: "Task", body: "", source: .chat, status: .running, kind: .task, createdAt: start, updatedAt: start)
+            try task.insert(db)
+            var chat = Chat(projectId: project.id!, title: "Main", body: "", source: .chat, status: .running, kind: .chat, createdAt: start, updatedAt: start)
+            try chat.insert(db)
+            var lead = Agent(projectId: project.id!, role: "lead", name: "Lead", status: .idle, taskId: task.id, createdAt: start, updatedAt: start)
+            try lead.insert(db)
+            var developer = Agent(projectId: project.id!, role: "developer", name: "Developer", status: .working, spawnedById: lead.id, createdAt: start, updatedAt: start)
+            try developer.insert(db)
+            var message = LeadMessage(projectId: project.id!, taskId: task.id!, kind: .user, text: "go", createdAt: start)
+            try message.insert(db)
+            var mainLead = Agent(projectId: project.id!, role: "lead", name: "Main Lead", status: .idle, taskId: chat.id, createdAt: start, updatedAt: start)
+            try mainLead.insert(db)
+            return (task, chat, developer)
+        }
+        let transcript = h.paths.transcript(developer.id!)
+        try append([
+            toolLine("a", "Edit", #"{"file_path":"/w/a.swift"}"#, at: "2026-12-10T10:00:05Z"), resultLine("a", at: "2026-12-10T10:00:06Z"),
+            toolLine("b", "Bash", #"{"command":"swift test"}"#, at: "2026-12-10T10:00:07Z"), resultLine("b", error: true, at: "2026-12-10T10:00:09Z"),
+        ], to: transcript)
+
+        let served = try await client.send(ChatCommands.Activity(chatID: task.id!))
+        #expect(served.map(\.summary) == ["Edited 1 file · Ran tests"])
+        #expect(served.first?.failureCount == 1)
+        #expect(served.first?.isRunning == false)
+        #expect(try await client.send(ChatCommands.Activity(chatID: chat.id!)).isEmpty)
+
+        h.host.publishActivity(working: [developer.id!])
+        try await waitUntil { pushed.last?.1.first?.isRunning == true }
+        #expect(pushed.last?.0 == task.id)
+
+        try append([toolLine("c", "Bash", #"{"command":"xcodebuild -scheme Saturn build"}"#, at: "2026-12-10T10:00:10Z")], to: transcript)
+        h.host.publishActivity(working: [developer.id!])
+        try await waitUntil { pushed.last?.1.map(\.summary) == ["Edited 1 file · Ran tests · Built the app"] }
+
+        h.host.publishActivity(working: [developer.id!])
+        h.host.publishActivity(working: [])
+        try await waitUntil { pushed.last?.1.first?.isRunning == false }
+        let settled = pushed.count
+        h.host.publishActivity(working: [])
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(pushed.count == settled)
+
+        client.stop()
+        await h.cleanUp()
+    }
+}

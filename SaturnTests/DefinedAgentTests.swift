@@ -56,4 +56,17 @@ struct DefinedAgentTests {
         #expect(agents.map(\.model) == ["opus", "haiku", "opus"])
         #expect(agents.map(\.profileID) == [nil, "dj", "qa"])
     }
+
+    @Test func antigravityRoleModelsAndTitlesResolveCleanly() {
+        let config = ProjectConfig(
+            agents: [AgentProfile(id: "qa", name: "QA", kind: .checker, model: "agy:gemini-pro-orchestrator-neon")],
+            preferences: ProjectPreferences(roleModels: ["lead": "agy:gemini-4-neon-high", "builder": "agy:claude-opus-5-5-high"])
+        )
+        let agents = DefinedAgent.list(config)
+        #expect(agents.map(\.model) == ["agy:gemini-4-neon-high", "agy:claude-opus-5-5-high", "agy:gemini-pro-orchestrator-neon"])
+        #expect("agy:gemini-4-neon-high".modelTitle == "Gemini 4 Neon (High)")
+        #expect("agy:claude-opus-5-5-high".modelTitle == "Claude Opus 5.5 (High)")
+        #expect("agy:gemini-pro-orchestrator-neon".modelTitle == "Orchestrator (Neon)")
+        #expect("opus".modelTitle == "Opus")
+    }
 }

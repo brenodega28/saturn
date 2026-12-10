@@ -472,8 +472,7 @@ public final class LeadChat {
     func leadSession(for task: Chat, in project: Project) throws -> AgentSession {
         if let session = leadSession(for: task) { return session }
         guard let taskId = task.id else { throw AgentError.emptyTask }
-        let session = try runtime.createLeadAgent(in: project, taskId: taskId)
-        if let model = task.leadModel { session.setModel(model) }
+        let session = try runtime.createLeadAgent(in: project, taskId: taskId, model: task.leadModel)
         if let seed = seedPrompt(for: task) { session.send(seed) }
         return session
     }
@@ -512,6 +511,7 @@ public final class LeadChat {
         case .waitingOnYou: "waiting for the user"
         case .paused: "paused"
         case .interrupted: "interrupted"
+        case .queuedToMerge: "queued to merge"
         case .succeeded: "finished"
         case .failed: "failed"
         case .cancelled: "cancelled"

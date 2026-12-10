@@ -124,14 +124,41 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
     public var url: String?
     public var reason: String?
     public var draftId: String?
+    public var brief: String?
+    public var criteriaText: [String]?
+    public var projectId: Int64?
+    public var projectName: String?
+    public var host: String?
 
-    public init(version: Int, criteria: Int, review: SpecReviewStatus, draftId: String? = nil) {
+    public init(
+        version: Int, criteria: Int, review: SpecReviewStatus, draftId: String? = nil, brief: String? = nil, criteriaText: [String]? = nil,
+        target: Project? = nil
+    ) {
         self.draftId = draftId
+        self.projectId = target?.id
+        self.projectName = target?.name
+        self.host = target?.host
         self.version = version
         self.criteria = criteria
         self.url = review.url
         self.reason = review.reason
+        self.brief = brief?.nilIfEmpty
+        self.criteriaText = criteriaText
     }
+
+    public init(document: SpecDocument, review: SpecReviewStatus, draftId: String? = nil, target: Project? = nil) {
+        let texts = document.acceptanceCriteria.map(\.text)
+        self.init(
+            version: document.version, criteria: texts.count, review: review, draftId: draftId,
+            brief: document.brief, criteriaText: texts.isEmpty ? nil : texts, target: target
+        )
+    }
+
+    public var targetLabel: String? {
+        projectName.map { name in host.map { "\(name) · SSH · \(SSHDestination.displayName($0))" } ?? name }
+    }
+
+    public var hasQuickView: Bool { brief != nil || criteriaText?.isEmpty == false }
 
     public var json: String {
         let encoder = JSONEncoder()

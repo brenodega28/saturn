@@ -95,6 +95,35 @@ import Testing
         try await waitUntil { helper.sent(setup, to: lead).contains { $0.contains("Saturn task update") && $0.contains("is ready to merge") } }
     }
 
+    @Test func eachFinalApprovalStepPostsItsOwnNoteWithRunAndStepIds() async throws {
+        let (setup, chat, reviews, _) = try await helper.make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let (main, _) = try await helper.mainChat(setup, chat)
+        let task = try helper.task(setup, parent: main, title: "Twice")
+        let database = setup.harness.database
+
+        let runId = try await database.writer.write { db in
+            var run = Run(projectId: main.projectId, taskId: task.id!, workflow: "small-task", status: .waitingOnYou, startedAt: .now)
+            try run.insert(db)
+            return run.id!
+        }
+        try database.save(RunEngineState(hold: RunHold(reason: .approval, stepId: "approve", runStepId: 30, message: "Approve?")), runId: runId)
+        try await waitUntil { reports(setup, in: main).count == 1 }
+        #expect(reports(setup, in: main).first?.title == "task-report:\(task.id!):ready-to-merge:\(runId):30")
+
+        try database.save(RunEngineState(hold: RunHold(reason: .approval, stepId: "approve", runStepId: 44, message: "Approve?")), runId: runId)
+        try await waitUntil { reports(setup, in: main).count == 2 }
+        #expect(reports(setup, in: main).map(\.title) == [
+            "task-report:\(task.id!):ready-to-merge:\(runId):30", "task-report:\(task.id!):ready-to-merge:\(runId):44",
+        ])
+        let thread = RequestThread(task: main, messages: helper.messages(setup, main), runs: [], timelines: [:], requests: [], heldRunIDs: [])
+        #expect(thread.items.filter { if case .taskApproval = $0 { true } else { false } }.map(\.id) == ["task-approval-\(runId)-30", "task-approval-\(runId)-44"])
+
+        chat.taskReport.check()
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(reports(setup, in: main).count == 2)
+    }
+
     @Test func anArchivedParentStillGetsTheUpdateAndItsExistingLeadWakes() async throws {
         let (setup, chat, reviews, _) = try await helper.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }

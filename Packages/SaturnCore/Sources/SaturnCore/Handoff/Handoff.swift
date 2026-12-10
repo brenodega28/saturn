@@ -200,6 +200,7 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
     public var title: String
     public var owner: String?
     public var summary: String
+    public var brief: String
     public var interfaces: [String]
     public var outOfScope: [String]
     public var acceptanceCriteria: [String]
@@ -207,12 +208,16 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
     public var workers: [SpecWorker]
     public var workflow: String?
     public var draftId: String?
+    public var project: String?
 
     public init(
-        title: String, owner: String? = nil, summary: String = "", interfaces: [String] = [], outOfScope: [String] = [],
-        acceptanceCriteria: [String] = [], verification: String = "", workers: [SpecWorker] = [], workflow: String? = nil, draftId: String? = nil
+        title: String, owner: String? = nil, summary: String = "", brief: String = "", interfaces: [String] = [], outOfScope: [String] = [],
+        acceptanceCriteria: [String] = [], verification: String = "", workers: [SpecWorker] = [], workflow: String? = nil, draftId: String? = nil,
+        project: String? = nil
     ) {
         self.draftId = SpecKey.normalized(draftId)
+        self.brief = brief.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.project = project?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.workers = workers
         self.workflow = workflow?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.title = title
@@ -225,7 +230,7 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case title, owner, summary, interfaces, verification, workers, workflow
+        case title, owner, summary, brief, interfaces, verification, workers, workflow, project
         case outOfScope = "out_of_scope"
         case acceptanceCriteria = "acceptance_criteria"
         case draftId = "draft_id"
@@ -240,12 +245,19 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
         self.title = try container.decode(String.self, forKey: .title).trimmingCharacters(in: .whitespacesAndNewlines)
         self.owner = try container.decodeIfPresent(String.self, forKey: .owner)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.summary = try container.decodeIfPresent(String.self, forKey: .summary)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.brief = try container.decodeIfPresent(String.self, forKey: .brief)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.interfaces = clean(try container.decodeIfPresent([String].self, forKey: .interfaces))
         self.outOfScope = clean(try container.decodeIfPresent([String].self, forKey: .outOfScope))
         self.acceptanceCriteria = clean(try container.decodeIfPresent([String].self, forKey: .acceptanceCriteria))
         self.verification = try container.decodeIfPresent(String.self, forKey: .verification)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.workers = (try container.decodeIfPresent([SpecWorker].self, forKey: .workers) ?? []).filter { !$0.name.isEmpty }
         self.workflow = try container.decodeIfPresent(String.self, forKey: .workflow)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        self.project = try Self.projectReference(in: container)
+    }
+
+    static func projectReference(in container: KeyedDecodingContainer<CodingKeys>) throws -> String? {
+        if let id = try? container.decodeIfPresent(Int64.self, forKey: .project) { return String(id) }
+        return try container.decodeIfPresent(String.self, forKey: .project)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
     }
 }
 
@@ -358,7 +370,13 @@ public enum HandoffMessage: Sendable, Hashable {
     case resolveRunHold(runID: Int64, action: HoldAction, note: String?)
     case createTask(draftId: String?)
     case listTasks
-    case messageTask(taskID: Int64, message: String)
+    case messageTask(taskID: Int64, message: String, daemon: DaemonID? = nil)
+    case listProjects
+    case mergeQueue
+    case takeMergeConflict(taskID: Int64)
+    case requeueMerge(taskID: Int64, summary: String, checks: [String])
+    case reorderMergeQueue(taskIDs: [Int64])
+    case holdMerge(taskID: Int64, untilTaskID: Int64?)
 }
 
 public enum ChatStatusTarget: String, Sendable, Hashable, CaseIterable {
@@ -484,6 +502,14 @@ public enum HandoffTool: String, Sendable, CaseIterable {
     case createTask = "create_task"
     case listTasks = "list_tasks"
     case messageTask = "message_task"
+    case listProjects = "list_projects"
+    case mergeQueue = "merge_queue"
+    case takeMergeConflict = "take_merge_conflict"
+    case requeueMerge = "requeue_merge"
+    case reorderMergeQueue = "reorder_merge_queue"
+    case holdMerge = "hold_merge"
+
+    public static let mergeQueueTools: Set<HandoffTool> = [.mergeQueue, .takeMergeConflict, .requeueMerge, .reorderMergeQueue, .holdMerge]
 
     public static let leadTools: Set<HandoffTool> = [.messageAgent, .listAgents, .spawnAgent, .stopAgent, .deleteAgent]
 
@@ -522,7 +548,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .readChat:
             "Read a Saturn request chat from any project: its messages, runs, run step history and agent transcripts. A link saturn://chat/<request_id>?message=<message_id> maps to request_id and message_id, and its ?daemon=<uuid> maps to daemon; call this tool whenever a message contains such a link. Start with the overview section, then page with offset and limit or pull the messages, run or transcript section."
         case .draftSpec:
-            "Create or replace this request’s spec draft: a summary, interfaces, out of scope, checkable acceptance criteria, how to verify the whole change, the workflow the run will use, and every worker the run will need (builders you will start and the checkers its review and QA steps run), in start order, each with a one-line reason and its skills and model. You propose the agent count; the user confirms it by approving the spec. Split builders only where tasks own distinct files and none needs another's output. Saturn renders it as a review page the user annotates in Lavish, with the workflow, the worker table, the total agent count and an Approve & start button; their notes arrive as chat messages tagged as spec feedback. Send the complete spec each time. Draft a spec before proposing a run for any non-trivial request; starting the run commits it. Approving the spec is the user’s go-ahead for the plan, the workflow and the agent count: once approved, don’t ask again for approval of the plan or how many agents to start. A plan that needs more builders or a new role than the spec lists stops for the user’s approval."
+            "Create or replace this request’s spec draft: a summary, a brief of one or two plain sentences for the spec card’s quick view, interfaces, out of scope, checkable acceptance criteria, how to verify the whole change, the workflow the run will use, and every worker the run will need (builders you will start and the checkers its review and QA steps run), in start order, each with a one-line reason and its skills and model. You propose the agent count; the user confirms it by approving the spec. Split builders only where tasks own distinct files and none needs another's output. Saturn renders it as a review page the user annotates in Lavish, with the workflow, the worker table, the total agent count and an Approve & start button; their notes arrive as chat messages tagged as spec feedback. Send the complete spec each time. Draft a spec before proposing a run for any non-trivial request; starting the run commits it. Approving the spec is the user’s go-ahead for the plan, the workflow and the agent count: once approved, don’t ask again for approval of the plan or how many agents to start. A plan that needs more builders or a new role than the spec lists stops for the user’s approval."
         case .replySpec:
             "Answer the user on this request’s spec review page in Lavish, after you handled their spec feedback. The reply shows in the page’s conversation panel and marks the notes you received as done. Keep it short."
         case .proposeSetup:
@@ -534,9 +560,21 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .createTask:
             "Create a task from an approved spec draft in this Lead chat. Pass the draft_id you gave draft_spec (leave it out for the draft without one). Saturn refuses drafts the user hasn't approved. The task gets its own sub-lead chat seeded with the spec and brief, and its run starts on the spec's workflow without another approval. The task reports back here when it finishes, needs the user or fails. Then end your turn."
         case .listTasks:
-            "List the tasks this Lead chat created, with each task's id, title, status, stage, current run step and cost."
+            "List the tasks this Lead chat created, with each task's id, title, status, stage, current run step and cost. Tasks on SSH hosts show their host and daemon id."
+        case .listProjects:
+            "List the open projects you can create tasks in, with each project's id, name, path and host. Projects on connected SSH hosts carry their host. Pass a project's name or id as `project` to draft_spec, or name@host for a project on an SSH host."
         case .messageTask:
-            "Send a message to the sub-lead of one of this Lead chat's tasks, by its task id from list_tasks. It arrives as that sub-lead's next message."
+            "Send a message to the sub-lead of one of this Lead chat's tasks, by its task id from list_tasks (and its daemon id when the task runs on an SSH host). It arrives as that sub-lead's next message."
+        case .mergeQueue:
+            "List the merge queue: the approved tasks waiting to merge into their project's base branch, in order, with each one's state (queued, merging, conflict, resolving, held, failed), conflict files, hold and error."
+        case .takeMergeConflict:
+            "Take a task whose merge conflicted. Saturn gives you a worktree on the task's delivery branch with the latest base merged in and the conflict markers left in, and returns its path and the conflicting files. Resolve them there, run the touched suites and builds, commit, then call requeue_merge."
+        case .requeueMerge:
+            "Put a task back in the merge queue at its old place after you resolved its conflict and committed, or after the user fixed a blocked checkout. Saturn checks the branch has no conflict markers or unmerged paths and contains the latest base. Give a short summary of the resolution and the commands you ran."
+        case .reorderMergeQueue:
+            "Change the merge queue order of a project. List task ids in the order they should merge; tasks you leave out keep their relative order after them."
+        case .holdMerge:
+            "Hold a queued task until another task merges, for example one that builds on it; it then merges right after that task. Leave until_task_id out to release the hold."
         case .resolveRunHold:
             "Resolve a run hold Saturn sent you: a failed, timed-out or looping step of this chat’s run. Fix the problem first, then pick retry (run the failed step again), continue (allow one more loop round) or fail (stop the run). These do exactly what the user’s Retry, Continue once and Fail buttons do."
         }
@@ -544,6 +582,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
 
     public var inputSchema: JSONValue {
         func string(_ description: String) -> JSONValue { .object(["type": .string("string"), "description": .string(description)]) }
+        let taskID: JSONValue = .object(["type": .string("integer"), "description": .string("The task id from merge_queue")])
         func array(_ items: JSONValue) -> JSONValue { .object(["type": .string("array"), "items": items]) }
         func object(_ properties: [String: JSONValue], required: [String]) -> JSONValue {
             .object(["type": .string("object"), "properties": .object(properties), "required": .array(required.map(JSONValue.string))])
@@ -666,12 +705,14 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                 "title": string("Short title of the spec; it also names the file"),
                 "owner": string("Who owns the spec, if the user said"),
                 "summary": string("One paragraph: what the change does and why"),
+                "brief": string("One or two sentences for the spec card's quick view: what changes, in plain words"),
                 "interfaces": array(string("A function, endpoint, type, setting or command the work adds or changes, with its signature")),
                 "out_of_scope": array(string("Something this work deliberately doesn't do")),
                 "acceptance_criteria": array(string("A checkable statement that is true when the work is done")),
                 "verification": string("How to verify the whole change end to end"),
                 "workflow": string("The workflow id the run uses, such as feature-delivery; defaults to the open proposal's workflow or feature-delivery"),
                 "draft_id": string("In the Lead chat: a short kebab-case id naming this draft, one per prospective task, so several specs can be drafted side by side. Reuse it to revise that draft"),
+                "project": string("In the global Lead chat (required there): the name or id of the open project the task runs in, from list_projects; for a project on an SSH host pass name@host, such as api@build-box. Leave it out in a project's chat"),
                 "workers": array(object([
                     "role": string("The role id from .saturn/roles that does this part"),
                     "name": string("The worker's display name, such as Django Dev 1"),
@@ -730,12 +771,28 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             ], required: ["text"])
         case .createTask:
             return object(["draft_id": string("The approved draft's draft_id; leave it out for the draft without one")], required: [])
-        case .listTasks:
+        case .listTasks, .listProjects, .mergeQueue:
             return object([:], required: [])
+        case .takeMergeConflict:
+            return object(["task_id": taskID], required: ["task_id"])
+        case .requeueMerge:
+            return object([
+                "task_id": taskID,
+                "summary": string("How you resolved the conflict, or what the user fixed"),
+                "checks": array(string("A command you ran, with its result")),
+            ], required: ["task_id", "summary"])
+        case .reorderMergeQueue:
+            return object(["task_ids": array(.object(["type": .string("integer")]))], required: ["task_ids"])
+        case .holdMerge:
+            return object([
+                "task_id": taskID,
+                "until_task_id": .object(["type": .string("integer"), "description": .string("The task it waits for; leave out to release the hold")]),
+            ], required: ["task_id"])
         case .messageTask:
             return object([
                 "task_id": .object(["type": .string("integer"), "description": .string("The task id from list_tasks")]),
                 "message": string("The message for the task's sub-lead"),
+                "daemon": string("The daemon id list_tasks shows for a task on an SSH host; omit it for tasks on this machine"),
             ], required: ["task_id", "message"])
         case .setChatStatus:
             return object([
@@ -857,12 +914,33 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             return .createTask(draftId: SpecKey.normalized(arguments["draft_id"]?.string))
         case .listTasks:
             return .listTasks
+        case .listProjects:
+            return .listProjects
+        case .mergeQueue:
+            return .mergeQueue
+        case .takeMergeConflict:
+            return .takeMergeConflict(taskID: try Self.taskID(arguments["task_id"], field: "task_id"))
+        case .requeueMerge:
+            guard let summary = arguments["summary"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty else { throw HandoffError.missing("summary") }
+            let checks = (arguments["checks"]?.array ?? []).compactMap { $0.string?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty }
+            return .requeueMerge(taskID: try Self.taskID(arguments["task_id"], field: "task_id"), summary: summary, checks: checks)
+        case .reorderMergeQueue:
+            guard let ids = arguments["task_ids"]?.array, !ids.isEmpty else { throw HandoffError.missing("task_ids") }
+            return .reorderMergeQueue(taskIDs: try ids.map { try Self.taskID($0, field: "task_ids") })
+        case .holdMerge:
+            let until = arguments["until_task_id"].flatMap { $0 == .null ? nil : $0 }
+            return .holdMerge(taskID: try Self.taskID(arguments["task_id"], field: "task_id"), untilTaskID: try until.map { try Self.taskID($0, field: "until_task_id") })
         case .messageTask:
             guard let taskID = arguments["task_id"]?.int ?? arguments["task_id"]?.string.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }) else {
                 throw HandoffError.missing("task_id")
             }
             guard let message = arguments["message"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty else { throw HandoffError.missing("message") }
-            return .messageTask(taskID: Int64(taskID), message: message)
+            let daemonText = arguments["daemon"]?.string?.trimmingCharacters(in: .whitespaces).nilIfEmpty
+            let daemon = daemonText.flatMap(DaemonID.init(uuidString:))
+            if let daemonText, daemon == nil {
+                throw HandoffError.notAllowed("“\(daemonText)” isn’t a daemon id. Pass the daemon id list_tasks shows, or leave daemon out.")
+            }
+            return .messageTask(taskID: Int64(taskID), message: message, daemon: daemon)
         case .setChatStatus:
             let name = arguments["status"]?.string?.trimmingCharacters(in: .whitespaces).lowercased()
             guard let name, !name.isEmpty else { throw HandoffError.missing("status") }
@@ -884,6 +962,13 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             let note = arguments["note"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             return .resolveRunHold(runID: Int64(runID), action: action, note: note)
         }
+    }
+}
+
+extension HandoffTool {
+    static func taskID(_ value: JSONValue?, field: String) throws -> Int64 {
+        guard let id = value?.int ?? value?.string.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }) else { throw HandoffError.missing(field) }
+        return Int64(id)
     }
 }
 

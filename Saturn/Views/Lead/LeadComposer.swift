@@ -278,7 +278,8 @@ private struct LeadModelPicker: View {
             effort: Binding(
                 get: { effort },
                 set: { workspace.setLead(model: current, effort: $0, for: chat, in: project) }
-            )
+            ),
+            popoverEdge: .top
         )
         .help("The Lead’s model and effort for this chat")
     }

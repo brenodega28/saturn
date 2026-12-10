@@ -14,7 +14,7 @@ public enum AgentError: Error, LocalizedError, Equatable {
         case .nameTaken(let name): "An agent named \(name) already exists in this project."
         case .emptyTask: "Describe a task for the agent."
         case .providerNotChosen: "Choose whether agents use an Anthropic API key or your Claude sign-in before starting one."
-        case .unknownModel(let model): "“\(model)” isn’t a model Claude Code knows. Use an alias like sonnet or a full name starting with claude-."
+        case .unknownModel(let model): "“\(model)” isn’t a known model. Use a Claude alias, a claude- name, or an Antigravity model."
         case .unknownSkills(let skills):
             "\(skills.map { "“\($0)”" }.joined(separator: ", ")) \(skills.count == 1 ? "isn’t an installed skill" : "aren’t installed skills"). Use skills from .claude/skills, ~/.claude/skills or an installed plugin."
         }
@@ -59,6 +59,8 @@ struct TurnSetup {
     var askTools: [String] = []
     var mcpConfiguration: String?
     var mode: PermissionMode = .standard
+    var provider: AgentProvider = .claude
+    var agyConfigDirectory: URL?
 }
 
 extension String {
@@ -71,6 +73,7 @@ public final class AgentRuntime {
     public let database: AppDatabase
     public let paths: AppPaths
     public var claudeExecutable: URL?
+    public var agyExecutable: URL?
     public var processEnvironment: [String: String]
     public var providerMode: ProviderMode?
     public var mcpServer: SaturnMCPServer?
@@ -88,11 +91,19 @@ public final class AgentRuntime {
     public var pluginSkills: @MainActor (Project) -> Set<String> = { _ in [] }
     @ObservationIgnored public var willRemoveWorktree: @MainActor (URL) async -> Void = { _ in }
     public var apiRetryDelays: [Duration] = [.seconds(60), .seconds(300), .seconds(900), .seconds(1800), .seconds(3600)]
+    public var autoFailover = true
+    public var availableAntigravityModels: [ModelOption]?
+    public var isClaudeAccountReady = true
+    public var isAntigravityAccountReady = true
+    public var providerLimitCooldown: Duration = .seconds(900)
+    public private(set) var providerLimits: [AgentProvider: ProviderLimit] = [:]
+    @ObservationIgnored private var providerLimitTasks: [AgentProvider: Task<Void, Never>] = [:]
     public var crashRestartLimit = 1
     public var lingerGrace: Duration = .seconds(10)
     public internal(set) var settingUp: Set<Int64> = []
     public private(set) var usageRevision = 0
     public private(set) var apiCooldownUntil: Date?
+    @ObservationIgnored private var apiCooldownProvider: AgentProvider?
     @ObservationIgnored private var cooldownTask: Task<Void, Never>?
     @ObservationIgnored var hookStates: [Int64: AgentHookState] = [:]
     @ObservationIgnored var loweredModes: [Int64: PermissionMode] = [:]
@@ -117,6 +128,7 @@ public final class AgentRuntime {
         providerMode: ProviderMode?,
         launcher: any AgentProcessLauncher = ClaudeProcessLauncher(),
         claudeExecutable: URL? = nil,
+        agyExecutable: URL? = nil,
         processEnvironment: [String: String] = [:],
         stopGracePeriod: Duration = .seconds(8)
     ) {
@@ -126,6 +138,7 @@ public final class AgentRuntime {
         self.providerMode = providerMode
         self.launcher = launcher
         self.claudeExecutable = claudeExecutable
+        self.agyExecutable = agyExecutable
         self.processEnvironment = processEnvironment
         self.stopGracePeriod = stopGracePeriod
         #if DEBUG
@@ -242,11 +255,13 @@ public final class AgentRuntime {
         now: Date = .now
     ) async throws -> [AgentSession] {
         try Self.refuseSSHProject(project)
-        guard providerMode != nil else { throw AgentError.providerNotChosen }
         guard let projectId = project.id else { throw AgentError.emptyTask }
         let role = configuredRole(kind, in: project)
         let model = model?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? role.model
         guard ModelCatalog.isValid(model) else { throw AgentError.unknownModel(model) }
+        if ModelCatalog.agentProvider(for: model) == .claude {
+            guard providerMode != nil else { throw AgentError.providerNotChosen }
+        }
         try checkSkills(skills, in: project)
         let count = min(max(count, 1), Self.maxSpawnCount)
         let base = name?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? role.name
@@ -302,8 +317,11 @@ public final class AgentRuntime {
         try Self.refuseSSHProject(project)
         let repository = project?.url
         let files = project?.filesRoot
+        let global = project?.isGlobal == true
         let directory: URL
-        if agent.readOnly, let worktree = agent.worktreeURL {
+        if global, let repository {
+            directory = repository
+        } else if agent.readOnly, let worktree = agent.worktreeURL {
             directory = worktree
         } else if agent.readOnly {
             guard let repository else { throw AgentLaunchError.missingProject(agent.name) }
@@ -318,11 +336,13 @@ public final class AgentRuntime {
 
         let tools = handoffTools(agent)
         let config = files.map { ProjectConfigLoader.load(repository: $0) }
-        let policy = (config?.permissions ?? PermissionsConfig()).policy(for: agent.kind, readOnly: agent.readOnly, repository: directory.path)
+        let policy = permissionPolicy(for: agent, global: global, config: config, directory: directory.path)
         let name = AgentNaming.displayName(of: agent, config: config)
-        let mode = mcpServer == nil ? .supervised : permissionMode(for: agent, config: config)
+        let mode = mcpServer == nil ? .supervised : permissionMode(for: agent, config: config, global: global)
         let shellRules = ClaudeLaunch.shellRules(policy, mode: mode, guarded: mcpServer != nil)
-        var prompt = agent.readOnly
+        var prompt = global
+            ? GlobalLead.systemPrompt(agentName: name, home: directory, shellRules: shellRules, role: (config?.preferences ?? ProjectPreferences()).globalLeadRole)
+            : agent.readOnly
             ? ClaudeLaunch.readOnlySystemPrompt(
                 agentName: name, directory: directory, canOpenWorktree: mcpServer != nil && tools.contains(.openWorktree),
                 shellRules: shellRules, selfService: ClaudeLaunch.selfService(for: policy)
@@ -330,7 +350,10 @@ public final class AgentRuntime {
             : ClaudeLaunch.systemPrompt(agentName: name, worktree: directory, branch: agent.branch, shellRules: shellRules)
         if let guide = ClaudeLaunch.askGuide(policy, mode: mode), mcpServer != nil { prompt += "\n\n" + guide }
         let isLead = agent.kind == .lead
-        if let files, let config, let project {
+        if global {
+            prompt += "\n\n" + Self.webToolsGuide
+            if let files, let memory = memoryPromptSection(for: agent, repository: files) { prompt += "\n\n" + memory }
+        } else if let files, let config, let project {
             if let kind = agent.kind {
                 let context = RoleContext.build(
                     kind: kind, skills: agent.skills, config: config, repository: files, pluginSkills: pluginSkills(project)
@@ -374,7 +397,9 @@ public final class AgentRuntime {
                 .compactMap(\.worktreeURL)
                 .filter { FileManager.default.fileExists(atPath: $0.path) && !(resolve($0) + "/").hasPrefix(root) }
         }
+        let provider = ModelCatalog.agentProvider(for: agent.model)
         var setup = TurnSetup(directory: directory, systemPrompt: prompt, readOnly: agent.readOnly, additionalDirectories: additional)
+        setup.provider = provider
         setup.permissions = policy
         setup.mode = mode
         if agent.taskId != nil || agent.runId != nil {
@@ -388,25 +413,50 @@ public final class AgentRuntime {
         }
         if mode.isSupervised, policy.level(.editFiles) == .ask, mcpServer != nil { setup.askTools += AgentPermissions.fileWritingTools }
         let hookChecks = agent.readOnly ? nil : config?.checks
+        var mcpEndpoint: MCPEndpoint?
+        var hookURL: URL?
         if let server = mcpServer, let agentID = agent.id {
             server.revokeAll(agent: agentID)
             let registered = server.register(agent: agentID, tools: tools)
-            let endpoint = registered
+            mcpEndpoint = registered
+            hookURL = server.hookURL(for: registered)
             if !tools.isEmpty {
-                setup.extraArguments = try endpoint.launchArguments(configDirectory: paths.agentDirectory(agentID))
-                setup.extraAllowedTools += endpoint.allowedTools
+                if provider == .claude {
+                    setup.extraArguments = try registered.launchArguments(configDirectory: paths.agentDirectory(agentID))
+                    setup.extraAllowedTools += registered.allowedTools
+                }
                 setup.systemPrompt += "\n\n" + Self.handoffGuide(tools)
             }
-            let hookURL = server.hookURL(for: registered)
-            setup.hooks = Self.hookSettings(checks: hookChecks, policy: policy, mode: mode, url: hookURL)
+            if let hookURL {
+                setup.hooks = Self.hookSettings(checks: hookChecks, policy: policy, mode: mode, url: hookURL)
+            }
         }
-        if isLead { setup.extraArguments += SaturnSkills.launchArguments(paths: paths) }
-        return try addingMemoryAccess(to: setup, for: agent, repository: files)
+        if provider == .claude, isLead { setup.extraArguments += SaturnSkills.launchArguments(paths: paths) }
+        setup = try addingMemoryAccess(to: setup, for: agent, repository: files)
+        if provider == .antigravity, let agentID = agent.id {
+            setup.agyConfigDirectory = try AntigravityLaunch.prepareConfigDirectory(
+                at: paths.agentDirectory(agentID),
+                systemPrompt: setup.systemPrompt,
+                mcpEndpoint: mcpEndpoint,
+                hookURL: hookURL,
+                hasChecks: hookChecks?.checks.isEmpty == false,
+                hasProtectedPaths: hookChecks?.protectedPaths.isEmpty == false,
+                policy: policy,
+                mode: mode
+            )
+        }
+        return setup
     }
 
-    func permissionMode(for agent: Agent, config: ProjectConfig?) -> PermissionMode {
+    func permissionPolicy(for agent: Agent, global: Bool, config: ProjectConfig?, directory: String) -> PermissionPolicy {
+        let permissions = config?.permissions ?? PermissionsConfig()
+        return global ? permissions.globalLeadPolicy() : permissions.policy(for: agent.kind, readOnly: agent.readOnly, repository: directory)
+    }
+
+    func permissionMode(for agent: Agent, config: ProjectConfig?, global: Bool = false) -> PermissionMode {
         if let id = agent.id, let lowered = loweredModes[id] { return lowered }
         if let mode = agent.permissionMode { return mode }
+        if global { return (config?.preferences ?? ProjectPreferences()).globalLeadRole.permissionMode }
         guard let kind = agent.kind else { return .standard }
         return (config?.role(for: kind) ?? kind.builtInRole).permissionMode
     }
@@ -510,7 +560,8 @@ public final class AgentRuntime {
     func shouldQueue(_ session: AgentSession) -> Bool {
         let projectId = session.agent.projectId
         let waiting = turnQueue[projectId] ?? []
-        if waiting.contains(session.id) || isCoolingDown { return true }
+        let provider = ModelCatalog.agentProvider(for: session.agent.model)
+        if waiting.contains(session.id) || isCoolingDown(for: provider) { return true }
         return !waiting.isEmpty || runningCount(inProject: projectId) >= maxConcurrentAgents(inProject: projectId)
     }
 
@@ -518,15 +569,120 @@ public final class AgentRuntime {
         apiCooldownUntil.map { $0 > .now } ?? false
     }
 
-    func coolDown(for delay: Duration) -> Date {
+    public func isCoolingDown(for provider: AgentProvider) -> Bool {
+        guard isCoolingDown else { return false }
+        return apiCooldownProvider == nil || apiCooldownProvider == provider
+    }
+
+    public func activeLimit(for provider: AgentProvider, at now: Date = .now) -> ProviderLimit? {
+        guard let limit = providerLimits[provider], limit.isActive(at: now) else { return nil }
+        return limit
+    }
+
+    public func isProviderLimited(_ provider: AgentProvider, at now: Date = .now) -> Bool {
+        activeLimit(for: provider, at: now) != nil
+    }
+
+    public func isProviderAvailable(_ provider: AgentProvider, at now: Date = .now) -> Bool {
+        guard !isProviderLimited(provider, at: now) else { return false }
+        switch provider {
+        case .claude:
+            return claudeExecutable != nil && providerMode != nil && isClaudeAccountReady
+        case .antigravity:
+            return agyExecutable != nil && isAntigravityAccountReady
+        }
+    }
+
+    public func fallbackModel(
+        for currentModel: String,
+        failingProvider: AgentProvider,
+        at now: Date = .now
+    ) -> (provider: AgentProvider, model: String)? {
+        guard autoFailover else { return nil }
+        let target = failingProvider.other
+        guard isProviderAvailable(target, at: now) else { return nil }
+        let model = ProviderFailover.fallbackModel(
+            from: currentModel,
+            to: target,
+            availableAntigravityModels: availableAntigravityModels
+        )
+        return (target, model)
+    }
+
+    public func markProviderLimited(
+        _ provider: AgentProvider,
+        until: Date? = nil,
+        reason: String? = nil,
+        now: Date = .now
+    ) {
+        let targetUntil = until ?? now.addingTimeInterval(providerLimitCooldown / .seconds(1))
+        guard targetUntil > now else { return }
+        if let existing = providerLimits[provider], existing.until >= targetUntil, existing.reason == reason {
+            return
+        }
+        providerLimits[provider] = ProviderLimit(provider: provider, until: targetUntil, reason: reason)
+        providerLimitTasks[provider]?.cancel()
+        let seconds = max(0.05, targetUntil.timeIntervalSince(now))
+        providerLimitTasks[provider] = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self, !Task.isCancelled else { return }
+            self.providerLimits.removeValue(forKey: provider)
+            self.providerLimitTasks.removeValue(forKey: provider)
+            for projectId in self.turnQueue.keys {
+                self.startQueuedTurns(inProject: projectId)
+            }
+        }
+    }
+
+    public func clearProviderLimit(_ provider: AgentProvider) {
+        providerLimitTasks[provider]?.cancel()
+        providerLimitTasks.removeValue(forKey: provider)
+        guard providerLimits.removeValue(forKey: provider) != nil else { return }
+        for projectId in turnQueue.keys {
+            startQueuedTurns(inProject: projectId)
+        }
+    }
+
+    public var activeProviderLimits: [String: Date] {
+        let now = Date.now
+        var result: [String: Date] = [:]
+        for (provider, limit) in providerLimits where limit.isActive(at: now) {
+            result[provider.rawValue] = limit.until
+        }
+        return result
+    }
+
+    func recordProviderFailover(for agent: Agent, from source: AgentProvider, to target: AgentProvider, newModel: String) {
+        let title = ModelCatalog.title(for: newModel, in: ModelCatalog.providers(antigravityModels: availableAntigravityModels))
+        if agent.kind == .lead, let taskId = agent.taskId {
+            let existingEffort = (try? database.task(id: taskId))??.leadEffort
+            try? database.setLead(model: newModel, effort: existingEffort, chatId: taskId)
+            let summary = ProviderFailover.switchSummary(from: source, to: target, newModelTitle: title)
+            _ = try? database.insert(LeadMessage(
+                projectId: agent.projectId,
+                taskId: taskId,
+                kind: .note,
+                text: summary,
+                runId: agent.runId,
+                createdAt: .now
+            ))
+        }
+    }
+
+    func coolDown(for delay: Duration, provider: AgentProvider? = nil) -> Date {
         let until = Date.now.addingTimeInterval(delay / .seconds(1))
-        if let current = apiCooldownUntil, current >= until { return current }
+        if let current = apiCooldownUntil, current >= until {
+            if apiCooldownProvider != provider { apiCooldownProvider = nil }
+            return current
+        }
         apiCooldownUntil = until
+        apiCooldownProvider = provider
         cooldownTask?.cancel()
         cooldownTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: delay)
             guard let self, !Task.isCancelled else { return }
             self.apiCooldownUntil = nil
+            self.apiCooldownProvider = nil
             self.cooldownTask = nil
             for projectId in self.turnQueue.keys {
                 self.startQueuedTurns(inProject: projectId)
@@ -547,12 +703,24 @@ public final class AgentRuntime {
     }
 
     public func startQueuedTurns(inProject projectId: Int64) {
-        guard !isCoolingDown else { return }
         let limit = maxConcurrentAgents(inProject: projectId)
-        while runningCount(inProject: projectId) < limit, let next = turnQueue[projectId]?.first {
-            turnQueue[projectId]?.removeFirst()
-            sessions[next]?.startQueuedTurn()
+        guard let queue = turnQueue[projectId], !queue.isEmpty else { return }
+        var remaining: [Int64] = []
+        var started = 0
+        for id in queue {
+            guard runningCount(inProject: projectId) + started < limit, let session = sessions[id] else {
+                remaining.append(id)
+                continue
+            }
+            let provider = ModelCatalog.agentProvider(for: session.agent.model)
+            if isCoolingDown(for: provider) {
+                remaining.append(id)
+                continue
+            }
+            started += 1
+            session.startQueuedTurn()
         }
+        turnQueue[projectId] = remaining
     }
 
     public func delete(_ session: AgentSession, in project: Project, git: GitClient, deleteBranch: Bool) async throws {
@@ -623,7 +791,8 @@ public final class AgentRuntime {
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
         guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return }
         let path = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-        guard path.lowercased().contains("claude") else { return }
+        let lower = path.lowercased()
+        guard lower.contains("claude") || lower.contains("agy") || lower.contains("antigravity") else { return }
         kill(pid, SIGTERM)
     }
 }
@@ -645,11 +814,13 @@ extension AgentRuntime {
         now: Date = .now
     ) async throws -> AgentSession {
         try Self.refuseSSHProject(project)
-        guard providerMode != nil else { throw AgentError.providerNotChosen }
         guard let projectId = project.id else { throw AgentError.emptyTask }
         let role = configuredRole(kind, in: project)
         let model = model?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? role.model
         guard ModelCatalog.isValid(model) else { throw AgentError.unknownModel(model) }
+        if ModelCatalog.agentProvider(for: model) == .claude {
+            guard providerMode != nil else { throw AgentError.providerNotChosen }
+        }
         let base = name?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? role.name
         guard let agentName = try agentNames(for: base, count: 1, inProject: projectId).first else {
             throw WorktreeError.invalidName(base)
@@ -718,16 +889,20 @@ extension AgentRuntime {
         ProjectPreferences.load(repository: project.filesRoot).role(for: kind)
     }
 
-    public func createLeadAgent(in project: Project, taskId: Int64, now: Date = .now) throws -> AgentSession {
-        guard providerMode != nil else { throw AgentError.providerNotChosen }
+    public func createLeadAgent(in project: Project, taskId: Int64, model: String? = nil, now: Date = .now) throws -> AgentSession {
         guard let projectId = project.id else { throw AgentError.emptyTask }
-        let role = configuredRole(.lead, in: project)
+        let role = project.isGlobal ? ProjectPreferences.load(repository: project.filesRoot).globalLeadRole : configuredRole(.lead, in: project)
+        let resolvedModel = model?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? role.model
+        guard ModelCatalog.isValid(resolvedModel) else { throw AgentError.unknownModel(resolvedModel) }
+        if ModelCatalog.agentProvider(for: resolvedModel) == .claude {
+            guard providerMode != nil else { throw AgentError.providerNotChosen }
+        }
         guard let name = try agentNames(for: role.name, count: 1, inProject: projectId).first else {
             throw WorktreeError.invalidName(role.name)
         }
         let agent = try database.insert(Agent(
-            projectId: projectId, role: role.id, name: name, status: .idle, model: role.model,
-            readOnly: true, taskId: taskId, createdAt: now, updatedAt: now
+            projectId: projectId, role: AgentKind.lead.rawValue, name: name, status: .idle, model: resolvedModel,
+            readOnly: !project.isGlobal, taskId: taskId, createdAt: now, updatedAt: now
         ))
         guard let session = session(for: agent) else { throw AgentError.emptyTask }
         usageDidChange()

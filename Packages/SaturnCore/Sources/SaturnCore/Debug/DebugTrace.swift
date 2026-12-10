@@ -116,6 +116,16 @@ final class DebugTrace: @unchecked Sendable {
                     "mcpServers": json["mcp_servers"] ?? .null,
                     "slashCommands": json["slash_commands"] ?? .null,
                 ])
+            } else if json["event"]?.string == "init" {
+                let info = json["init"]
+                writeAgent("session_init", agent: agent, at: date, fields: [
+                    "provider": JSONValue("antigravity"),
+                    "sessionId": json["conversation_id"] ?? .null,
+                    "model": info?["model"] ?? .null,
+                    "cwd": info?["cwd"] ?? .null,
+                    "permissionMode": info?["permission_mode"] ?? .null,
+                    "tools": info?["tools"] ?? .null,
+                ])
             }
         }
     }
@@ -213,12 +223,18 @@ final class DebugTrace: @unchecked Sendable {
         case .draftSpec(let request): (HandoffTool.draftSpec.rawValue, JSONValue(encoding: request) ?? .null)
         case .setupProposal(let proposal): (HandoffTool.proposeSetup.rawValue, JSONValue(encoding: proposal) ?? .null)
         case .repoRating(let draft): (HandoffTool.postRepoRating.rawValue, JSONValue(encoding: draft) ?? .null)
+        case .mergeQueue: (HandoffTool.mergeQueue.rawValue, .null)
+        case .takeMergeConflict(let taskID): (HandoffTool.takeMergeConflict.rawValue, .object(["taskId": JSONValue(taskID)]))
+        case .requeueMerge(let taskID, let summary, let checks): (HandoffTool.requeueMerge.rawValue, .object(["taskId": JSONValue(taskID), "summary": JSONValue(summary), "checks": JSONValue(encoding: checks) ?? .null]))
+        case .reorderMergeQueue(let taskIDs): (HandoffTool.reorderMergeQueue.rawValue, .object(["taskIds": JSONValue(encoding: taskIDs) ?? .null]))
+        case .holdMerge(let taskID, let until): (HandoffTool.holdMerge.rawValue, .object(["taskId": JSONValue(taskID), "untilTaskId": JSONValue(until)]))
         case .replySpec(let text, let draftId): (HandoffTool.replySpec.rawValue, .object(["text": JSONValue(text), "draftId": JSONValue(draftId)]))
         case .setChatStatus(let status, let reason): (HandoffTool.setChatStatus.rawValue, .object(["status": JSONValue(status.rawValue), "reason": JSONValue(reason)]))
         case .resolveRunHold(let runID, let action, let note): (HandoffTool.resolveRunHold.rawValue, .object(["runId": JSONValue(runID), "action": JSONValue(action.rawValue), "note": JSONValue(note)]))
         case .createTask(let draftId): (HandoffTool.createTask.rawValue, .object(["draftId": JSONValue(draftId)]))
         case .listTasks: (HandoffTool.listTasks.rawValue, .null)
-        case .messageTask(let taskID, let message): (HandoffTool.messageTask.rawValue, .object(["taskId": JSONValue(taskID), "message": JSONValue(message)]))
+        case .listProjects: (HandoffTool.listProjects.rawValue, .null)
+        case .messageTask(let taskID, let message, _): (HandoffTool.messageTask.rawValue, .object(["taskId": JSONValue(taskID), "message": JSONValue(message)]))
         }
     }
 

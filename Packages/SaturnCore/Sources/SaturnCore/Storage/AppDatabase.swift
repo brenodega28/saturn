@@ -461,6 +461,29 @@ public final class AppDatabase: Sendable {
             try db.create(index: "task_on_parentChatId", on: "task", columns: ["parentChatId"])
             try splitChatsIntoTasks(db)
         }
+        migrator.registerMigration("v34-global-project") { db in
+            try db.alter(table: "project") { t in
+                t.add(column: "kind", .text).notNull().defaults(to: ProjectKind.project.rawValue)
+            }
+        }
+        migrator.registerMigration("v35-merge-queue") { db in
+            try db.create(table: MergeQueueItem.databaseTableName) { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("projectId", .integer).notNull().indexed().references("project", onDelete: .cascade)
+                t.column("runId", .integer).notNull().indexed().references("run", onDelete: .cascade)
+                t.column("taskId", .integer).notNull().indexed().references("task", onDelete: .cascade)
+                t.column("parentChatId", .integer).references("task", onDelete: .setNull)
+                t.column("position", .integer).notNull()
+                t.column("state", .text).notNull()
+                t.column("conflictFiles", .text).notNull().defaults(to: "[]")
+                t.column("holdUntilTaskId", .integer)
+                t.column("note", .text)
+                t.column("error", .text)
+                t.column("enqueuedAt", .datetime).notNull()
+                t.column("updatedAt", .datetime).notNull()
+            }
+        }
+        migrator.registerMigration("v36-fleet", migrate: createFleetTables)
 
         return migrator
     }
@@ -600,6 +623,54 @@ public final class AppDatabase: Sendable {
 }
 
 extension AppDatabase {
+    public static let globalProjectName = "All projects"
+
+    @discardableResult
+    public func globalProject(home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true), now: Date = .now) throws -> Project {
+        try writer.write { db in
+            if let global = try Self.globalProject(db: db) { return global }
+            var path = home.standardizedFileURL.path
+            if try Project.filter(Project.Columns.path == path && Project.Columns.host == nil).fetchCount(db) > 0 {
+                path = Self.globalPath(home: path)
+            }
+            var project = Project(name: Self.globalProjectName, path: path, isOpen: true, createdAt: now, lastOpenedAt: now, kind: .global)
+            try project.insert(db)
+            return project
+        }
+    }
+
+    static func globalPath(home: String) -> String {
+        home.hasSuffix("/") ? home : home + "/"
+    }
+
+    public func liveProjects() throws -> [Project] {
+        let global = try existingGlobalProject().map { [$0] } ?? []
+        return try openProjects() + global
+    }
+
+    public func existingGlobalProject() throws -> Project? {
+        try writer.read { db in try Self.globalProject(db: db) }
+    }
+
+    static func globalProject(db: Database) throws -> Project? {
+        try Project.filter(Project.Columns.kind == ProjectKind.global.rawValue).order(Column("id")).fetchOne(db)
+    }
+
+    @discardableResult
+    public func globalChat() throws -> Chat {
+        try ensureMainChat(projectId: try globalProject().id ?? -1)
+    }
+
+    public func specDraftTarget(chatId: Int64, draftId: String?) throws -> Int64? {
+        try writer.read { db in
+            try Int64.fetchOne(db, sql: """
+                SELECT json_extract(text, '$.projectId') FROM leadMessage
+                WHERE taskId = ? AND kind = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?
+                ORDER BY id DESC LIMIT 1
+                """, arguments: [chatId, LeadMessageKind.specDraft.rawValue, draftId ?? ""])
+        }
+    }
+
     public func mainChat(projectId: Int64) throws -> Chat? {
         try writer.read { db in try Self.mainChat(projectId: projectId, db: db) }
     }

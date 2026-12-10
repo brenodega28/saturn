@@ -78,6 +78,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     public weak var taskHost: (any TaskHost)?
     public weak var remoteTasks: (any RemoteTaskRouting)?
     public weak var engine: RunEngine?
+    public weak var mergeQueue: MergeQueue?
     public var daemonID: DaemonID?
     private(set) lazy var questionRelay = QuestionRelay { [weak self] runId, batch in self?.deliverQuestions(batch, runId: runId) }
 
@@ -336,6 +337,8 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             return try await messageTask(taskID, message: message, daemon: daemon, from: agent)
         case .listProjects:
             return try listProjects(from: agent)
+        case .mergeQueue, .takeMergeConflict, .requeueMerge, .reorderMergeQueue, .holdMerge:
+            return try await runMergeQueueTool(message, from: agent)
         }
     }
 
@@ -744,8 +747,13 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             case .leave:
                 result = FinishResult(summary: "Branches left in place; combined work is on \(deliveryBranch).", deliveryBranch: deliveryBranch, baseBranch: base)
             case .merge:
-                try await mergeIntoBase(deliveryBranch, base: base, project: project, git: git)
-                result = FinishResult(summary: "Merged \(deliveryBranch) into \(base).", baseBranch: base, mergedIntoBase: true)
+                if let mergeQueue {
+                    try mergeQueue.enqueue(run: run, deliveryBranch: deliveryBranch, baseBranch: base)
+                    result = FinishResult(summary: "Queued \(deliveryBranch) to merge into \(base).", deliveryBranch: deliveryBranch, baseBranch: base, queuedToMerge: true)
+                } else {
+                    try await mergeIntoBase(deliveryBranch, base: base, project: project, git: git)
+                    result = FinishResult(summary: "Merged \(deliveryBranch) into \(base).", baseBranch: base, mergedIntoBase: true)
+                }
             case .push:
                 try await git.run(["push", "-u", "origin", deliveryBranch], in: project.url)
                 result = FinishResult(summary: "Pushed \(deliveryBranch) to origin.", deliveryBranch: deliveryBranch, baseBranch: base)
@@ -753,10 +761,15 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         }
 
         await memoryUpdater?.updateMemories(after: run)
-        if end.cleanUpWorktrees {
+        if end.cleanUpWorktrees, !result.queuedToMerge {
             await cleanUp(runId: runId, project: project, git: git)
         }
         return result
+    }
+
+    func cleanUpAfterMerge(_ run: Run, project: Project, git: GitClient) async {
+        guard let runId = run.id, workflowSnapshot(run)?.end.cleanUpWorktrees ?? true else { return }
+        await cleanUp(runId: runId, project: project, git: git)
     }
 
     public func cancel(_ run: Run) async {
@@ -1231,11 +1244,11 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     private func mergeIntoBase(_ branch: String, base: String, project: Project, git: GitClient) async throws {
-        try await requireSafeMerge(into: base, project: project, git: git)
+        try await Self.requireSafeMerge(into: base, project: project, git: git)
         try await git.run(["merge", "--no-ff", "--no-edit", branch], in: project.url)
     }
 
-    private func requireSafeMerge(into base: String, project: Project, git: GitClient) async throws {
+    nonisolated static func requireSafeMerge(into base: String, project: Project, git: GitClient) async throws {
         let current = try await git.currentBranch(in: project.url)
         guard current == base else {
             throw WorkflowDriverError.unsafeMerge("\(project.name) has \(current ?? "a detached HEAD") checked out, not \(base). Check out \(base) and retry.")
@@ -1252,7 +1265,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         guard let branch = run.deliveryBranch, let base = run.baseBranch else {
             throw WorkflowDriverError.notReady("This run has no delivery branch to merge.")
         }
-        try await requireSafeMerge(into: base, project: project, git: git)
+        try await Self.requireSafeMerge(into: base, project: project, git: git)
         let repository = project.url
         let original = try await git.run(["rev-parse", "HEAD"], in: repository).trimmed
         try await git.run(["fetch", "origin"], in: repository)
@@ -1350,7 +1363,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         try await git.run(["reset", "--merge", commit], in: repository)
     }
 
-    private func deleteBranch(_ branch: String, local: Bool, in repository: URL, git: GitClient) async throws {
+    func deleteBranch(_ branch: String, local: Bool, in repository: URL, git: GitClient) async throws {
         if try await git.hasCommit("refs/remotes/origin/\(branch)", in: repository) {
             let result = try await git.execute(["push", "origin", "--delete", branch], in: repository)
             if !result.succeeded {

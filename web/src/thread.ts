@@ -1,4 +1,4 @@
-import type { LiveState, SpecDraftInfo } from './protocol'
+import type { LiveState, SpecDraftInfo, TaskActivityLine } from './protocol'
 import type { ChatStage, ChatSummary } from './chats'
 import { chatOfAgent, leadAgent, needsAttention } from './chats'
 import type { Agent, ChatRequest, LeadMessage, Records, Run, RunHold, RunStep, Workflow } from './records'
@@ -20,6 +20,7 @@ export type ThreadItem =
   | { type: 'approval'; id: string; at: Date; request: ChatRequest }
   | { type: 'problem'; id: string; at: Date; request: ChatRequest }
   | { type: 'events'; id: string; at: Date; run: Run; events: RunEvent[] }
+  | { type: 'activity'; id: string; at: Date; line: TaskActivityLine }
   | { type: 'taskApproval'; id: string; at: Date; approval: TaskApprovalRef }
 
 export interface TaskApprovalRef {
@@ -90,6 +91,7 @@ export function statusTitle(status: string): string {
     case 'failed': return 'Failed'
     case 'cancelled': return 'Cancelled'
     case 'interrupted': return 'Interrupted'
+    case 'queuedToMerge': return 'Queued to merge'
     default: return status
   }
 }
@@ -148,7 +150,7 @@ function byTimeThenID(a: LeadMessage, b: LeadMessage): number {
   return a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id
 }
 
-export function chatThread(records: Records, chatID: number): ThreadItem[] {
+export function chatThread(records: Records, chatID: number, activity: TaskActivityLine[] = []): ThreadItem[] {
   const items: ThreadItem[] = []
   let awaitingReply: ThreadItem[] = []
   const placeAwaitingReply = (at?: Date) => {
@@ -195,6 +197,7 @@ export function chatThread(records: Records, chatID: number): ThreadItem[] {
     const events = runEvents(records, run)
     if (events.length > 0) items.push({ type: 'events', id: `run-${run.id}`, at: run.startedAt, run, events })
   }
+  for (const line of activity) items.push({ type: 'activity', id: line.id, at: line.startedAt, line })
   const order = new Map(items.map((item, index) => [item, index]))
   return items.sort((a, b) => a.at.getTime() - b.at.getTime() || order.get(a)! - order.get(b)!)
 }
@@ -288,7 +291,9 @@ export function stageIndex(stage: ChatStage, hasRun: boolean): number {
       return hasRun ? 1 : 0
     case 'building': return 1
     case 'inReview': return 2
-    case 'readyToMerge': return 3
+    case 'readyToMerge':
+    case 'queuedToMerge':
+      return 3
     case 'finished':
     case 'done':
       return STAGE_NAMES.length

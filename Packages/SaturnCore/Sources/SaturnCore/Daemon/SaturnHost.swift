@@ -59,9 +59,11 @@ public final class SaturnHost {
     public let driver: AgentWorkflowDriver
     public let engine: RunEngine
     public let leadChat: LeadChat
+    public let mergeQueue: MergeQueue
     public let idleCleanup: IdleCleanupScheduler
     public let stallReporter: StallReporter
     public let specReviews: SpecReviews
+    public let activityFeed: TaskActivityFeed
     public let fleet: FleetBridge
     public private(set) lazy var remoteTasks = RemoteTaskReports(
         fleet: fleet, database: database, origin: identity, relay: chatRelay, leadChat: leadChat
@@ -136,9 +138,11 @@ public final class SaturnHost {
         if let pollInterval = options.pollInterval { driver.pollInterval = pollInterval }
         self.engine = RunEngine(database: database, driver: driver)
         self.leadChat = LeadChat(runtime: runtime, engine: engine, driver: driver)
+        self.mergeQueue = MergeQueue(driver: driver, engine: engine)
         self.idleCleanup = IdleCleanupScheduler(runtime: runtime)
         self.stallReporter = StallReporter(database: database)
         self.specReviews = SpecReviews(paths: paths, database: database) { throw LavishError.packageMissing }
+        self.activityFeed = TaskActivityFeed(database: database, paths: paths)
         self.fleet = FleetBridge(
             database: database, clientID: identity.id, replicasDirectory: paths.root.appending(path: "fleet", directoryHint: .isDirectory),
             transport: options.fleetTransport
@@ -174,6 +178,8 @@ public final class SaturnHost {
             try await leadChat.start(proposal, in: project)
         }
         updater.observe(engine)
+        mergeQueue.wakeLead = { [weak leadChat] chat, prompt in leadChat?.wakeMainLead(chat, with: prompt) }
+        mergeQueue.onChange = { [weak self] in self?.publishLive() }
         wireSpecReviews()
         wireChatRelay()
         wireFleet()
@@ -197,6 +203,11 @@ public final class SaturnHost {
         for problem in launchProblems {
             FileHandle.standardError.write(Data("saturnd: \(problem)\n".utf8))
         }
+        do {
+            try mergeQueue.recover()
+        } catch {
+            launchProblems.append("Couldn’t recover the merge queue: \(error.localizedDescription)")
+        }
         engine.startOrphanWatchdog()
         publishLive()
         if options.runsBackgroundLoops {
@@ -206,6 +217,7 @@ public final class SaturnHost {
             while !Task.isCancelled {
                 guard let interval = self?.options.livePublishInterval else { return }
                 try? await Task.sleep(for: interval)
+                self?.mergeQueue.refresh()
                 self?.publishLive()
             }
         })
@@ -217,6 +229,12 @@ public final class SaturnHost {
 
     private func startLoops() {
         idleCleanup.start()
+        loops.append(Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                self?.publishActivity()
+            }
+        })
         loops.append(Task { [weak self] in
             await self?.specReviews.resume()
         })
@@ -393,6 +411,7 @@ public final class SaturnHost {
         state.waitingForCapacity = engine.waitingForCapacity
         state.drivingRunIDs = Set(engine.runs.keys.filter { engine.isDriving(runID: $0) })
         state.mcpReady = runtime.mcpServer != nil
+        state.mergeQueue = mergeQueue.entries.isEmpty ? nil : mergeQueue.entries
         let updating = driver.memoryUpdater?.updatingAgentIDs ?? []
         for project in (try? database.liveProjects()) ?? [] {
             guard let id = project.id else { continue }
@@ -417,6 +436,13 @@ public final class SaturnHost {
         guard state != live else { return }
         live = state
         server?.broadcast(.live(state))
+    }
+
+    func publishActivity(working: Set<Int64>? = nil) {
+        let working = working ?? Set(live.agents.filter(\.value.isRunning).map(\.key))
+        for change in activityFeed.changes(working: working) {
+            server?.broadcast(.event(.taskActivity(taskId: change.taskId, lines: change.lines)))
+        }
     }
 
     public func status() -> DaemonStatus {

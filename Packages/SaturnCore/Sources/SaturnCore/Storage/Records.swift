@@ -225,6 +225,7 @@ public enum RunStatus: String, Codable, Sendable, CaseIterable {
     case waitingOnYou
     case paused
     case interrupted
+    case queuedToMerge
     case succeeded
     case failed
     case cancelled

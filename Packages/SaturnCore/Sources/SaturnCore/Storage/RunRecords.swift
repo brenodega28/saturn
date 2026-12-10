@@ -291,7 +291,7 @@ extension Run {
     }
 
     public var isActive: Bool {
-        [.pending, .running, .waitingOnYou, .paused, .interrupted].contains(status)
+        [.pending, .running, .waitingOnYou, .paused, .interrupted, .queuedToMerge].contains(status)
     }
 }
 

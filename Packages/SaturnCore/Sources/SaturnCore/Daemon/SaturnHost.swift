@@ -256,7 +256,7 @@ public final class SaturnHost {
     public var isStopped: Bool { stopped }
 
     func deleteAgentsOfClosedRequests() async {
-        for project in (try? database.openProjects()) ?? [] {
+        for project in (try? database.liveProjects()) ?? [] {
             guard let git = git(for: project) else { continue }
             await leadChat.deleteAgentsOfClosedRequests(in: project, git: git)
         }
@@ -370,7 +370,7 @@ public final class SaturnHost {
         state.drivingRunIDs = Set(engine.runs.keys.filter { engine.isDriving(runID: $0) })
         state.mcpReady = runtime.mcpServer != nil
         let updating = driver.memoryUpdater?.updatingAgentIDs ?? []
-        for project in (try? database.openProjects()) ?? [] {
+        for project in (try? database.liveProjects()) ?? [] {
             guard let id = project.id else { continue }
             for session in (try? runtime.sessions(inProject: id)) ?? [] {
                 var agent = LiveAgent()

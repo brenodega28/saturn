@@ -125,6 +125,8 @@ export interface SpecDraftInfo {
   draftId?: string
   brief?: string
   criteriaText?: string[]
+  projectId?: number
+  projectName?: string
 }
 
 export interface RecheckHostCapabilitiesArgs { projectID: number }
@@ -165,6 +167,16 @@ export interface EffectiveExpectations {
   entries: EffectiveExpectationEntry[]
   capabilitiesCheckedAt?: ISODate
   note?: string
+}
+
+export const GLOBAL_CHAT = 'chat.globalChat'
+export const NEW_GLOBAL_CHAT = 'chat.newGlobalChat'
+
+export type ProjectKind = 'project' | 'global'
+
+export interface ApproveSpecArgs {
+  chatID: number
+  draftID?: string
 }
 
 export interface ChatReply {

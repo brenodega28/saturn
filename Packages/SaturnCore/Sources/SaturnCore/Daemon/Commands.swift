@@ -278,6 +278,18 @@ public enum ChatCommands {
         public init(projectID: Int64) { self.projectID = projectID }
     }
 
+    public struct GlobalChat: DaemonCommand {
+        public static let name = "chat.globalChat"
+        public typealias Response = Chat
+        public init() {}
+    }
+
+    public struct NewGlobalChat: DaemonCommand {
+        public static let name = "chat.newGlobalChat"
+        public typealias Response = Chat
+        public init() {}
+    }
+
     public struct Read: DaemonCommand {
         public static let name = "chat.read"
         public typealias Response = String

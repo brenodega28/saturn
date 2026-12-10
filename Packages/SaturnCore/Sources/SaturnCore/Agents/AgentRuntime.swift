@@ -317,8 +317,11 @@ public final class AgentRuntime {
         try Self.refuseSSHProject(project)
         let repository = project?.url
         let files = project?.filesRoot
+        let global = project?.isGlobal == true
         let directory: URL
-        if agent.readOnly, let worktree = agent.worktreeURL {
+        if global, let repository {
+            directory = repository
+        } else if agent.readOnly, let worktree = agent.worktreeURL {
             directory = worktree
         } else if agent.readOnly {
             guard let repository else { throw AgentLaunchError.missingProject(agent.name) }
@@ -333,11 +336,13 @@ public final class AgentRuntime {
 
         let tools = handoffTools(agent)
         let config = files.map { ProjectConfigLoader.load(repository: $0) }
-        let policy = (config?.permissions ?? PermissionsConfig()).policy(for: agent.kind, readOnly: agent.readOnly, repository: directory.path)
+        let policy = permissionPolicy(for: agent, global: global, config: config, directory: directory.path)
         let name = AgentNaming.displayName(of: agent, config: config)
-        let mode = mcpServer == nil ? .supervised : permissionMode(for: agent, config: config)
+        let mode = mcpServer == nil ? .supervised : permissionMode(for: agent, config: config, global: global)
         let shellRules = ClaudeLaunch.shellRules(policy, mode: mode, guarded: mcpServer != nil)
-        var prompt = agent.readOnly
+        var prompt = global
+            ? GlobalLead.systemPrompt(agentName: name, home: directory, shellRules: shellRules, role: (config?.preferences ?? ProjectPreferences()).globalLeadRole)
+            : agent.readOnly
             ? ClaudeLaunch.readOnlySystemPrompt(
                 agentName: name, directory: directory, canOpenWorktree: mcpServer != nil && tools.contains(.openWorktree),
                 shellRules: shellRules, selfService: ClaudeLaunch.selfService(for: policy)
@@ -345,7 +350,10 @@ public final class AgentRuntime {
             : ClaudeLaunch.systemPrompt(agentName: name, worktree: directory, branch: agent.branch, shellRules: shellRules)
         if let guide = ClaudeLaunch.askGuide(policy, mode: mode), mcpServer != nil { prompt += "\n\n" + guide }
         let isLead = agent.kind == .lead
-        if let files, let config, let project {
+        if global {
+            prompt += "\n\n" + Self.webToolsGuide
+            if let files, let memory = memoryPromptSection(for: agent, repository: files) { prompt += "\n\n" + memory }
+        } else if let files, let config, let project {
             if let kind = agent.kind {
                 let context = RoleContext.build(
                     kind: kind, skills: agent.skills, config: config, repository: files, pluginSkills: pluginSkills(project)
@@ -440,9 +448,15 @@ public final class AgentRuntime {
         return setup
     }
 
-    func permissionMode(for agent: Agent, config: ProjectConfig?) -> PermissionMode {
+    func permissionPolicy(for agent: Agent, global: Bool, config: ProjectConfig?, directory: String) -> PermissionPolicy {
+        let permissions = config?.permissions ?? PermissionsConfig()
+        return global ? permissions.globalLeadPolicy() : permissions.policy(for: agent.kind, readOnly: agent.readOnly, repository: directory)
+    }
+
+    func permissionMode(for agent: Agent, config: ProjectConfig?, global: Bool = false) -> PermissionMode {
         if let id = agent.id, let lowered = loweredModes[id] { return lowered }
         if let mode = agent.permissionMode { return mode }
+        if global { return (config?.preferences ?? ProjectPreferences()).globalLeadRole.permissionMode }
         guard let kind = agent.kind else { return .standard }
         return (config?.role(for: kind) ?? kind.builtInRole).permissionMode
     }
@@ -877,7 +891,7 @@ extension AgentRuntime {
 
     public func createLeadAgent(in project: Project, taskId: Int64, model: String? = nil, now: Date = .now) throws -> AgentSession {
         guard let projectId = project.id else { throw AgentError.emptyTask }
-        let role = configuredRole(.lead, in: project)
+        let role = project.isGlobal ? ProjectPreferences.load(repository: project.filesRoot).globalLeadRole : configuredRole(.lead, in: project)
         let resolvedModel = model?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? role.model
         guard ModelCatalog.isValid(resolvedModel) else { throw AgentError.unknownModel(resolvedModel) }
         if ModelCatalog.agentProvider(for: resolvedModel) == .claude {
@@ -887,8 +901,8 @@ extension AgentRuntime {
             throw WorktreeError.invalidName(role.name)
         }
         let agent = try database.insert(Agent(
-            projectId: projectId, role: role.id, name: name, status: .idle, model: resolvedModel,
-            readOnly: true, taskId: taskId, createdAt: now, updatedAt: now
+            projectId: projectId, role: AgentKind.lead.rawValue, name: name, status: .idle, model: resolvedModel,
+            readOnly: !project.isGlobal, taskId: taskId, createdAt: now, updatedAt: now
         ))
         guard let session = session(for: agent) else { throw AgentError.emptyTask }
         usageDidChange()

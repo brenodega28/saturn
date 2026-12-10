@@ -8,12 +8,12 @@ public protocol TaskHost: AnyObject {
 
 extension AgentWorkflowDriver {
     func mainChat(of agent: Agent) -> Chat? {
-        guard agent.kind == .lead, let chatId = agent.taskId, let chat = try? runtime.database.task(id: chatId), chat.isMainChat else { return nil }
+        guard agent.ownsChat, let chatId = agent.taskId, let chat = try? runtime.database.task(id: chatId), chat.isMainChat else { return nil }
         return chat
     }
 
     func mainLeadTools(_ agent: Agent, chat: Chat) -> Set<HandoffTool> {
-        if isGlobal(chat) { return GlobalLead.tools }
+        if isGlobal(chat) { return General.tools }
         var tools: Set<HandoffTool> = [.askHuman, .readChat, .listAgents, .draftSpec, .replySpec, .createTask, .listTasks, .messageTask, .postRepoRating]
         if agent.readOnly, agent.worktreePath == nil { tools.insert(.openWorktree) }
         if chat.isOnboarding { tools.insert(.proposeSetup) }

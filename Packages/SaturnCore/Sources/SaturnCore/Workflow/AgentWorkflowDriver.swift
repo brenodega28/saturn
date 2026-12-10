@@ -116,7 +116,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     func tools(for agent: Agent) -> Set<HandoffTool> {
-        let isLead = agent.kind == .lead
+        let isLead = agent.ownsChat
         if isLead, let request = mainChat(of: agent) { return mainLeadTools(agent, chat: request) }
         var leadTools: Set<HandoffTool> = isLead ? HandoffTool.leadTools : []
         if isLead, agent.readOnly, agent.worktreePath == nil { leadTools.insert(.openWorktree) }
@@ -339,7 +339,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     func resolveRunHold(_ runID: Int64, action: HoldAction, note: String?, from agent: Agent) throws -> String {
-        guard agent.kind == .lead, let taskId = agent.taskId else {
+        guard agent.ownsChat, let taskId = agent.taskId else {
             throw HandoffError.notAllowed("Only a chat’s lead can resolve its run holds.")
         }
         guard let engine, let run = try runtime.database.run(id: runID), run.taskId == taskId else {
@@ -362,7 +362,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     private func escalateLeadHolds(from agent: Agent, question: String, questions: [HumanQuestion]) {
-        guard agent.kind == .lead, let taskId = agent.taskId, let engine else { return }
+        guard agent.ownsChat, let taskId = agent.taskId, let engine else { return }
         let note = ([question] + questions.map(\.question)).joined(separator: "\n")
         for run in engine.leadHeldRuns(taskId: taskId) {
             try? engine.escalateToUser(run, note: note)
@@ -388,7 +388,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     func postSetupProposal(_ proposal: SetupProposal, from agent: Agent) throws -> String {
-        guard agent.kind == .lead, let taskId = agent.taskId else { throw HandoffError.notAllowed("Only an onboarding chat’s lead can propose the setup.") }
+        guard agent.ownsChat, let taskId = agent.taskId else { throw HandoffError.notAllowed("Only an onboarding chat’s lead can propose the setup.") }
         let errors = proposal.validate(against: try projectConfig(for: agent))
         guard errors.isEmpty else {
             throw HandoffError.notAllowed("The setup has problems, so the user didn’t see it. Fix these and call \(HandoffTool.proposeSetup.rawValue) again:\n" + errors.map { "- \($0)" }.joined(separator: "\n"))
@@ -402,7 +402,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
               let lead = try runtime.database.leadAgent(taskId: run.taskId), lead.id != agent.id, lead.taskId != nil,
               runtime.session(for: lead) != nil,
               let workflow = try? YAMLWorkflow.decode(run.workflowSnapshot) else { return nil }
-        return workflow.steps.contains { $0.type == .agent && $0.agent == .lead } ? lead : nil
+        return workflow.steps.contains { $0.type == .agent && $0.agent == .pilot } ? lead : nil
     }
 
     private func deliverQuestions(_ batch: [RelayedQuestion], runId: Int64) {
@@ -471,7 +471,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     private func isLead(_ agent: Agent) throws -> Bool {
-        agent.kind == .lead
+        agent.ownsChat
     }
 
     private func requireLead(_ agent: Agent) throws {
@@ -858,7 +858,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             let agent = session.agent
             guard agent.kind == kind, agent.planTaskId == nil, expected != .verdict || agent.taskId == nil else { return false }
             switch kind {
-            case .lead: return !agent.readOnly || agent.worktreePath == nil
+            case .general, .commander, .pilot: return !agent.readOnly || agent.worktreePath == nil
             case .builder: return !agent.readOnly
             case .checker: return agent.readOnly && agent.worktreePath == nil
             }
@@ -887,10 +887,10 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         if !outcomes.isDisjoint(with: [StepOutcome.approved, StepOutcome.changesRequested, StepOutcome.passed, StepOutcome.failed]) {
             return .verdict
         }
-        if kind == .lead, let next = context.step.next, workflow?.step(next)?.type == .spawn {
+        if kind.ownsChat, let next = context.step.next, workflow?.step(next)?.type == .spawn {
             return .plan
         }
-        if kind == .lead, outcomes.isEmpty, let workflow, let index = workflow.steps.firstIndex(where: { $0.id == context.step.id }),
+        if kind.ownsChat, outcomes.isEmpty, let workflow, let index = workflow.steps.firstIndex(where: { $0.id == context.step.id }),
            workflow.steps.indices.contains(index + 1), workflow.steps[index + 1].type == .spawn {
             return .plan
         }

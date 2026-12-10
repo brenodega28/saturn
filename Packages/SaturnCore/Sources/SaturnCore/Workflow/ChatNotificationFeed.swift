@@ -46,7 +46,7 @@ public struct ChatNotification: Sendable, Hashable {
                 event: .runProposal, projectId: message.projectId, taskId: message.taskId,
                 title: "Run proposed: \(message.title ?? "Untitled")", body: Self.excerpt(message.text), dedupeKey: key, messageId: id
             )
-        case .lead:
+        case .agent:
             self.init(
                 event: .leadReply, projectId: message.projectId, taskId: message.taskId,
                 title: "The lead replied", body: Self.excerpt(message.text), dedupeKey: key
@@ -206,10 +206,10 @@ public final class ChatNotificationFeed {
 
     public static func finalReply(in messages: [LeadMessage], runs: [Run]) -> LeadMessage? {
         guard runs.allSatisfy({ isWaitingOnUser($0.status) }) else { return nil }
-        let conversation = messages.filter { $0.kind == .lead || $0.kind == .user }
-        guard let reply = conversation.last, reply.kind == .lead,
+        let conversation = messages.filter { $0.kind == .agent || $0.kind == .user }
+        guard let reply = conversation.last, reply.kind == .agent,
               let replyIndex = messages.lastIndex(where: { $0.id == reply.id }) else { return nil }
-        let turnStart = messages[..<replyIndex].lastIndex { $0.kind == .lead || $0.kind == .user }.map { $0 + 1 } ?? messages.startIndex
+        let turnStart = messages[..<replyIndex].lastIndex { $0.kind == .agent || $0.kind == .user }.map { $0 + 1 } ?? messages.startIndex
         let turnRaisedCard = messages[turnStart..<replyIndex].contains { $0.kind == .proposal || $0.kind == .permission }
         return turnRaisedCard ? nil : reply
     }
@@ -225,7 +225,7 @@ public final class ChatNotificationFeed {
     }
 
     func workingWhileLeadFixes(_ run: Run) -> Run {
-        guard run.status == .waitingOnYou, let id = run.id, (try? database.engineState(runId: id))?.hold?.isLeadFixing == true else { return run }
+        guard run.status == .waitingOnYou, let id = run.id, (try? database.engineState(runId: id))?.hold?.isPilotFixing == true else { return run }
         var working = run
         working.status = .running
         return working
@@ -233,7 +233,7 @@ public final class ChatNotificationFeed {
 
     public func receiveLeadTurnEnd(messages: [LeadMessage], runs: [Run]) {
         let fresh = messages.filter { $0.createdAt >= launchedAt }
-        guard let latestID = fresh.last(where: { $0.kind == .lead })?.id, !consideredReplies.contains(latestID) else { return }
+        guard let latestID = fresh.last(where: { $0.kind == .agent })?.id, !consideredReplies.contains(latestID) else { return }
         consideredReplies.insert(latestID)
         guard let reply = Self.finalReply(in: fresh, runs: runs), let notification = ChatNotification(message: reply) else { return }
         onNew?([notification])
@@ -241,7 +241,7 @@ public final class ChatNotificationFeed {
 
     public func receive(messages: [LeadMessage], runs: [Run]) {
         var fresh: [ChatNotification] = []
-        for message in messages where message.createdAt >= launchedAt && message.kind != .lead {
+        for message in messages where message.createdAt >= launchedAt && message.kind != .agent {
             guard let id = message.id, !seenMessages.contains(id), let notification = ChatNotification(message: message) else { continue }
             seenMessages.insert(id)
             fresh.append(notification)

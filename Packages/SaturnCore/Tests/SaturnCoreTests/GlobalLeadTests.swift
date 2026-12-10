@@ -112,13 +112,13 @@ import Testing
         let (_, lead, global) = try await globalChat(setup, chat)
 
         #expect(!lead.readOnly && lead.kind == .lead && lead.model == "opus" && lead.worktreePath == nil)
-        #expect(setup.driver.tools(for: lead) == GlobalLead.tools)
-        #expect(GlobalLead.tools.isDisjoint(with: [.openWorktree, .spawnAgent, .proposeRun, .messageAgent, .listAgents]))
+        #expect(setup.driver.tools(for: lead) == General.tools)
+        #expect(General.tools.isDisjoint(with: [.openWorktree, .spawnAgent, .proposeRun, .messageAgent, .listAgents]))
         let turn = try setup.harness.runtime.turnSetup(for: lead)
         #expect(turn.directory.path == global.path && !turn.readOnly)
         #expect(turn.mode == .standard)
         let policy = try #require(turn.permissions)
-        #expect(policy.profile.id == GlobalLead.permissionProfileID)
+        #expect(policy.profile.id == General.permissionProfileID)
         #expect(policy.level(.editFiles) == .ask && policy.level(.runShell) == .allow && policy.level(.network) == .allow)
         #expect(!policy.writeGuard.guardsSourceOnly)
         #expect(policy.shellNeeds("ls ~/Downloads", directory: global.path).isEmpty)
@@ -130,9 +130,9 @@ import Testing
     }
 
     @Test func theGlobalLeadRoleIsOverridableInTheHomeSaturnFolder() throws {
-        let preferences = ProjectPreferences(roleModels: [GlobalLead.roleID: "sonnet"], rolePermissionModes: [GlobalLead.roleID: .supervised])
-        #expect(preferences.globalLeadRole.model == "sonnet" && preferences.globalLeadRole.permissionMode == .supervised)
-        #expect(ProjectPreferences().globalLeadRole.model == "opus" && ProjectPreferences().globalLeadRole.permissionMode == .standard)
+        let preferences = ProjectPreferences(roleModels: [General.roleID: "sonnet"], rolePermissionModes: [General.roleID: .supervised])
+        #expect(preferences.generalRole.model == "sonnet" && preferences.generalRole.permissionMode == .supervised)
+        #expect(ProjectPreferences().generalRole.model == "opus" && ProjectPreferences().generalRole.permissionMode == .standard)
         #expect(ProjectPreferences().role(for: .lead).model == AgentKind.lead.defaultModel)
     }
 

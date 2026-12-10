@@ -143,7 +143,7 @@ public final class SaturnHost {
         runtime.willRemoveWorktree = removing
         idleCleanup.willRemoveWorktree = removing
         runtime.observeTurnEnds { [weak self] session in
-            guard session.agent.kind == .lead, session.agent.status == .idle, let taskId = session.agent.taskId,
+            guard session.agent.ownsChat, session.agent.status == .idle, let taskId = session.agent.taskId,
                   !session.isRunning, !session.isQueued else { return }
             self?.server?.broadcast(.event(.leadTurnEnded(taskId: taskId)))
         }
@@ -266,7 +266,7 @@ public final class SaturnHost {
         var stalled: [StalledWorker] = []
         for project in (try? database.openProjects()) ?? [] {
             guard let id = project.id else { continue }
-            for session in (try? runtime.sessions(inProject: id)) ?? [] where session.agent.kind != .lead {
+            for session in (try? runtime.sessions(inProject: id)) ?? [] where !session.agent.ownsChat {
                 guard let last = session.lastOutputAt, session.isRunning else { continue }
                 let run = session.agent.runId.flatMap { engine.runs[$0] ?? (try? database.run(id: $0)) ?? nil }
                 let step = run.flatMap { run in (try? engine.workflow(for: run))?.step(run.currentStep ?? "") }

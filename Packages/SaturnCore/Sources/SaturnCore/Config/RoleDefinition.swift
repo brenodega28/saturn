@@ -1,15 +1,42 @@
 import Foundation
 
 public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identifiable {
-    case lead
+    case general
+    case commander
+    case pilot
     case builder
     case checker
+
+    public static let legacyAliases: [String: AgentKind] = ["lead": .pilot, "global-lead": .general, "global_lead": .general]
+
+    public init?(id: String) {
+        guard let kind = AgentKind(rawValue: id) ?? Self.legacyAliases[id] else { return nil }
+        self = kind
+    }
+
+    public init?(id: String, isTask: Bool) {
+        guard id == "lead" else {
+            self.init(id: id)
+            return
+        }
+        self = isTask ? .pilot : .commander
+    }
+
+    public init(from decoder: Decoder) throws {
+        let id = try decoder.singleValueContainer().decode(String.self)
+        guard let kind = AgentKind(id: id) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown agent kind “\(id)”"))
+        }
+        self = kind
+    }
 
     public var id: String { rawValue }
 
     public var name: String {
         switch self {
-        case .lead: "Lead"
+        case .general: "General"
+        case .commander: "Commander"
+        case .pilot: "Pilot"
         case .builder: "Builder"
         case .checker: "Checker"
         }
@@ -17,53 +44,67 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
 
     public var summary: String {
         switch self {
-        case .lead: "Talks with you, plans, starts agents and reviews their work. Read-only."
+        case .general: "Works across every project on this Mac and creates tasks in any of them."
+        case .commander: "Talks with you in the project’s chat and turns ideas into tasks. Read-only."
+        case .pilot: "Runs one task: plans it, starts the crew and reviews their work. Read-only."
         case .builder: "Builds a task in its own worktree and branch."
         case .checker: "Reviews or tests the work from a fresh context. Read-only."
         }
     }
 
+    public var ownsChat: Bool { Self.chatOwners.contains(self) }
+
     public var editsCode: Bool { self == .builder }
 
-    public var canSpawn: Bool { self == .lead }
+    public var canSpawn: Bool { ownsChat }
 
     public var defaultModel: String {
-        switch self {
-        case .lead: AgentModel.opus.rawValue
-        case .builder, .checker: AgentModel.sonnet.rawValue
-        }
+        ownsChat ? AgentModel.opus.rawValue : AgentModel.sonnet.rawValue
     }
 
     public var permissionProfileID: String {
         switch self {
-        case .lead: "lead"
+        case .general, .commander, .pilot: rawValue
         case .builder: "developer"
         case .checker: "reviewer"
         }
     }
 
+    public var legacyIDs: [String] {
+        switch self {
+        case .general: ["global-lead", "global_lead"]
+        case .commander, .pilot: ["lead"]
+        case .builder, .checker: []
+        }
+    }
+
+    public static let chatOwners: [AgentKind] = [.general, .commander, .pilot]
+
     public static let spawnable: [AgentKind] = [.builder, .checker]
 
     public static func of(_ role: RoleDefinition) -> AgentKind {
-        if let kind = AgentKind(rawValue: role.id) { return kind }
-        if role.canSpawn { return .lead }
+        if let kind = AgentKind(id: role.id) { return kind }
+        if role.canSpawn { return .pilot }
         return role.editsCode ? .builder : .checker
     }
 
     public static func guessing(roleID: String) -> AgentKind {
-        if let kind = AgentKind(rawValue: roleID) { return kind }
+        if let kind = AgentKind(id: roleID) { return kind }
         let id = roleID.lowercased()
         if ["review", "qa", "test", "check"].contains(where: id.contains) { return .checker }
-        if ["lead", "manager"].contains(where: id.contains) { return .lead }
+        if id.contains("commander") { return .commander }
+        if ["pilot", "lead", "manager"].contains(where: id.contains) { return .pilot }
         return .builder
     }
 
     public var builtInRole: RoleDefinition {
         switch self {
-        case .lead:
+        case .general:
+            General.builtInRole
+        case .commander, .pilot:
             RoleDefinition(
-                id: rawValue, name: name, description: summary, icon: "lead", color: "lead", model: defaultModel,
-                prompt: Self.leadPrompt, editsCode: false, permissionProfile: permissionProfileID, canSpawn: true,
+                id: rawValue, name: name, description: summary, icon: "commander", color: "commander", model: defaultModel,
+                prompt: Self.chatOwnerPrompt, editsCode: false, permissionProfile: permissionProfileID, canSpawn: true,
                 verb: "planning"
             )
         case .builder:
@@ -81,7 +122,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
         }
     }
 
-    static let leadPrompt = """
+    static let chatOwnerPrompt = """
         You are the Lead. You talk with the user, shape the work, plan it, start builders and checkers, and review what they build. You never edit code yourself.
         In conversation, clarify the goal behind each request. Whenever the user proposes a new feature or task, make sure you understand it fully before drafting a spec or proposing a run: question them about the goal, scope, edge cases and acceptance criteria with ask_human, one decision at a time, offering options when there are clear choices, until nothing important is left to guess. Skip the questions when the request is already unambiguous. Raise ideas and trade-offs, keep the plan clear and short, and propose a run once the work is ready to start.
         For any request that takes more than one small change, draft a spec with draft_spec before you propose a run: a short summary, the interfaces it adds or changes, what is out of scope, acceptance criteria someone can check, and how to verify the whole change, plus the workers you will start with a one-line reason each. Saturn opens it as a review page in Lavish; the user's notes arrive as spec feedback messages. Revise with draft_spec, answer on the page with reply_spec, and only then propose the run. Skip the spec only when the request fits in one sentence.
@@ -96,7 +137,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
         When reviewing, comment rather than gatekeep: read every branch against the plan and its acceptance criteria, pin real findings with your confidence, and request changes only for real defects, naming the agent and file. Reviews and tests that need a fresh pair of eyes belong to a checker, never to the builder that wrote the code.
         """
 
-    static let mainChatPrompt = """
+    static let commanderPrompt = """
         # The project's Lead chat
         You are the Lead in this project's pinned Lead chat. Here you talk with the user and turn their ideas into tasks; you don't run work yourself. Keep replies short and direct, and answer questions by reading the code.
         Work flows like this:
@@ -107,7 +148,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
         When the user types `\(SaturnSkills.rateRepoCommand)`, Saturn runs its bundled `\(SaturnSkills.qualifiedRateRepo)` skill: follow it and finish with `\(HandoffTool.postRepoRating.qualifiedName)`.
         """
 
-    static let taskLeadPrompt = """
+    static let pilotPrompt = """
         # Running one task
         You are the sub-lead of one task the user approved in the project's Lead chat. Your chat is the task's own chat: run this one task to done. Its run starts on the approved spec's workflow without another approval, and you lead it as today: plan within the approved workers, answer your agents' questions, fix holds, review, and bring the user only what you can't resolve. When the work is done, set the task's status with `\(HandoffTool.setChatStatus.qualifiedName)`; Saturn reports the task's status back to the Lead chat, so you don't need to message it.
         """

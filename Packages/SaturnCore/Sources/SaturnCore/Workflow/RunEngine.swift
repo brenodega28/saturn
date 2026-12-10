@@ -256,10 +256,10 @@ public final class RunEngine {
 
     public func resolveLeadHold(_ run: Run, action: HoldAction) throws {
         let loaded = try load(run)
-        guard let hold = loaded.state.hold, hold.isLeadFixing else {
+        guard let hold = loaded.state.hold, hold.isPilotFixing else {
             throw RunEngineError.invalidState("Run \(try loaded.id) has no hold for the lead to resolve.")
         }
-        let allowed = hold.reason.leadActions
+        let allowed = hold.reason.pilotActions
         guard allowed.contains(action) else {
             throw RunEngineError.invalidState("“\(action.rawValue)” doesn’t fit this hold (\(hold.reason.rawValue)). Use \(allowed.map(\.rawValue).joined(separator: " or ")).")
         }
@@ -273,7 +273,7 @@ public final class RunEngine {
 
     public func escalateToUser(_ run: Run, note: String?) throws {
         var loaded = try load(run)
-        guard var hold = loaded.state.hold, hold.isLeadFixing else {
+        guard var hold = loaded.state.hold, hold.isPilotFixing else {
             throw RunEngineError.invalidState("Run \(try loaded.id) has no hold the lead is handling.")
         }
         hold.handledBy = .user
@@ -284,7 +284,7 @@ public final class RunEngine {
     }
 
     public func leadHeldRuns(taskId: Int64) -> [Run] {
-        runs.values.filter { $0.taskId == taskId && holds[$0.id ?? -1]?.isLeadFixing == true }
+        runs.values.filter { $0.taskId == taskId && holds[$0.id ?? -1]?.isPilotFixing == true }
     }
 
     public func pause(_ run: Run) async throws {

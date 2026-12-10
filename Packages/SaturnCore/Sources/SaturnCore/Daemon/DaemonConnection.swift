@@ -172,9 +172,9 @@ public final class DaemonConnection: Identifiable {
         return (try? database.engineState(runId: runID))?.hold
     }
 
-    public var holds: [Int64: RunHold] { allHolds.filter { !$0.value.isLeadFixing } }
+    public var holds: [Int64: RunHold] { allHolds.filter { !$0.value.isPilotFixing } }
 
-    public var leadHolds: [Int64: RunHold] { allHolds.filter { $0.value.isLeadFixing } }
+    public var leadHolds: [Int64: RunHold] { allHolds.filter { $0.value.isPilotFixing } }
 
     private var allHolds: [Int64: RunHold] {
         _ = revision

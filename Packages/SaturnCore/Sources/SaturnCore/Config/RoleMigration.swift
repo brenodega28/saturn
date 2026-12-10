@@ -89,7 +89,7 @@ public enum RoleMigration {
                     if step.model == nil { step.model = role.model }
                 } else {
                     kind = AgentKind.guessing(roleID: roleID)
-                    if AgentKind(rawValue: roleID) == nil {
+                    if AgentKind(id: roleID) == nil {
                         notices.append(MigrationNotice(file: name, message: "steps.\(step.id): role “\(roleID)” has no file, so it became a \(kind.name) by its name"))
                     }
                 }
@@ -122,8 +122,10 @@ public enum RoleMigration {
     }
 
     static func readers(for kinds: Set<AgentKind>) -> DocReaders {
+        var kinds = kinds
+        if kinds.contains(where: \.ownsChat) { kinds.formUnion(AgentKind.chatOwners) }
         if kinds == Set(AgentKind.allCases) { return .all }
-        if kinds == [.lead] { return .leads }
+        if !kinds.isEmpty, kinds.allSatisfy(\.ownsChat) { return .commanders }
         if kinds == [.builder] { return .coding }
         if kinds == [.checker] { return .reviewers }
         return .roles(AgentKind.allCases.filter(kinds.contains).map(\.rawValue))
@@ -229,7 +231,7 @@ public enum RoleMigration {
     static let bundledSentences: Set<String> = Set(bundledPrompts.flatMap(sentences(of:)))
 
     static let bundledPrompts: [String] = [
-        AgentKind.leadPrompt,
+        AgentKind.chatOwnerPrompt,
         AgentKind.builderPrompt,
         AgentKind.checkerPrompt,
         """

@@ -60,7 +60,7 @@ extension AgentWorkflowDriver {
     }
 
     func replySpec(_ text: String, draftId: String? = nil, from agent: Agent) async throws -> String {
-        guard agent.kind == .lead, let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a request’s lead can reply on its spec review page.") }
+        guard agent.ownsChat, let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a request’s lead can reply on its spec review page.") }
         guard let reviews = specReviews else {
             throw HandoffError.notAllowed("No Lavish review is open for this request’s spec, so there’s nothing to reply on. Answer in the chat instead.")
         }

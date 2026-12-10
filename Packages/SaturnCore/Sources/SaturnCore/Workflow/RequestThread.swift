@@ -67,7 +67,7 @@ public struct RequestThread: Sendable, Hashable {
             switch message.kind {
             case .proposal, .specDraft:
                 cardsAwaitingReply.append(message)
-            case .lead:
+            case .agent:
                 add(message.createdAt, .message(message))
                 addCardsAwaitingReply(at: message.createdAt)
             case .permission:

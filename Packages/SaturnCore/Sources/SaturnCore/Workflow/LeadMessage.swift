@@ -3,7 +3,7 @@ import GRDB
 
 public enum LeadMessageKind: String, Codable, Sendable, Hashable {
     case user
-    case lead
+    case agent
     case proposal
     case note
     case permission
@@ -11,6 +11,14 @@ public enum LeadMessageKind: String, Codable, Sendable, Hashable {
     case specDraft
     case setupProposal
     case repoRating
+
+    public init(from decoder: Decoder) throws {
+        let id = try decoder.singleValueContainer().decode(String.self)
+        guard let kind = id == "lead" ? .agent : Self(rawValue: id) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown message kind “\(id)”"))
+        }
+        self = kind
+    }
 }
 
 public enum ProposalStatus: String, Codable, Sendable, Hashable {

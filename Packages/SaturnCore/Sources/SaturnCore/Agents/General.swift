@@ -1,8 +1,8 @@
 import Foundation
 
-public enum GlobalLead {
-    public static let roleID = "global-lead"
-    public static let permissionProfileID = "global_lead"
+public enum General {
+    public static let roleID = AgentKind.general.rawValue
+    public static let permissionProfileID = AgentKind.general.rawValue
 
     public static let tools: Set<HandoffTool> = [
         .askHuman, .draftSpec, .replySpec, .createTask, .listTasks, .readChat, .messageTask, .listProjects,
@@ -12,8 +12,8 @@ public enum GlobalLead {
 
     public static var builtInRole: RoleDefinition {
         RoleDefinition(
-            id: roleID, name: "Lead", description: "The Lead for all projects: works anywhere on this Mac and creates tasks in any open project.",
-            icon: "lead", color: "lead", model: AgentModel.opus.rawValue, prompt: prompt, editsCode: true,
+            id: roleID, name: AgentKind.general.name, description: AgentKind.general.summary,
+            icon: "general", color: "commander", model: AgentModel.opus.rawValue, prompt: prompt, editsCode: true,
             permissionProfile: permissionProfileID, canSpawn: false, verb: "working", permissionMode: .standard
         )
     }
@@ -43,10 +43,5 @@ public enum GlobalLead {
 }
 
 extension ProjectPreferences {
-    public var globalLeadRole: RoleDefinition {
-        var role = GlobalLead.builtInRole
-        if let model = roleModels[GlobalLead.roleID], ModelCatalog.isValid(model) { role.model = model }
-        if let mode = rolePermissionModes[GlobalLead.roleID] { role.permissionMode = mode }
-        return role
-    }
+    public var generalRole: RoleDefinition { role(for: .general) }
 }

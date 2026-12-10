@@ -2,7 +2,7 @@ import Foundation
 
 extension AgentWorkflowDriver {
     func setChatStatus(_ status: ChatStatusTarget, reason: String?, from agent: Agent) throws -> String {
-        guard agent.kind == .lead, let taskId = agent.taskId else {
+        guard agent.ownsChat, let taskId = agent.taskId else {
             throw HandoffError.notAllowed("Only a request’s lead can set its chat status.")
         }
         let database = runtime.database

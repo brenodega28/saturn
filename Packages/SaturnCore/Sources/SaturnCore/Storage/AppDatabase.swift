@@ -335,12 +335,12 @@ public final class AppDatabase: Sendable {
             let rows = try Row.fetchAll(db, sql: "SELECT id, role, readOnly, taskId FROM agent")
             for row in rows {
                 let role: String = row["role"]
-                guard AgentKind(rawValue: role) == nil else { continue }
+                guard !["lead", "builder", "checker"].contains(role) else { continue }
                 let readOnly: Bool = row["readOnly"]
                 let taskId: Int64? = row["taskId"]
                 let guessed = AgentKind.guessing(roleID: role)
-                let kind: AgentKind = taskId != nil || guessed == .lead ? .lead : readOnly ? .checker : .builder
-                try db.execute(sql: "UPDATE agent SET role = ? WHERE id = ?", arguments: [kind.rawValue, row["id"] as Int64])
+                let kind = taskId != nil || guessed.ownsChat ? "lead" : readOnly ? "checker" : "builder"
+                try db.execute(sql: "UPDATE agent SET role = ? WHERE id = ?", arguments: [kind, row["id"] as Int64])
             }
         }
         migrator.registerMigration("v20-permission-scopes") { db in
@@ -489,7 +489,7 @@ public final class AppDatabase: Sendable {
             for run in runs {
                 try moveRun(run, outOf: chat, db: db)
             }
-            try db.execute(sql: "UPDATE agent SET runId = NULL WHERE taskId = ? AND role = ?", arguments: [chatId, AgentKind.lead.rawValue])
+            try db.execute(sql: "UPDATE agent SET runId = NULL WHERE taskId = ? AND role = ?", arguments: [chatId, "lead"])
             if newest[chat["projectId"] as Int64] == chatId {
                 try db.execute(sql: "UPDATE task SET closedAt = NULL, closeReason = NULL, finishedAt = NULL WHERE id = ?", arguments: [chatId])
             } else {
@@ -528,7 +528,7 @@ public final class AppDatabase: Sendable {
         try db.execute(sql: "UPDATE run SET taskId = ? WHERE id = ?", arguments: [taskId, runId])
         try db.execute(sql: "UPDATE chatRequest SET taskId = ? WHERE runId = ?", arguments: [taskId, runId])
         try db.execute(sql: "UPDATE permissionRequest SET taskId = ? WHERE runId = ? AND taskId = ?", arguments: [taskId, runId, chatId])
-        try db.execute(sql: "UPDATE agent SET taskId = ? WHERE runId = ? AND taskId = ? AND role <> ?", arguments: [taskId, runId, chatId, AgentKind.lead.rawValue])
+        try db.execute(sql: "UPDATE agent SET taskId = ? WHERE runId = ? AND taskId = ? AND role <> ?", arguments: [taskId, runId, chatId, "lead"])
         try db.execute(sql: """
             INSERT INTO leadMessage (projectId, taskId, kind, text, runId, createdAt) VALUES (?, ?, 'note', ?, ?, ?)
             """, arguments: [chat["projectId"], taskId, TaskSeed.note(parentTitle: chat["title"], brief: brief), runId, startedAt])

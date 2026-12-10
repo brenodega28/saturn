@@ -38,7 +38,7 @@ public enum LeadRequest {
 
 extension WorkflowDefinition {
     public var hasLead: Bool {
-        steps.contains { $0.type == .agent && $0.agent == .lead }
+        steps.contains { $0.type == .agent && $0.agent == .pilot }
     }
 }
 

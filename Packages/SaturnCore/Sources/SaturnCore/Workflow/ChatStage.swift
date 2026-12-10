@@ -58,12 +58,12 @@ public enum ChatStage: String, Sendable, Hashable, CaseIterable {
     static let readyToMergeKinds: Set<ChatRequestKind> = [.notice, .pinReview, .approval]
 
     public static func detail(_ facts: Facts) -> String? {
-        facts.isClosed ? nil : facts.hold?.leadFixingTitle
+        facts.isClosed ? nil : facts.hold?.pilotFixingTitle
     }
 
     public static func of(_ facts: Facts) -> ChatStage {
         if facts.isClosed { return facts.closeReason == .dropped ? .dropped : .done }
-        let hold = facts.hold.flatMap { $0.isLeadFixing ? nil : $0 }
+        let hold = facts.hold.flatMap { $0.isPilotFixing ? nil : $0 }
         if let hold, stuckHolds.contains(hold.reason) { return .stuck }
         if facts.openRequests.contains(where: stuckKinds.contains) { return .stuck }
         if let run = facts.latestRun, run.status == .failed || run.status == .interrupted { return .stuck }

@@ -743,7 +743,7 @@ import Testing
         #expect(hold.reason == .loopLimit && hold.handledBy == .lead)
         #expect(try h.run(id).status == .waitingOnYou)
         #expect(try h.database.chatRequests(runId: id).isEmpty)
-        #expect(try h.database.engineState(runId: id).leadAttempts == ["qa": 1])
+        #expect(try h.database.engineState(runId: id).pilotAttempts == ["qa": 1])
         let brief = try #require(lead.briefs.first?.brief)
         #expect(lead.briefs.count == 1)
         #expect(brief.contains("run \(id) “Refunds v2”") && brief.contains("stopped at “qa”") && brief.contains("loop limit"))
@@ -948,7 +948,7 @@ import Testing
         let state = try JSONDecoder().decode(RunEngineState.self, from: Data(json.utf8))
         #expect(state.hold?.handledBy == .user)
         #expect(state.hold?.body == nil)
-        #expect(state.leadAttempts.isEmpty)
+        #expect(state.pilotAttempts.isEmpty)
     }
 }
 

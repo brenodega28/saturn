@@ -326,7 +326,7 @@ public final class AgentRuntime {
         let mode = mcpServer == nil ? .supervised : permissionMode(for: agent, config: config, global: global)
         let shellRules = ClaudeLaunch.shellRules(policy, mode: mode, guarded: mcpServer != nil)
         var prompt = global
-            ? GlobalLead.systemPrompt(agentName: name, home: directory, shellRules: shellRules, role: (config?.preferences ?? ProjectPreferences()).globalLeadRole)
+            ? General.systemPrompt(agentName: name, home: directory, shellRules: shellRules, role: (config?.preferences ?? ProjectPreferences()).generalRole)
             : agent.readOnly
             ? ClaudeLaunch.readOnlySystemPrompt(
                 agentName: name, directory: directory, canOpenWorktree: mcpServer != nil && tools.contains(.openWorktree),
@@ -334,7 +334,7 @@ public final class AgentRuntime {
             )
             : ClaudeLaunch.systemPrompt(agentName: name, worktree: directory, branch: agent.branch, shellRules: shellRules)
         if let guide = ClaudeLaunch.askGuide(policy, mode: mode), mcpServer != nil { prompt += "\n\n" + guide }
-        let isLead = agent.kind == .lead
+        let isLead = agent.ownsChat
         if global {
             prompt += "\n\n" + Self.webToolsGuide
             if let files, let memory = memoryPromptSection(for: agent, repository: files) { prompt += "\n\n" + memory }
@@ -352,10 +352,10 @@ public final class AgentRuntime {
             if let taskId = agent.taskId {
                 let request = try database.task(id: taskId)
                 if isLead, request?.isMainChat == true {
-                    prompt += "\n\n" + AgentKind.mainChatPrompt + "\n" + Self.webToolsGuide
+                    prompt += "\n\n" + AgentKind.commanderPrompt + "\n" + Self.webToolsGuide
                 } else {
                     prompt += "\n\n" + Self.leadChatGuide(workflows: config.workflows, defaultWorkflow: config.preferences.defaultWorkflow)
-                    if isLead, request?.isTask == true { prompt += "\n\n" + AgentKind.taskLeadPrompt }
+                    if isLead, request?.isTask == true { prompt += "\n\n" + AgentKind.pilotPrompt }
                 }
                 if isLead, request?.isOnboarding == true {
                     prompt += "\n\n" + OnboardingDefinition.bundled.instructions
@@ -414,13 +414,13 @@ public final class AgentRuntime {
 
     func permissionPolicy(for agent: Agent, global: Bool, config: ProjectConfig?, directory: String) -> PermissionPolicy {
         let permissions = config?.permissions ?? PermissionsConfig()
-        return global ? permissions.globalLeadPolicy() : permissions.policy(for: agent.kind, readOnly: agent.readOnly, repository: directory)
+        return global ? permissions.generalPolicy() : permissions.policy(for: agent.kind, readOnly: agent.readOnly, repository: directory)
     }
 
     func permissionMode(for agent: Agent, config: ProjectConfig?, global: Bool = false) -> PermissionMode {
         if let id = agent.id, let lowered = loweredModes[id] { return lowered }
         if let mode = agent.permissionMode { return mode }
-        if global { return (config?.preferences ?? ProjectPreferences()).globalLeadRole.permissionMode }
+        if global { return (config?.preferences ?? ProjectPreferences()).generalRole.permissionMode }
         guard let kind = agent.kind else { return .standard }
         return (config?.role(for: kind) ?? kind.builtInRole).permissionMode
     }
@@ -728,6 +728,11 @@ extension AgentRuntime {
         try await prepareWorktree(of: session)
     }
 
+    func chatOwnerKind(in project: Project, taskId: Int64) throws -> AgentKind {
+        if project.isGlobal { return .general }
+        return try database.task(id: taskId)?.isTask == true ? .pilot : .commander
+    }
+
     func configuredRole(_ kind: AgentKind, in project: Project) -> RoleDefinition {
         ProjectPreferences.load(repository: project.filesRoot).role(for: kind)
     }
@@ -735,12 +740,13 @@ extension AgentRuntime {
     public func createLeadAgent(in project: Project, taskId: Int64, now: Date = .now) throws -> AgentSession {
         guard providerMode != nil else { throw AgentError.providerNotChosen }
         guard let projectId = project.id else { throw AgentError.emptyTask }
-        let role = project.isGlobal ? ProjectPreferences.load(repository: project.filesRoot).globalLeadRole : configuredRole(.lead, in: project)
+        let kind = try chatOwnerKind(in: project, taskId: taskId)
+        let role = configuredRole(kind, in: project)
         guard let name = try agentNames(for: role.name, count: 1, inProject: projectId).first else {
             throw WorktreeError.invalidName(role.name)
         }
         let agent = try database.insert(Agent(
-            projectId: projectId, role: AgentKind.lead.rawValue, name: name, status: .idle, model: role.model,
+            projectId: projectId, role: kind.rawValue, name: name, status: .idle, model: role.model,
             readOnly: !project.isGlobal, taskId: taskId, createdAt: now, updatedAt: now
         ))
         guard let session = session(for: agent) else { throw AgentError.emptyTask }

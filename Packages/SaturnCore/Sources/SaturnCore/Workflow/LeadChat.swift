@@ -286,7 +286,7 @@ public final class LeadChat {
     }
 
     func cleanUpAfterLeadTurn(_ session: AgentSession) {
-        guard session.agent.kind == .lead, let taskId = session.agent.taskId, driver.closingTasks.remove(taskId) != nil,
+        guard session.agent.ownsChat, let taskId = session.agent.taskId, driver.closingTasks.remove(taskId) != nil,
               let project = try? database.project(id: session.agent.projectId), let git = try? driver.requireGit(for: project) else { return }
         Task { await deleteAgents(ofClosedTask: taskId, in: project, git: git) }
     }
@@ -463,7 +463,7 @@ public final class LeadChat {
 
     func record(reply: String, from agent: Agent) {
         guard let taskId = agent.taskId else { return }
-        _ = try? database.insert(LeadMessage(projectId: agent.projectId, taskId: taskId, kind: .lead, text: reply, createdAt: .now))
+        _ = try? database.insert(LeadMessage(projectId: agent.projectId, taskId: taskId, kind: .agent, text: reply, createdAt: .now))
         #if DEBUG
         runtime.debugTrace?.chatMessage(reply, direction: "agent_to_user", chat: "lead", agent: agent)
         #endif
@@ -494,7 +494,7 @@ public final class LeadChat {
             if !agents.isEmpty {
                 lines.append("Agents: " + agents.map { "\(database.displayName(of: $0)) (\($0.kind?.rawValue ?? $0.role), \(Self.describe($0.status)))" }.joined(separator: "; ") + ".")
             }
-            if let hold = engine.holds[runID], hold.isLeadFixing {
+            if let hold = engine.holds[runID], hold.isPilotFixing {
                 lines.append("It is waiting for you to fix \(Self.describe(hold.reason)), then call `\(HandoffTool.resolveRunHold.qualifiedName)` with run_id \(runID).")
             } else if let hold = engine.holds[runID] {
                 lines.append("It is waiting for the user: \(Self.describe(hold.reason)).")

@@ -412,7 +412,9 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
 
     public var totalTokens: Int { inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens }
 
-    public var kind: AgentKind? { AgentKind(rawValue: role) }
+    public var kind: AgentKind? { AgentKind(id: role) }
+
+    public var ownsChat: Bool { kind?.ownsChat == true }
 
     public var worktreeURL: URL? { worktreePath.map { URL(fileURLWithPath: $0, isDirectory: true) } }
 

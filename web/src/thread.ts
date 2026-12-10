@@ -229,6 +229,7 @@ export function stageIndex(stage: ChatStage, hasRun: boolean): number {
       return hasRun ? 1 : 0
     case 'building': return 1
     case 'inReview': return 2
+    case 'readyToMerge': return 3
     case 'finished':
     case 'done':
       return STAGE_NAMES.length

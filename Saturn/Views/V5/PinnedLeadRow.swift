@@ -25,6 +25,8 @@ struct PinnedLeadRow: View {
                                 .truncationMode(.tail)
                             if badge == .needsYou {
                                 Text("Needs you").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.need).fixedSize()
+                            } else if badge == .readyToMerge {
+                                Text("Ready to merge").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.ready).fixedSize()
                             }
                         }
                         Text(Self.location(of: workspace))
@@ -45,7 +47,7 @@ struct PinnedLeadRow: View {
         .onHover { isHovered = $0 }
         .contextMenu { LeadHistoryItems(project: project) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Lead chat, \(project.name), \(Self.location(of: workspace))\(badge == .needsYou ? ", a task needs you" : badge == .unread ? ", new task updates" : "")")
+        .accessibilityLabel("Lead chat, \(project.name), \(Self.location(of: workspace))\(badge == .needsYou ? ", a task needs you" : badge == .readyToMerge ? ", a task is ready to merge" : badge == .unread ? ", new task updates" : "")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -66,13 +68,23 @@ struct PinnedLeadRow: View {
             .overlay(alignment: .topTrailing) {
                 if badge != .none {
                     Circle()
-                        .fill(badge == .needsYou ? Tokens.need : Tokens.accent)
+                        .fill(badge.dotColor)
                         .frame(width: 8, height: 8)
                         .overlay(Circle().strokeBorder(Tokens.side, lineWidth: 1.5))
                         .offset(x: 3, y: -3)
                 }
             }
             .accessibilityHidden(true)
+    }
+}
+
+private extension LeadBadge {
+    var dotColor: Color {
+        switch self {
+        case .needsYou: Tokens.need
+        case .readyToMerge: Tokens.ready
+        case .unread, .none: Tokens.accent
+        }
     }
 }
 

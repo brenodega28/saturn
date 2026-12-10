@@ -214,6 +214,7 @@ private struct ChatStatusPill: View {
 private extension ChatGroup {
     var tableColor: Color {
         switch self {
+        case .readyToMerge: Tokens.ready
         case .needsYou: Tokens.need
         case .inProgress: Tokens.build
         case .notStarted: Tokens.idle

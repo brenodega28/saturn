@@ -186,7 +186,8 @@ export function selectCurrent(state: AppState): ChatSummary | null {
     const found = all.find((summary) => summary.chat.id === state.chatID)
     if (found) return found
   }
-  return groupChats(summaries.open).needsYou[0] ?? summaries.open[0] ?? summaries.closed[0] ?? null
+  const groups = groupChats(summaries.open)
+  return groups.readyToMerge[0] ?? groups.needsYou[0] ?? summaries.open[0] ?? summaries.closed[0] ?? null
 }
 
 export function selectAttentionCount(state: AppState): number {

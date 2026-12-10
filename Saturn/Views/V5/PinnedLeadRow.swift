@@ -45,7 +45,7 @@ struct PinnedLeadRow: View {
         .onHover { isHovered = $0 }
         .contextMenu { LeadHistoryItems(project: project) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Lead chat, \(project.name)\(badge == .needsYou ? ", a task needs you" : badge == .unread ? ", new task updates" : "")")
+        .accessibilityLabel("Lead chat, \(project.name), \(Self.location(of: workspace))\(badge == .needsYou ? ", a task needs you" : badge == .unread ? ", new task updates" : "")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

@@ -315,6 +315,33 @@ final class DraftLog {
         #expect(reviews.sessions[task.id!]?.isListening == true)
     }
 
+    @Test func specFeedbackSentRoundTripsThroughJSON() throws {
+        let event = DaemonEvent.specFeedbackSent(taskId: 42)
+        let decoded = try JSONDecoder().decode(DaemonEvent.self, from: JSONEncoder().encode(event))
+        #expect(decoded == event)
+        guard case .event(let relayed) = try ProtocolMessage.decode(ProtocolMessage.encode(.event(event))) else {
+            Issue.record("not an event")
+            return
+        }
+        #expect(relayed == event)
+    }
+
+    @Test func deliveredNotesReportFeedbackSentOnceAndEmptyBatchesDoNot() async throws {
+        let (setup, chat, reviews, _) = try await make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let task = try await chat.createRequest("CHAT hi", in: setup.project)
+        let sent = DraftLog()
+        reviews.deliver = { _, _ in }
+        reviews.feedbackSent = { sent.ids.append($0) }
+
+        await reviews.received([], taskId: task.id!)
+        await reviews.received([LavishPrompt(prompt: "  ")], taskId: task.id!)
+        #expect(sent.ids.isEmpty)
+
+        await reviews.received([LavishPrompt(prompt: "Shorter please", selector: "main"), LavishPrompt(prompt: "Why?", selector: "main")], taskId: task.id!)
+        #expect(sent.ids == [task.id!])
+    }
+
     @Test func replySpecPostsToTheOpenSessionAndOnlyTheLeadHasIt() async throws {
         let (setup, chat, reviews, fake) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }

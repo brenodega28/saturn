@@ -42,7 +42,7 @@ import Testing
         let (task, lead) = try await leadChat(setup, chat)
 
         let first = try await setup.driver.receive(.draftSpec(request), from: lead.id!)
-        #expect(first.contains("The page is open in Lavish") && first.contains(HandoffTool.replySpec.qualifiedName))
+        #expect(first.contains("The review page is ready in Lavish") && first.contains(HandoffTool.replySpec.qualifiedName))
         var revised = request
         revised.title = "Alpha, beta and gamma"
         revised.acceptanceCriteria.append("gamma.txt exists")
@@ -70,7 +70,7 @@ import Testing
         let reply = try await setup.driver.receive(.draftSpec(request), from: lead.id!)
         let reason = LavishError.nodeMissing.localizedDescription
         #expect(reply.contains("The Lavish review page did not open: \(reason)"))
-        #expect(!reply.contains("The page is open in Lavish"))
+        #expect(!reply.contains("The review page is ready in Lavish"))
         let card = try #require(cards(setup, task).last?.specDraft)
         #expect(card.url == nil && card.reason == reason)
     }

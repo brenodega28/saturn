@@ -50,7 +50,7 @@ extension AgentWorkflowDriver {
         let count = document.acceptanceCriteria.count
         let saved = "Saved spec v\(document.version) “\(document.title)” with \(count) acceptance criteri\(count == 1 ? "on" : "a") and \(document.version == 1 ? "rendered" : "re-rendered") its review page. The chat shows the user a spec card to open, approve or ask for changes."
         let page = review.url != nil
-            ? "The page is open in Lavish. The user annotates it; their notes arrive as chat messages tagged as spec feedback. Revise with this tool and answer on the page with `\(HandoffTool.replySpec.qualifiedName)`."
+            ? "The review page is ready in Lavish, and the user opens it from the spec card. The user annotates it; their notes arrive as chat messages tagged as spec feedback. Revise with this tool and answer on the page with `\(HandoffTool.replySpec.qualifiedName)`."
             : "The Lavish review page did not open: \(review.reason ?? "unknown reason") The user can only read the spec, so ask for feedback in the chat and revise with this tool."
         let start = "When the user approves the spec or starts a run you propose, Saturn commits it as \(folder)/\(Slug.make(document.title).nilIfEmpty ?? "spec").md on the run branch."
         return [saved, page, start].joined(separator: " ")

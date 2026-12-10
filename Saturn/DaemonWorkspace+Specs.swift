@@ -70,9 +70,14 @@ extension DaemonWorkspace {
     }
 
     func specDrafted(projectId: Int64, taskId: Int64) {
-        guard let project = project(withID: projectId), let task = (try? database.task(id: taskId)) ?? nil else { return }
         leadChatRevision += 1
-        openSpecTab(for: task, in: project)
+    }
+
+    func closeSpecTabs(chatID: Int64) {
+        pages.retain { page in
+            guard case .spec(let path, let project) = page.kind, project.daemon == id else { return true }
+            return specChatID(atPath: path) != chatID
+        }
     }
 
     func specReview(chatID: Int64, in project: Project) async -> SpecReviewStatus {

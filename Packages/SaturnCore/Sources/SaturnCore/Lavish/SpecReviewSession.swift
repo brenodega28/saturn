@@ -128,6 +128,7 @@ public final class SpecReviews: SpecReviewHost {
     public var approve: @MainActor (_ taskId: Int64) async throws -> Void = { _ in throw SpecReviewError.approvalUnavailable }
     public var drafted: @MainActor (_ projectId: Int64, _ taskId: Int64, _ path: String) -> Void = { _, _, _ in }
     public var ended: @MainActor (_ taskId: Int64) -> Void = { _ in }
+    public var feedbackSent: @MainActor (_ taskId: Int64) -> Void = { _ in }
     public private(set) var sessions: [Int64: SpecReviewSession] = [:]
     private var opening: [Int64: Task<URL, Error>] = [:]
     private var approving: Set<Int64> = []
@@ -224,23 +225,31 @@ public final class SpecReviews: SpecReviewHost {
         guard let chat = try? database.task(id: taskId) else { return }
         let (approvals, notes) = SpecFeedback.split(prompts)
         let document = try? store.draft(projectId: chat.projectId, taskId: taskId)
-        if let message = SpecFeedback.message(for: notes, document: document) { await deliver(taskId, message) }
-        if !approvals.isEmpty { await approveFromPage(taskId: taskId) }
+        let message = SpecFeedback.message(for: notes, document: document)
+        if let message { await deliver(taskId, message) }
+        let approved = approvals.isEmpty ? false : await approveFromPage(taskId: taskId)
+        if message != nil || approved { feedbackSent(taskId) }
     }
 
-    func approveFromPage(taskId: Int64) async {
+    @discardableResult
+    func approveFromPage(taskId: Int64) async -> Bool {
         approving.insert(taskId)
         let reply: String
+        let approved: Bool
         do {
             try await approve(taskId)
             reply = "Approved, run started."
+            approved = true
         } catch {
             reply = "Not started: \(error.localizedDescription)"
+            approved = false
         }
         try? await sessions[taskId]?.reply(reply)
         approving.remove(taskId)
-        guard endAfterApproval.remove(taskId) != nil else { return }
-        Task { await self.endSpecReview(taskId: taskId) }
+        if endAfterApproval.remove(taskId) != nil {
+            Task { await self.endSpecReview(taskId: taskId) }
+        }
+        return approved
     }
 
     func draftPage(taskId: Int64) throws -> URL {

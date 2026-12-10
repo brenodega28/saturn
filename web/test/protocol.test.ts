@@ -15,6 +15,12 @@ describe('protocol', () => {
     expect(decodeMessage('{"bye":{}}').kind).toBe('bye')
   })
 
+  it('decodes the spec feedback sent event', () => {
+    const decoded = decodeMessage('{"event":{"_0":{"specFeedbackSent":{"taskId":42}}}}')
+    expect(decoded.kind).toBe('event')
+    expect(decoded.value).toEqual({ specFeedbackSent: { taskId: 42 } })
+  })
+
   it('reads live agents in both dictionary encodings', () => {
     const agent = { isRunning: true, isStopping: false, isQueued: false, canResume: false, isSettingUp: false, setupFailed: false, isUpdatingMemory: false, queuedMessages: [] }
     const base = { drivingRunIDs: [1], waitingForCapacity: [], usageRevision: 0, environment: { hostName: 'h', homeDirectory: '/', providerReady: true }, mcpReady: true, startedAt: '' }

@@ -440,6 +440,19 @@ public final class AppDatabase: Sendable {
                 t.column("startedChats", .text).notNull().defaults(to: "{}")
             }
         }
+        migrator.registerMigration("v32-host-capabilities") { db in
+            try db.create(table: HostCapabilities.databaseTableName) { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("host", .text)
+                t.column("available", .text).notNull().defaults(to: "[]")
+                t.column("details", .text).notNull().defaults(to: "{}")
+                t.column("checkedAt", .datetime).notNull()
+            }
+            try db.execute(sql: "CREATE UNIQUE INDEX hostCapabilities_host ON hostCapabilities (ifnull(host, ''))")
+            try db.alter(table: "run") { t in
+                t.add(column: "effectiveExpectations", .text)
+            }
+        }
 
         return migrator
     }

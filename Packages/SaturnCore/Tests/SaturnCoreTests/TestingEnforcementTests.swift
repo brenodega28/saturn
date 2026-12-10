@@ -8,12 +8,23 @@ import Testing
         try yaml.write(to: TestingExpectations.file(in: repository), atomically: true, encoding: .utf8)
     }
 
-    func uiWarnings(testing: String?) async throws -> [String] {
+    func uiWarnings(testing: String?, host: HostCapabilities? = nil, evidence: EvidenceKind? = nil) async throws -> [String] {
         let gates = GateRunnerTests()
         let (harness, driver, session, run, task) = try await gates.makeBuilder()
         defer { harness.cleanUp() }
         try FileManager.default.createDirectory(at: ProjectConfig.directory(in: harness.project.filesRoot), withIntermediateDirectories: true)
         if let testing { try writeTesting(testing, in: harness.project.filesRoot) }
+        let runId = try #require(run.id)
+        if let host, let expectations = TestingExpectations.load(repository: harness.project.filesRoot) {
+            try harness.database.setEffectiveExpectations(.resolve(testing: expectations, capabilities: host), runId: runId)
+        }
+        if let evidence {
+            let attached = Evidence(runId: runId, agentId: session.agent.id, kind: evidence, title: "Proof", file: "/tmp/proof", createdAt: .now)
+            try await harness.database.writer.write { db in
+                var row = attached
+                try row.insert(db)
+            }
+        }
         let worktree = try #require(session.agent.worktreeURL)
         try "export const Button = () => null\n".write(to: worktree.appending(path: "Button.tsx"), atomically: true, encoding: .utf8)
         try await harness.repo.git.run(["add", "Button.tsx"], in: worktree)
@@ -33,6 +44,21 @@ import Testing
     @Test func theScreenshotGateIsQuietWhenScreenshotsAreNotExpected() async throws {
         #expect(try await uiWarnings(testing: "expectations: [unit]\n").isEmpty)
         #expect(try await uiWarnings(testing: "expectations: []\n").isEmpty)
+    }
+
+    static let headless = HostCapabilities(available: [.docker, .networkEgress], checkedAt: .now)
+
+    @Test func aTerminalLogSatisfiesTheScreenshotGateOnAHostWithNoDisplay() async throws {
+        let testing = "expectations: [unit, screenshots]\n"
+        #expect(try await uiWarnings(testing: testing, host: Self.headless, evidence: .log).isEmpty)
+        #expect(try await uiWarnings(testing: testing, host: Self.headless, evidence: .recording).isEmpty)
+        #expect(try await uiWarnings(testing: testing, host: Self.headless) == ["UI change without a screenshot"])
+    }
+
+    @Test func aLogDoesntSatisfyTheScreenshotGateWhenTheHostCanTakeScreenshots() async throws {
+        let testing = "expectations: [unit, screenshots]\n"
+        #expect(try await uiWarnings(testing: testing, host: .all(), evidence: .log) == ["UI change without a screenshot"])
+        #expect(try await uiWarnings(testing: testing, host: .all(), evidence: .screenshot).isEmpty)
     }
 
     func qaStep(routes: [String: WorkflowRoute]) -> WorkflowStep {

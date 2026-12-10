@@ -480,6 +480,9 @@ struct SpecCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if let runID = card.runId, let expectations = workspace.effectiveExpectations(runID: runID) {
+                ExpectationDowngradeNotice(expectations: expectations)
+            }
             HStack(spacing: 8) {
                 Button("Open spec") { workspace.openSpecTab(for: task, in: project) }
                     .buttonStyle(.plain)

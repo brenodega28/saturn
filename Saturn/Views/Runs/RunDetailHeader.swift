@@ -34,6 +34,9 @@ struct RunDetailHeader: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let runID = run.id, let expectations = workspace.effectiveExpectations(runID: runID) {
+                ExpectationDowngradeNotice(expectations: expectations)
+            }
             RunStats(snapshot: snapshot)
         }
         .padding(16)

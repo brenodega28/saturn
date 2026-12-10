@@ -14,6 +14,18 @@ struct SpecReviewPage: View {
     var body: some View {
         let _ = model.leadChatRevision
         let document = workspace.specDocument(atPath: path)
+        VStack(alignment: .leading, spacing: 0) {
+            if let expectations = workspace.specExpectations(atPath: path), expectations.isDowngraded {
+                ExpectationDowngradeNotice(expectations: expectations)
+                    .padding(EdgeInsets(top: 4, leading: 16, bottom: 10, trailing: 16))
+            }
+            reviewContent(document)
+        }
+        .task(id: ReviewKey(path: path, status: document?.status)) { await load() }
+    }
+
+    @ViewBuilder
+    private func reviewContent(_ document: SpecDocument?) -> some View {
         Group {
             if let link = review?.url.flatMap(URL.init(string:)) {
                 SpecWebView(content: .link(link))
@@ -30,7 +42,6 @@ struct SpecReviewPage: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: ReviewKey(path: path, status: document?.status)) { await load() }
     }
 
     private struct ReviewKey: Hashable {

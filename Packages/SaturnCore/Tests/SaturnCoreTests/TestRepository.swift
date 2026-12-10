@@ -6,6 +6,9 @@ struct TestRepository {
     let git: GitClient
 
     static func make(withInitialCommit: Bool = true) async throws -> TestRepository {
+        HostCapabilityMonitor.probeOverride.withLock { override in
+            if override == nil { override = { project in .all(host: project.host) } }
+        }
         let locator = ToolLocator()
         guard let gitPath = locator.locate("git") else {
             throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "git not installed"])

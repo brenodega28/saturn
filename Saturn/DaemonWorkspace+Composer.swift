@@ -57,7 +57,7 @@ extension DaemonWorkspace {
             return
         }
         guard let chatID = chat.id else { return }
-        dispatch("Couldn’t change the Lead’s model", ChatCommands.SetChatModel(chatID: chatID, model: model, effort: effort))
+        dispatch("Couldn’t change the chat’s model", ChatCommands.SetChatModel(chatID: chatID, model: model, effort: effort))
         chatRevision += 1
     }
 

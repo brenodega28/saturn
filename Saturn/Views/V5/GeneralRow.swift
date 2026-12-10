@@ -3,7 +3,7 @@ import SaturnUI
 import SwiftUI
 
 struct GeneralRow: View {
-    static let title = "Lead"
+    static let title = AgentKind.general.name
     static let subtitle = "All projects"
 
     @Environment(AppModel.self) private var model

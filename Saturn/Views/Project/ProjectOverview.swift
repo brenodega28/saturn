@@ -165,7 +165,7 @@ private struct ProjectStats: View {
     let active: [ChatSummary]
 
     var body: some View {
-        let running = workspace.liveAgents(in: project).count { $0.agent.kind != .lead && $0.isRunning }
+        let running = workspace.liveAgents(in: project).count { !$0.agent.ownsChat && $0.isRunning }
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
             stat("\(active.count)", "Active chats", Tokens.text)
             stat("\(running)", "Workers running", Tokens.build)

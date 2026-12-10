@@ -48,7 +48,7 @@ struct RequestChat: View {
                     WorkerRoster(chat: task, project: project)
                         .id(Self.workingID)
                     if isThinking {
-                        ThinkingRow(role: data?.ownerRole, name: data?.ownerName ?? "Lead", session: session)
+                        ThinkingRow(role: data?.ownerRole, name: data?.ownerName ?? AgentKind.pilot.name, session: session)
                             .id(Self.thinkingID)
                     }
                 }
@@ -195,7 +195,7 @@ struct RequestChat: View {
         switch message.kind {
         case .user:
             RequestBubble(text: message.text, date: message.createdAt, attachments: message.storedAttachments, isQueued: isQueued(message))
-        case .lead:
+        case .agent:
             AgentBubble(role: data.ownerRole, name: data.ownerName, date: message.createdAt) {
                 ChatText(message.text)
             }
@@ -276,7 +276,7 @@ struct ThinkingRow: View {
         let activity = session.map { TranscriptLayout.activity($0.transcript.entries, live: $0.transcript.liveEntry) } ?? .working
         let root = session.flatMap { $0.transcript.session?.cwd ?? $0.agent.worktreePath }
         HStack(alignment: activity.isReply ? .top : .center, spacing: 12) {
-            RobotFace(kind: role.map { RobotFace.Kind(icon: $0.icon) } ?? .lead, size: 20, lookingAside: true)
+            RobotFace(kind: role.map { RobotFace.Kind(icon: $0.icon) } ?? .commander, size: 20, lookingAside: true)
             SessionActivityView(activity: activity, name: name, root: root)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(.snappy(duration: 0.2), value: activity.phase)
@@ -343,7 +343,7 @@ struct ProposalCard: View {
 
     static func startHelp(hasActiveRun: Bool, isRequestClosed: Bool) -> String {
         if isRequestClosed { return "This request is closed. Send a message to reopen it first." }
-        return hasActiveRun ? "Wait for the current run to end" : "Start the run; the lead plans it first"
+        return hasActiveRun ? "Wait for the current run to end" : "Start the run; the Pilot plans it first"
     }
 
     var body: some View {
@@ -385,7 +385,7 @@ struct ProposalCard: View {
                     Spacer(minLength: 0)
                     Button("Dismiss") { workspace.dismissProposal(proposal) }
                         .buttonStyle(SecondaryPillStyle())
-                        .help("Don’t run this; keep talking to the lead")
+                        .help("Don’t run this; keep talking to the Commander")
                     Button("Start run") { workspace.startProposal(proposal) }
                         .buttonStyle(PrimaryPillStyle())
                         .disabled(hasActiveRun || isRequestClosed || workflow == nil)
@@ -515,7 +515,7 @@ struct SpecCard: View {
                 if card.status == .open {
                     Button("Request changes") { workspace.openSpecTab(for: task, draftId: info?.draftId, in: project) }
                         .buttonStyle(SecondaryPillStyle())
-                        .help("Annotate the spec page; your notes go to the lead")
+                        .help("Annotate the spec page; your notes go to the chat’s agent")
                     Button("Approve") { workspace.approveSpec(for: task, draftId: info?.draftId) }
                         .buttonStyle(PrimaryPillStyle())
                         .disabled(blocked != nil)
@@ -799,7 +799,7 @@ struct AgentBubble<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                RobotFace(kind: role.map { RobotFace.Kind(icon: $0.icon) } ?? .lead, size: 20)
+                RobotFace(kind: role.map { RobotFace.Kind(icon: $0.icon) } ?? .commander, size: 20)
                 Text(name).fontWeight(.semibold).foregroundStyle(Tokens.text)
                 if let modelName = role?.model.modelTitle {
                     Text("· \(modelName)").foregroundStyle(Tokens.text2)

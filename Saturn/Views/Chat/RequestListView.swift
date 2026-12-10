@@ -37,13 +37,13 @@ struct RequestListView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 Button {
-                    workspace.startNewChat(in: project)
+                    workspace.startNewDraft(in: project)
                 } label: {
                     Label("New request", systemImage: "plus")
                 }
                 .buttonStyle(PillButtonStyle(height: 28))
                 .fixedSize()
-                .help("Start a new conversation with the lead")
+                .help("Start a new conversation with the Commander")
             }
             HStack(spacing: 10) {
                 searchField
@@ -99,7 +99,7 @@ struct RequestListView: View {
     }
 
     private func emptyMessage(hasRequests: Bool) -> String {
-        guard hasRequests else { return "Start a new request to talk with the lead." }
+        guard hasRequests else { return "Start a new request to talk with the Commander." }
         return query.isEmpty ? "There are no \(filter.title.lowercased()) requests." : "No requests match “\(query)”."
     }
 

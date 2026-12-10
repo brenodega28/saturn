@@ -36,7 +36,7 @@ struct PlanCard: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 12)
             } else {
-                Text("No spec: the lead treated this as a one-sentence change.")
+                Text("No spec: the Pilot treated this as a one-sentence change.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.tertiaryText)
                     .padding(.horizontal, 16)
@@ -81,7 +81,7 @@ struct PlanCard: View {
     @ViewBuilder
     private var footer: some View {
         if isAskingForNewPlan {
-            NoteField(prompt: "What should the lead change?", note: $note, sendTitle: "Ask for a New Plan", cancel: { isAskingForNewPlan = false }) {
+            NoteField(prompt: "What should the Pilot change?", note: $note, sendTitle: "Ask for a New Plan", cancel: { isAskingForNewPlan = false }) {
                 let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
                 workspace.rejectPlan(run, note: text)
                 reload()
@@ -95,7 +95,7 @@ struct PlanCard: View {
                 Spacer()
                 Button("Ask for a New Plan") { isAskingForNewPlan = true }
                     .buttonStyle(PillButtonStyle(height: 32))
-                    .help("Send the plan back to the lead with a note")
+                    .help("Send the plan back to the Pilot with a note")
                 Button("Approve & Start Run") {
                     workspace.approvePlan(run, plan: plan)
                     reload()

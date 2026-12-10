@@ -29,7 +29,7 @@ struct ProjectChats: View {
         HStack(alignment: .bottom, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Chats").font(.system(size: 22, weight: .semibold)).tracking(-0.3).accessibilityAddTraits(.isHeader)
-                Text("Every chat in \(project.name). Each one has a Lead, its own workers and its own branch.")
+                Text("Every chat in \(project.name). Each task has a Pilot, its own crew and its own branch.")
                     .font(.system(size: 13))
                     .foregroundStyle(Tokens.text2)
             }

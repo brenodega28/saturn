@@ -18,7 +18,7 @@ enum DetailDestination: Codable, Hashable {
 }
 
 extension ProjectTab {
-    static let sidebarOrder: [ProjectTab] = [.lead, .agents, .workflows, .changes, .code, .settings]
+    static let sidebarOrder: [ProjectTab] = [.chat, .agents, .workflows, .changes, .code, .settings]
 }
 
 extension AppModel {
@@ -69,7 +69,7 @@ extension AppModel {
 
 extension DaemonWorkspace {
     func newChat(in project: Project) {
-        startNewChat(in: project)
+        startNewDraft(in: project)
         composerFocusToken += 1
     }
 
@@ -90,7 +90,7 @@ extension DaemonWorkspace {
     func sendToOwner(_ text: String, in project: Project) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        guard let draft = startNewChat(in: project) else { return }
+        guard let draft = startNewDraft(in: project) else { return }
         deliverOwnerMessage(PendingMessage(text: trimmed), owner: ownerRole(in: project), to: nil, fromDraft: draft.id, in: project)
     }
 

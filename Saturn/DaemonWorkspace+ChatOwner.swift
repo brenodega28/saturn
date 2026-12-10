@@ -15,7 +15,15 @@ struct RequestThreadData {
 
 extension DaemonWorkspace {
     func ownerRole(in project: Project) -> RoleDefinition {
-        config(for: project).owner
+        ownerRole(of: nil, in: project)
+    }
+
+    func ownerName(of chat: Chat, in project: Project) -> String {
+        ownerSession(for: chat).map { AgentNaming.displayName(of: $0.agent) } ?? ownerRole(of: chat, in: project).name
+    }
+
+    func ownerRole(of chat: Chat?, in project: Project) -> RoleDefinition {
+        config(for: project).role(for: AgentKind.owner(of: chat, global: project.isGlobal))
     }
 
     func activePilotRuns(in project: Project) -> [Run] {
@@ -84,7 +92,7 @@ extension DaemonWorkspace {
     }
 
     @discardableResult
-    func startNewChat(in project: Project) -> ChatDraft? {
+    func startNewDraft(in project: Project) -> ChatDraft? {
         guard let id = project.id else { return nil }
         let draft = draftStore.createNewDraft(projectID: id)
         openDraft(draft)
@@ -276,7 +284,7 @@ extension DaemonWorkspace {
             if let id = run.id, let timeline = timeline(for: run) { timelines[id] = timeline }
         }
         let owner = try? database.chatOwner(taskId: taskID)
-        let role = owner.flatMap { config(for: project).role($0.role) } ?? runs.last.flatMap { ownerRole(for: $0, in: project) } ?? ownerRole(in: project)
+        let role = owner.flatMap { config(for: project).role($0.role) } ?? ownerRole(of: task, in: project)
         let messages = (try? database.chatMessages(taskId: taskID)) ?? []
         var thread = RequestThread(
             task: task,
@@ -330,10 +338,6 @@ extension DaemonWorkspace {
         let title = runWorkflow(run).map { RunTimeline.title(ofStep: step, in: $0) } ?? step
         guard let id = run.id, connection.waitingForCapacity.contains(id) else { return title }
         return title + " · waiting for your reviews to clear"
-    }
-
-    func ownerRole(for run: Run, in project: Project) -> RoleDefinition? {
-        runWorkflow(run)?.hasPilot == true ? ownerRole(in: project) : nil
     }
 
     func requestTask(for run: Run) -> Chat? {

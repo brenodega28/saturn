@@ -89,7 +89,7 @@ extension DaemonWorkspace {
             let runsByChat = Dictionary(grouping: runs, by: \.taskId)
             let chatOfRun = Dictionary(runs.compactMap { run in run.id.map { ($0, run.taskId) } }, uniquingKeysWith: { first, _ in first })
             var workersByChat: [Int64: [Agent]] = [:]
-            for session in agentSessions(in: project) where session.agent.kind != .lead && session.agent.archivedAt == nil {
+            for session in agentSessions(in: project) where !session.agent.ownsChat && session.agent.archivedAt == nil {
                 guard let chatID = session.agent.taskId ?? session.agent.runId.flatMap({ chatOfRun[$0] }) else { continue }
                 workersByChat[chatID, default: []].append(session.agent)
             }
@@ -168,7 +168,7 @@ extension DaemonWorkspace {
         }
         guard let id = project.id else { return }
         Task {
-            guard let chat = await command("Couldn’t open the Lead chat", ChatCommands.MainChat(projectID: id)) else { return }
+            guard let chat = await command("Couldn’t open the Commander chat", ChatCommands.MainChat(projectID: id)) else { return }
             chatRevision += 1
             openChat(chat)
         }
@@ -177,7 +177,7 @@ extension DaemonWorkspace {
     func startNewMainChat(in project: Project) {
         guard let id = project.id else { return }
         Task {
-            guard let chat = await command("Couldn’t start a new Lead chat", ChatCommands.NewMainChat(projectID: id)) else { return }
+            guard let chat = await command("Couldn’t start a new Commander chat", ChatCommands.NewMainChat(projectID: id)) else { return }
             chatRevision += 1
             openChat(chat)
             composerFocusToken += 1

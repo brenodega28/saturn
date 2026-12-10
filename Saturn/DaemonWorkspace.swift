@@ -212,7 +212,7 @@ final class DaemonWorkspace: Identifiable {
     }
 
     func ensureGlobalChat() async {
-        guard !isRemote, globalProject == nil, await command("Couldn’t open the Lead for all projects", ChatCommands.GeneralChat()) != nil else { return }
+        guard !isRemote, globalProject == nil, await command("Couldn’t open the General chat", ChatCommands.GeneralChat()) != nil else { return }
         reloadProjects()
     }
 
@@ -221,7 +221,7 @@ final class DaemonWorkspace: Identifiable {
     }
 
     func tab(for project: Project) -> ProjectTab {
-        ref(of: project).flatMap { app.tabs[$0] } ?? .lead
+        ref(of: project).flatMap { app.tabs[$0] } ?? .chat
     }
 
     func setTab(_ tab: ProjectTab, for project: Project) {

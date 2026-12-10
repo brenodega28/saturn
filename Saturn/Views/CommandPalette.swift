@@ -241,7 +241,7 @@ struct CommandPalette: View {
     private var emptyMessage: String {
         if model.paletteMode == .agents { return "No agents match “\(searchText)”." }
         if isCommandsOnly || model.currentProject == nil { return "No matching commands." }
-        return "No matches. Press ↵ to send “\(searchText)” to the Lead as a new chat."
+        return "No matches. Press ↵ to send “\(searchText)” to the Commander as a new chat."
     }
 
     private var results: [PaletteGroup] {
@@ -279,11 +279,11 @@ struct CommandPalette: View {
         return (summaries.open + summaries.closed).compactMap { summary in
             guard let workspace = model.workspace(for: summary.daemon) else { return nil }
             let chat = summary.chat
-            let state = chat.isTask ? "Task · \(summary.stage.title)" : chat.isArchived ? "Lead chat · history" : "Lead chat"
+            let state = chat.isTask ? "Pilot · \(summary.stage.title)" : chat.isArchived ? "Commander chat · history" : "Commander chat"
             return PaletteCommand(
                 id: "chat-\(summary.id)", title: chat.title,
                 meta: "\(place(summary.project, on: workspace)) · \(ChatTime.label(summary.lastActivity)) · \(state)",
-                keywords: chat.body + " " + workspace.displayName + (chat.isTask ? " task" : " lead"),
+                keywords: chat.body + " " + workspace.displayName + (chat.isTask ? " task pilot" : " commander"),
                 glyph: .symbol(chat.isTask ? "checklist" : "sparkles"), tint: Tokens.fill2
             ) { workspace.openChat(chat) }
         }
@@ -541,7 +541,7 @@ extension ProjectTab {
 
     var paletteSymbol: String {
         switch self {
-        case .lead: "bubble.left.and.bubble.right"
+        case .chat: "bubble.left.and.bubble.right"
         case .agents: "person.2"
         case .changes: "arrow.triangle.branch"
         case .workflows: "flowchart"

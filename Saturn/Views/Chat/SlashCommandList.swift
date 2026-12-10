@@ -7,7 +7,7 @@ struct SlashCommand: Identifiable, Hashable {
     let title: String
     let description: String
 
-    static let onboarding = SlashCommand(id: "onboarding", title: "/onboarding", description: "Rerun project onboarding with the Lead")
+    static let onboarding = SlashCommand(id: "onboarding", title: "/onboarding", description: "Rerun project onboarding with the Commander")
     static let hostCommands = [onboarding]
 
     static var all: [SlashCommand] {

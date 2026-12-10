@@ -204,7 +204,7 @@ private struct TaskPane: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    TaskHeading(chat: chat, stage: stage)
+                    TaskHeading(chat: chat, stage: stage, owner: workspace.ownerName(of: chat, in: project))
                     if chat.isTask {
                         StageBar(current: StageBar.current(stage, hasRun: run != nil), color: stage.color)
                     }
@@ -239,6 +239,7 @@ private struct TaskPane: View {
 private struct TaskHeading: View {
     let chat: Chat
     let stage: ChatStage
+    let owner: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -279,8 +280,8 @@ private struct TaskHeading: View {
     }
 
     private var pillTitle: String {
-        guard chat.isMainChat else { return stage.title }
-        return chat.isArchived ? "Lead chat · history" : "Lead chat"
+        guard chat.isMainChat else { return "\(owner) · \(stage.title)" }
+        return chat.isArchived ? "\(owner) chat · history" : "\(owner) chat"
     }
 
     private var pillColor: Color { chat.isMainChat ? Tokens.text2 : stage.color }
@@ -670,7 +671,7 @@ private struct ProjectStats: View {
     var body: some View {
         let summaries = workspace.chatSummaries()
         let isMine = { (summary: ChatSummary) in summary.project.id == project.id }
-        let running = workspace.agentSessions(in: project).count { $0.agent.kind != .lead && $0.isRunning }
+        let running = workspace.agentSessions(in: project).count { !$0.agent.ownsChat && $0.isRunning }
         let counts = ProjectStatCounts(
             open: summaries.open.filter(isMine).map(\.stage), closed: summaries.closed.filter(isMine).map(\.stage), workersRunning: running
         )
@@ -840,15 +841,15 @@ private struct RepositoryCard: View {
 
 enum ChatLogFilter: String, CaseIterable {
     case all
-    case lead
+    case owner
     case workers
     case tools
 
-    var title: String {
+    func title(owner: String) -> String {
         switch self {
         case .all: "All"
-        case .lead: "Lead"
-        case .workers: "Workers"
+        case .owner: owner
+        case .workers: "Crew"
         case .tools: "Tools"
         }
     }
@@ -856,7 +857,7 @@ enum ChatLogFilter: String, CaseIterable {
     func matches(_ entry: ChatLogEntry) -> Bool {
         switch self {
         case .all: true
-        case .lead: entry.kind == .lead
+        case .owner: entry.kind == .owner
         case .workers: entry.kind == .worker
         case .tools: entry.kind == .tool
         }
@@ -873,7 +874,7 @@ private struct LogPane: View {
     var body: some View {
         let shown = entries.filter(filter.matches)
         VStack(spacing: 0) {
-            LogFilterBar(filter: $filter)
+            LogFilterBar(filter: $filter, owner: workspace.ownerName(of: chat, in: project))
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { index, entry in
@@ -900,6 +901,7 @@ private struct LogPane: View {
 
 private struct LogFilterBar: View {
     @Binding var filter: ChatLogFilter
+    let owner: String
     @State private var isPulsing = false
 
     var body: some View {
@@ -907,7 +909,7 @@ private struct LogFilterBar: View {
             ForEach(ChatLogFilter.allCases, id: \.self) { option in
                 let isOn = filter == option
                 Button { filter = option } label: {
-                    Text(option.title)
+                    Text(option.title(owner: owner))
                         .font(.system(size: 12))
                         .foregroundStyle(isOn ? Tokens.accent : Tokens.text2)
                         .padding(.horizontal, 10)
@@ -917,7 +919,7 @@ private struct LogFilterBar: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Show \(option.title.lowercased()) entries")
+                .accessibilityLabel("Show \(option.title(owner: owner).lowercased()) entries")
                 .accessibilityAddTraits(isOn ? [.isSelected, .isButton] : .isButton)
             }
             Spacer(minLength: 4)
@@ -1040,7 +1042,7 @@ private struct ChatLogRow: View {
 
 struct ChatLogEntry: Identifiable, Hashable {
     enum Kind: Hashable {
-        case lead
+        case owner
         case worker
         case tool
     }
@@ -1101,14 +1103,15 @@ extension DaemonWorkspace {
         _ = connection.revision
         _ = chatRevision
         let owner = ownerSession(for: chat)?.agent
-        var entries = [ChatLogEntry(id: "chat", date: chat.createdAt, who: "Lead", agent: owner, tag: "Started", tone: .idle, text: "Chat opened in \(project.name)", kind: .lead)]
+        let ownerName = ownerName(of: chat, in: project)
+        var entries = [ChatLogEntry(id: "chat", date: chat.createdAt, who: ownerName, agent: owner, tag: "Started", tone: .idle, text: "Chat opened in \(project.name)", kind: .owner)]
         let runs = (try? database.runs(taskId: chatID)) ?? []
         var agentsByID: [Int64: Agent] = [:]
         for run in runs {
             guard let runID = run.id else { continue }
             let agents = (try? database.agents(inRun: runID)) ?? []
             for agent in agents { if let id = agent.id { agentsByID[id] = agent } }
-            entries.append(ChatLogEntry(id: "run-\(runID)", date: run.startedAt, who: "Lead", agent: owner, tag: "Started", tone: .build, text: "\(run.displayTitle) started", kind: .lead))
+            entries.append(ChatLogEntry(id: "run-\(runID)", date: run.startedAt, who: ownerName, agent: owner, tag: "Started", tone: .build, text: "\(run.displayTitle) started", kind: .owner))
             if let ended = run.endedAt {
                 entries.append(runEnd(run, at: ended, owner: owner))
             }
@@ -1121,9 +1124,9 @@ extension DaemonWorkspace {
             let isOpen = request.status == .open
             let tone: ChatLogEntry.Tone = request.kind == .failure ? .stuck : isOpen && Self.needsYouKinds.contains(request.kind) ? .need : .idle
             entries.append(ChatLogEntry(
-                id: "request-\(request.id ?? 0)", date: request.createdAt, who: agent.map { displayName(of: $0, in: project) } ?? "Lead",
+                id: "request-\(request.id ?? 0)", date: request.createdAt, who: agent.map { displayName(of: $0, in: project) } ?? ownerName,
                 agent: agent ?? owner, tag: RequestNotifier.kindTitle(request.kind), tone: tone, text: request.title,
-                kind: agent == nil || agent?.kind == .lead ? .lead : .worker, detail: Self.detail(request.body)
+                kind: agent == nil || (agent?.ownsChat == true) ? .owner : .worker, detail: Self.detail(request.body)
             ))
         }
         for worker in chatWorkers(chat, in: project) {
@@ -1161,8 +1164,8 @@ extension DaemonWorkspace {
         default: ("Ended", .idle)
         }
         return ChatLogEntry(
-            id: "run-end-\(run.id ?? 0)", date: date, who: "Lead", agent: owner, tag: tag, tone: tone,
-            text: run.outcome.map(RunTimeline.title(forOutcome:)) ?? run.displayTitle, kind: .lead, detail: run.lastError.flatMap(Self.detail)
+            id: "run-end-\(run.id ?? 0)", date: date, who: owner.map { AgentNaming.displayName(of: $0) } ?? "Pilot", agent: owner, tag: tag, tone: tone,
+            text: run.outcome.map(RunTimeline.title(forOutcome:)) ?? run.displayTitle, kind: .owner, detail: run.lastError.flatMap(Self.detail)
         )
     }
 
@@ -1180,7 +1183,7 @@ extension DaemonWorkspace {
     }
 
     static func kind(of step: RunTimeline.Entry, agent: Agent?) -> ChatLogEntry.Kind {
-        if agent?.kind == .lead || step.type == .approval { return .lead }
+        if (agent?.ownsChat == true) || step.type == .approval { return .owner }
         if agent != nil || step.type == .agent || step.type == .spawn { return .worker }
         return .tool
     }

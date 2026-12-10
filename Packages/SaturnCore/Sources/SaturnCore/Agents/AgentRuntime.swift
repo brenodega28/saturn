@@ -729,8 +729,7 @@ extension AgentRuntime {
     }
 
     func chatOwnerKind(in project: Project, taskId: Int64) throws -> AgentKind {
-        if project.isGlobal { return .general }
-        return try database.task(id: taskId)?.isTask == true ? .pilot : .commander
+        AgentKind.owner(of: try database.task(id: taskId), global: project.isGlobal)
     }
 
     func configuredRole(_ kind: AgentKind, in project: Project) -> RoleDefinition {

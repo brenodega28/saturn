@@ -16,18 +16,23 @@ struct DaemonChat: Hashable, Identifiable {
 }
 
 enum ProjectTab: String, CaseIterable, Identifiable, Codable {
-    case lead
+    case chat
     case agents
     case changes
     case workflows
     case settings
     case code
 
+    init(from decoder: Decoder) throws {
+        let id = try decoder.singleValueContainer().decode(String.self)
+        self = id == "lead" ? .chat : ProjectTab(rawValue: id) ?? .chat
+    }
+
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .lead: "Chat"
+        case .chat: "Chat"
         case .agents: "Agents"
         case .changes: "Changes"
         case .workflows: "Workflows"
@@ -38,7 +43,7 @@ enum ProjectTab: String, CaseIterable, Identifiable, Codable {
 
     var systemImage: String {
         switch self {
-        case .lead: "bubble.left"
+        case .chat: "bubble.left"
         case .agents: "person.2"
         case .changes: "plus.forwardslash.minus"
         case .workflows: "flowchart"
@@ -105,7 +110,7 @@ final class AppModel {
         didSet {
             if case .project(let ref) = selection {
                 lastProjectID = ref
-                if tabs[ref] == nil { tabs[ref] = .lead }
+                if tabs[ref] == nil { tabs[ref] = .chat }
             }
             persistNavigation()
         }

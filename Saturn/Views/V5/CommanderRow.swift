@@ -12,7 +12,7 @@ struct CommanderRow: View {
 
     var body: some View {
         let title = title ?? project.name
-        let subtitle = subtitle ?? Self.location(of: workspace)
+        let subtitle = subtitle ?? "\(AgentKind.commander.name) · \(Self.location(of: workspace))"
         let main = workspace.mainChat(in: project)
         let badge = workspace.commanderBadge(in: project)
         let isSelected = main?.id.map { model.activePage?.kind.shows(chat: $0, on: workspace.id) == true } ?? false
@@ -27,7 +27,7 @@ struct CommanderRow: View {
         .onHover { isHovered = $0 }
         .contextMenu { ChatHistoryItems(project: project) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Lead chat, \(title), \(subtitle)\(badge == .needsYou ? ", a task needs you" : badge == .readyToMerge ? ", a task is ready to merge" : badge == .unread ? ", new task updates" : "")")
+        .accessibilityLabel("\(title), \(subtitle)\(badge == .needsYou ? ", a task needs you" : badge == .readyToMerge ? ", a task is ready to merge" : badge == .unread ? ", new task updates" : "")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -116,8 +116,8 @@ private struct HistoryMenu: View {
         }
         .buttonStyle(.plain)
         .padding(.trailing, 4)
-        .help("Lead chat history")
-        .accessibilityLabel("Lead chat history")
+        .help("Earlier chats")
+        .accessibilityLabel("Earlier chats")
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
             ChatHistoryPanel(project: project) { isOpen = false }
         }
@@ -132,11 +132,11 @@ private struct ChatHistoryPanel: View {
     var body: some View {
         let archived = workspace.archivedChats(in: project)
         VStack(alignment: .leading, spacing: 4) {
-            row("New Lead chat", symbol: "square.and.pencil") { workspace.startNewMainChat(in: project) }
+            row("New chat", symbol: "square.and.pencil") { workspace.startNewMainChat(in: project) }
             Rectangle().fill(Tokens.hair).frame(height: 1).padding(.vertical, 4)
             Text("History").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Tokens.text3).padding(.horizontal, 8)
             if archived.isEmpty {
-                Text("No earlier Lead chats").font(.system(size: 12.5)).foregroundStyle(Tokens.text2).padding(8)
+                Text("No earlier chats").font(.system(size: 12.5)).foregroundStyle(Tokens.text2).padding(8)
             }
             ForEach(archived.prefix(20), id: \.id) { chat in
                 row(chat.title, symbol: "clock.arrow.circlepath", detail: (chat.closedAt ?? chat.updatedAt).formatted(.dateTime.month(.abbreviated).day())) {
@@ -178,7 +178,7 @@ struct ChatHistoryItems: View {
     let project: Project
 
     var body: some View {
-        Button("New Lead chat") { workspace.startNewMainChat(in: project) }
+        Button("New chat") { workspace.startNewMainChat(in: project) }
         let archived = workspace.archivedChats(in: project)
         if !archived.isEmpty {
             Divider()
@@ -228,15 +228,15 @@ struct TaskParentLink: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .help("Open the Lead chat this task came from")
-            .accessibilityLabel("From Lead chat \(parent.title)")
+            .help("Open the Commander chat this task came from")
+            .accessibilityLabel("From Commander chat \(parent.title)")
         }
     }
 }
 
 extension TaskParentLink {
     static func label(of parent: Chat, global: Bool) -> String {
-        let title = global ? "Lead (all projects)" : parent.title
+        let title = global ? "\(AgentKind.general.name) · All projects" : parent.title
         return parent.isArchived ? "\(title) (history)" : title
     }
 }

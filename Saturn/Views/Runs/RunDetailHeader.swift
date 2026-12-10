@@ -204,8 +204,8 @@ struct RunDetailControls: View {
             }
             Button {
                 workspace.openRunInChat(run)
-            } label: { Label("Open in Lead Chat", systemImage: "bubble.left.and.text.bubble.right") }
-                .help("Show this run in the Lead tab")
+            } label: { Label("Open in Chat", systemImage: "bubble.left.and.text.bubble.right") }
+                .help("Show this run in its chat")
         }
         .buttonStyle(PillButtonStyle(height: 28))
         .font(.system(size: 12))

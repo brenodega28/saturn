@@ -163,7 +163,7 @@ private struct ReadOnlyNote: View {
     var body: some View {
         let chat = workspace.chat(of: session.agent)
         HStack(spacing: 10) {
-            Text("Workers take instructions from the Lead. To change what \(workspace.displayName(of: session.agent, in: project)) does, tell the Lead in the chat.")
+            Text("The crew takes instructions from the Pilot. To change what \(workspace.displayName(of: session.agent, in: project)) does, tell the Pilot in the chat.")
                 .font(.system(size: 13))
                 .foregroundStyle(Tokens.text2)
                 .fixedSize(horizontal: false, vertical: true)

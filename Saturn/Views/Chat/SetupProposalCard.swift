@@ -41,7 +41,7 @@ struct SetupProposalCard: View {
                     Spacer(minLength: 0)
                     Button("Dismiss") { workspace.dismissSetupProposal(card) }
                         .buttonStyle(SecondaryPillStyle())
-                        .help("Don’t write these files; keep talking to the lead")
+                        .help("Don’t write these files; keep talking to the Commander")
                     Button("Apply") {
                         isApplying = true
                         Task {

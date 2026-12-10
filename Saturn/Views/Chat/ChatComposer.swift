@@ -33,6 +33,10 @@ struct ChatComposer: View {
         nonmutating set { draft.wrappedValue.attachments = newValue }
     }
 
+    private var ownerTitle: String {
+        workspace.ownerRole(of: request, in: project).name
+    }
+
     var body: some View {
         let owner = workspace.chatOwnerRole(in: project)
         let sendTarget = workspace.chatSendTarget(for: request, draft: draftID, in: project)
@@ -99,7 +103,7 @@ struct ChatComposer: View {
                 attachments: draft.attachments,
                 isDropTargeted: $isDropTargeted,
                 placeholder: placeholder(isBusy: isBusy),
-                accessibilityLabel: request == nil ? "Describe what you need" : "Message the Lead",
+                accessibilityLabel: request == nil ? "Describe what you need" : "Message the \(ownerTitle)",
                 onSubmit: { send(owner: owner) },
                 onKey: handle
             )
@@ -126,8 +130,8 @@ struct ChatComposer: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .help("Stop the Lead")
-                    .accessibilityLabel("Stop the Lead")
+                    .help("Stop the \(ownerTitle)")
+                    .accessibilityLabel("Stop the \(ownerTitle)")
                 }
                 Button(action: { send(owner: owner) }) {
                     Image(systemName: "arrow.up")
@@ -152,14 +156,14 @@ struct ChatComposer: View {
         .shadow(color: Tokens.shadow.opacity(0.15), radius: 8, y: 4)
         .chatAttachmentDrop(draft.attachments, isTargeted: $isDropTargeted)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Message the Lead")
+        .accessibilityLabel("Message the \(ownerTitle)")
     }
 
     private func placeholder(isBusy: Bool) -> String {
         if request == nil { return "Describe what you need…" }
         if request?.isClosed == true { return "Send a message to reopen…" }
-        if isBusy { return "The Lead is working. Messages queue until it finishes." }
-        return "Message the Lead. @ for files, / for commands"
+        if isBusy { return "The \(ownerTitle) is working. Messages queue until it finishes." }
+        return "Message the \(ownerTitle). @ for files, / for commands"
     }
 
     private func canSend(owner: RoleDefinition?) -> Bool {
@@ -280,7 +284,7 @@ private struct ChatModelPicker: View {
                 set: { workspace.setChatModel(model: current, effort: $0, for: chat, in: project) }
             )
         )
-        .help("The Lead’s model and effort for this chat")
+        .help("The model and effort for this chat")
     }
 }
 

@@ -49,7 +49,7 @@ extension DaemonWorkspace {
         guard let id = project.id, !project.isRemote, !onboardingsInFlight.contains(id) else { return }
         onboardingsInFlight.insert(id)
         defer { onboardingsInFlight.remove(id) }
-        guard let chat = await command("Couldn’t start onboarding with the Lead", ChatCommands.OpenOnboarding(projectID: id)) else { return }
+        guard let chat = await command("Couldn’t start onboarding with the Commander", ChatCommands.OpenOnboarding(projectID: id)) else { return }
         chatRevision += 1
         showRequest(chat)
     }

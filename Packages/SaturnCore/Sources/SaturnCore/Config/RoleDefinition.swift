@@ -86,6 +86,11 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
 
     public static let spawnable: [AgentKind] = [.builder, .checker]
 
+    public static func owner(of chat: Chat?, global: Bool) -> AgentKind {
+        if global { return .general }
+        return chat?.isTask == true ? .pilot : .commander
+    }
+
     public static func of(_ role: RoleDefinition) -> AgentKind {
         if let kind = AgentKind(id: role.id) { return kind }
         if role.canSpawn { return .pilot }

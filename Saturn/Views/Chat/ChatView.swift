@@ -84,7 +84,7 @@ struct NewRequestIntro: View {
         let config = workspace.config(for: project)
         Group {
             if config.workflows.isEmpty {
-                EmptyState("No workflows yet", message: "The lead starts a workflow from .saturn/workflows/. Add the defaults to get Feature delivery and Small task.") {
+                EmptyState("No workflows yet", message: "The Pilot starts a workflow from .saturn/workflows/. Add the defaults to get Feature delivery and Small task.") {
                     Button("Add Default Workflows") { workspace.installDefaultConfig(in: project) }
                         .buttonStyle(.primaryPill)
                 }
@@ -93,7 +93,7 @@ struct NewRequestIntro: View {
                     Text("What should we build?")
                         .font(.system(size: 30, weight: .bold))
                         .foregroundStyle(Tokens.text)
-                    Text("Describe it in your own words. The Lead writes a spec for you to approve, then starts the workers.")
+                    Text("Describe it in your own words. The Commander writes a spec for you to approve, then a Pilot starts the crew.")
                         .font(.system(size: 15))
                         .foregroundStyle(Tokens.text2)
                         .fixedSize(horizontal: false, vertical: true)

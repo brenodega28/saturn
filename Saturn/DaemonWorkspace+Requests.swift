@@ -224,7 +224,7 @@ final class RequestNotifier: NSObject, UNUserNotificationCenterDelegate {
         switch event {
         case .permissionCard: "Permission request"
         case .runProposal: "Run proposal"
-        case .chatReply: "Lead reply"
+        case .chatReply: "Chat reply"
         case .runFinished: "Run finished"
         }
     }

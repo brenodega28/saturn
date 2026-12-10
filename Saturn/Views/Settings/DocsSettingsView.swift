@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 enum ReaderChoice: Hashable, CaseIterable, Identifiable {
     case all
-    case owners
+    case commanders
     case coding
     case reviewers
     case roles
@@ -16,7 +16,7 @@ enum ReaderChoice: Hashable, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .all: "All agents"
-        case .owners: "Lead only"
+        case .commanders: "Commander and Pilots"
         case .coding: "Builders"
         case .reviewers: "Checkers"
         case .roles: "Choose agents…"
@@ -26,7 +26,7 @@ enum ReaderChoice: Hashable, CaseIterable, Identifiable {
     init(_ readers: DocReaders) {
         switch readers {
         case .all: self = .all
-        case .owners: self = .owners
+        case .commanders: self = .commanders
         case .coding: self = .coding
         case .reviewers: self = .reviewers
         case .roles: self = .roles
@@ -38,7 +38,7 @@ extension DocReaders {
     func summary(roles: [RoleDefinition]) -> [String] {
         switch self {
         case .all: ["All agents"]
-        case .owners: ["Lead"]
+        case .commanders: ["Commander", "Pilot"]
         case .coding: ["Builders"]
         case .reviewers: ["Checkers"]
         case .roles(let ids): ids.map { id in roles.first { $0.id == id }?.name ?? AgentKind.guessing(roleID: id).name }
@@ -214,7 +214,7 @@ struct DocsSettingsView: View {
     private var readers: DocReaders {
         switch readerChoice {
         case .all: .all
-        case .owners: .owners
+        case .commanders: .commanders
         case .coding: .coding
         case .reviewers: .reviewers
         case .roles: chosenRoles.isEmpty ? .all : .roles(chosenRoles.sorted())
@@ -329,7 +329,7 @@ private struct DocRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Menu {
-                ForEach([ReaderChoice.all, .owners, .coding, .reviewers]) { choice in
+                ForEach([ReaderChoice.all, .commanders, .coding, .reviewers]) { choice in
                     Button(choice.title) { set(readers: reader(for: choice)) }
                 }
                 if !roles.isEmpty {
@@ -377,7 +377,7 @@ private struct DocRow: View {
     private func reader(for choice: ReaderChoice) -> DocReaders {
         switch choice {
         case .all: .all
-        case .owners: .owners
+        case .commanders: .commanders
         case .coding: .coding
         case .reviewers: .reviewers
         case .roles: .all

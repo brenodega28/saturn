@@ -56,8 +56,8 @@ enum AlertCopy {
 
     static func banner(_ alert: SystemAlert) -> String {
         switch alert {
-        case .claudeMissing: "The Lead can’t reply: the Claude CLI isn’t installed."
-        case .claudeBroken(let detail): "The Lead can’t reply: \(detail)"
+        case .claudeMissing: "Saturn’s agents can’t reply: the Claude CLI isn’t installed."
+        case .claudeBroken(let detail): "Saturn’s agents can’t reply: \(detail)"
         case .rateLimited: "\(alert.message) You can keep writing; messages send when it lifts."
         case .hostDisconnected(_, let host, _, _): "\(host) is disconnected. This chat is paused until it reconnects."
         }

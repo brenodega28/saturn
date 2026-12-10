@@ -67,7 +67,7 @@ struct PermissionCard: View {
                     HStack(spacing: 8) {
                         Button("Allow in this chat") { workspace.answerPermission(card, decision: .allow) }
                             .buttonStyle(PrimaryPillStyle())
-                            .help("Let the lead and every worker in this chat run this and similar commands without asking again")
+                            .help("Let this chat’s agent and its crew run this and similar commands without asking again")
                         Button("Deny") { workspace.answerPermission(card, decision: .deny) }
                             .buttonStyle(.plain)
                             .foregroundStyle(Tokens.danger)

@@ -311,6 +311,31 @@ import Testing
         #expect(fixture.wakes.count == 1)
     }
 
+    @Test func aTaskQueuedWhileFinishIsStillRunningWaitsInsteadOfFailing() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.harness.cleanUp() }
+        let alpha = try await fixture.approvedRun("Add alpha", files: ["alpha.txt": "a\n"])
+        var beta = try await fixture.approvedRun("Add beta", files: ["beta.txt": "b\n"])
+        beta.status = .running
+        try fixture.harness.database.save(beta)
+
+        await fixture.drain()
+
+        #expect(try fixture.state(of: alpha) == .merged)
+        #expect(try fixture.state(of: beta) == .queued)
+        #expect(try fixture.harness.database.run(id: beta.id!)?.status == .running)
+        #expect(fixture.wakes.isEmpty)
+
+        beta.status = .queuedToMerge
+        try fixture.harness.database.save(beta)
+        fixture.engine.queuedToMerge?(beta)
+        await fixture.queue.waitUntilIdle(projectId: fixture.projectId)
+
+        #expect(try fixture.state(of: beta) == .merged)
+        #expect(try fixture.harness.database.run(id: beta.id!)?.status == .succeeded)
+        #expect(try await fixture.mainFile("beta.txt") == "b\n")
+    }
+
     @Test func restartingMidMergeResumesWithoutMergingTwice() async throws {
         let fixture = try await makeFixture()
         defer { fixture.harness.cleanUp() }

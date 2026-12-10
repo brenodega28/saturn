@@ -312,7 +312,12 @@ public final class MergeQueue {
         if items.contains(where: { $0.state == .merging }) { return nil }
         if try isBlocked(projectId: projectId) { return nil }
         if let landed = try unfinishedMerge(projectId: projectId) { return landed }
-        return items.first { $0.state == .queued }
+        return items.first { $0.state == .queued && !isFinishing($0) }
+    }
+
+    private func isFinishing(_ item: MergeQueueItem) -> Bool {
+        guard let run = (try? database.run(id: item.runId)) ?? nil else { return false }
+        return run.status != .queuedToMerge && run.isActive
     }
 
     private func merge(_ queued: MergeQueueItem) async throws -> MergeQueueItem {

@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ChatSummary } from '../chats'
 import { leadAgent, projectLabel, STAGE_TITLES, STAGE_TONE, visibleProjects, withoutGlobal } from '../chats'
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
@@ -218,6 +218,7 @@ const SPEC_STATUS: Record<string, [string, string]> = {
 }
 
 function SpecCard({ message, info }: { message: LeadMessage; info: SpecInfo }) {
+  const { criteria, version } = info
   const run = useApp((state) => state.run)
   const session = useApp((state) => state.session)
   const [text, setText] = useState<string | null>(null)
@@ -247,8 +248,9 @@ function SpecCard({ message, info }: { message: LeadMessage; info: SpecInfo }) {
         <span className={`pill bg-${tone} tone-${tone}`}>{label}</span>
       </span>
       {info.projectName && <div className="kv"><span>Project</span><span>in {info.projectName}</span></div>}
-      <div className="kv"><span>Version</span><span>v{info.version}</span></div>
-      <div className="kv"><span>Done when</span><span>{info.criteria} acceptance criteri{info.criteria === 1 ? 'on' : 'a'}</span></div>
+      <div className="kv"><span>Version</span><span>v{version}</span></div>
+      <div className="kv"><span>Done when</span><span>{criteria} acceptance criteri{criteria === 1 ? 'on' : 'a'}</span></div>
+      <SpecQuickView brief={info.brief} criteria={info.criteriaText ?? []} />
       {text !== null && <pre className="spec-text">{text}</pre>}
       <div className="card-actions">
         {message.status === 'open' && (
@@ -258,6 +260,23 @@ function SpecCard({ message, info }: { message: LeadMessage; info: SpecInfo }) {
       </div>
       {message.status === 'open' && <p className="muted-text">To change it, tell the Lead what to change below.</p>}
     </section>
+  )
+}
+
+function SpecQuickView({ brief, criteria }: { brief?: string; criteria: string[] }) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  if (!brief && criteria.length === 0) return null
+  return (
+    <div className="quick-view">
+      <button type="button" className="quick-view-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <Icon name="chevronDown" size={16} />Quick view
+      </button>
+      <div id={id} className="quick-view-body" hidden={!open}>
+        {brief && <p className="quick-view-brief">{brief}</p>}
+        {criteria.length > 0 && <ul className="quick-view-criteria">{criteria.map((text, index) => <li key={index}>{text}</li>)}</ul>}
+      </div>
+    </div>
   )
 }
 

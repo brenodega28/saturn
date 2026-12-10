@@ -200,6 +200,7 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
     public var title: String
     public var owner: String?
     public var summary: String
+    public var brief: String
     public var interfaces: [String]
     public var outOfScope: [String]
     public var acceptanceCriteria: [String]
@@ -210,11 +211,12 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
     public var project: String?
 
     public init(
-        title: String, owner: String? = nil, summary: String = "", interfaces: [String] = [], outOfScope: [String] = [],
+        title: String, owner: String? = nil, summary: String = "", brief: String = "", interfaces: [String] = [], outOfScope: [String] = [],
         acceptanceCriteria: [String] = [], verification: String = "", workers: [SpecWorker] = [], workflow: String? = nil, draftId: String? = nil,
         project: String? = nil
     ) {
         self.draftId = SpecKey.normalized(draftId)
+        self.brief = brief.trimmingCharacters(in: .whitespacesAndNewlines)
         self.project = project?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.workers = workers
         self.workflow = workflow?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
@@ -228,7 +230,7 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case title, owner, summary, interfaces, verification, workers, workflow, project
+        case title, owner, summary, brief, interfaces, verification, workers, workflow, project
         case outOfScope = "out_of_scope"
         case acceptanceCriteria = "acceptance_criteria"
         case draftId = "draft_id"
@@ -243,6 +245,7 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
         self.title = try container.decode(String.self, forKey: .title).trimmingCharacters(in: .whitespacesAndNewlines)
         self.owner = try container.decodeIfPresent(String.self, forKey: .owner)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.summary = try container.decodeIfPresent(String.self, forKey: .summary)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.brief = try container.decodeIfPresent(String.self, forKey: .brief)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.interfaces = clean(try container.decodeIfPresent([String].self, forKey: .interfaces))
         self.outOfScope = clean(try container.decodeIfPresent([String].self, forKey: .outOfScope))
         self.acceptanceCriteria = clean(try container.decodeIfPresent([String].self, forKey: .acceptanceCriteria))
@@ -533,7 +536,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .readChat:
             "Read a Saturn request chat from any project: its messages, runs, run step history and agent transcripts. A link saturn://chat/<request_id>?message=<message_id> maps to request_id and message_id, and its ?daemon=<uuid> maps to daemon; call this tool whenever a message contains such a link. Start with the overview section, then page with offset and limit or pull the messages, run or transcript section."
         case .draftSpec:
-            "Create or replace this request’s spec draft: a summary, interfaces, out of scope, checkable acceptance criteria, how to verify the whole change, the workflow the run will use, and every worker the run will need (builders you will start and the checkers its review and QA steps run), in start order, each with a one-line reason and its skills and model. You propose the agent count; the user confirms it by approving the spec. Split builders only where tasks own distinct files and none needs another's output. Saturn renders it as a review page the user annotates in Lavish, with the workflow, the worker table, the total agent count and an Approve & start button; their notes arrive as chat messages tagged as spec feedback. Send the complete spec each time. Draft a spec before proposing a run for any non-trivial request; starting the run commits it. Approving the spec is the user’s go-ahead for the plan, the workflow and the agent count: once approved, don’t ask again for approval of the plan or how many agents to start. A plan that needs more builders or a new role than the spec lists stops for the user’s approval."
+            "Create or replace this request’s spec draft: a summary, a brief of one or two plain sentences for the spec card’s quick view, interfaces, out of scope, checkable acceptance criteria, how to verify the whole change, the workflow the run will use, and every worker the run will need (builders you will start and the checkers its review and QA steps run), in start order, each with a one-line reason and its skills and model. You propose the agent count; the user confirms it by approving the spec. Split builders only where tasks own distinct files and none needs another's output. Saturn renders it as a review page the user annotates in Lavish, with the workflow, the worker table, the total agent count and an Approve & start button; their notes arrive as chat messages tagged as spec feedback. Send the complete spec each time. Draft a spec before proposing a run for any non-trivial request; starting the run commits it. Approving the spec is the user’s go-ahead for the plan, the workflow and the agent count: once approved, don’t ask again for approval of the plan or how many agents to start. A plan that needs more builders or a new role than the spec lists stops for the user’s approval."
         case .replySpec:
             "Answer the user on this request’s spec review page in Lavish, after you handled their spec feedback. The reply shows in the page’s conversation panel and marks the notes you received as done. Keep it short."
         case .proposeSetup:
@@ -679,6 +682,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                 "title": string("Short title of the spec; it also names the file"),
                 "owner": string("Who owns the spec, if the user said"),
                 "summary": string("One paragraph: what the change does and why"),
+                "brief": string("One or two sentences for the spec card's quick view: what changes, in plain words"),
                 "interfaces": array(string("A function, endpoint, type, setting or command the work adds or changes, with its signature")),
                 "out_of_scope": array(string("Something this work deliberately doesn't do")),
                 "acceptance_criteria": array(string("A checkable statement that is true when the work is done")),

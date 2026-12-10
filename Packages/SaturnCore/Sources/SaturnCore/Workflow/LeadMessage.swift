@@ -124,10 +124,15 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
     public var url: String?
     public var reason: String?
     public var draftId: String?
+    public var brief: String?
+    public var criteriaText: [String]?
     public var projectId: Int64?
     public var projectName: String?
 
-    public init(version: Int, criteria: Int, review: SpecReviewStatus, draftId: String? = nil, target: Project? = nil) {
+    public init(
+        version: Int, criteria: Int, review: SpecReviewStatus, draftId: String? = nil, brief: String? = nil, criteriaText: [String]? = nil,
+        target: Project? = nil
+    ) {
         self.draftId = draftId
         self.projectId = target?.id
         self.projectName = target?.name
@@ -135,7 +140,19 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
         self.criteria = criteria
         self.url = review.url
         self.reason = review.reason
+        self.brief = brief?.nilIfEmpty
+        self.criteriaText = criteriaText
     }
+
+    public init(document: SpecDocument, review: SpecReviewStatus, draftId: String? = nil, target: Project? = nil) {
+        let texts = document.acceptanceCriteria.map(\.text)
+        self.init(
+            version: document.version, criteria: texts.count, review: review, draftId: draftId,
+            brief: document.brief, criteriaText: texts.isEmpty ? nil : texts, target: target
+        )
+    }
+
+    public var hasQuickView: Bool { brief != nil || criteriaText?.isEmpty == false }
 
     public var json: String {
         let encoder = JSONEncoder()

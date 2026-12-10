@@ -1,6 +1,6 @@
 ---
 title: "Lead runs commands itself, never edits code"
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -33,12 +33,12 @@ The Lead can already run shell commands, but it still hands the user commands it
 
 ## Acceptance criteria
 
-- [ ] With the Lead's policy, `xcodegen generate`, `swift test ...`, `xcodebuild ... build`, `npm run build` (in web/), and `mkdir`/`cp`/`>` into a git-ignored path or a temp folder produce no permission need.
-- [ ] With the Lead's policy, `sed -i` on a tracked file, `echo x > AGENTS.md`, `cp a.swift Packages/.../New.swift` (new, non-ignored path), `git checkout -- file`, `git commit` and `git merge` still produce a riskyCommands need.
-- [ ] The Lead still cannot use Edit/Write outside temp folders, and `git push` and package installs are still never allowed.
-- [ ] A reviewer or tester (read-only, non-Lead) gets exactly the same assessments and prompt text as before. Existing tests pass unchanged.
-- [ ] The Lead's system prompt contains the new hand-off rule and no longer tells it to give the user commands as a normal step. The non-Lead read-only prompt is unchanged.
-- [ ] New unit tests cover the source-only guard (tracked, new non-ignored, ignored, temp and outside-repo targets) and the Lead's prompt text. `swift test --package-path Packages/SaturnCore` passes.
+- [x] With the Lead's policy, `xcodegen generate`, `swift test ...`, `xcodebuild ... build`, `npm run build` (in web/), and `mkdir`/`cp`/`>` into a git-ignored path or a temp folder produce no permission need.
+- [x] With the Lead's policy, `sed -i` on a tracked file, `echo x > AGENTS.md`, `cp a.swift Packages/.../New.swift` (new, non-ignored path), `git checkout -- file`, `git commit` and `git merge` still produce a riskyCommands need.
+- [x] The Lead still cannot use Edit/Write outside temp folders, and `git push` and package installs are still never allowed.
+- [x] A reviewer or tester (read-only, non-Lead) gets exactly the same assessments and prompt text as before. Existing tests pass unchanged.
+- [x] The Lead's system prompt contains the new hand-off rule and no longer tells it to give the user commands as a normal step. The non-Lead read-only prompt is unchanged.
+- [x] New unit tests cover the source-only guard (tracked, new non-ignored, ignored, temp and outside-repo targets) and the Lead's prompt text. `swift test --package-path Packages/SaturnCore` passes.
 
 ## Verification
 

@@ -20,6 +20,38 @@ export type ThreadItem =
   | { type: 'approval'; id: string; at: Date; request: ChatRequest }
   | { type: 'problem'; id: string; at: Date; request: ChatRequest }
   | { type: 'events'; id: string; at: Date; run: Run; events: RunEvent[] }
+  | { type: 'taskApproval'; id: string; at: Date; approval: TaskApprovalRef }
+
+export interface TaskApprovalRef {
+  taskId: number
+  runId: number
+  stepId: number
+}
+
+export type TaskApprovalState =
+  | { kind: 'waiting' }
+  | { kind: 'approved'; merged: boolean; error: string | null }
+  | { kind: 'changesRequested' }
+
+export function taskReportApproval(title: string | null): TaskApprovalRef | null {
+  const parts = (title ?? '').split(':')
+  if (parts.length !== 5 || parts[0] !== 'task-report' || parts[2] !== 'ready-to-merge') return null
+  const [taskId, runId, stepId] = [parts[1], parts[3], parts[4]].map(Number)
+  if (![taskId, runId, stepId].every(Number.isInteger)) return null
+  return { taskId, runId, stepId }
+}
+
+export function taskApprovalState(run: Run, steps: RunStep[], stepId: number): TaskApprovalState {
+  const step = steps.find((candidate) => candidate.id === stepId)
+  if (!step || (step.status === 'waitingOnYou' && isActiveRun(run))) return { kind: 'waiting' }
+  if (step.outcome !== 'approved') return { kind: 'changesRequested' }
+  if (run.status === 'succeeded') return { kind: 'approved', merged: true, error: null }
+  const finish = steps.filter((candidate) => candidate.runId === run.id && candidate.id > stepId && candidate.stepId === 'end').at(-1)
+  if (finish?.status === 'failed' || !isActiveRun(run)) {
+    return { kind: 'approved', merged: false, error: (finish && stepSummary(finish)) ?? run.lastError ?? 'The run stopped before merging.' }
+  }
+  return { kind: 'approved', merged: false, error: null }
+}
 
 export interface RunEvent {
   id: string
@@ -134,9 +166,12 @@ export function chatThread(records: Records, chatID: number): ThreadItem[] {
       case 'permission': items.push({ type: 'permission', ...base }); break
       case 'repoRating': items.push({ type: 'repoRating', ...base }); break
       case 'note':
-      case 'specFeedback':
+      case 'specFeedback': {
         items.push({ type: 'note', id: base.id, at: base.at, text: message.text })
+        const approval = message.kind === 'note' ? taskReportApproval(message.title) : null
+        if (approval) items.push({ type: 'taskApproval', id: `task-approval-${approval.runId}-${approval.stepId}`, at: base.at, approval })
         break
+      }
       default: break
     }
   }

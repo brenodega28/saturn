@@ -11,6 +11,13 @@ extension SaturnHost {
         registerSettingsCommands()
         registerCodeCommands()
         registerRemoteAccessCommands()
+        registerUsageCommands()
+    }
+
+    private func registerUsageCommands() {
+        router.register(UsageCommands.RefreshLimits.self) { [unowned self] _ in
+            await planLimits.refresh()
+        }
     }
 
     func ensureMainChats() {

@@ -1,0 +1,74 @@
+import Foundation
+
+public struct PlanLimits: Codable, Sendable, Hashable {
+    public struct Window: Codable, Sendable, Hashable {
+        public var utilization: Double
+        public var resetsAt: Date?
+
+        public init(utilization: Double, resetsAt: Date? = nil) {
+            self.utilization = utilization
+            self.resetsAt = resetsAt
+        }
+
+        init(_ window: PlanUsageWindow) {
+            self.init(utilization: window.utilization, resetsAt: window.resetsAt)
+        }
+    }
+
+    public struct Claude: Codable, Sendable, Hashable {
+        public var session: Window?
+        public var week: Window?
+        public var needsSignIn: Bool
+
+        public init(session: Window? = nil, week: Window? = nil, needsSignIn: Bool = false) {
+            self.session = session
+            self.week = week
+            self.needsSignIn = needsSignIn
+        }
+
+        public init(_ usage: PlanUsage) {
+            self.init(session: usage.session.map(Window.init), week: usage.week.map(Window.init))
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            session = try container.decodeIfPresent(Window.self, forKey: .session)
+            week = try container.decodeIfPresent(Window.self, forKey: .week)
+            needsSignIn = try container.decode(.needsSignIn, or: false)
+        }
+
+        public static let signedOut = Claude(needsSignIn: true)
+    }
+
+    public var claude: Claude?
+    public var antigravity: AntigravityLimits?
+    public var updatedAt: Date
+
+    public init(claude: Claude? = nil, antigravity: AntigravityLimits? = nil, updatedAt: Date = .now) {
+        self.claude = claude
+        self.antigravity = antigravity
+        self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        claude = try? container.decodeIfPresent(Claude.self, forKey: .claude)
+        antigravity = try? container.decodeIfPresent(AntigravityLimits.self, forKey: .antigravity)
+        updatedAt = try container.decode(.updatedAt, or: Date.distantPast)
+    }
+}
+
+extension PlanLimits.Claude {
+    public static func fetch(
+        credentials: any PlanUsageCredentialSource = ClaudeCodeKeychainCredentials(),
+        fetch: @escaping PlanUsagePoller.Fetch = { try await PlanUsageClient(token: $0).fetch() }
+    ) async throws -> PlanLimits.Claude {
+        let token = try? await Task.detached { try credentials.accessToken() }.value
+        guard let token = token ?? nil else { return .signedOut }
+        do {
+            return PlanLimits.Claude(try await fetch(token))
+        } catch PlanUsageError.unauthorized {
+            return .signedOut
+        }
+    }
+}

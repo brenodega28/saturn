@@ -259,6 +259,17 @@ export function globalChat(records: Records): Chat | null {
   return current
 }
 
+export type LeadBadge = 'none' | 'unread' | 'readyToMerge' | 'needsYou'
+
+export function leadBadge(records: Records, chat: Chat): LeadBadge {
+  const since = chat.viewedAt ?? chat.createdAt
+  const unread = records.messages.filter((message) => message.taskId === chat.id && message.kind !== 'user' && message.createdAt > since)
+  const states = unread.map((message) => (message.title?.startsWith('task-report:') ? message.title.split(':').at(-1) : null))
+  if (states.some((state) => state === 'needs-you' || state === 'failed')) return 'needsYou'
+  if (states.includes('ready-to-merge')) return 'readyToMerge'
+  return unread.length > 0 ? 'unread' : 'none'
+}
+
 export function projectLabel(summary: Pick<ChatSummary, 'project'>): string {
   return isGlobalProject(summary.project) ? 'All projects' : summary.project.name
 }

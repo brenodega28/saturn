@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
-import { chatSummaries, globalChat, projectLabel, visibleProjects, withoutGlobal } from '../src/chats'
+import { chatSummaries, globalChat, leadBadge, projectLabel, visibleProjects, withoutGlobal } from '../src/chats'
 import { emptyLive } from '../src/protocol'
 import type { Records } from '../src/records'
 import { selectGroups, selectRecords, useApp } from '../src/store'
@@ -64,6 +64,17 @@ describe('Global project in the records', () => {
     expect(projectLabel(global)).toBe('All projects')
   })
 
+  it('badges the global row from unread task reports like the Mac app', () => {
+    const data = records()
+    const chat = globalChat(data)!
+    expect(leadBadge(data, chat)).toBe('none')
+    const report = (state: string) => ({ ...data.messages[1], id: 9, kind: 'note', title: `task-report:11:${state}`, createdAt: new Date('2026-11-26T10:00:00Z') })
+    expect(leadBadge({ ...data, messages: [...data.messages, report('finished')] }, chat)).toBe('unread')
+    expect(leadBadge({ ...data, messages: [...data.messages, report('ready-to-merge')] }, chat)).toBe('readyToMerge')
+    expect(leadBadge({ ...data, messages: [...data.messages, report('needs-you')] }, chat)).toBe('needsYou')
+    expect(leadBadge({ ...data, messages: [...data.messages, report('needs-you')] }, { ...chat, viewedAt: new Date('2027-01-01T00:00:00Z') })).toBe('none')
+  })
+
   it('reads the target project and draft id off a global spec card', () => {
     const items = chatThread(records(), 12)
     const spec = items.find((item) => item.type === 'spec')
@@ -80,7 +91,7 @@ describe('Global Lead in the chats drawer', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open chats' }))
     const drawer = screen.getByRole('navigation', { name: 'Chats' })
-    const row = within(drawer).getByRole('button', { name: 'Lead, all projects' })
+    const row = within(drawer).getByRole('button', { name: /^Lead, all projects/ })
     const body = drawer.querySelector('.drawer-body')!
     expect(body.firstElementChild).toBe(row)
     expect(within(row).getByText('All projects')).toBeInTheDocument()
@@ -89,7 +100,10 @@ describe('Global Lead in the chats drawer', () => {
       .not.toContain('All projectsAll projects')
     expect(Object.values(selectGroups(useApp.getState())).flat().some((summary) => summary.chat.id === GLOBAL_CHAT)).toBe(false)
 
-    await user.click(row)
+    server.pushChanges([upsert('leadMessage', 960, { projectId: GLOBAL_PROJECT, taskId: GLOBAL_CHAT, kind: 'note', title: 'task-report:1:needs-you', text: 'Task needs you', createdAt: '2027-01-01 10:00:00.000' })])
+    await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Lead, all projects, a task needs you' })).toBeInTheDocument())
+
+    await user.click(within(drawer).getByRole('button', { name: /^Lead, all projects/ }))
 
     await waitFor(() => expect(lastCommand('chat.globalChat')?.args).toEqual({}))
     expect(await screen.findByRole('heading', { name: 'Lead', level: 1 })).toBeInTheDocument()

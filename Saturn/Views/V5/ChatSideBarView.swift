@@ -236,7 +236,7 @@ private struct TaskPane: View {
     }
 }
 
-private struct TaskHeading: View {
+struct TaskHeading: View {
     let chat: Chat
     let stage: ChatStage
     let owner: String

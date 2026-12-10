@@ -485,6 +485,9 @@ struct SpecCard: View {
                         .font(.system(size: 12.5)).foregroundStyle(Theme.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if info.hasQuickView {
+                    SpecQuickView(brief: info.brief, criteria: info.criteriaText ?? [])
+                }
             }
             if let runID = card.runId, let expectations = workspace.effectiveExpectations(runID: runID) {
                 ExpectationDowngradeNotice(expectations: expectations)
@@ -524,6 +527,53 @@ struct SpecCard: View {
         default:
             let status = spec?.status ?? .draft
             Text(status.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(status.color)
+        }
+    }
+}
+
+struct SpecQuickView: View {
+    let brief: String?
+    let criteria: [String]
+    @State private var isExpanded: Bool
+
+    init(brief: String?, criteria: [String], isExpanded: Bool = false) {
+        self.brief = brief
+        self.criteria = criteria
+        _isExpanded = State(initialValue: isExpanded)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.snappy(duration: 0.15)) { isExpanded.toggle() } } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    Text("Quick view").font(.system(size: 12.5, weight: .medium))
+                }
+                .foregroundStyle(Tokens.text2)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .help(isExpanded ? "Hide the brief and criteria" : "Show the brief and criteria")
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let brief {
+                        Text(brief).font(.system(size: 13)).foregroundStyle(Tokens.text)
+                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    }
+                    ForEach(Array(criteria.enumerated()), id: \.offset) { _, criterion in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("•").foregroundStyle(Tokens.text2)
+                            Text(criterion).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        }
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Tokens.text)
+                    }
+                }
+                .padding(.leading, 14)
+            }
         }
     }
 }

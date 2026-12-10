@@ -139,7 +139,7 @@ public final class TaskReport {
     private func post(_ report: Title, for task: Chat, parentId: Int64, chat: LeadChat) {
         guard let parent = try? chat.database.task(id: parentId) else { return }
         _ = try? chat.database.insert(LeadMessage(
-            projectId: task.projectId, taskId: parentId, kind: .note, text: Self.note(task, state: report.state), title: report.text, createdAt: .now
+            projectId: parent.projectId, taskId: parentId, kind: .note, text: Self.note(task, state: report.state), title: report.text, createdAt: .now
         ))
         chat.wakeMainLead(parent, with: Self.leadPrompt(task, state: report.state))
     }

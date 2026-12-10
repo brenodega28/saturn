@@ -245,6 +245,12 @@ extension SaturnHost {
             _ = try requireProject(command.projectID)
             return try database.ensureMainChat(projectId: command.projectID)
         }
+        router.register(ChatCommands.GlobalChat.self) { [unowned self] _ in
+            try database.globalChat()
+        }
+        router.register(ChatCommands.NewGlobalChat.self) { [unowned self] _ in
+            try database.startNewMainChat(projectId: try database.globalProject().id ?? -1, reusingEmpty: true)
+        }
         router.register(ChatCommands.Read.self) { [unowned self] command in
             var request = command.request
             request.daemon = nil

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { ChatGroup, ChatSummary } from './chats'
-import { chatSummaries, filterChats, groupChats } from './chats'
+import { chatSummaries, filterChats, groupChats, withoutGlobal } from './chats'
 import type { Commands, DiffInfo } from './commands'
 import { commands } from './commands'
 import type { ConnectionStatus } from './connection'
@@ -55,6 +55,7 @@ export interface AppState {
   connect: (options: SessionOptions) => void
   disconnect: () => void
   openChat: (chatID: number) => void
+  openGlobalChat: () => Promise<void>
   setDrawer: (drawer: Drawer) => void
   setDetailsTab: (tab: DetailsTab) => void
   setProjectFilter: (projectID: number | null) => void
@@ -119,6 +120,10 @@ export const useApp = create<AppState>((set, get) => ({
     set({ chatID, drawer: 'none', reviewing: false, composing: false })
     void get().session?.commands.markViewed(chatID).catch(() => undefined)
   },
+  openGlobalChat: async () => {
+    const chat = await get().run((commands) => commands.globalChat(), 'Couldn’t open the Lead for all projects')
+    if (chat) get().openChat(chat.id)
+  },
   setDrawer: (drawer) => set({ drawer }),
   setDetailsTab: (detailsTab) => set({ detailsTab }),
   setProjectFilter: (projectFilter) => set({ projectFilter }),
@@ -172,8 +177,8 @@ export function selectSummaries(state: AppState): { open: ChatSummary[]; closed:
 
 export function selectGroups(state: AppState): Record<ChatGroup, ChatSummary[]> {
   const summaries = selectSummaries(state)
-  const open = filterChats(summaries.open, state.projectFilter, state.search)
-  const closed = filterChats(summaries.closed, state.projectFilter, state.search)
+  const open = filterChats(withoutGlobal(summaries.open), state.projectFilter, state.search)
+  const closed = filterChats(withoutGlobal(summaries.closed), state.projectFilter, state.search)
   const groups = groupChats(open)
   groups.finished = [...groups.finished, ...closed]
   return groups
@@ -186,10 +191,11 @@ export function selectCurrent(state: AppState): ChatSummary | null {
     const found = all.find((summary) => summary.chat.id === state.chatID)
     if (found) return found
   }
-  const groups = groupChats(summaries.open)
-  return groups.readyToMerge[0] ?? groups.needsYou[0] ?? summaries.open[0] ?? summaries.closed[0] ?? null
+  const open = withoutGlobal(summaries.open)
+  const groups = groupChats(open)
+  return groups.readyToMerge[0] ?? groups.needsYou[0] ?? open[0] ?? withoutGlobal(summaries.closed)[0] ?? null
 }
 
 export function selectAttentionCount(state: AppState): number {
-  return selectSummaries(state).open.filter((summary) => summary.stage === 'needsYou' || summary.stage === 'stuck').length
+  return withoutGlobal(selectSummaries(state).open).filter((summary) => summary.stage === 'needsYou' || summary.stage === 'stuck').length
 }

@@ -6,7 +6,7 @@ import { agentKind, isActiveRun, runWorkflow } from './records'
 
 export type Tone = 'need' | 'stuck' | 'build' | 'review' | 'done' | 'idle'
 
-export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText'>
+export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText' | 'draftId' | 'projectName'>
 
 export type ThreadItem =
   | { type: 'user'; id: string; at: Date; message: LeadMessage }
@@ -112,6 +112,7 @@ function specInfo(message: LeadMessage): SpecInfo {
       version: info.version ?? 1, criteria: info.criteria ?? 0, url: info.url,
       brief: typeof info.brief === 'string' && info.brief.trim() ? info.brief : undefined,
       criteriaText: criteriaText.length > 0 ? criteriaText : undefined,
+      draftId: info.draftId, projectName: info.projectName,
     }
   } catch {
     return { version: 1, criteria: 0 }

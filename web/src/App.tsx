@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { withoutGlobal } from './chats'
 import type { SnapshotReader } from './replica'
 import { ChatScreen } from './screens/Chat'
 import { ChatsDrawer } from './screens/ChatsDrawer'
@@ -65,7 +66,7 @@ function Workspace() {
   const dockLeft = useMedia('(min-width: 900px)')
   const dockRight = useMedia('(min-width: 1280px)')
   const summaries = selectSummaries(state)
-  const empty = summaries.open.length === 0 && summaries.closed.length === 0
+  const empty = withoutGlobal(summaries.open).length === 0 && withoutGlobal(summaries.closed).length === 0
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
@@ -89,7 +90,7 @@ function Workspace() {
     <div className={`app ${dockLeft ? 'docked-left' : ''} ${dockRight ? 'docked-right' : ''}`}>
       <AvatarDefs />
       {showLeft && <ChatsDrawer onNewChat={() => state.setComposing(true)} />}
-      <ChatScreen composing={state.composing || empty} onComposed={() => state.setComposing(false)} />
+      <ChatScreen composing={state.composing || (empty && state.chatID === null)} onComposed={() => state.setComposing(false)} />
       {showRight && <DetailsDrawer />}
       {scrim && <button type="button" className="scrim" aria-label="Close panel" tabIndex={-1} onClick={() => state.setDrawer('none')} />}
       {state.reviewing && <ReviewChanges />}

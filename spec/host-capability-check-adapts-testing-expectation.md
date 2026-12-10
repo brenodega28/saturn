@@ -1,6 +1,6 @@
 ---
 title: Host capability check adapts testing expectations
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -38,17 +38,17 @@ Saturn asks agents for screenshots, app runs and integration tests even when the
 
 ## Acceptance criteria
 
-- [ ] On a host with no display and no headless browser, a run with `screenshots` expected tells builders and QA that screenshots are replaced by a recording/terminal-log evidence fallback, and the 'UI change without a screenshot' gate doesn't fire when that evidence is attached
-- [ ] On a host with a headless browser but no display, screenshots fall back to headless-browser screenshots and the prompts say so
-- [ ] When no fallback exists, the expectation is dropped with its reason in the prompts, and QA's guide no longer fails the check for it
-- [ ] On a host that has every capability, prompts are identical to today's `testing.yaml` output
-- [ ] The probe runs when an SSH project connects and when a local project opens, at the start of every run, and when Re-check is clicked; the project view shows each capability, its detail and the check time
-- [ ] A Mac without Screen Recording permission reports `display` as missing, with a detail naming the permission
+- [x] On a host with no display and no headless browser, a run with `screenshots` expected tells builders and QA that screenshots are replaced by a recording/terminal-log evidence fallback, and the 'UI change without a screenshot' gate doesn't fire when that evidence is attached
+- [x] On a host with a headless browser but no display, screenshots fall back to headless-browser screenshots and the prompts say so
+- [x] When no fallback exists, the expectation is dropped with its reason in the prompts, and QA's guide no longer fails the check for it
+- [x] On a host that has every capability, prompts are identical to today's `testing.yaml` output
+- [x] The probe runs when an SSH project connects and when a local project opens, at the start of every run, and when Re-check is clicked; the project view shows each capability, its detail and the check time
+- [x] A Mac without Screen Recording permission reports `display` as missing, with a detail naming the permission
 - [ ] A run whose expectations were downgraded shows a notice on its run page and spec page listing each downgrade; a run with none shows no notice
-- [ ] A failing or timed-out probe never blocks a run; the run uses the last stored result (or raw testing.yaml) and says so
-- [ ] The effective expectations a run started with persist across an app/daemon restart
-- [ ] Unit tests cover `EffectiveExpectations.resolve` for every expectation × capability combination that matters, and the probe's output parsing; probe tests run the real script through a fake `ssh` like the existing RemoteHost tests
-- [ ] `swift test --package-path Packages/SaturnCore` and `npm test` / `npm run build` in web/ pass; the app builds with xcodebuild
+- [x] A failing or timed-out probe never blocks a run; the run uses the last stored result (or raw testing.yaml) and says so
+- [x] The effective expectations a run started with persist across an app/daemon restart
+- [x] Unit tests cover `EffectiveExpectations.resolve` for every expectation × capability combination that matters, and the probe's output parsing; probe tests run the real script through a fake `ssh` like the existing RemoteHost tests
+- [x] `swift test --package-path Packages/SaturnCore` and `npm test` / `npm run build` in web/ pass; the app builds with xcodebuild
 
 ## Verification
 

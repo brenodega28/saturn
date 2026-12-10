@@ -36,7 +36,7 @@ public final class RunEngine {
     public internal(set) var waitingForCapacity: Set<Int64> = []
     @ObservationIgnored public var capacityPollInterval: Duration = .seconds(2)
     @ObservationIgnored public var approvedWorkers: @MainActor (_ runID: Int64) -> [SpecWorker]? = { _ in nil }
-    @ObservationIgnored public var leadShouldHandle: (@MainActor (_ run: Run, _ hold: RunHold, _ brief: String) -> Void)?
+    @ObservationIgnored public var pilotShouldHandle: (@MainActor (_ run: Run, _ hold: RunHold, _ brief: String) -> Void)?
     @ObservationIgnored public var mergeFailed: (@MainActor (_ run: Run, _ error: String) -> Void)?
 
     @ObservationIgnored let driver: any WorkflowDriver
@@ -254,7 +254,7 @@ public final class RunEngine {
         launch(try loaded.id)
     }
 
-    public func resolveLeadHold(_ run: Run, action: HoldAction) throws {
+    public func resolvePilotHold(_ run: Run, action: HoldAction) throws {
         let loaded = try load(run)
         guard let hold = loaded.state.hold, hold.isPilotFixing else {
             throw RunEngineError.invalidState("Run \(try loaded.id) has no hold for the lead to resolve.")
@@ -283,7 +283,7 @@ public final class RunEngine {
         try commit(loaded, request: item)
     }
 
-    public func leadHeldRuns(taskId: Int64) -> [Run] {
+    public func pilotHeldRuns(taskId: Int64) -> [Run] {
         runs.values.filter { $0.taskId == taskId && holds[$0.id ?? -1]?.isPilotFixing == true }
     }
 
@@ -443,7 +443,7 @@ public final class RunEngine {
         let stepID = run.currentStep ?? loaded.state.cursor?.stepId ?? ""
         let stepTitle = loaded.workflow.step(stepID)?.displayTitle ?? stepID
         let text = "Run “\(run.title)” had stopped moving at “\(stepTitle)”, so Saturn picked it up again."
-        try database.insert(LeadMessage(projectId: run.projectId, taskId: run.taskId, kind: .note, text: text, runId: try loaded.id, createdAt: now))
+        try database.insert(ChatMessage(projectId: run.projectId, taskId: run.taskId, kind: .note, text: text, runId: try loaded.id, createdAt: now))
     }
 
     public func startOrphanWatchdog(interval: Duration = .seconds(30)) {

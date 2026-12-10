@@ -315,10 +315,10 @@ struct CommandPalette: View {
             return [PaletteCommand(id: "new-project", title: "New Project…", glyph: .symbol("plus"), tint: action, shortcut: "⌘N") { model.newProject() }]
                 + projectActionCommands(tint: action)
         }
-        let lead: RoleDefinition? = workspace.leadRole(in: project)
+        let owner: RoleDefinition? = workspace.ownerRole(in: project)
         let config = workspace.config(for: project)
         var commands = [
-            PaletteCommand(id: "new-chat", title: "New chat", meta: lead.map { "with \($0.name)" } ?? "", glyph: .symbol("plus"), tint: action, shortcut: "⌘N") {
+            PaletteCommand(id: "new-chat", title: "New chat", meta: owner.map { "with \($0.name)" } ?? "", glyph: .symbol("plus"), tint: action, shortcut: "⌘N") {
                 DispatchQueue.main.async { model.requestNewChat() }
             },
             PaletteCommand(id: "add-project", title: "Add project…", glyph: .symbol("folder.badge.plus"), tint: action) { model.isOpenPanelPresented = true },
@@ -465,7 +465,7 @@ struct CommandPalette: View {
         } else if flat.isEmpty, model.paletteMode == .everything, !isCommandsOnly, !searchText.isEmpty {
             let text = searchText
             dismiss()
-            model.sendToLead(text)
+            model.sendToOwner(text)
         }
     }
 

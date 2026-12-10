@@ -3,24 +3,24 @@ import Synchronization
 import Testing
 @testable import SaturnCore
 
-@Suite struct LeadWriteGuardTests {
+@Suite struct ChatOwnerWriteGuardTests {
     static let gitignore = "build/\nnode_modules/\n*.xcodeproj\n.build/\n"
 
     struct Repo {
         let test: TestRepository
         let root: String
 
-        var lead: PermissionPolicy { PermissionsConfig().policy(for: .lead, readOnly: true, repository: root) }
+        var owner: PermissionPolicy { PermissionsConfig().policy(for: .pilot, readOnly: true, repository: root) }
         var reviewer: PermissionPolicy { PermissionsConfig().policy(for: .checker, readOnly: true, repository: root) }
 
         func asks(_ command: String, _ policy: PermissionPolicy? = nil, in subdirectory: String? = nil) -> [String] {
-            let policy = policy ?? lead
+            let policy = policy ?? owner
             let directory = subdirectory.map { root + "/" + $0 } ?? root
             return policy.shellNeeds(command, directory: directory).filter { policy.level($0.capability) != .allow }.map(\.rule)
         }
 
         func risky(_ command: String) -> [PermissionNeed] {
-            lead.shellNeeds(command, directory: root).filter { $0.capability == .riskyCommands }
+            owner.shellNeeds(command, directory: root).filter { $0.capability == .riskyCommands }
         }
     }
 
@@ -41,13 +41,13 @@ import Testing
         return Repo(test: test, root: root)
     }
 
-    @Test func theLeadAloneGetsTheSourceOnlyGuard() {
+    @Test func thePilotAloneGetsTheSourceOnlyGuard() {
         let config = PermissionsConfig()
-        #expect(config.policy(for: .lead, readOnly: true, repository: "/r").writeGuard == .sourceFiles(repo: "/r"))
+        #expect(config.policy(for: .pilot, readOnly: true, repository: "/r").writeGuard == .sourceFiles(repo: "/r"))
         #expect(config.policy(for: .checker, readOnly: true, repository: "/r").writeGuard == .allFiles)
         #expect(config.policy(for: nil, readOnly: true, repository: "/r").writeGuard == .allFiles)
         #expect(config.policy(for: .builder, readOnly: false, repository: "/r").writeGuard == .worktree)
-        #expect(config.policy(for: .lead, readOnly: false, repository: "/r").writeGuard == .worktree)
+        #expect(config.policy(for: .pilot, readOnly: false, repository: "/r").writeGuard == .worktree)
         #expect(PermissionPolicy(profile: config.resolve(for: .checker, readOnly: true), readOnly: true).writeGuard == .allFiles)
         #expect(PermissionPolicy(profile: config.resolve(for: .builder), readOnly: false).writeGuard == .worktree)
     }
@@ -143,17 +143,17 @@ import Testing
         #expect(repo.asks("mkdir -p build/x && echo x > build/x/log").isEmpty)
     }
 
-    @Test func pushInstallsAndFileEditsStayBlockedForTheLead() async throws {
+    @Test func pushInstallsAndFileEditsStayBlockedForThePilot() async throws {
         let repo = try await Self.makeRepo()
         defer { repo.test.delete() }
-        let lead = repo.lead
+        let owner = repo.owner
 
-        #expect(lead.shellNeeds("git push origin main", directory: repo.root).map(\.capability) == [.gitPush])
-        #expect(lead.level(.gitPush) == .never && lead.level(.installPackages) == .never && lead.level(.editFiles) == .never)
-        #expect(lead.shellNeeds("npm install left-pad", directory: repo.root).map(\.capability) == [.installPackages])
-        let edit = lead.assess(tool: "Edit", input: .object(["file_path": .string(repo.root + "/build/x.txt")]), directory: repo.root)
+        #expect(owner.shellNeeds("git push origin main", directory: repo.root).map(\.capability) == [.gitPush])
+        #expect(owner.level(.gitPush) == .never && owner.level(.installPackages) == .never && owner.level(.editFiles) == .never)
+        #expect(owner.shellNeeds("npm install left-pad", directory: repo.root).map(\.capability) == [.installPackages])
+        let edit = owner.assess(tool: "Edit", input: .object(["file_path": .string(repo.root + "/build/x.txt")]), directory: repo.root)
         #expect(edit?.needs.map(\.capability) == [.editFiles])
-        let temp = lead.assess(tool: "Write", input: .object(["file_path": .string("/tmp/lead-guard/x.txt")]), directory: repo.root)
+        let temp = owner.assess(tool: "Write", input: .object(["file_path": .string("/tmp/lead-guard/x.txt")]), directory: repo.root)
         #expect(temp?.needs.isEmpty == true)
     }
 
@@ -206,7 +206,7 @@ import Testing
         }
     }
 
-    @Test func theLeadIsAllowedThroughTheHookInAutoModeOnlyForPlainCommands() async throws {
+    @Test func thePilotIsAllowedThroughTheHookInAutoModeOnlyForPlainCommands() async throws {
         let repo = try await Self.makeRepo()
         defer { repo.test.delete() }
         func bash(_ command: String) -> JSONValue {
@@ -217,11 +217,11 @@ import Testing
         }
 
         for command in ["xcodegen generate", "xcodebuild -scheme Saturn build", "swift test", "cd web && npm run build", "mkdir -p build/x"] {
-            #expect(decision(command, repo.lead) == "allow", "\(command)")
+            #expect(decision(command, repo.owner) == "allow", "\(command)")
             #expect(decision(command, repo.reviewer) == nil, "\(command)")
         }
         for command in ["echo x > AGENTS.md", "git commit -m x", "curl https://example.com", "npm install x", "git push", "rm -rf build"] {
-            #expect(decision(command, repo.lead) == nil, "\(command)")
+            #expect(decision(command, repo.owner) == nil, "\(command)")
         }
     }
 }

@@ -22,7 +22,7 @@ extension AgentWorkflowDriver {
             closingTasks.insert(taskId)
         }
         let note = "Lead marked this chat \(status.title)" + (reason.map { " — \($0)" } ?? "")
-        try database.insert(LeadMessage(projectId: agent.projectId, taskId: taskId, kind: .note, text: note, createdAt: now))
+        try database.insert(ChatMessage(projectId: agent.projectId, taskId: taskId, kind: .note, text: note, createdAt: now))
         switch status {
         case .open:
             return "The chat is Open again."

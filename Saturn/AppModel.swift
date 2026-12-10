@@ -77,7 +77,7 @@ final class AppModel {
     private(set) var providerMode: ProviderMode?
     private(set) var isCheckingEnvironment = false
     var isNewAgentPresented = false
-    var leadChatRevision = 0
+    var chatRevision = 0
     var composerFocusToken = 0
     var paletteMode: PaletteMode = .everything
     var paletteEntrance: PaletteEntrance = .instant

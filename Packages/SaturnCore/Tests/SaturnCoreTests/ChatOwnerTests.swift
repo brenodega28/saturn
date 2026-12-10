@@ -48,22 +48,22 @@ struct PlanEditingTests {
     }
 }
 
-struct LeadRequestTests {
+struct NewChatTests {
     @Test func titleUsesTheFirstNonEmptyLine() {
-        #expect(LeadRequest.title(for: "\n  Add refunds  \nMore detail") == "Add refunds")
+        #expect(NewChat.title(for: "\n  Add refunds  \nMore detail") == "Add refunds")
     }
 
     @Test func longTitlesBreakAtAWord() {
         let text = String(repeating: "refund ", count: 20)
-        let title = LeadRequest.title(for: text)
+        let title = NewChat.title(for: text)
         #expect(title.hasSuffix("…"))
-        #expect(title.count <= LeadRequest.maxTitleLength)
+        #expect(title.count <= NewChat.maxTitleLength)
         #expect(!title.dropLast().hasSuffix(" "))
     }
 
     @Test func taskIsAChatTaskWithTheWholeRequest() throws {
-        #expect(LeadRequest.task(text: "   \n", projectID: 1, workflowID: "feature-delivery") == nil)
-        let task = try #require(LeadRequest.task(text: " Export orders\nas CSV ", projectID: 7, workflowID: "feature-delivery"))
+        #expect(NewChat.task(text: "   \n", projectID: 1, workflowID: "feature-delivery") == nil)
+        let task = try #require(NewChat.task(text: " Export orders\nas CSV ", projectID: 7, workflowID: "feature-delivery"))
         #expect(task.projectId == 7)
         #expect(task.title == "Export orders")
         #expect(task.body == "Export orders\nas CSV")
@@ -72,7 +72,7 @@ struct LeadRequestTests {
         #expect(task.workflow == "feature-delivery")
     }
 
-    @Test func onlyWorkflowsWithALeadStepHaveALead() throws {
+    @Test func onlyWorkflowsWithAPilotStepHaveAPilot() throws {
         let repository = FileManager.default.temporaryDirectory.appending(path: "saturn-lead-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: repository) }
@@ -82,18 +82,18 @@ struct LeadRequestTests {
         let workflow = try #require(config.workflow("feature-delivery"))
 
         #expect(config.issues.isEmpty, "\(config.issues)")
-        #expect(workflow.hasLead)
-        #expect(workflow.steps.map(\.agent) == [.lead, .builder, .lead, .checker, nil])
-        #expect(try #require(config.workflow("small-task")).hasLead == false)
+        #expect(workflow.hasPilot)
+        #expect(workflow.steps.map(\.agent) == [.pilot, .builder, .pilot, .checker, nil])
+        #expect(try #require(config.workflow("small-task")).hasPilot == false)
     }
 
-    @Test func leadOrderingPutsActiveRunsFirstThenNewest() {
+    @Test func pilotOrderingPutsActiveRunsFirstThenNewest() {
         let base = Date(timeIntervalSince1970: 1_000)
         func run(_ id: Int64, _ status: RunStatus, minutes: Double) -> Run {
             Run(id: id, projectId: 1, taskId: id, workflow: "w", status: status, startedAt: base.addingTimeInterval(minutes * 60))
         }
         let runs = [run(1, .succeeded, minutes: 30), run(2, .running, minutes: 0), run(3, .waitingOnYou, minutes: 10), run(4, .failed, minutes: 5)]
-        #expect(Run.leadOrdering(runs).map(\.id) == [3, 2, 1, 4])
+        #expect(Run.chatOrdering(runs).map(\.id) == [3, 2, 1, 4])
     }
 
     @Test func partitionKeepsOpenOrderAndListsClosedNewestFirst() {
@@ -107,7 +107,7 @@ struct LeadRequestTests {
         }
         let requests = [request(1), request(2, closedMinutes: 5), request(3), request(4, closedMinutes: 20), request(5, closedMinutes: 10)]
 
-        let partition = LeadRequest.partition(requests)
+        let partition = NewChat.partition(requests)
 
         #expect(partition.open.map(\.id) == [1, 3])
         #expect(partition.closed.map(\.id) == [4, 5, 2])
@@ -214,23 +214,23 @@ struct LeadRequestTests {
 }
 
 @MainActor
-@Suite(.serialized) struct LeadPromptTests {
+@Suite(.serialized) struct ChatOwnerPromptTests {
     static let oldSelfService = "Do everything you can yourself: run the commands, read the files, fix the environment. Hand a step to the user only as a last resort, when your tools or permissions can't do it. Whenever you need the user to do something, give the exact commands to run, each in its own code block, with the directory to run it from."
     static let oldReadOnlyRule = "Because you are read-only, commands that change files (mv, cp, mkdir, touch, sed -i, tee, > redirects, formatters that write, and git commands that change the repo) need the user’s OK too, except file changes inside temp folders (/tmp, /private/tmp, the scratchpad), which don’t need asking."
-    static let leadHandOff = "Never give the user a command you could run yourself: run it, and let Saturn ask the user for the OK. Hand a step to the user only after a command is denied or your tools can't do it; then say what was denied and give the exact command, in its own code block, with the directory to run it from."
+    static let ownerHandOff = "Never give the user a command you could run yourself: run it, and let Saturn ask the user for the OK. Hand a step to the user only after a command is denied or your tools can't do it; then say what was denied and give the exact command, in its own code block, with the directory to run it from."
     static let sourceRule = "Writes to tracked or new source files in the repo (including through mv, cp, sed -i, tee and > redirects) and git commands that change the repo need the user’s OK, while builds, tests, generators and writes to git-ignored paths or temp folders don’t."
 
     let directory = URL(fileURLWithPath: "/tmp/repo")
-    var lead: PermissionPolicy { PermissionsConfig().policy(for: .lead, readOnly: true, repository: "/tmp/repo") }
+    var owner: PermissionPolicy { PermissionsConfig().policy(for: .pilot, readOnly: true, repository: "/tmp/repo") }
     var reviewer: PermissionPolicy { PermissionsConfig().policy(for: .checker, readOnly: true, repository: "/tmp/repo") }
 
-    @Test func theLeadIsToldToRunCommandsItselfAndHandOffOnlyAfterADenial() {
-        let rules = ClaudeLaunch.shellRules(lead)
+    @Test func thePilotIsToldToRunCommandsItselfAndHandOffOnlyAfterADenial() {
+        let rules = ClaudeLaunch.shellRules(owner)
         let prompt = ClaudeLaunch.readOnlySystemPrompt(
-            agentName: "Lead", directory: directory, canOpenWorktree: true, shellRules: rules, selfService: ClaudeLaunch.selfService(for: lead)
+            agentName: "Lead", directory: directory, canOpenWorktree: true, shellRules: rules, selfService: ClaudeLaunch.selfService(for: owner)
         )
-        #expect(prompt.contains(Self.leadHandOff))
-        #expect(prompt.contains("Do everything you can yourself: run the commands, read the files, fix the environment. " + Self.leadHandOff))
+        #expect(prompt.contains(Self.ownerHandOff))
+        #expect(prompt.contains("Do everything you can yourself: run the commands, read the files, fix the environment. " + Self.ownerHandOff))
         #expect(!prompt.contains("give the exact commands to run"))
         #expect(!prompt.contains(Self.oldSelfService))
         #expect(rules.contains(Self.sourceRule))
@@ -259,20 +259,20 @@ struct LeadRequestTests {
         }
     }
 
-    @Test func aLaunchedLeadGetsTheLeadRulesAndACheckerKeepsItsOwn() async throws {
+    @Test func aLaunchedPilotGetsThePilotRulesAndACheckerKeepsItsOwn() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
         try await harness.startHookServer()
         try harness.supervise()
-        let lead = try #require(try await harness.runtime.spawn(in: harness.project, kind: .lead, count: 1, git: harness.repo.git).first)
+        let owner = try #require(try await harness.runtime.spawn(in: harness.project, kind: .pilot, count: 1, git: harness.repo.git).first)
         let checker = try #require(try await harness.runtime.spawn(in: harness.project, kind: .checker, count: 1, git: harness.repo.git).first)
 
-        let leadPrompt = try harness.runtime.turnSetup(for: lead.agent).systemPrompt
-        #expect(leadPrompt.contains(Self.leadHandOff) && leadPrompt.contains(Self.sourceRule))
-        #expect(!leadPrompt.contains(Self.oldSelfService) && !leadPrompt.contains(Self.oldReadOnlyRule))
+        let chatOwnerPrompt = try harness.runtime.turnSetup(for: owner.agent).systemPrompt
+        #expect(chatOwnerPrompt.contains(Self.ownerHandOff) && chatOwnerPrompt.contains(Self.sourceRule))
+        #expect(!chatOwnerPrompt.contains(Self.oldSelfService) && !chatOwnerPrompt.contains(Self.oldReadOnlyRule))
 
         let checkerPrompt = try harness.runtime.turnSetup(for: checker.agent).systemPrompt
         #expect(checkerPrompt.contains(Self.oldSelfService) && checkerPrompt.contains(Self.oldReadOnlyRule))
-        #expect(!checkerPrompt.contains(Self.leadHandOff) && !checkerPrompt.contains(Self.sourceRule))
+        #expect(!checkerPrompt.contains(Self.ownerHandOff) && !checkerPrompt.contains(Self.sourceRule))
     }
 }

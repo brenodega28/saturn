@@ -499,7 +499,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
     case messageTask = "message_task"
     case listProjects = "list_projects"
 
-    public static let leadTools: Set<HandoffTool> = [.messageAgent, .listAgents, .spawnAgent, .stopAgent, .deleteAgent]
+    public static let chatOwnerTools: Set<HandoffTool> = [.messageAgent, .listAgents, .spawnAgent, .stopAgent, .deleteAgent]
 
     public static let serverName = "saturn"
 

@@ -129,7 +129,7 @@ extension SaturnHost {
         router.register(ProjectCommands.RecheckHostCapabilities.self) { [unowned self] command in
             let project = try requireProject(command.projectID)
             do {
-                return HostCapabilitiesResult(capabilities: try await leadChat.capabilities.recheck(project))
+                return HostCapabilitiesResult(capabilities: try await chatSession.capabilities.recheck(project))
             } catch {
                 throw CommandFailure(code: .failed, message: "Couldn’t check \(project.name)’s host: \(error.localizedDescription)")
             }
@@ -184,12 +184,12 @@ extension SaturnHost {
         checkHostCapabilities(of: project)
         return ProjectStatus(
             branch: branch, worktrees: recovery.worktrees.map(WorktreeInfo.init), pruned: recovery.pruned.map(WorktreeInfo.init),
-            orphanedDirectories: recovery.orphanedDirectories.map(\.path), hostCapabilities: leadChat.capabilities.latest(for: project)
+            orphanedDirectories: recovery.orphanedDirectories.map(\.path), hostCapabilities: chatSession.capabilities.latest(for: project)
         )
     }
 
     private func checkHostCapabilities(of project: Project) {
-        Task { [leadChat] in _ = try? await leadChat.capabilities.current(for: project) }
+        Task { [chatSession] in _ = try? await chatSession.capabilities.current(for: project) }
     }
 
     private func reportMigration(_ notices: [MigrationNotice], in project: Project) {
@@ -204,9 +204,9 @@ extension SaturnHost {
     private func registerChatCommands() {
         router.register(ChatCommands.Create.self) { [unowned self] command in
             let project = try requireProject(command.projectID)
-            return try await leadChat.createRequest(
+            return try await chatSession.createRequest(
                 command.text, attachments: command.attachments, in: project, workflow: command.workflow,
-                leadModel: command.leadModel, leadEffort: command.leadEffort
+                chatModel: command.chatModel, chatEffort: command.chatEffort
             )
         }
         router.register(ChatCommands.CreateEmpty.self) { [unowned self] command in
@@ -215,13 +215,13 @@ extension SaturnHost {
         }
         router.register(ChatCommands.Send.self) { [unowned self] command in
             let chat = try requireChat(command.chatID)
-            try await leadChat.send(command.text, attachments: command.attachments, to: chat, in: try requireProject(chat.projectId))
+            try await chatSession.send(command.text, attachments: command.attachments, to: chat, in: try requireProject(chat.projectId))
             return Done()
         }
         router.register(ChatCommands.Close.self) { [unowned self] command in
             let chat = try requireChat(command.chatID)
             let project = try requireProject(chat.projectId)
-            return try await leadChat.close(chat, as: command.reason, in: project, git: try requireGit(for: project))
+            return try await chatSession.close(chat, as: command.reason, in: project, git: try requireGit(for: project))
         }
         router.register(ChatCommands.ReviewSpec.self) { [unowned self] command in
             _ = try requireChat(command.chatID)
@@ -245,10 +245,10 @@ extension SaturnHost {
             _ = try requireProject(command.projectID)
             return try database.ensureMainChat(projectId: command.projectID)
         }
-        router.register(ChatCommands.GlobalChat.self) { [unowned self] _ in
-            try database.globalChat()
+        router.register(ChatCommands.GeneralChat.self) { [unowned self] _ in
+            try database.generalChat()
         }
-        router.register(ChatCommands.NewGlobalChat.self) { [unowned self] _ in
+        router.register(ChatCommands.NewGeneralChat.self) { [unowned self] _ in
             try database.startNewMainChat(projectId: try database.globalProject().id ?? -1, reusingEmpty: true)
         }
         router.register(ChatCommands.Read.self) { [unowned self] command in
@@ -265,17 +265,17 @@ extension SaturnHost {
             return Done()
         }
         router.register(ChatCommands.Finish.self) { [unowned self] command in
-            try leadChat.finish(try requireChat(command.chatID))
+            try chatSession.finish(try requireChat(command.chatID))
             return Done()
         }
         router.register(ChatCommands.Reopen.self) { [unowned self] command in
-            try leadChat.reopen(try requireChat(command.chatID))
+            try chatSession.reopen(try requireChat(command.chatID))
             return Done()
         }
         router.register(ChatCommands.Delete.self) { [unowned self] command in
             let chat = try requireChat(command.chatID)
             let project = try requireProject(chat.projectId)
-            try await leadChat.delete(chat, in: project, git: try requireGit(for: project))
+            try await chatSession.delete(chat, in: project, git: try requireGit(for: project))
             return Done()
         }
         router.register(ChatCommands.Rename.self) { [unowned self] command in
@@ -286,8 +286,8 @@ extension SaturnHost {
             try database.markViewed(chatId: command.chatID)
             return Done()
         }
-        router.register(ChatCommands.SetLead.self) { [unowned self] command in
-            try leadChat.setLead(model: command.model, effort: command.effort, for: try requireChat(command.chatID))
+        router.register(ChatCommands.SetChatModel.self) { [unowned self] command in
+            try chatSession.setChatModel(model: command.model, effort: command.effort, for: try requireChat(command.chatID))
             return Done()
         }
         router.register(ChatCommands.SetWorkflow.self) { [unowned self] command in
@@ -295,46 +295,46 @@ extension SaturnHost {
             return Done()
         }
         router.register(ChatCommands.StartProposal.self) { [unowned self] command in
-            guard let proposal = try database.leadMessage(id: command.messageID) else { throw CommandFailure.notFound("The proposal") }
+            guard let proposal = try database.chatMessage(id: command.messageID) else { throw CommandFailure.notFound("The proposal") }
             guard proposal.status == .open else { throw CommandFailure.alreadyAnswered("This proposal") }
             if try database.task(id: proposal.taskId)?.isClosed == true {
                 throw CommandFailure(code: .failed, message: "This request is closed. Send a message to reopen it first.")
             }
             let project = try requireProject(proposal.projectId)
-            return try await leadChat.start(proposal, in: project)
+            return try await chatSession.start(proposal, in: project)
         }
         router.register(ChatCommands.RejectProposal.self) { [unowned self] command in
-            guard let proposal = try database.leadMessage(id: command.messageID) else { throw CommandFailure.notFound("The proposal") }
+            guard let proposal = try database.chatMessage(id: command.messageID) else { throw CommandFailure.notFound("The proposal") }
             guard proposal.status == .open else { throw CommandFailure.alreadyAnswered("This proposal") }
-            try leadChat.reject(proposal)
+            try chatSession.reject(proposal)
             return Done()
         }
         router.register(ChatCommands.DismissProposal.self) { [unowned self] command in
-            guard let proposal = try database.leadMessage(id: command.messageID) else { throw CommandFailure.notFound("The proposal") }
+            guard let proposal = try database.chatMessage(id: command.messageID) else { throw CommandFailure.notFound("The proposal") }
             guard proposal.status == .open else { throw CommandFailure.alreadyAnswered("This proposal") }
-            try leadChat.dismiss(proposal)
+            try chatSession.dismiss(proposal)
             return Done()
         }
         router.register(ChatCommands.ApplySetupProposal.self) { [unowned self] command in
-            guard let message = try database.leadMessage(id: command.messageID) else { throw CommandFailure.notFound("The setup") }
+            guard let message = try database.chatMessage(id: command.messageID) else { throw CommandFailure.notFound("The setup") }
             guard message.status == .open else { throw CommandFailure.alreadyAnswered("This setup") }
-            _ = try leadChat.applySetup(message, in: try requireProject(message.projectId))
+            _ = try chatSession.applySetup(message, in: try requireProject(message.projectId))
             return Done()
         }
         router.register(ChatCommands.DismissSetupProposal.self) { [unowned self] command in
-            guard let message = try database.leadMessage(id: command.messageID) else { throw CommandFailure.notFound("The setup") }
+            guard let message = try database.chatMessage(id: command.messageID) else { throw CommandFailure.notFound("The setup") }
             guard message.status == .open else { throw CommandFailure.alreadyAnswered("This setup") }
-            try leadChat.dismissSetup(message)
+            try chatSession.dismissSetup(message)
             return Done()
         }
         router.register(ChatCommands.RerateRepo.self) { [unowned self] command in
             let chat = try requireChat(command.chatID)
-            try await leadChat.rerateRepo(in: chat, project: try requireProject(chat.projectId))
+            try await chatSession.rerateRepo(in: chat, project: try requireProject(chat.projectId))
             return Done()
         }
         router.register(ChatCommands.StartFixChats.self) { [unowned self] command in
             do {
-                return try await leadChat.startFixChats(ratingId: command.ratingID, fixIds: command.fixIDs)
+                return try await chatSession.startFixChats(ratingId: command.ratingID, fixIds: command.fixIDs)
             } catch RepoRatingError.notFound {
                 throw CommandFailure.notFound("The rating")
             }
@@ -347,14 +347,14 @@ extension SaturnHost {
             let project = try requireProject(command.projectID)
             guard !project.isRemote else { throw CommandFailure(code: .failed, message: "Remote projects aren’t onboarded with the Lead.") }
             let scan = ProjectScanner.scanFiles(repository: project.filesRoot)
-            return try await leadChat.openOnboarding(in: project, scan: scan)
+            return try await chatSession.openOnboarding(in: project, scan: scan)
         }
         router.register(ChatCommands.RerunOnboarding.self) { [unowned self] command in
             let chat = try requireChat(command.chatID)
             let project = try requireProject(chat.projectId)
-            try leadChat.checkCanRerunOnboarding(chat, in: project)
+            try chatSession.checkCanRerunOnboarding(chat, in: project)
             let scan = try await runSetup(for: project)
-            return try await leadChat.rerunOnboarding(in: chat, project: try requireProject(chat.projectId), scan: scan)
+            return try await chatSession.rerunOnboarding(in: chat, project: try requireProject(chat.projectId), scan: scan)
         }
         router.register(ChatCommands.PostNotice.self) { [unowned self] command in
             _ = try database.createChatRequest(command.request)
@@ -381,11 +381,11 @@ extension SaturnHost {
             let project = try requireProject(chat.projectId)
             let config = ProjectConfigLoader.load(repository: project.filesRoot)
             guard let workflow = config.workflow(command.workflow) else {
-                throw LeadChatError.unknownWorkflow(command.workflow)
+                throw ChatSessionError.unknownWorkflow(command.workflow)
             }
-            let adapted = await leadChat.capabilities.expectations(for: project, testing: config.testing)
+            let adapted = await chatSession.capabilities.expectations(for: project, testing: config.testing)
             let run = try engine.start(task: chat, workflow: workflow, project: project, title: command.title, brief: command.brief)
-            leadChat.record(adapted.expectations, problem: adapted.problem, on: run)
+            chatSession.record(adapted.expectations, problem: adapted.problem, on: run)
             return run
         }
         router.register(RunCommands.ApprovePlan.self) { [unowned self] command in

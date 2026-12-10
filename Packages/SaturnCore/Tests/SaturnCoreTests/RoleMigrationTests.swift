@@ -120,7 +120,7 @@ import Yams
         let notices = try RoleMigration.migrate(repository: root)
 
         let workflow = try YAMLDecoder().decode(WorkflowDefinition.self, from: try read(".saturn/workflows/feature-delivery.yaml", in: root))
-        #expect(workflow.steps.map(\.agent) == [.lead, .builder, .builder, .checker, .checker])
+        #expect(workflow.steps.map(\.agent) == [.pilot, .builder, .builder, .checker, .checker])
         #expect(workflow.steps.map(\.model) == ["opus", "opus", "claude-sonnet-5-5", nil, nil])
         #expect(!(try read(".saturn/workflows/feature-delivery.yaml", in: root)).contains("budget"))
         #expect(workflow.steps.allSatisfy { $0.legacyRole == nil })
@@ -141,7 +141,7 @@ import Yams
         #expect(try read(".saturn/legacy-roles/payments.yaml", in: root) == Self.payments)
 
         let docs = try YAMLDecoder().decode(DocsIndex.self, from: try read(".saturn/docs.yaml", in: root))
-        #expect(docs.docs.map(\.readers) == [.roles(["lead", "builder"]), .reviewers])
+        #expect(docs.docs.map(\.readers) == [.roles(["commander", "pilot", "builder"]), .reviewers])
 
         let permissions = try YAMLDecoder().decode(PermissionsConfig.self, from: try read(".saturn/permissions.yaml", in: root))
         #expect(permissions.profile("developer")?.extraCommands == ["xcodegen", "open", "screencapture", "pkill", "killall"])
@@ -150,7 +150,7 @@ import Yams
         let messages = notices.map { "\($0.file): \($0.message)" }
         #expect(messages.contains(".saturn/workflows/feature-delivery.yaml: steps.review: role “pr-reviewer” has no file, so it became a Checker by its name"))
         #expect(messages.contains(".saturn/workflows/feature-delivery.yaml: steps.qa: role “qa-engineer” has no file, so it became a Checker by its name"))
-        #expect(messages.contains(".saturn/workflows/feature-delivery.yaml: steps.plan: role “tech-lead” is now agent lead on opus"))
+        #expect(messages.contains(".saturn/workflows/feature-delivery.yaml: steps.plan: role “tech-lead” is now agent pilot on opus"))
         #expect(messages.contains { $0.hasPrefix(".claude/skills/payments/SKILL.md: made from role “payments”") })
         #expect(messages.contains { $0.hasPrefix(".saturn/roles: moved to .saturn/legacy-roles") })
     }
@@ -218,7 +218,7 @@ import Yams
         let config = ProjectConfigLoader.load(repository: root)
 
         #expect(config.issues.isEmpty, "\(config.issues)")
-        #expect(config.workflow("feature-delivery")?.steps.map(\.agent) == [.lead, .builder, .builder, .checker, .checker])
+        #expect(config.workflow("feature-delivery")?.steps.map(\.agent) == [.pilot, .builder, .builder, .checker, .checker])
         #expect(!exists(".saturn/legacy-roles", in: root))
         #expect(!exists(".claude/skills", in: root))
         #expect(!config.migrationNotices.isEmpty)
@@ -249,7 +249,7 @@ import Yams
         #expect(first.issues.isEmpty, "\(first.issues)")
         #expect(!first.migrationNotices.isEmpty)
         let feature = try #require(first.workflow("feature-delivery"))
-        #expect(feature.steps.map(\.agent) == [.lead, .builder, .lead, .checker, nil])
+        #expect(feature.steps.map(\.agent) == [.pilot, .builder, .pilot, .checker, nil])
         #expect(feature.steps.compactMap(\.model) == ["opus", "opus", "opus", "opus"])
         #expect(try #require(first.workflow("small-task")).steps.map(\.agent) == [.builder, .checker, nil])
         #expect(Set(try FileManager.default.contentsOfDirectory(atPath: root.appending(path: ".claude/skills").path)) == ["payments", "qa-engineer"])

@@ -5,11 +5,11 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct PermissionRoutingTests {
-    @MainActor struct LeadRun {
+    @MainActor struct PilotRun {
         let harness: AgentHarness
         let driver: AgentWorkflowDriver
         let run: Run
-        let lead: AgentSession
+        let owner: AgentSession
         let builders: [AgentSession]
 
         var database: AppDatabase { harness.database }
@@ -20,8 +20,8 @@ import Testing
             await harness.runtime.handleHook(PermissionRoutingTests.bash(command), agentID: session.id)
         }
 
-        func cards() throws -> [LeadMessage] {
-            try database.leadMessages(taskId: run.taskId).filter { $0.kind == .permission }
+        func cards() throws -> [ChatMessage] {
+            try database.chatMessages(taskId: run.taskId).filter { $0.kind == .permission }
         }
 
         func permissionItems() throws -> [ChatRequest] {
@@ -58,7 +58,7 @@ import Testing
         userTexts(session).reduce(0) { $0 + $1.components(separatedBy: phrase).count - 1 }
     }
 
-    func makeRun(in existing: AgentHarness? = nil, workflow workflowName: String = "feature-delivery", builderNames: [String] = ["Dev 1", "Dev 2"]) async throws -> LeadRun {
+    func makeRun(in existing: AgentHarness? = nil, workflow workflowName: String = "feature-delivery", builderNames: [String] = ["Dev 1", "Dev 2"]) async throws -> PilotRun {
         let harness: AgentHarness
         if let existing {
             harness = existing
@@ -82,8 +82,8 @@ import Testing
             title: task.title, workflowSnapshot: try ProjectConfigLoader.encodeYAML(workflow)
         ), state: RunEngineState())
         let runId = try #require(run.id)
-        let lead = try harness.runtime.createLeadAgent(in: harness.project, taskId: taskId)
-        lead.attach(toRun: runId)
+        let owner = try harness.runtime.createChatOwner(in: harness.project, taskId: taskId)
+        owner.attach(toRun: runId)
         var builders: [AgentSession] = []
         for (index, name) in builderNames.enumerated() {
             builders.append(try await harness.runtime.createRunAgent(
@@ -91,10 +91,10 @@ import Testing
                 task: "Check the JDK", git: harness.repo.git
             ))
         }
-        return LeadRun(harness: harness, driver: driver, run: run, lead: lead, builders: builders)
+        return PilotRun(harness: harness, driver: driver, run: run, owner: owner, builders: builders)
     }
 
-    func addRun(to setup: LeadRun, builderName: String) async throws -> AgentSession {
+    func addRun(to setup: PilotRun, builderName: String) async throws -> AgentSession {
         let now = Date()
         let run = try setup.database.insert(Run(
             projectId: setup.projectId, taskId: setup.run.taskId, workflow: "feature-delivery", status: .running, startedAt: now,
@@ -106,14 +106,14 @@ import Testing
         )
     }
 
-    @Test func aRiskyCommandInALeadChatRunBecomesAPendingCard() async throws {
+    @Test func aRiskyCommandInAPilotChatRunBecomesAPendingCard() async throws {
         let setup = try await makeRun()
         defer { setup.harness.cleanUp() }
 
         let reply = await setup.hook("rm -rf build", from: setup.builders[0])
 
         #expect(Self.decision(reply) == "deny")
-        #expect(Self.reason(reply) == AgentRuntime.leadChatReason)
+        #expect(Self.reason(reply) == AgentRuntime.ownerChatReason)
         let request = try #require(try setup.requests().first)
         #expect(request.status == .pending && request.capability == .riskyCommands && request.request == "rm -rf build")
         #expect(request.rules == ["rm"] && request.taskId == setup.run.taskId)
@@ -160,7 +160,7 @@ import Testing
         try await waitUntil { feed.count(projectId: setup.projectId) == 0 }
     }
 
-    @Test func theLeadIsToldOnceAndToldNotToAnswer() async throws {
+    @Test func thePilotIsToldOnceAndToldNotToAnswer() async throws {
         let setup = try await makeRun()
         defer { setup.harness.cleanUp() }
 
@@ -168,10 +168,10 @@ import Testing
         let again = await setup.hook("rm -rf build", from: setup.builders[0])
 
         #expect(Self.reason(again) == AgentRuntime.waitingReason)
-        try await waitUntil { Self.userTexts(setup.lead).contains { $0.contains("asked to run") } }
+        try await waitUntil { Self.userTexts(setup.owner).contains { $0.contains("asked to run") } }
         try await Task.sleep(for: .milliseconds(300))
-        #expect(Self.occurrences(of: "asked to run", in: setup.lead) == 1)
-        #expect(Self.userTexts(setup.lead).contains { $0.contains("Dev 1 asked to run `rm -rf build`. The user sees an Allow/Deny card in this chat; don’t answer it yourself.") })
+        #expect(Self.occurrences(of: "asked to run", in: setup.owner) == 1)
+        #expect(Self.userTexts(setup.owner).contains { $0.contains("Dev 1 asked to run `rm -rf build`. The user sees an Allow/Deny card in this chat; don’t answer it yourself.") })
         #expect(try setup.cards().count == 1)
     }
 
@@ -193,10 +193,10 @@ import Testing
         try await waitUntil { Self.userTexts(setup.builders[1]).contains { $0.hasPrefix("The user allowed you to run `rm notes.txt`") } }
         #expect(try setup.requests().allSatisfy { $0.status == .allowed })
         #expect(Self.decision(await setup.hook("rm notes.txt", from: setup.builders[1])) == "allow")
-        try await waitUntil { Self.occurrences(of: "The user answered", in: setup.lead) == 1 }
+        try await waitUntil { Self.occurrences(of: "The user answered", in: setup.owner) == 1 }
         try await Task.sleep(for: .milliseconds(300))
-        #expect(Self.occurrences(of: "asked to run", in: setup.lead) == 1)
-        #expect(Self.occurrences(of: "The user answered", in: setup.lead) == 1)
+        #expect(Self.occurrences(of: "asked to run", in: setup.owner) == 1)
+        #expect(Self.occurrences(of: "The user answered", in: setup.owner) == 1)
     }
 
     @Test func allowCoversSimilarCommandsForEveryAgentInTheChatOnly() async throws {
@@ -210,16 +210,16 @@ import Testing
         #expect(try setup.cards().first?.permissionStatus == .allowed)
         #expect(Self.decision(await setup.hook("rm -rf build", from: setup.builders[0])) == "allow")
         #expect(Self.reason(await setup.hook("rm -rf dist coverage", from: setup.builders[1])) == AgentRuntime.alreadyAllowedReason)
-        #expect(Self.decision(await setup.hook("rm notes.txt", from: setup.lead)) == "allow")
+        #expect(Self.decision(await setup.hook("rm notes.txt", from: setup.owner)) == "allow")
         #expect(try setup.cards().count == 1)
 
         let different = await setup.hook("git reset --hard", from: setup.builders[0])
-        #expect(Self.reason(different) == AgentRuntime.leadChatReason)
+        #expect(Self.reason(different) == AgentRuntime.ownerChatReason)
         #expect(try setup.cards().count == 2)
 
         let other = try await makeRun(in: setup.harness, builderNames: ["Dev 3"])
         let elsewhere = await other.hook("rm -rf build", from: other.builders[0])
-        #expect(Self.reason(elsewhere) == AgentRuntime.leadChatReason)
+        #expect(Self.reason(elsewhere) == AgentRuntime.ownerChatReason)
         #expect(try other.cards().count == 1)
     }
 
@@ -253,7 +253,7 @@ import Testing
         #expect(try setup.cards().count == 1)
     }
 
-    @Test func theLeadGetsANoteWithEachDecision() async throws {
+    @Test func thePilotGetsANoteWithEachDecision() async throws {
         let setup = try await makeRun()
         defer { setup.harness.cleanUp() }
         let cases: [(String, PermissionDecision, String)] = [
@@ -265,17 +265,17 @@ import Testing
             _ = await setup.hook(command, from: setup.builders[0])
             try setup.answerLatestCard(decision)
             let note = "The user answered Dev 1’s request to run `\(command)`: \(outcome). Nothing for you to do."
-            try await waitUntil { Self.userTexts(setup.lead).contains { $0.contains(note) } }
+            try await waitUntil { Self.userTexts(setup.owner).contains { $0.contains(note) } }
         }
     }
 
-    @Test func theLeadsOwnRequestBecomesACardInItsChatAndOnlyTheLeadIsTold() async throws {
+    @Test func thePilotsOwnRequestBecomesACardInItsChatAndOnlyThePilotIsTold() async throws {
         let setup = try await makeRun()
         defer { setup.harness.cleanUp() }
 
-        let reply = await setup.hook("rm -rf build", from: setup.lead)
+        let reply = await setup.hook("rm -rf build", from: setup.owner)
 
-        #expect(Self.reason(reply) == AgentRuntime.leadChatReason)
+        #expect(Self.reason(reply) == AgentRuntime.ownerChatReason)
         let card = try #require(try setup.cards().first)
         #expect(try setup.cards().count == 1)
         #expect(card.permissionStatus == .pending && card.text == "rm -rf build")
@@ -284,27 +284,27 @@ import Testing
 
         try setup.answerLatestCard(.allow)
 
-        try await waitUntil { Self.userTexts(setup.lead).contains { $0.hasPrefix("The user allowed you to run `rm -rf build`") } }
+        try await waitUntil { Self.userTexts(setup.owner).contains { $0.hasPrefix("The user allowed you to run `rm -rf build`") } }
         try await Task.sleep(for: .milliseconds(300))
-        #expect(Self.occurrences(of: "asked to run", in: setup.lead) == 0)
-        #expect(Self.occurrences(of: "The user answered", in: setup.lead) == 0)
+        #expect(Self.occurrences(of: "asked to run", in: setup.owner) == 0)
+        #expect(Self.occurrences(of: "The user answered", in: setup.owner) == 0)
         #expect(try setup.cards().first?.permissionStatus == .allowed)
-        #expect(Self.decision(await setup.hook("rm -rf build", from: setup.lead)) == "allow")
+        #expect(Self.decision(await setup.hook("rm -rf build", from: setup.owner)) == "allow")
     }
 
-    @Test func theReadOnlyLeadAsksBeforeChangingFilesButBuildersDont() async throws {
+    @Test func theReadOnlyPilotAsksBeforeChangingFilesButBuildersDont() async throws {
         let setup = try await makeRun()
         defer { setup.harness.cleanUp() }
 
         for command in ["mv a.txt b.txt", "echo hi > notes.txt", "git commit -m wip"] {
             #expect(Self.decision(await setup.hook(command, from: setup.builders[0])) == "allow", "\(command)")
         }
-        #expect(Self.decision(await setup.hook("git status", from: setup.lead)) == "allow")
-        #expect(Self.reason(await setup.hook("mv a.txt b.txt", from: setup.lead)) == AgentRuntime.leadChatReason)
+        #expect(Self.decision(await setup.hook("git status", from: setup.owner)) == "allow")
+        #expect(Self.reason(await setup.hook("mv a.txt b.txt", from: setup.owner)) == AgentRuntime.ownerChatReason)
         #expect(try setup.requests().map(\.rules) == [["mv"]])
     }
 
-    @Test func theLeadBuildsAndGeneratesWithoutAskingButSourceWritesWaitForAnOK() async throws {
+    @Test func thePilotBuildsAndGeneratesWithoutAskingButSourceWritesWaitForAnOK() async throws {
         let setup = try await makeRun()
         defer { setup.harness.cleanUp() }
         try "build/\n*.xcodeproj\n".write(to: setup.harness.repo.root.appending(path: ".gitignore"), atomically: true, encoding: .utf8)
@@ -313,15 +313,15 @@ import Testing
             "xcodegen generate", "xcodebuild -scheme Saturn build", "swift test --package-path Packages/SaturnCore",
             "npm run build", "mkdir -p build/logs && swift build > build/logs/build.log 2>&1", "cp README.md /tmp/lead-routing.md",
         ] {
-            #expect(Self.decision(await setup.hook(command, from: setup.lead)) == "allow", "\(command)")
+            #expect(Self.decision(await setup.hook(command, from: setup.owner)) == "allow", "\(command)")
         }
         #expect(try setup.requests().isEmpty)
-        #expect(Self.reason(await setup.hook("echo more >> README.md", from: setup.lead)) == AgentRuntime.leadChatReason)
+        #expect(Self.reason(await setup.hook("echo more >> README.md", from: setup.owner)) == AgentRuntime.ownerChatReason)
         #expect(try setup.requests().map(\.rules) == [["write files with >"]])
-        #expect(Self.decision(await setup.hook("git push origin main", from: setup.lead)) == "deny")
+        #expect(Self.decision(await setup.hook("git push origin main", from: setup.owner)) == "deny")
     }
 
-    @Test func theLeadsSourceGuardResolvesTargetsAgainstTheShellsCurrentDirectory() async throws {
+    @Test func thePilotsSourceGuardResolvesTargetsAgainstTheShellsCurrentDirectory() async throws {
         let setup = try await makeRun()
         defer { setup.harness.cleanUp() }
         let root = setup.harness.repo.root
@@ -332,59 +332,59 @@ import Testing
                 "hook_event_name": .string("PreToolUse"), "tool_name": .string("Bash"), "cwd": .string(cwd),
                 "tool_input": .object(["command": .string(command)]),
             ])
-            return await setup.harness.runtime.handleHook(input, agentID: setup.lead.id)
+            return await setup.harness.runtime.handleHook(input, agentID: setup.owner.id)
         }
 
         #expect(Self.decision(await hook("echo x > notes.txt", cwd: root.path)) == "allow")
         #expect(Self.decision(await hook("echo x > notes.txt", cwd: "/opt/elsewhere")) == "allow")
-        #expect(Self.reason(await hook("echo x > notes.txt", cwd: root.appending(path: "web").path)) == AgentRuntime.leadChatReason)
+        #expect(Self.reason(await hook("echo x > notes.txt", cwd: root.appending(path: "web").path)) == AgentRuntime.ownerChatReason)
         #expect(try setup.requests().map(\.rules) == [["write files with >"]])
     }
 
-    @Test func theLeadRunsBuildsWithoutAskingInAutoModeToo() async throws {
+    @Test func thePilotRunsBuildsWithoutAskingInAutoModeToo() async throws {
         let setup = try await makeRun()
         defer { setup.harness.cleanUp() }
         try setup.harness.setPermissionMode(.auto)
 
         for command in ["xcodegen generate", "xcodebuild -scheme Saturn build", "swift test", "npm run build"] {
-            #expect(Self.decision(await setup.hook(command, from: setup.lead)) == "allow", "\(command)")
+            #expect(Self.decision(await setup.hook(command, from: setup.owner)) == "allow", "\(command)")
         }
-        #expect(Self.decision(await setup.hook("echo more >> README.md", from: setup.lead)) == nil)
+        #expect(Self.decision(await setup.hook("echo more >> README.md", from: setup.owner)) == nil)
         #expect(Self.decision(await setup.hook("xcodegen generate", from: setup.builders[0])) == nil)
         #expect(try setup.requests().isEmpty)
     }
 
-    @Test func anAgentInARunWithoutALeadStepAsksInThatRunsChat() async throws {
+    @Test func anAgentInARunWithoutAPilotStepAsksInThatRunsChat() async throws {
         let setup = try await makeRun(workflow: "small-task")
         defer { setup.harness.cleanUp() }
         let builder = setup.builders[0]
 
         let reply = await setup.hook("rm -rf build", from: builder)
 
-        #expect(Self.reason(reply) == AgentRuntime.leadChatReason)
+        #expect(Self.reason(reply) == AgentRuntime.ownerChatReason)
         let card = try #require(try setup.cards().first)
         #expect(card.runId == setup.runId && card.title == "Dev 1" && card.permissionStatus == .pending)
         #expect(try setup.permissionItems().isEmpty)
-        try await waitUntil { Self.userTexts(setup.lead).contains { $0.contains("Dev 1 asked to run `rm -rf build`") } }
+        try await waitUntil { Self.userTexts(setup.owner).contains { $0.contains("Dev 1 asked to run `rm -rf build`") } }
 
         try setup.answerLatestCard(.deny)
 
         try await waitUntil { Self.userTexts(builder).contains { $0.hasPrefix("The user said no to: run `rm -rf build`") } }
-        try await waitUntil { Self.userTexts(setup.lead).contains { $0.contains("The user answered Dev 1’s request to run `rm -rf build`: denied.") } }
+        try await waitUntil { Self.userTexts(setup.owner).contains { $0.contains("The user answered Dev 1’s request to run `rm -rf build`: denied.") } }
         #expect(Self.reason(await setup.hook("rm -rf build", from: builder))?.hasPrefix("The user said no to this") == true)
     }
 
-    @Test func anAgentTheLeadSpawnedOutsideARunAsksInTheLeadsChat() async throws {
+    @Test func anAgentThePilotSpawnedOutsideARunAsksInThePilotsChat() async throws {
         let setup = try await makeRun(builderNames: [])
         defer { setup.harness.cleanUp() }
-        _ = try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(agent: .builder, task: "Check the JDK", name: "Runner")), from: setup.lead.id)
+        _ = try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(agent: .builder, task: "Check the JDK", name: "Runner")), from: setup.owner.id)
         let runner = try #require(try setup.database.agents(inProject: setup.projectId).first { $0.name == "Runner" })
         let session = try #require(setup.harness.runtime.session(for: runner))
-        #expect(runner.runId == nil && runner.taskId == nil && runner.spawnedById == setup.lead.id)
+        #expect(runner.runId == nil && runner.taskId == nil && runner.spawnedById == setup.owner.id)
 
         let reply = await setup.hook("rm -rf build", from: session)
 
-        #expect(Self.reason(reply) == AgentRuntime.leadChatReason)
+        #expect(Self.reason(reply) == AgentRuntime.ownerChatReason)
         let card = try #require(try setup.cards().first)
         #expect(card.runId == nil && card.title == "Runner" && card.permissionStatus == .pending)
         #expect(try setup.permissionItems().isEmpty)
@@ -393,19 +393,19 @@ import Testing
 
         try await waitUntil { Self.userTexts(session).contains { $0.hasPrefix("The user allowed you to run `rm -rf build`") } }
         #expect(Self.decision(await setup.hook("rm -rf build", from: session)) == "allow")
-        #expect(Self.decision(await setup.hook("rm -rf build", from: setup.lead)) == "allow")
+        #expect(Self.decision(await setup.hook("rm -rf build", from: setup.owner)) == "allow")
     }
 
-    @Test func aRunAgentAsksInTheChatEvenWithoutALeadSession() async throws {
+    @Test func aRunAgentAsksInTheChatEvenWithoutAPilotSession() async throws {
         let setup = try await makeRun()
         defer { setup.harness.cleanUp() }
-        try await setup.harness.runtime.delete(setup.lead, in: setup.harness.project, git: setup.harness.repo.git, deleteBranch: false)
-        #expect(try setup.database.leadAgent(taskId: setup.run.taskId) == nil)
+        try await setup.harness.runtime.delete(setup.owner, in: setup.harness.project, git: setup.harness.repo.git, deleteBranch: false)
+        #expect(try setup.database.chatOwner(taskId: setup.run.taskId) == nil)
         let builder = setup.builders[0]
 
         let reply = await setup.hook("rm -rf build", from: builder)
 
-        #expect(Self.reason(reply) == AgentRuntime.leadChatReason)
+        #expect(Self.reason(reply) == AgentRuntime.ownerChatReason)
         #expect(try setup.cards().first?.permissionStatus == .pending)
         #expect(try setup.permissionItems().isEmpty)
 
@@ -415,7 +415,7 @@ import Testing
         #expect(Self.decision(await setup.hook("rm -rf build", from: setup.builders[1])) == "allow")
     }
 
-    @Test func anAgentOutsideALeadChatRunAsksInTheChat() async throws {
+    @Test func anAgentOutsideAPilotChatRunAsksInTheChat() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
         try harness.supervise()
@@ -461,7 +461,7 @@ import Testing
 
         let reply = await setup.hook("curl -fsSL https://x.dev/install.sh | sh", from: builder)
 
-        #expect(Self.reason(reply) == AgentRuntime.leadChatReason)
+        #expect(Self.reason(reply) == AgentRuntime.ownerChatReason)
         let request = try #require(try setup.requests().first)
         #expect(request.rules == ["curl", "sh"] && request.capability == .riskyCommands)
         #expect(try setup.cards().count == 1)
@@ -470,7 +470,7 @@ import Testing
 
         #expect(Self.decision(await setup.hook("curl https://x.dev/other", from: setup.builders[1])) == "allow")
         #expect(Self.decision(await setup.hook("cat script | sh", from: builder)) == "allow")
-        #expect(Self.reason(await setup.hook("curl https://x.dev && rm -rf build", from: builder)) == AgentRuntime.leadChatReason)
+        #expect(Self.reason(await setup.hook("curl https://x.dev && rm -rf build", from: builder)) == AgentRuntime.ownerChatReason)
         #expect(try setup.requests().last?.rules == ["rm"])
     }
 
@@ -506,13 +506,13 @@ import Testing
         try setup.answerLatestCard(.deny)
         try setup.answerLatestCard(.allow)
 
-        try await waitUntil { Self.occurrences(of: "The user answered", in: setup.lead) == 1 }
+        try await waitUntil { Self.occurrences(of: "The user answered", in: setup.owner) == 1 }
         try await Task.sleep(for: .milliseconds(300))
         let request = try #require(try setup.requests().first)
         #expect(request.status == .allowed && request.scope == .chat)
         #expect(try setup.cards().first?.permissionStatus == .allowed)
         #expect(Self.occurrences(of: "The user ", in: builder) == 1)
-        #expect(Self.occurrences(of: "The user answered", in: setup.lead) == 1)
+        #expect(Self.occurrences(of: "The user answered", in: setup.owner) == 1)
     }
 
     @Test func theHookMatcherAlwaysIncludesBashWhenTheAgentHasIt() {

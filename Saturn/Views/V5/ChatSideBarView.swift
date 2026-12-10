@@ -1033,7 +1033,7 @@ private struct ChatLogRow: View {
                 .frame(width: 23, height: 23)
                 .background(entry.tone.background, in: .rect(cornerRadius: 7, style: .continuous))
         } else {
-            AgentAvatar(size: 23, appearance: RoleAppearance(role: entry.agent.flatMap { workspace.role(for: $0, in: project) } ?? workspace.leadRole(in: project)))
+            AgentAvatar(size: 23, appearance: RoleAppearance(role: entry.agent.flatMap { workspace.role(for: $0, in: project) } ?? workspace.ownerRole(in: project)))
         }
     }
 }
@@ -1099,21 +1099,21 @@ extension DaemonWorkspace {
     func chatLog(for chat: Chat, in project: Project) -> [ChatLogEntry] {
         guard let chatID = chat.id else { return [] }
         _ = connection.revision
-        _ = leadChatRevision
-        let lead = leadSession(for: chat)?.agent
-        var entries = [ChatLogEntry(id: "chat", date: chat.createdAt, who: "Lead", agent: lead, tag: "Started", tone: .idle, text: "Chat opened in \(project.name)", kind: .lead)]
+        _ = chatRevision
+        let owner = ownerSession(for: chat)?.agent
+        var entries = [ChatLogEntry(id: "chat", date: chat.createdAt, who: "Lead", agent: owner, tag: "Started", tone: .idle, text: "Chat opened in \(project.name)", kind: .lead)]
         let runs = (try? database.runs(taskId: chatID)) ?? []
         var agentsByID: [Int64: Agent] = [:]
         for run in runs {
             guard let runID = run.id else { continue }
             let agents = (try? database.agents(inRun: runID)) ?? []
             for agent in agents { if let id = agent.id { agentsByID[id] = agent } }
-            entries.append(ChatLogEntry(id: "run-\(runID)", date: run.startedAt, who: "Lead", agent: lead, tag: "Started", tone: .build, text: "\(run.displayTitle) started", kind: .lead))
+            entries.append(ChatLogEntry(id: "run-\(runID)", date: run.startedAt, who: "Lead", agent: owner, tag: "Started", tone: .build, text: "\(run.displayTitle) started", kind: .lead))
             if let ended = run.endedAt {
-                entries.append(runEnd(run, at: ended, lead: lead))
+                entries.append(runEnd(run, at: ended, owner: owner))
             }
             for step in timeline(for: run)?.entries ?? [] {
-                entries.append(logEntry(for: step, agent: agents.first { $0.runStepId == step.id }, lead: lead))
+                entries.append(logEntry(for: step, agent: agents.first { $0.runStepId == step.id }, owner: owner))
             }
         }
         for request in (try? database.chatRequests(taskId: chatID)) ?? [] {
@@ -1122,7 +1122,7 @@ extension DaemonWorkspace {
             let tone: ChatLogEntry.Tone = request.kind == .failure ? .stuck : isOpen && Self.needsYouKinds.contains(request.kind) ? .need : .idle
             entries.append(ChatLogEntry(
                 id: "request-\(request.id ?? 0)", date: request.createdAt, who: agent.map { displayName(of: $0, in: project) } ?? "Lead",
-                agent: agent ?? lead, tag: RequestNotifier.kindTitle(request.kind), tone: tone, text: request.title,
+                agent: agent ?? owner, tag: RequestNotifier.kindTitle(request.kind), tone: tone, text: request.title,
                 kind: agent == nil || agent?.kind == .lead ? .lead : .worker, detail: Self.detail(request.body)
             ))
         }
@@ -1140,7 +1140,7 @@ extension DaemonWorkspace {
             let lines = log.message.split(separator: "\n", maxSplits: 1)
             entries.append(ChatLogEntry(
                 id: "log-\(log.id)", date: log.date, who: agent.map { displayName(of: $0, in: project) } ?? log.source,
-                agent: agent ?? lead, tag: log.level == .error ? "Error" : "Warning", tone: log.level == .error ? .stuck : .need,
+                agent: agent ?? owner, tag: log.level == .error ? "Error" : "Warning", tone: log.level == .error ? .stuck : .need,
                 text: lines.first.map(String.init) ?? log.message, kind: .tool, detail: lines.count > 1 ? Self.detail(String(lines[1])) : nil
             ))
         }
@@ -1153,7 +1153,7 @@ extension DaemonWorkspace {
         return trimmed.count > 600 ? String(trimmed.prefix(600)) + "…" : trimmed
     }
 
-    private func runEnd(_ run: Run, at date: Date, lead: Agent?) -> ChatLogEntry {
+    private func runEnd(_ run: Run, at date: Date, owner: Agent?) -> ChatLogEntry {
         let (tag, tone): (String, ChatLogEntry.Tone) = switch run.status {
         case .succeeded: ("Finished", .done)
         case .failed: ("Failed", .stuck)
@@ -1161,19 +1161,19 @@ extension DaemonWorkspace {
         default: ("Ended", .idle)
         }
         return ChatLogEntry(
-            id: "run-end-\(run.id ?? 0)", date: date, who: "Lead", agent: lead, tag: tag, tone: tone,
+            id: "run-end-\(run.id ?? 0)", date: date, who: "Lead", agent: owner, tag: tag, tone: tone,
             text: run.outcome.map(RunTimeline.title(forOutcome:)) ?? run.displayTitle, kind: .lead, detail: run.lastError.flatMap(Self.detail)
         )
     }
 
-    private func logEntry(for step: RunTimeline.Entry, agent: Agent?, lead: Agent?) -> ChatLogEntry {
+    private func logEntry(for step: RunTimeline.Entry, agent: Agent?, owner: Agent?) -> ChatLogEntry {
         let isCheck = step.type == .check || step.type == .gates
         let tag = isCheck ? Self.checkTag(step.status) : step.title
         let status = step.outcomeTitle ?? Self.statusTitle(step.status)
         let showsDetail = isCheck && step.status == .failed
         return ChatLogEntry(
             id: "step-\(step.id)", date: step.endedAt ?? step.startedAt, who: agent.map { displayName(of: $0) } ?? "Saturn",
-            agent: agent ?? lead, tag: tag, tone: ChatLogEntry.Tone(step.status),
+            agent: agent ?? owner, tag: tag, tone: ChatLogEntry.Tone(step.status),
             text: showsDetail ? "\(step.title) · \(status)" : step.summary ?? (isCheck ? "\(step.title) · \(status)" : status),
             kind: Self.kind(of: step, agent: agent), detail: showsDetail ? step.summary.flatMap(Self.detail) : nil, isCheck: isCheck
         )

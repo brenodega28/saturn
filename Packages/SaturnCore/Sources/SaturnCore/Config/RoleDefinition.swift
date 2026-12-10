@@ -80,6 +80,10 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
 
     public static let chatOwners: [AgentKind] = [.general, .commander, .pilot]
 
+    public static let projectKinds: [AgentKind] = [.commander, .pilot, .builder, .checker]
+
+    public static let stepKinds: [AgentKind] = [.pilot, .builder, .checker]
+
     public static let spawnable: [AgentKind] = [.builder, .checker]
 
     public static func of(_ role: RoleDefinition) -> AgentKind {

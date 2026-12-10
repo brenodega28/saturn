@@ -7,7 +7,7 @@ import Yams
     @Test func tiersHaveTheirOwnIDsAndNames() {
         #expect(AgentKind.allCases.map(\.rawValue) == ["general", "commander", "pilot", "builder", "checker"])
         #expect([AgentKind.general, .commander, .pilot].map(\.name) == ["General", "Commander", "Pilot"])
-        #expect(AgentKind.chatOwners.allSatisfy(\.ownsChat))
+        #expect(AgentKind.chatOwners.allSatisfy { $0.ownsChat })
         #expect(!AgentKind.builder.ownsChat && !AgentKind.checker.ownsChat)
     }
 
@@ -52,7 +52,7 @@ import Yams
             """)
         #expect(workflow.steps.first?.agent == .pilot)
         #expect(workflow.needsPlan)
-        #expect(workflow.hasLead)
+        #expect(workflow.hasPilot)
         #expect(try ProjectConfigLoader.encodeYAML(workflow).contains("agent: pilot"))
     }
 
@@ -120,7 +120,7 @@ import Yams
     @Test func docReadersAcceptLeadsAndMeanEveryTier() throws {
         let entry = try YAMLDecoder().decode(DocEntry.self, from: "title: Plan\nreaders: leads\n")
         #expect(entry.readers == .commanders)
-        #expect(AgentKind.chatOwners.allSatisfy(entry.readers.includes))
+        #expect(AgentKind.chatOwners.allSatisfy { entry.readers.includes($0) })
         #expect(!entry.readers.includes(.builder))
         #expect(DocReaders.roles(["lead"]).includes(.commander))
         #expect(try ProjectConfigLoader.encodeYAML(entry.readers).contains("commanders"))

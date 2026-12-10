@@ -95,7 +95,7 @@ import Yams
         #expect(resolved.kind == .builder && resolved.model == "opus")
         #expect(resolved.instructions == "Follow the service layer pattern in api/services.\n\nBuild the task.")
         #expect(resolved.skills == ["django-developer"])
-        #expect(config.issues.map(\.message) == ["steps.review: agent “ghost-reviewer” isn’t lead, builder, checker or an agent profile in .saturn/agents"])
+        #expect(config.issues.map(\.message) == ["steps.review: agent “ghost-reviewer” isn’t pilot, builder, checker or an agent profile in .saturn/agents"])
 
         let yaml = try ProjectConfigLoader.encodeYAML(workflow)
         #expect(yaml.contains("agent: django-builder"))
@@ -169,28 +169,28 @@ import Yams
     }
 
     @Test func spawnAgentWithAProfileStartsItsKindModelAndInstructions() async throws {
-        let (setup, lead) = try await LeadAgentControlTests().makeLead()
+        let (setup, owner) = try await PilotAgentControlTests().makeOwner()
         defer { setup.harness.cleanUp() }
         try write(Self.djangoBuilder.replacingOccurrences(of: "skills: [django-developer]", with: ""), to: ".saturn/agents/django-builder.yaml", in: setup.project.filesRoot)
         try write("name: UI Reviewer\nkind: checker\nmodel: haiku\ndescription: Reviews the React UI.\ninstructions: Check accessibility.\n", to: ".saturn/agents/ui-reviewer.yaml", in: setup.project.filesRoot)
 
-        let prompt = try setup.harness.runtime.turnSetup(for: lead.agent).systemPrompt
+        let prompt = try setup.harness.runtime.turnSetup(for: owner.agent).systemPrompt
         #expect(prompt.contains("# Agent profiles"))
         #expect(prompt.contains("- `ui-reviewer` (checker): Reviews the React UI."))
 
-        _ = try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(profile: "django-builder", task: "CHAT add login")), from: lead.id)
+        _ = try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(profile: "django-builder", task: "CHAT add login")), from: owner.id)
         let builder = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.name == "Django Builder" })
         #expect(builder.kind == .builder && !builder.readOnly && builder.worktreePath != nil)
         #expect(builder.model == "opus")
         #expect(builder.task == "Follow the service layer pattern in api/services.\n\nCHAT add login")
 
-        _ = try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(profile: "ui-reviewer", task: "CHAT review", model: "sonnet")), from: lead.id)
+        _ = try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(profile: "ui-reviewer", task: "CHAT review", model: "sonnet")), from: owner.id)
         let reviewer = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.name == "UI Reviewer" })
         #expect(reviewer.kind == .checker && reviewer.readOnly)
         #expect(reviewer.model == "sonnet")
 
         await #expect(throws: HandoffError.self) {
-            try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(profile: "ghost", task: "x")), from: lead.id)
+            try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(profile: "ghost", task: "x")), from: owner.id)
         }
     }
 
@@ -218,21 +218,21 @@ import Yams
     }
 
     @Test func plainSpawnOfAReplacedKindIsRefused() async throws {
-        let (setup, lead) = try await LeadAgentControlTests().makeLead()
+        let (setup, owner) = try await PilotAgentControlTests().makeOwner()
         defer { setup.harness.cleanUp() }
         try write(Self.djangoBuilder.replacingOccurrences(of: "skills: [django-developer]", with: ""), to: ".saturn/agents/django-builder.yaml", in: setup.project.filesRoot)
         try write("name: React Builder\nkind: builder\ndescription: Builds the UI.\ninstructions: Use hooks.\n", to: ".saturn/agents/react-builder.yaml", in: setup.project.filesRoot)
 
-        let prompt = try setup.harness.runtime.turnSetup(for: lead.agent).systemPrompt
+        let prompt = try setup.harness.runtime.turnSetup(for: owner.agent).systemPrompt
         #expect(prompt.contains("These profiles replace the plain builder:"))
 
         let refusal = HandoffError.notAllowed("This project's agent profiles replace the plain builder. Pass profile with one of: django-builder, react-builder.")
         await #expect(throws: refusal) {
-            try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(agent: .builder, task: "CHAT add login")), from: lead.id)
+            try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(agent: .builder, task: "CHAT add login")), from: owner.id)
         }
 
-        _ = try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(profile: "django-builder", task: "CHAT add login")), from: lead.id)
-        _ = try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(agent: .checker, task: "CHAT review", name: "Reviewer")), from: lead.id)
+        _ = try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(profile: "django-builder", task: "CHAT add login")), from: owner.id)
+        _ = try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(agent: .checker, task: "CHAT review", name: "Reviewer")), from: owner.id)
         let names = try setup.harness.database.agents(inProject: setup.project.id!).map(\.name)
         #expect(names.contains("Django Builder"))
         #expect(names.contains { $0.hasPrefix("Reviewer") })

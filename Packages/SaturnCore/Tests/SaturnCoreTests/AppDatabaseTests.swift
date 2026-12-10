@@ -12,7 +12,7 @@ import Testing
         #expect(tables == ["agent", "changeLog", "chatMessage", "chatRequest", "correction", "evidence", "hostCapabilities", "permissionRequest", "pin", "project", "repoRating", "reviewViewedFile", "run", "runStep", "task", "usage"])
     }
 
-    @Test func agentTiersMigrationRewritesLeadsByChatKindAndKeepsEveryMessage() throws {
+    @Test func agentTiersMigrationRewritesPilotsByChatKindAndKeepsEveryMessage() throws {
         let queue = try DatabaseQueue()
         try AppDatabase.migrator.migrate(queue, upTo: "v34-global-project")
         let now = Date()
@@ -56,7 +56,7 @@ import Testing
 
         #expect(try database.task(id: 10)?.title == "Commander")
         #expect(try database.task(id: 12)?.title == "General")
-        #expect(try database.task(id: 10)?.leadModel == "haiku")
+        #expect(try database.task(id: 10)?.chatModel == "haiku")
 
         let run = try #require(try database.writer.read { db in try Row.fetchOne(db, sql: "SELECT workflowSnapshot, engineState FROM run WHERE id = 20") })
         #expect((run["workflowSnapshot"] as String).contains("agent: pilot"))

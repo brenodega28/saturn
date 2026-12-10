@@ -67,10 +67,10 @@ extension DaemonWorkspace {
         dispatch("Couldn’t answer “\(item.title)”", ApprovalCommands.AnswerPermission(chatRequestID: id, decision: allow ? .allow : .deny))
     }
 
-    func answerPermission(_ card: LeadMessage, decision: PermissionDecision) {
+    func answerPermission(_ card: ChatMessage, decision: PermissionDecision) {
         guard let requestID = card.permissionRequestId else { return }
         dispatch("Couldn’t answer the permission request", ApprovalCommands.AnswerPermission(permissionRequestID: requestID, decision: decision))
-        leadChatRevision += 1
+        chatRevision += 1
     }
 
     func dismissRequest(_ item: ChatRequest) {
@@ -94,12 +94,12 @@ extension DaemonWorkspace {
 
     func runNeedsYou(_ run: Run) -> Bool {
         guard let runID = run.id else { return run.status == .waitingOnYou }
-        if run.status == .waitingOnYou, leadFixing(runID: runID) == nil { return true }
+        if run.status == .waitingOnYou, pilotFixing(runID: runID) == nil { return true }
         return needsYouItems.contains { $0.runId == runID }
     }
 
-    func leadFixing(runID: Int64) -> String? {
-        connection.leadHolds[runID]?.leadFixingTitle
+    func pilotFixing(runID: Int64) -> String? {
+        connection.pilotHolds[runID]?.pilotFixingTitle
     }
 
     func agentNeedsYou(_ agent: Agent) -> Bool {
@@ -212,7 +212,7 @@ final class RequestNotifier: NSObject, UNUserNotificationCenterDelegate {
                 switch notification.event {
                 case .permissionCard: content.categoryIdentifier = Self.permissionCategory
                 case .runProposal: content.categoryIdentifier = Self.proposalCategory
-                case .leadReply, .runFinished: break
+                case .chatReply, .runFinished: break
                 }
             }
             content.userInfo = info
@@ -224,7 +224,7 @@ final class RequestNotifier: NSObject, UNUserNotificationCenterDelegate {
         switch event {
         case .permissionCard: "Permission request"
         case .runProposal: "Run proposal"
-        case .leadReply: "Lead reply"
+        case .chatReply: "Lead reply"
         case .runFinished: "Run finished"
         }
     }
@@ -273,7 +273,7 @@ extension AppModel {
 
 extension DaemonWorkspace {
     func performNotificationAction(_ action: RequestNotifier.Action, messageID: Int64) {
-        guard let message = try? database.leadMessage(id: messageID) else { return }
+        guard let message = try? database.chatMessage(id: messageID) else { return }
         switch action {
         case .allow: answerPermission(message, decision: .allow)
         case .deny: answerPermission(message, decision: .deny)

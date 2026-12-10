@@ -97,7 +97,7 @@ public final class ChatTitler {
             if title.lowercased().hasPrefix("title:") { title = String(title.dropFirst(6)) }
             title = title.trimmingSuffix(in: trailingPunctuation)
         }
-        let capped = LeadRequest.title(for: title)
+        let capped = NewChat.title(for: title)
         return capped.isEmpty ? nil : capped
     }
 

@@ -54,14 +54,14 @@ import Yams
         let updated = preferences.settingModel("opus", for: .builder)
         #expect(updated.roleModels == ["lead": "sonnet", "builder": "opus"])
         #expect(updated.baseBranch == "main")
-        #expect(updated.settingModel(" ", for: .lead).roleModels == ["builder": "opus"])
+        #expect(updated.settingModel(" ", for: .pilot).roleModels == ["builder": "opus", "commander": "sonnet"])
     }
 
     @Test func roleModelEditKeepsOtherPreferences() throws {
         let text = "base_branch: develop\nbranch_prefix: team\napprove_plans: false\n"
         let updated = ProjectPreferences.parse(try ModelChoiceEdit.settingRoleModel("opus", for: .builder, inPreferences: text))
         #expect(updated == ProjectPreferences(baseBranch: "develop", branchPrefix: "team", approvePlans: false, roleModels: ["builder": "opus"]))
-        #expect(ProjectPreferences.parse(try ModelChoiceEdit.settingRoleModel("haiku", for: .lead, inPreferences: nil)).roleModels == ["lead": "haiku"])
+        #expect(ProjectPreferences.parse(try ModelChoiceEdit.settingRoleModel("haiku", for: .pilot, inPreferences: nil)).roleModels == ["pilot": "haiku"])
         #expect(throws: (any Error).self) { try ModelChoiceEdit.settingRoleModel("opus", for: .builder, inPreferences: "approve_plans: [") }
     }
 
@@ -74,8 +74,8 @@ import Yams
 
     @Test func configRolesApplyValidOverrides() throws {
         let config = ProjectConfig(preferences: ProjectPreferences(roleModels: ["builder": "opus", "lead": "claude-opus-4-1", "checker": "gpt-5"]))
-        #expect(config.roles.map(\.model) == ["claude-opus-4-1", "opus", AgentKind.checker.defaultModel])
-        #expect(config.lead.model == "claude-opus-4-1")
+        #expect(config.roles.map(\.model) == ["claude-opus-4-1", "claude-opus-4-1", "opus", AgentKind.checker.defaultModel])
+        #expect(config.pilot.model == "claude-opus-4-1")
         #expect(config.role("builder")?.model == "opus")
         #expect(config.role("checker")?.model == "sonnet")
         #expect(config.role("builder")?.prompt == AgentKind.builder.builtInRole.prompt)
@@ -83,8 +83,8 @@ import Yams
 
     @Test func noOverrideKeepsBuiltInModels() {
         let config = ProjectConfig()
-        #expect(config.roles == AgentKind.allCases.map(\.builtInRole))
-        #expect(config.lead == AgentKind.lead.builtInRole)
+        #expect(config.roles == AgentKind.projectKinds.map(\.builtInRole))
+        #expect(config.pilot == AgentKind.pilot.builtInRole)
     }
 
     @Test func roleContextCarriesTheOverriddenRole() throws {
@@ -116,14 +116,14 @@ import Yams
         #expect(session.agent.model == "haiku")
     }
 
-    @Test func leadAgentUsesTheLeadOverride() async throws {
+    @Test func pilotAgentUsesThePilotOverride() async throws {
         let h = try await AgentHarness.make()
         defer { h.cleanUp() }
         try ProjectConfigLoader.write(ProjectPreferences(roleModels: ["lead": "haiku"]), repository: h.project.filesRoot)
         let projectId = try #require(h.project.id)
         let chat = try h.database.insert(Chat(projectId: projectId, title: "Hi", body: "", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now))
 
-        let lead = try h.runtime.createLeadAgent(in: h.project, taskId: try #require(chat.id))
-        #expect(lead.agent.model == "haiku")
+        let owner = try h.runtime.createChatOwner(in: h.project, taskId: try #require(chat.id))
+        #expect(owner.agent.model == "haiku")
     }
 }

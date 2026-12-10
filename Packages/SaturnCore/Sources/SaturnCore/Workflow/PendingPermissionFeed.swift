@@ -18,18 +18,18 @@ public struct PendingPermissionCounts: Sendable, Hashable {
 
 extension AppDatabase {
     static func fetchPendingPermissionCounts(_ db: Database, projectId: Int64? = nil) throws -> PendingPermissionCounts {
-        var arguments: StatementArguments = [LeadMessageKind.permission.rawValue, PermissionCardStatus.pending.rawValue]
+        var arguments: StatementArguments = [ChatMessageKind.permission.rawValue, PermissionCardStatus.pending.rawValue]
         var projectFilter = ""
         if let projectId {
-            projectFilter = "AND leadMessage.projectId = ?"
+            projectFilter = "AND chatMessage.projectId = ?"
             arguments += [projectId]
         }
         let rows = try Row.fetchAll(db, sql: """
-            SELECT leadMessage.projectId AS projectId, leadMessage.taskId AS taskId, COUNT(*) AS count
-            FROM leadMessage
-            JOIN task ON task.id = leadMessage.taskId
-            WHERE leadMessage.kind = ? AND leadMessage.permissionStatus = ? AND task.closedAt IS NULL \(projectFilter)
-            GROUP BY leadMessage.projectId, leadMessage.taskId
+            SELECT chatMessage.projectId AS projectId, chatMessage.taskId AS taskId, COUNT(*) AS count
+            FROM chatMessage
+            JOIN task ON task.id = chatMessage.taskId
+            WHERE chatMessage.kind = ? AND chatMessage.permissionStatus = ? AND task.closedAt IS NULL \(projectFilter)
+            GROUP BY chatMessage.projectId, chatMessage.taskId
             """, arguments: arguments)
         var counts = PendingPermissionCounts()
         for row in rows {

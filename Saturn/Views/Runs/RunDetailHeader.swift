@@ -203,7 +203,7 @@ struct RunDetailControls: View {
                     .help("Stop the run and dismiss what it’s waiting on")
             }
             Button {
-                workspace.openRunInLead(run)
+                workspace.openRunInChat(run)
             } label: { Label("Open in Lead Chat", systemImage: "bubble.left.and.text.bubble.right") }
                 .help("Show this run in the Lead tab")
         }

@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-public enum LeadMessageKind: String, Codable, Sendable, Hashable {
+public enum ChatMessageKind: String, Codable, Sendable, Hashable {
     case user
     case agent
     case proposal
@@ -44,13 +44,13 @@ public enum PermissionCardStatus: String, Codable, Sendable, Hashable {
     }
 }
 
-public struct LeadMessage: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct ChatMessage: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
     public static let databaseTableName = "chatMessage"
 
     public var id: Int64?
     public var projectId: Int64
     public var taskId: Int64
-    public var kind: LeadMessageKind
+    public var kind: ChatMessageKind
     public var text: String
     public var workflow: String?
     public var title: String?
@@ -63,7 +63,7 @@ public struct LeadMessage: Codable, Sendable, Hashable, Identifiable, FetchableR
     public var capability: PermissionCapability?
 
     public init(
-        id: Int64? = nil, projectId: Int64, taskId: Int64, kind: LeadMessageKind, text: String,
+        id: Int64? = nil, projectId: Int64, taskId: Int64, kind: ChatMessageKind, text: String,
         workflow: String? = nil, title: String? = nil, status: ProposalStatus? = nil, runId: Int64? = nil, createdAt: Date,
         attachments: [StoredChatAttachment]? = nil, permissionRequestId: Int64? = nil, permissionStatus: PermissionCardStatus? = nil,
         capability: PermissionCapability? = nil
@@ -177,13 +177,13 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
 
 extension AppDatabase {
     @discardableResult
-    public func insertSpecDraft(projectId: Int64, taskId: Int64, title: String, info: SpecDraftInfo, at date: Date = .now) throws -> LeadMessage {
+    public func insertSpecDraft(projectId: Int64, taskId: Int64, title: String, info: SpecDraftInfo, at date: Date = .now) throws -> ChatMessage {
         try writer.write { db in
             try db.execute(
                 sql: "UPDATE chatMessage SET status = ? WHERE taskId = ? AND kind = ? AND status = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?",
-                arguments: [ProposalStatus.dismissed.rawValue, taskId, LeadMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue, info.draftId ?? ""]
+                arguments: [ProposalStatus.dismissed.rawValue, taskId, ChatMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue, info.draftId ?? ""]
             )
-            var message = LeadMessage(projectId: projectId, taskId: taskId, kind: .specDraft, text: info.json, title: title, status: .open, createdAt: date)
+            var message = ChatMessage(projectId: projectId, taskId: taskId, kind: .specDraft, text: info.json, title: title, status: .open, createdAt: date)
             try message.insert(db)
             try db.execute(sql: "UPDATE task SET updatedAt = ? WHERE id = ?", arguments: [date, taskId])
             return message
@@ -191,23 +191,23 @@ extension AppDatabase {
     }
 
     @discardableResult
-    public func insertSetupProposal(_ proposal: SetupProposal, projectId: Int64, taskId: Int64, at date: Date = .now) throws -> LeadMessage {
+    public func insertSetupProposal(_ proposal: SetupProposal, projectId: Int64, taskId: Int64, at date: Date = .now) throws -> ChatMessage {
         try writer.write { db in
             try db.execute(
                 sql: "UPDATE chatMessage SET status = ? WHERE taskId = ? AND kind = ? AND status = ?",
-                arguments: [ProposalStatus.dismissed.rawValue, taskId, LeadMessageKind.setupProposal.rawValue, ProposalStatus.open.rawValue]
+                arguments: [ProposalStatus.dismissed.rawValue, taskId, ChatMessageKind.setupProposal.rawValue, ProposalStatus.open.rawValue]
             )
-            var message = LeadMessage(projectId: projectId, taskId: taskId, kind: .setupProposal, text: proposal.json, title: "Project setup", status: .open, createdAt: date)
+            var message = ChatMessage(projectId: projectId, taskId: taskId, kind: .setupProposal, text: proposal.json, title: "Project setup", status: .open, createdAt: date)
             try message.insert(db)
             try db.execute(sql: "UPDATE task SET updatedAt = ? WHERE id = ?", arguments: [date, taskId])
             return message
         }
     }
 
-    public func openSpecDraft(taskId: Int64) throws -> LeadMessage? {
+    public func openSpecDraft(taskId: Int64) throws -> ChatMessage? {
         try writer.read { db in
-            try LeadMessage
-                .filter(LeadMessage.Columns.taskId == taskId && Column("kind") == LeadMessageKind.specDraft.rawValue && Column("status") == ProposalStatus.open.rawValue)
+            try ChatMessage
+                .filter(ChatMessage.Columns.taskId == taskId && Column("kind") == ChatMessageKind.specDraft.rawValue && Column("status") == ProposalStatus.open.rawValue)
                 .order(Column("id").desc)
                 .fetchOne(db)
         }
@@ -217,7 +217,7 @@ extension AppDatabase {
         try writer.write { db in
             try db.execute(
                 sql: "UPDATE chatMessage SET status = ?, runId = ? WHERE taskId = ? AND kind = ? AND status = ?",
-                arguments: [ProposalStatus.started.rawValue, runId, taskId, LeadMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue]
+                arguments: [ProposalStatus.started.rawValue, runId, taskId, ChatMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue]
             )
         }
     }
@@ -226,13 +226,13 @@ extension AppDatabase {
         try writer.write { db in
             try db.execute(
                 sql: "UPDATE chatMessage SET status = ?, runId = ? WHERE taskId = ? AND kind = ? AND status = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?",
-                arguments: [ProposalStatus.started.rawValue, runId, chatId, LeadMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue, draftId ?? ""]
+                arguments: [ProposalStatus.started.rawValue, runId, chatId, ChatMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue, draftId ?? ""]
             )
         }
     }
 
     @discardableResult
-    public func insert(_ message: LeadMessage) throws -> LeadMessage {
+    public func insert(_ message: ChatMessage) throws -> ChatMessage {
         try writer.write { db in
             var message = message
             try message.insert(db)
@@ -241,30 +241,30 @@ extension AppDatabase {
         }
     }
 
-    public func save(_ message: LeadMessage) throws {
+    public func save(_ message: ChatMessage) throws {
         try writer.write { db in try message.update(db) }
     }
 
-    public func leadMessages(taskId: Int64) throws -> [LeadMessage] {
+    public func chatMessages(taskId: Int64) throws -> [ChatMessage] {
         try writer.read { db in
-            try LeadMessage
-                .filter(LeadMessage.Columns.taskId == taskId)
-                .order(LeadMessage.Columns.createdAt, Column("id"))
+            try ChatMessage
+                .filter(ChatMessage.Columns.taskId == taskId)
+                .order(ChatMessage.Columns.createdAt, Column("id"))
                 .fetchAll(db)
         }
     }
 
-    public func leadMessage(id: Int64) throws -> LeadMessage? {
-        try writer.read { db in try LeadMessage.fetchOne(db, key: id) }
+    public func chatMessage(id: Int64) throws -> ChatMessage? {
+        try writer.read { db in try ChatMessage.fetchOne(db, key: id) }
     }
 
-    public func permissionCard(requestId: Int64) throws -> LeadMessage? {
+    public func permissionCard(requestId: Int64) throws -> ChatMessage? {
         try writer.read { db in
-            try LeadMessage.filter(Column("kind") == LeadMessageKind.permission.rawValue && Column("permissionRequestId") == requestId).fetchOne(db)
+            try ChatMessage.filter(Column("kind") == ChatMessageKind.permission.rawValue && Column("permissionRequestId") == requestId).fetchOne(db)
         }
     }
 
-    public func leadAgent(taskId: Int64) throws -> Agent? {
+    public func chatOwner(taskId: Int64) throws -> Agent? {
         try writer.read { db in
             try Agent.filter(Column("taskId") == taskId).order(Column("id")).fetchOne(db)
         }
@@ -296,10 +296,10 @@ extension AppDatabase {
     }
 
     public func previousRunAgents(taskId: Int64) throws -> [Agent] {
-        let leadId = try leadAgent(taskId: taskId)?.id
+        let ownerId = try chatOwner(taskId: taskId)?.id
         var seen = Set<Int64>()
         return try (requestAgents(taskId: taskId) + spawnedAgents(taskId: taskId)).filter { agent in
-            guard let id = agent.id, id != leadId, agent.archivedAt == nil else { return false }
+            guard let id = agent.id, id != ownerId, agent.archivedAt == nil else { return false }
             return seen.insert(id).inserted
         }
     }
@@ -356,7 +356,7 @@ extension AppDatabase {
         }
     }
 
-    public func leadRequests(projectId: Int64) throws -> [Chat] {
+    public func chats(projectId: Int64) throws -> [Chat] {
         try writer.read { db in
             try Chat.fetchAll(db, sql: """
                 SELECT task.* FROM task

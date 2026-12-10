@@ -3,7 +3,7 @@ import SaturnUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct LeadComposer: View {
+struct ChatComposer: View {
     @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
     let project: Project
@@ -34,11 +34,11 @@ struct LeadComposer: View {
     }
 
     var body: some View {
-        let lead = workspace.chatLeadRole(in: project)
-        let sendTarget = workspace.leadSendTarget(for: request, draft: draftID, in: project)
+        let owner = workspace.chatOwnerRole(in: project)
+        let sendTarget = workspace.chatSendTarget(for: request, draft: draftID, in: project)
         VStack(alignment: .leading, spacing: 8) {
             suggestions
-            composer(lead: lead)
+            composer(owner: owner)
         }
         .restoresReturnedSends(for: sendTarget, perform: restore)
         .task(id: project.id) { files = await workspace.projectFiles(project) }
@@ -91,8 +91,8 @@ struct LeadComposer: View {
         }
     }
 
-    private func composer(lead: RoleDefinition?) -> some View {
-        let isBusy = workspace.isLeadBusy(request)
+    private func composer(owner: RoleDefinition?) -> some View {
+        let isBusy = workspace.isOwnerBusy(request)
         return VStack(alignment: .leading, spacing: 10) {
             ChatComposerInput(
                 text: draft.text,
@@ -100,7 +100,7 @@ struct LeadComposer: View {
                 isDropTargeted: $isDropTargeted,
                 placeholder: placeholder(isBusy: isBusy),
                 accessibilityLabel: request == nil ? "Describe what you need" : "Message the Lead",
-                onSubmit: { send(lead: lead) },
+                onSubmit: { send(owner: owner) },
                 onKey: handle
             )
             HStack(spacing: 10) {
@@ -116,9 +116,9 @@ struct LeadComposer: View {
                 .accessibilityLabel("Attach")
                 Spacer()
                 WorkflowMenu(project: project, chat: request)
-                LeadModelPicker(project: project, chat: request)
+                ChatModelPicker(project: project, chat: request)
                 if isBusy, let request {
-                    Button { workspace.stopLead(request) } label: {
+                    Button { workspace.stopOwner(request) } label: {
                         Image(systemName: "stop.fill").font(.system(size: 11))
                             .foregroundStyle(Tokens.text)
                             .frame(width: 32, height: 32)
@@ -129,7 +129,7 @@ struct LeadComposer: View {
                     .help("Stop the Lead")
                     .accessibilityLabel("Stop the Lead")
                 }
-                Button(action: { send(lead: lead) }) {
+                Button(action: { send(owner: owner) }) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Tokens.primaryForeground)
@@ -138,8 +138,8 @@ struct LeadComposer: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .disabled(!canSend(lead: lead))
-                .opacity(canSend(lead: lead) ? 1 : 0.4)
+                .disabled(!canSend(owner: owner))
+                .opacity(canSend(owner: owner) ? 1 : 0.4)
                 .keyboardShortcut(.return, modifiers: .command)
                 .help(isBusy ? "Queue message (⌘↩)" : "Send (⌘↩)")
                 .accessibilityLabel(isBusy ? "Queue message" : "Send")
@@ -162,13 +162,13 @@ struct LeadComposer: View {
         return "Message the Lead. @ for files, / for commands"
     }
 
-    private func canSend(lead: RoleDefinition?) -> Bool {
-        (lead != nil || request.flatMap(workspace.leadSession(for:)) != nil)
+    private func canSend(owner: RoleDefinition?) -> Bool {
+        (owner != nil || request.flatMap(workspace.ownerSession(for:)) != nil)
             && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
     }
 
-    private func send(lead: RoleDefinition?) {
-        guard canSend(lead: lead) else { return }
+    private func send(owner: RoleDefinition?) {
+        guard canSend(owner: owner) else { return }
         if let command = ChatCommand.parse(text), command.runsLocally, attachments.isEmpty {
             text = ""
             workspace.runLocalCommand(command, in: request)
@@ -178,12 +178,12 @@ struct LeadComposer: View {
         draft.wrappedValue = PendingMessage(text: "")
         if SlashCommand.hostCommand(in: message.text, attachments: message.attachments) != nil {
             Task {
-                let sent = await workspace.sendLeadMessage(message.text, attachments: message.attachments, lead: lead, to: request, fromDraft: draftID, in: project)
+                let sent = await workspace.sendChatMessage(message.text, attachments: message.attachments, owner: owner, to: request, fromDraft: draftID, in: project)
                 if !sent { restore(message) }
             }
             return
         }
-        workspace.deliverLeadMessage(message, lead: lead, to: request, fromDraft: draftID, in: project)
+        workspace.deliverOwnerMessage(message, owner: owner, to: request, fromDraft: draftID, in: project)
     }
 
     private func restore(_ message: PendingMessage) {
@@ -264,27 +264,27 @@ private struct WorkflowMenu: View {
     }
 }
 
-private struct LeadModelPicker: View {
+private struct ChatModelPicker: View {
     @Environment(DaemonWorkspace.self) private var workspace
     let project: Project
     let chat: Chat?
 
     var body: some View {
-        let current = workspace.leadModel(for: chat, in: project)
-        let effort = workspace.leadEffort(for: chat, in: project)
+        let current = workspace.chatModel(for: chat, in: project)
+        let effort = workspace.chatEffort(for: chat, in: project)
         ModelPicker(
             selection: current,
-            onSelect: { workspace.setLead(model: $0, effort: effort, for: chat, in: project) },
+            onSelect: { workspace.setChatModel(model: $0, effort: effort, for: chat, in: project) },
             effort: Binding(
                 get: { effort },
-                set: { workspace.setLead(model: current, effort: $0, for: chat, in: project) }
+                set: { workspace.setChatModel(model: current, effort: $0, for: chat, in: project) }
             )
         )
         .help("The Lead’s model and effort for this chat")
     }
 }
 
-extension LeadEffort {
+extension ChatEffort {
     var title: String {
         switch self {
         case .low: "Low"

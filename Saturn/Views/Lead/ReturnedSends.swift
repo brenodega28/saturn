@@ -2,14 +2,14 @@ import SaturnCore
 import SwiftUI
 
 extension View {
-    func restoresReturnedSends(for target: LeadSendTarget?, perform restore: @escaping (PendingMessage) -> Void) -> some View {
+    func restoresReturnedSends(for target: ChatSendTarget?, perform restore: @escaping (PendingMessage) -> Void) -> some View {
         modifier(ReturnedSendRestorer(target: target, restore: restore))
     }
 }
 
 private struct ReturnedSendRestorer: ViewModifier {
     @Environment(DaemonWorkspace.self) private var workspace
-    let target: LeadSendTarget?
+    let target: ChatSendTarget?
     let restore: (PendingMessage) -> Void
 
     func body(content: Content) -> some View {

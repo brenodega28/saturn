@@ -167,8 +167,8 @@ import Testing
         defer { setup.harness.cleanUp() }
         let run = try startRun(setup)
         try await waitUntil(timeout: .seconds(30)) { setup.engine.holds[run.id!]?.reason == .planApproval }
-        let lead = try session(setup) { $0.role == "lead" }
-        lead.setPinned(true)
+        let owner = try session(setup) { $0.role == "pilot" }
+        owner.setPinned(true)
 
         let planStep = try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }
         let plan = try #require(planStep?.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
@@ -183,8 +183,8 @@ import Testing
 
         let builderMemory = AgentMemory(repository: setup.harness.repo.root, agentName: builder.agent.name)
         #expect(builderMemory.notes == ["Run the tests with make test", "Keep commits small"])
-        let leadMemory = AgentMemory(repository: setup.harness.repo.root, agentName: lead.agent.name)
-        #expect(leadMemory.notes == ["Flaky checkout specs live in spec/checkout", "The user wants short summaries"])
+        let ownerMemory = AgentMemory(repository: setup.harness.repo.root, agentName: owner.agent.name)
+        #expect(ownerMemory.notes == ["Flaky checkout specs live in spec/checkout", "The user wants short summaries"])
         #expect(!AgentMemory(repository: setup.harness.repo.root, agentName: unpinnedBuilder.agent.name).exists)
 
         let realFile = "/" + realPath(of: AgentMemory.directory(in: setup.harness.repo.root)) + "/" + builderMemory.url.lastPathComponent
@@ -208,8 +208,8 @@ import Testing
         defer { setup.harness.cleanUp() }
         let run = try startRun(setup)
         try await waitUntil(timeout: .seconds(30)) { setup.engine.holds[run.id!]?.reason == .planApproval }
-        let lead = try session(setup) { $0.role == "lead" }
-        lead.setPinned(true)
+        let owner = try session(setup) { $0.role == "pilot" }
+        owner.setPinned(true)
 
         setup.driver.gitProvider = { nil }
         let planStep = try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }
@@ -223,8 +223,8 @@ import Testing
         }
         #expect((try setup.harness.database.run(id: run.id!))?.status == .failed)
 
-        let leadMemory = AgentMemory(repository: setup.harness.repo.root, agentName: lead.agent.name)
-        try await waitUntil(timeout: .seconds(30)) { leadMemory.noteCount == 2 }
-        #expect(leadMemory.notes.first == "Flaky checkout specs live in spec/checkout")
+        let ownerMemory = AgentMemory(repository: setup.harness.repo.root, agentName: owner.agent.name)
+        try await waitUntil(timeout: .seconds(30)) { ownerMemory.noteCount == 2 }
+        #expect(ownerMemory.notes.first == "Flaky checkout specs live in spec/checkout")
     }
 }

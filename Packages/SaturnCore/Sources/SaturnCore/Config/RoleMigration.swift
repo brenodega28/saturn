@@ -116,19 +116,19 @@ public enum RoleMigration {
             guard readers != index.docs[position].readers else { continue }
             index.docs[position].readers = readers
             changed = true
-            notices.append(MigrationNotice(file: relative(file, to: repository), message: "“\(index.docs[position].title)” is now read by \(AgentKind.allCases.filter(kinds.contains).map(\.name).joined(separator: ", "))"))
+            notices.append(MigrationNotice(file: relative(file, to: repository), message: "“\(index.docs[position].title)” is now read by \(AgentKind.projectKinds.filter(kinds.contains).map(\.name).joined(separator: ", "))"))
         }
         if changed { try ProjectConfigLoader.write(index, repository: repository) }
     }
 
     static func readers(for kinds: Set<AgentKind>) -> DocReaders {
         var kinds = kinds
-        if kinds.contains(where: \.ownsChat) { kinds.formUnion(AgentKind.chatOwners) }
-        if kinds == Set(AgentKind.allCases) { return .all }
+        if kinds.contains(where: \.ownsChat) { kinds.formUnion([.commander, .pilot]) }
+        if kinds.isSuperset(of: AgentKind.projectKinds) { return .all }
         if !kinds.isEmpty, kinds.allSatisfy(\.ownsChat) { return .commanders }
         if kinds == [.builder] { return .coding }
         if kinds == [.checker] { return .reviewers }
-        return .roles(AgentKind.allCases.filter(kinds.contains).map(\.rawValue))
+        return .roles(AgentKind.projectKinds.filter(kinds.contains).map(\.rawValue))
     }
 
     static func migratePermissions(in repository: URL, roles: [String: RoleDefinition], notices: inout [MigrationNotice]) throws {

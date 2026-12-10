@@ -1,6 +1,6 @@
 import Foundation
 
-public enum LeadChatError: Error, LocalizedError, Equatable {
+public enum ChatSessionError: Error, LocalizedError, Equatable {
     case proposalClosed
     case setupClosed
     case runInProgress
@@ -23,7 +23,7 @@ public enum LeadChatError: Error, LocalizedError, Equatable {
 }
 
 @MainActor
-public final class LeadChat {
+public final class ChatSession {
     public let runtime: AgentRuntime
     public let engine: RunEngine
     public let driver: AgentWorkflowDriver
@@ -42,22 +42,22 @@ public final class LeadChat {
             return try await HostCapabilityProbe(project: project, runner: CommandRunner(environment: runtime?.processEnvironment ?? [:])).probe()
         }
         runtime.observeReplies { [weak self] agent, reply in self?.record(reply: reply, from: agent) }
-        runtime.observeTurnEnds { [weak self] session in self?.cleanUpAfterLeadTurn(session) }
+        runtime.observeTurnEnds { [weak self] session in self?.cleanUpAfterOwnerTurn(session) }
         driver.engine = engine
         driver.taskHost = self
-        engine.leadShouldHandle = { [weak self] run, hold, brief in self?.handOff(hold, of: run, brief: brief) }
+        engine.pilotShouldHandle = { [weak self] run, hold, brief in self?.handOff(hold, of: run, brief: brief) }
         engine.mergeFailed = { [weak self] run, error in self?.handOffMergeFailure(of: run, error: error) }
         taskReport.start()
     }
 
     func handOff(_ hold: RunHold, of run: Run, brief: String) {
         let note = "\(hold.message) — Saturn asked the lead to fix it before asking you."
-        tellLead(brief, note: note, runId: run.id, taskId: run.taskId)
+        tellOwner(brief, note: note, runId: run.id, taskId: run.taskId)
     }
 
     func handOffMergeFailure(of run: Run, error: String) {
-        guard (try? database.leadAgent(taskId: run.taskId)) != nil else { return }
-        tellLead(Self.mergeFailureBrief(run, error: error), note: "Merging “\(run.title)” failed — Saturn sent the error to the lead.", runId: run.id, taskId: run.taskId)
+        guard (try? database.chatOwner(taskId: run.taskId)) != nil else { return }
+        tellOwner(Self.mergeFailureBrief(run, error: error), note: "Merging “\(run.title)” failed — Saturn sent the error to the lead.", runId: run.id, taskId: run.taskId)
     }
 
     static func mergeFailureBrief(_ run: Run, error: String) -> String {
@@ -73,15 +73,15 @@ public final class LeadChat {
         """
     }
 
-    private func tellLead(_ brief: String, note: String, runId: Int64?, taskId: Int64) {
+    private func tellOwner(_ brief: String, note: String, runId: Int64?, taskId: Int64) {
         guard let task = try? database.task(id: taskId), let project = try? database.project(id: task.projectId) else { return }
-        _ = try? database.insert(LeadMessage(projectId: task.projectId, taskId: taskId, kind: .note, text: note, runId: runId, createdAt: .now))
+        _ = try? database.insert(ChatMessage(projectId: task.projectId, taskId: taskId, kind: .note, text: note, runId: runId, createdAt: .now))
         Task { [weak self] in
             guard let self else { return }
             try? await driver.ensureServer()
-            guard let session = try? leadSession(for: task, in: project) else { return }
+            guard let session = try? ownerSession(for: task, in: project) else { return }
             #if DEBUG
-            runtime.debugTrace?.chatMessage(brief, direction: "saturn_to_agent", chat: "lead", agent: session.agent)
+            runtime.debugTrace?.chatMessage(brief, direction: "saturn_to_agent", chat: "owner", agent: session.agent)
             #endif
             session.send(brief)
         }
@@ -90,7 +90,7 @@ public final class LeadChat {
     @discardableResult
     public func createRequest(
         _ text: String, attachments: [ChatAttachment] = [], in project: Project, workflow: String? = nil,
-        leadModel: String? = nil, leadEffort: LeadEffort? = nil, kind: RequestKind = .chat, now: Date = .now
+        chatModel: String? = nil, chatEffort: ChatEffort? = nil, kind: RequestKind = .chat, now: Date = .now
     ) async throws -> Chat {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let projectId = project.id, !typed.isEmpty || !attachments.isEmpty else { throw AgentError.emptyTask }
@@ -100,8 +100,8 @@ public final class LeadChat {
         task.title = Self.title(text: typed, attachments: attachments)
         task.body = ChatAttachment.prompt(text: typed, attachments: attachments)
         task.workflow = workflow
-        task.leadModel = leadModel
-        task.leadEffort = leadEffort
+        task.chatModel = chatModel
+        task.chatEffort = chatEffort
         task.createdAt = now
         task.updatedAt = now
         try database.save(task)
@@ -126,9 +126,9 @@ public final class LeadChat {
         chat.updatedAt = now
         try database.save(chat)
         guard let chatId = chat.id else { return chat }
-        try database.insert(LeadMessage(projectId: projectId, taskId: chatId, kind: .note, text: summary, createdAt: now))
+        try database.insert(ChatMessage(projectId: projectId, taskId: chatId, kind: .note, text: summary, createdAt: now))
         try await driver.ensureServer()
-        let session = try leadSession(for: chat, in: project)
+        let session = try ownerSession(for: chat, in: project)
         session.send(Self.onboardingPrompt(summary))
         return chat
     }
@@ -143,8 +143,8 @@ public final class LeadChat {
 
     public func checkCanRerunOnboarding(_ chat: Chat, in project: Project) throws {
         guard let chatId = chat.id else { throw ChatActionError.notFound }
-        guard !project.isRemote else { throw LeadChatError.remoteOnboarding }
-        guard !(try hasActiveRun(taskId: chatId)) else { throw LeadChatError.onboardingDuringRun }
+        guard !project.isRemote else { throw ChatSessionError.remoteOnboarding }
+        guard !(try hasActiveRun(taskId: chatId)) else { throw ChatSessionError.onboardingDuringRun }
     }
 
     @discardableResult
@@ -156,20 +156,20 @@ public final class LeadChat {
             driver.closingTasks.remove(chatId)
         }
         let summary = scan.onboardingSummary
-        try database.insert(LeadMessage(projectId: current.projectId, taskId: chatId, kind: .note, text: "Onboarding restarted\n\n\(summary)", createdAt: now))
+        try database.insert(ChatMessage(projectId: current.projectId, taskId: chatId, kind: .note, text: "Onboarding restarted\n\n\(summary)", createdAt: now))
         try await driver.ensureServer()
-        let session = try leadSession(for: current, in: project)
+        let session = try ownerSession(for: current, in: project)
         session.send(Self.restartedOnboardingPrompt(summary))
         return current
     }
 
-    public func applySetup(_ message: LeadMessage, in project: Project, now: Date = .now) throws -> [SetupFile] {
+    public func applySetup(_ message: ChatMessage, in project: Project, now: Date = .now) throws -> [SetupFile] {
         var current = try openSetup(message)
-        guard let proposal = current.setupProposal else { throw LeadChatError.setupClosed }
+        guard let proposal = current.setupProposal else { throw ChatSessionError.setupClosed }
         let files = try proposal.apply(to: project.filesRoot, now: now)
         current.status = .applied
         try database.save(current)
-        if let task = try database.task(id: current.taskId), let session = leadSession(for: task) {
+        if let task = try database.task(id: current.taskId), let session = ownerSession(for: task) {
             driver.ratingStarted(taskId: current.taskId, at: now)
             session.send(Self.setupAppliedNote(files))
         }
@@ -180,15 +180,15 @@ public final class LeadChat {
         "Saturn note (not written by the user): the user applied your setup. Saturn wrote \(files.map(\.path).joined(separator: ", ")) and reloaded the project config. Confirm briefly what changed, then finish onboarding by rating the repo: invoke the `\(SaturnSkills.qualifiedRateRepo)` skill with the Skill tool and end with `\(HandoffTool.postRepoRating.qualifiedName)`."
     }
 
-    public func dismissSetup(_ message: LeadMessage) throws {
+    public func dismissSetup(_ message: ChatMessage) throws {
         var current = try openSetup(message)
         current.status = .dismissed
         try database.save(current)
     }
 
-    private func openSetup(_ message: LeadMessage) throws -> LeadMessage {
-        guard let id = message.id, let current = try database.leadMessage(id: id),
-              current.kind == .setupProposal, current.status == .open else { throw LeadChatError.setupClosed }
+    private func openSetup(_ message: ChatMessage) throws -> ChatMessage {
+        guard let id = message.id, let current = try database.chatMessage(id: id),
+              current.kind == .setupProposal, current.status == .open else { throw ChatSessionError.setupClosed }
         return current
     }
 
@@ -205,20 +205,20 @@ public final class LeadChat {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let taskId = task.id, !body.isEmpty || !attachments.isEmpty else { return }
         try await driver.ensureServer()
-        if let current = try database.task(id: taskId), current.isMainChat, current.isArchived { throw LeadChatError.archivedChat }
-        let session = try leadSession(for: task, in: project)
+        if let current = try database.task(id: taskId), current.isMainChat, current.isArchived { throw ChatSessionError.archivedChat }
+        let session = try ownerSession(for: task, in: project)
         if let current = try database.task(id: taskId), current.isClosed || current.isFinished {
             try database.setClosed(taskId: taskId, reason: nil, at: now)
             driver.closingTasks.remove(taskId)
         }
-        let message = try database.insert(LeadMessage(
+        let message = try database.insert(ChatMessage(
             projectId: task.projectId, taskId: taskId, kind: .user, text: body, createdAt: now,
             attachments: try ChatAttachmentStore(paths: runtime.paths).store(attachments)
         ))
         if SaturnSkills.isRateRepo(body) { driver.ratingStarted(taskId: taskId, at: now) }
         let prompt = ChatAttachment.prompt(text: SaturnSkills.qualifyingCommand(body), attachments: attachments)
         #if DEBUG
-        runtime.debugTrace?.chatMessage(body, direction: "user_to_agent", chat: "lead", agent: session.agent, at: now)
+        runtime.debugTrace?.chatMessage(body, direction: "user_to_agent", chat: "owner", agent: session.agent, at: now)
         #endif
         let notes = [
             driver.rejectionNote(projectId: task.projectId, taskId: taskId),
@@ -231,18 +231,18 @@ public final class LeadChat {
     public func deliverSpecFeedback(_ message: String, taskId: Int64, now: Date = .now) async throws {
         guard let task = try database.task(id: taskId), let project = try database.project(id: task.projectId) else { return }
         try await driver.ensureServer()
-        let session = try leadSession(for: task, in: project)
-        try database.insert(LeadMessage(projectId: task.projectId, taskId: taskId, kind: .specFeedback, text: message, createdAt: now))
+        let session = try ownerSession(for: task, in: project)
+        try database.insert(ChatMessage(projectId: task.projectId, taskId: taskId, kind: .specFeedback, text: message, createdAt: now))
         #if DEBUG
-        runtime.debugTrace?.chatMessage(message, direction: "user_to_agent", chat: "lead", agent: session.agent, at: now)
+        runtime.debugTrace?.chatMessage(message, direction: "user_to_agent", chat: "owner", agent: session.agent, at: now)
         #endif
-        session.send(SpecFeedback.leadPrompt(message))
+        session.send(SpecFeedback.chatOwnerPrompt(message))
     }
 
     static func title(text: String, attachments: [ChatAttachment]) -> String {
-        if !text.isEmpty { return LeadRequest.title(for: text) }
-        if let pasted = attachments.lazy.compactMap(\.pastedText).first(where: { !LeadRequest.title(for: $0).isEmpty }) {
-            return LeadRequest.title(for: pasted)
+        if !text.isEmpty { return NewChat.title(for: text) }
+        if let pasted = attachments.lazy.compactMap(\.pastedText).first(where: { !NewChat.title(for: $0).isEmpty }) {
+            return NewChat.title(for: pasted)
         }
         return "Image"
     }
@@ -250,13 +250,13 @@ public final class LeadChat {
     @discardableResult
     public func close(_ task: Chat, as reason: RequestCloseReason, in project: Project, git: GitClient, now: Date = .now) async throws -> Chat {
         guard let taskId = task.id, try database.task(id: taskId) != nil else { throw RunEngineError.invalidState("The request is gone.") }
-        guard !(try hasActiveRun(taskId: taskId)) else { throw LeadChatError.runInProgress }
+        guard !(try hasActiveRun(taskId: taskId)) else { throw ChatSessionError.runInProgress }
         for agent in try database.requestAgents(taskId: taskId) {
             guard let session = runtime.session(for: agent) else { continue }
             try await runtime.delete(session, in: project, git: git, deleteBranch: true)
         }
         guard !(try hasActiveRun(taskId: taskId)), let closed = try database.setClosed(taskId: taskId, reason: reason, at: now) else {
-            throw LeadChatError.runInProgress
+            throw ChatSessionError.runInProgress
         }
         await driver.specReviews?.endSpecReview(taskId: taskId)
         return closed
@@ -265,7 +265,7 @@ public final class LeadChat {
     @discardableResult
     public func finish(_ task: Chat, now: Date = .now) throws -> Chat {
         guard let taskId = task.id else { throw ChatActionError.notFound }
-        guard !(try hasActiveRun(taskId: taskId)) else { throw LeadChatError.runInProgress }
+        guard !(try hasActiveRun(taskId: taskId)) else { throw ChatSessionError.runInProgress }
         guard let finished = try database.setFinished(taskId: taskId, at: now) else { throw ChatActionError.notFound }
         return finished
     }
@@ -285,7 +285,7 @@ public final class LeadChat {
         }
     }
 
-    func cleanUpAfterLeadTurn(_ session: AgentSession) {
+    func cleanUpAfterOwnerTurn(_ session: AgentSession) {
         guard session.agent.ownsChat, let taskId = session.agent.taskId, driver.closingTasks.remove(taskId) != nil,
               let project = try? database.project(id: session.agent.projectId), let git = try? driver.requireGit(for: project) else { return }
         Task { await deleteAgents(ofClosedTask: taskId, in: project, git: git) }
@@ -295,8 +295,8 @@ public final class LeadChat {
         try database.runs(taskId: taskId).contains { (engine.runs[$0.id ?? -1] ?? $0).isActive }
     }
 
-    public func leadSession(for task: Chat) -> AgentSession? {
-        guard let taskId = task.id, let agent = try? database.leadAgent(taskId: taskId) else { return nil }
+    public func ownerSession(for task: Chat) -> AgentSession? {
+        guard let taskId = task.id, let agent = try? database.chatOwner(taskId: taskId) else { return nil }
         return runtime.session(for: agent)
     }
 
@@ -304,11 +304,11 @@ public final class LeadChat {
         guard let taskId = task.id,
               let requestAgents = try? database.requestAgents(taskId: taskId),
               let spawned = try? database.spawnedAgents(taskId: taskId) else { return [] }
-        let leadId = (try? database.leadAgent(taskId: taskId))??.id
+        let ownerId = (try? database.chatOwner(taskId: taskId))??.id
         var seen = Set<Int64>()
         return (requestAgents + spawned)
             .filter { agent in
-                guard let id = agent.id, id != leadId else { return false }
+                guard let id = agent.id, id != ownerId else { return false }
                 return seen.insert(id).inserted
             }
             .sorted { ($0.id ?? 0) < ($1.id ?? 0) }
@@ -317,12 +317,12 @@ public final class LeadChat {
     }
 
     @discardableResult
-    public func start(_ proposal: LeadMessage, in project: Project) async throws -> Run {
+    public func start(_ proposal: ChatMessage, in project: Project) async throws -> Run {
         let current = try openProposal(proposal)
-        guard let workflow = current.workflow else { throw LeadChatError.proposalClosed }
+        guard let workflow = current.workflow else { throw ChatSessionError.proposalClosed }
         let launch = RunLaunch(taskId: current.taskId, workflow: workflow, title: current.title, brief: current.text)
         let run = try await start(launch, in: project) { _ = try self.openProposal(proposal) }
-        var started = try database.leadMessage(id: current.id ?? -1) ?? current
+        var started = try database.chatMessage(id: current.id ?? -1) ?? current
         started.status = .started
         started.runId = run.id
         try database.save(started)
@@ -337,7 +337,7 @@ public final class LeadChat {
             guard let run = try created.id.flatMap({ try database.runs(taskId: $0).last }) else { throw RunEngineError.invalidState("The task’s run didn’t start.") }
             return run
         }
-        guard !(try hasActiveRun(taskId: taskId)) else { throw LeadChatError.runInProgress }
+        guard !(try hasActiveRun(taskId: taskId)) else { throw ChatSessionError.runInProgress }
         let store = SpecStore(paths: runtime.paths, database: database)
         guard FileManager.default.fileExists(atPath: store.draftURL(projectId: task.projectId, taskId: taskId).path),
               let document = try store.draft(projectId: task.projectId, taskId: taskId) else { throw SpecReviewError.noDraft }
@@ -347,7 +347,7 @@ public final class LeadChat {
         }
         let config = ProjectConfigLoader.load(repository: project.filesRoot)
         let workflow = document.workflow ?? [Self.specWorkflow, task.workflow, config.preferences.defaultWorkflow].compactMap(\.self).first { config.workflow($0) != nil }
-        guard let workflow else { throw LeadChatError.unknownWorkflow(Self.specWorkflow) }
+        guard let workflow else { throw ChatSessionError.unknownWorkflow(Self.specWorkflow) }
         let launch = RunLaunch(taskId: taskId, workflow: workflow, title: document.title, brief: Self.brief(for: document))
         return try await approving(document, in: task) { try await start(launch, in: project) {} }
     }
@@ -382,15 +382,15 @@ public final class LeadChat {
     func start(_ launch: RunLaunch, in project: Project, recheck: () throws -> Void) async throws -> Run {
         let taskId = launch.taskId
         guard try database.task(id: taskId) != nil else { throw RunEngineError.invalidState("The request is gone.") }
-        guard try !database.runs(taskId: taskId).contains(where: \.isActive) else { throw LeadChatError.runInProgress }
+        guard try !database.runs(taskId: taskId).contains(where: \.isActive) else { throw ChatSessionError.runInProgress }
         let config = ProjectConfigLoader.load(repository: project.filesRoot)
-        guard let workflow = config.workflow(launch.workflow) else { throw LeadChatError.unknownWorkflow(launch.workflow) }
+        guard let workflow = config.workflow(launch.workflow) else { throw ChatSessionError.unknownWorkflow(launch.workflow) }
         try await clearPreviousRunAgents(taskId: taskId, in: project)
         let adapted = await capabilities.expectations(for: project, testing: config.testing)
         try recheck()
         guard let task = try database.task(id: taskId) else { throw RunEngineError.invalidState("The request is gone.") }
-        guard try !database.runs(taskId: taskId).contains(where: \.isActive) else { throw LeadChatError.runInProgress }
-        let lead = try database.leadAgent(taskId: taskId)
+        guard try !database.runs(taskId: taskId).contains(where: \.isActive) else { throw ChatSessionError.runInProgress }
+        let owner = try database.chatOwner(taskId: taskId)
         let spec = try pendingSpec(taskId: taskId, projectId: task.projectId)
         if task.isClosed || task.isFinished {
             try database.setClosed(taskId: taskId, reason: nil, at: .now)
@@ -402,8 +402,8 @@ public final class LeadChat {
             Task { [weak self] in await self?.driver.specReviews?.endSpecReview(taskId: taskId) }
         }
         try database.markSpecDraftStarted(taskId: taskId, runId: run.id)
-        if let lead, let runID = run.id {
-            runtime.session(for: lead)?.attach(toRun: runID)
+        if let owner, let runID = run.id {
+            runtime.session(for: owner)?.attach(toRun: runID)
         }
         return run
     }
@@ -412,7 +412,7 @@ public final class LeadChat {
         guard let runId = run.id else { return }
         try? database.setEffectiveExpectations(expectations, runId: runId)
         guard let problem else { return }
-        _ = try? database.insert(LeadMessage(projectId: run.projectId, taskId: run.taskId, kind: .note, text: problem, runId: runId, createdAt: .now))
+        _ = try? database.insert(ChatMessage(projectId: run.projectId, taskId: run.taskId, kind: .note, text: problem, runId: runId, createdAt: .now))
     }
 
     func setSpecStatus(_ status: SpecStatus, of document: SpecDocument, in task: Chat) throws {
@@ -434,46 +434,46 @@ public final class LeadChat {
             cleared.append(agent)
         }
         let names = cleared.map { database.displayName(of: $0) }.joined(separator: ", ")
-        try database.insert(LeadMessage(
+        try database.insert(ChatMessage(
             projectId: project.id ?? cleared[0].projectId, taskId: taskId, kind: .note,
             text: "Cleared \(database.previousRunSummary(of: cleared)): \(names)", createdAt: .now
         ))
     }
 
-    public func reject(_ proposal: LeadMessage) throws {
+    public func reject(_ proposal: ChatMessage) throws {
         try dismiss(proposal)
         try driver.rejectSpec(projectId: proposal.projectId, taskId: proposal.taskId)
     }
 
-    public func dismiss(_ proposal: LeadMessage) throws {
+    public func dismiss(_ proposal: ChatMessage) throws {
         var dismissed = try openProposal(proposal)
         dismissed.status = .dismissed
         try database.save(dismissed)
     }
 
-    private func openProposal(taskId: Int64) throws -> LeadMessage? {
-        try database.leadMessages(taskId: taskId).last { $0.kind == .proposal && $0.status == .open }
+    private func openProposal(taskId: Int64) throws -> ChatMessage? {
+        try database.chatMessages(taskId: taskId).last { $0.kind == .proposal && $0.status == .open }
     }
 
-    private func openProposal(_ proposal: LeadMessage) throws -> LeadMessage {
-        guard let id = proposal.id, let current = try database.leadMessage(id: id),
-              current.kind == .proposal, current.status == .open || current.status == .starting else { throw LeadChatError.proposalClosed }
+    private func openProposal(_ proposal: ChatMessage) throws -> ChatMessage {
+        guard let id = proposal.id, let current = try database.chatMessage(id: id),
+              current.kind == .proposal, current.status == .open || current.status == .starting else { throw ChatSessionError.proposalClosed }
         return current
     }
 
     func record(reply: String, from agent: Agent) {
         guard let taskId = agent.taskId else { return }
-        _ = try? database.insert(LeadMessage(projectId: agent.projectId, taskId: taskId, kind: .agent, text: reply, createdAt: .now))
+        _ = try? database.insert(ChatMessage(projectId: agent.projectId, taskId: taskId, kind: .agent, text: reply, createdAt: .now))
         #if DEBUG
-        runtime.debugTrace?.chatMessage(reply, direction: "agent_to_user", chat: "lead", agent: agent)
+        runtime.debugTrace?.chatMessage(reply, direction: "agent_to_user", chat: "owner", agent: agent)
         #endif
     }
 
-    func leadSession(for task: Chat, in project: Project) throws -> AgentSession {
-        if let session = leadSession(for: task) { return session }
+    func ownerSession(for task: Chat, in project: Project) throws -> AgentSession {
+        if let session = ownerSession(for: task) { return session }
         guard let taskId = task.id else { throw AgentError.emptyTask }
-        let session = try runtime.createLeadAgent(in: project, taskId: taskId)
-        if let model = task.leadModel { session.setModel(model) }
+        let session = try runtime.createChatOwner(in: project, taskId: taskId)
+        if let model = task.chatModel { session.setModel(model) }
         if let seed = seedPrompt(for: task) { session.send(seed) }
         return session
     }
@@ -559,7 +559,7 @@ public enum RepoRatingError: Error, LocalizedError, Equatable {
     }
 }
 
-extension LeadChat {
+extension ChatSession {
     public func rerateRepo(in chat: Chat, project: Project, now: Date = .now) async throws {
         try await send(SaturnSkills.rateRepoCommand, to: chat, in: project, now: now)
     }

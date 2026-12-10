@@ -204,7 +204,7 @@ extension AgentWorkflowDriver {
     }
 }
 
-extension LeadChat {
+extension ChatSession {
     func attachSpec(to run: Run, taskId: Int64, document: SpecDocument, project: Project, config: ProjectConfig) throws {
         guard let runId = run.id, let projectId = project.id else { return }
         let store = SpecStore(paths: runtime.paths, database: database)

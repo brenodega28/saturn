@@ -4,7 +4,7 @@ import SwiftUI
 
 struct RepoRatingCard: View {
     @Environment(DaemonWorkspace.self) private var workspace
-    let card: LeadMessage
+    let card: ChatMessage
     let task: Chat
     let project: Project
 

@@ -25,7 +25,7 @@ extension AgentWorkflowDriver {
 
     private func ratingStart(taskId: Int64) -> Date? {
         if let start = ratingStarts[taskId] { return start }
-        let messages = (try? runtime.database.leadMessages(taskId: taskId)) ?? []
+        let messages = (try? runtime.database.chatMessages(taskId: taskId)) ?? []
         let lastRating = messages.last { $0.kind == .repoRating }?.createdAt ?? .distantPast
         return messages.last { $0.kind == .user && SaturnSkills.isRateRepo($0.text) && $0.createdAt > lastRating }?.createdAt
     }

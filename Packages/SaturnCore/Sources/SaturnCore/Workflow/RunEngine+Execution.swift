@@ -313,7 +313,7 @@ extension RunEngine {
         title: String, body: String, steps: [RunStep] = [], error: (any Error)? = nil
     ) throws {
         let handler = handler(for: reason, stepId: stepId, run: loaded)
-        let body = handler == .user && leadTriedTwice(reason, stepId: stepId, run: loaded)
+        let body = handler == .user && pilotTriedTwice(reason, stepId: stepId, run: loaded)
             ? body + "\n\nThe chat’s lead already tried to fix this step twice."
             : body
         let hold = RunHold(reason: reason, stepId: stepId, runStepId: runStepId, outcome: outcome, message: title, body: body, handledBy: handler)
@@ -327,24 +327,24 @@ extension RunEngine {
         traceHold(loaded, title: title, body: body)
         #endif
         if handler == .pilot {
-            leadShouldHandle?(loaded.run, hold, leadBrief(loaded, hold: hold, error: error))
+            pilotShouldHandle?(loaded.run, hold, pilotBrief(loaded, hold: hold, error: error))
         }
     }
 
     func handler(for reason: HoldReason, stepId: String, run loaded: LoadedRun) -> HoldHandler {
-        guard reason.pilotCanFix, hasLead(loaded.run), (loaded.state.pilotAttempts[stepId] ?? 0) < RunEngineState.pilotAttemptLimit else { return .user }
+        guard reason.pilotCanFix, hasPilot(loaded.run), (loaded.state.pilotAttempts[stepId] ?? 0) < RunEngineState.pilotAttemptLimit else { return .user }
         return .pilot
     }
 
-    private func leadTriedTwice(_ reason: HoldReason, stepId: String, run loaded: LoadedRun) -> Bool {
+    private func pilotTriedTwice(_ reason: HoldReason, stepId: String, run loaded: LoadedRun) -> Bool {
         reason.pilotCanFix && (loaded.state.pilotAttempts[stepId] ?? 0) >= RunEngineState.pilotAttemptLimit
     }
 
-    func hasLead(_ run: Run) -> Bool {
-        leadShouldHandle != nil && (try? database.leadAgent(taskId: run.taskId)) != nil
+    func hasPilot(_ run: Run) -> Bool {
+        pilotShouldHandle != nil && (try? database.chatOwner(taskId: run.taskId)) != nil
     }
 
-    func leadBrief(_ loaded: LoadedRun, hold: RunHold, error: (any Error)?) -> String {
+    func pilotBrief(_ loaded: LoadedRun, hold: RunHold, error: (any Error)?) -> String {
         let run = loaded.run
         let runID = run.id ?? 0
         let step = RunTimeline.title(ofStep: hold.stepId, in: loaded.workflow)

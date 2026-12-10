@@ -1,7 +1,7 @@
 import SaturnCore
 import Foundation
 
-enum LeadSelection: Hashable {
+enum ChatSelection: Hashable {
     case newRequest
     case request(Int64)
 }
@@ -9,38 +9,38 @@ enum LeadSelection: Hashable {
 struct RequestThreadData {
     var thread: RequestThread
     var timelines: [Int64: RunTimeline]
-    var leadRole: RoleDefinition?
-    var leadName: String
+    var ownerRole: RoleDefinition?
+    var ownerName: String
 }
 
 extension DaemonWorkspace {
-    func leadRole(in project: Project) -> RoleDefinition {
-        config(for: project).lead
+    func ownerRole(in project: Project) -> RoleDefinition {
+        config(for: project).owner
     }
 
-    func activeLeadRuns(in project: Project) -> [Run] {
+    func activePilotRuns(in project: Project) -> [Run] {
         guard let id = project.id else { return [] }
-        return Run.leadOrdering(connection.activeRuns(projectID: id))
+        return Run.chatOrdering(connection.activeRuns(projectID: id))
     }
 
-    func leadRequests(in project: Project) -> [Chat] {
+    func chats(in project: Project) -> [Chat] {
         guard let id = project.id else { return [] }
         _ = connection.revision
         _ = connection.revision
-        _ = leadChatRevision
-        return (try? database.leadRequests(projectId: id)) ?? []
+        _ = chatRevision
+        return (try? database.chats(projectId: id)) ?? []
     }
 
     func selectedRequest(in project: Project) -> Chat? {
         guard let projectID = project.id else { return nil }
-        switch leadSelections[projectID] {
+        switch chatSelections[projectID] {
         case .newRequest:
             return nil
         case .request(let taskID):
             return try? database.task(id: taskID)
         case nil:
-            let activeTaskIDs = Set(activeLeadRuns(in: project).map(\.taskId))
-            return LeadRequest.partition(leadRequests(in: project)).open.first { $0.id.map(activeTaskIDs.contains) == true }
+            let activeTaskIDs = Set(activePilotRuns(in: project).map(\.taskId))
+            return NewChat.partition(chats(in: project)).open.first { $0.id.map(activeTaskIDs.contains) == true }
         }
     }
 
@@ -53,15 +53,15 @@ extension DaemonWorkspace {
     func closeRequest(_ task: Chat, as reason: RequestCloseReason, in project: Project) async {
         guard let chatID = task.id else { return }
         guard await command("Couldn’t close the request", ChatCommands.Close(chatID: chatID, reason: reason)) != nil else { return }
-        leadChatRevision += 1
+        chatRevision += 1
         if selectedAgent(in: project) == nil { select(nil, in: project) }
         guard let projectID = project.id else { return }
-        let next = LeadRequest.partition(leadRequests(in: project)).open.first { $0.id != task.id }
+        let next = NewChat.partition(chats(in: project)).open.first { $0.id != task.id }
         if let page = pages.page(showing: chatID, on: id) {
             let draft = { self.latestDraft(inProjectID: projectID) ?? self.draftStore.createNewDraft(projectID: projectID) }
             pages.replace(page.id, with: next?.id.map { .chat(chatID: $0, project: ref(projectID)) } ?? .newChat(draftID: draft().id, project: ref(projectID)))
-        } else if leadSelections[projectID] == .request(chatID) {
-            leadSelections[projectID] = next?.id.map(LeadSelection.request) ?? .newRequest
+        } else if chatSelections[projectID] == .request(chatID) {
+            chatSelections[projectID] = next?.id.map(ChatSelection.request) ?? .newRequest
         }
     }
 
@@ -84,7 +84,7 @@ extension DaemonWorkspace {
     }
 
     @discardableResult
-    func startNewLeadRequest(in project: Project) -> ChatDraft? {
+    func startNewChat(in project: Project) -> ChatDraft? {
         guard let id = project.id else { return nil }
         let draft = draftStore.createNewDraft(projectID: id)
         openDraft(draft)
@@ -122,8 +122,8 @@ extension DaemonWorkspace {
     }
 
     func selectedOpenRequestID(inProjectID id: Int64) -> Int64? {
-        guard case .request(let requestID) = leadSelections[id], let project = project(withID: id),
-              LeadRequest.partition(leadRequests(in: project)).open.contains(where: { $0.id == requestID }) else { return nil }
+        guard case .request(let requestID) = chatSelections[id], let project = project(withID: id),
+              NewChat.partition(chats(in: project)).open.contains(where: { $0.id == requestID }) else { return nil }
         return requestID
     }
 
@@ -135,36 +135,36 @@ extension DaemonWorkspace {
         return latestRun.isActive ? (currentStepTitle(of: latestRun) ?? label) : label
     }
 
-    func leadSession(for task: Chat) -> LiveAgentSession? {
-        connection.leadSession(for: task)
+    func ownerSession(for task: Chat) -> LiveAgentSession? {
+        connection.ownerSession(for: task)
     }
 
     func workingSessions(for task: Chat) -> [LiveAgentSession] {
         connection.workingSessions(for: task)
     }
 
-    func previousRunAgents(of proposal: LeadMessage, in project: Project) -> [Agent] {
+    func previousRunAgents(of proposal: ChatMessage, in project: Project) -> [Agent] {
         let ids = Set(((try? database.previousRunAgents(taskId: proposal.taskId)) ?? []).compactMap(\.id))
         return agentSessions(in: project).map(\.agent).filter { $0.id.map(ids.contains) == true }
     }
 
-    func leadSendTarget(for request: Chat?, draft draftID: UUID? = nil, in project: Project) -> LeadSendTarget? {
-        project.id.map { LeadSendTarget(project: $0, request: request?.id, draft: request == nil ? draftID : nil) }
+    func chatSendTarget(for request: Chat?, draft draftID: UUID? = nil, in project: Project) -> ChatSendTarget? {
+        project.id.map { ChatSendTarget(project: $0, request: request?.id, draft: request == nil ? draftID : nil) }
     }
 
-    func deliverLeadMessage(_ message: PendingMessage, lead: RoleDefinition?, to request: Chat?, fromDraft draftID: UUID? = nil, in project: Project) {
-        guard let target = leadSendTarget(for: request, draft: draftID, in: project) else { return }
+    func deliverOwnerMessage(_ message: PendingMessage, owner: RoleDefinition?, to request: Chat?, fromDraft draftID: UUID? = nil, in project: Project) {
+        guard let target = chatSendTarget(for: request, draft: draftID, in: project) else { return }
         let delivery = DeliveringSend(id: UUID(), target: target, message: message, date: .now)
         deliveringSends.append(delivery)
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let sent = await sendLeadMessage(message.text, attachments: message.attachments, lead: lead, to: request, fromDraft: target.draft, in: project)
+            let sent = await sendChatMessage(message.text, attachments: message.attachments, owner: owner, to: request, fromDraft: target.draft, in: project)
             deliveringSends.removeAll { $0.id == delivery.id }
             if !sent { returnToDraft(message, for: target) }
         }
     }
 
-    func returnToDraft(_ message: PendingMessage, for target: LeadSendTarget) {
+    func returnToDraft(_ message: PendingMessage, for target: ChatSendTarget) {
         if let chatID = target.request {
             draftStore.setChatDraft((draftStore.chatDraft(chatID: chatID) ?? PendingMessage(text: "")).appending(message), chatID: chatID)
         } else if let draftID = target.draft, let draft = draftStore.newDraft(id: draftID) {
@@ -178,8 +178,8 @@ extension DaemonWorkspace {
     }
 
     @discardableResult
-    func sendLeadMessage(
-        _ text: String, attachments: [ChatAttachment] = [], lead: RoleDefinition?, to request: Chat?, fromDraft draftID: UUID? = nil, in project: Project
+    func sendChatMessage(
+        _ text: String, attachments: [ChatAttachment] = [], owner: RoleDefinition?, to request: Chat?, fromDraft draftID: UUID? = nil, in project: Project
     ) async -> Bool {
         if SlashCommand.hostCommand(in: text, attachments: attachments) == .onboarding {
             return await rerunOnboarding(in: request, fromDraft: draftID, in: project)
@@ -191,11 +191,11 @@ extension DaemonWorkspace {
                 guard let projectID = project.id else { return false }
                 let options = newChatOptions(for: project)
                 let request = try await send(ChatCommands.Create(
-                    projectID: projectID, text: text, attachments: attachments, workflow: options.workflow, leadModel: options.model, leadEffort: options.effort
+                    projectID: projectID, text: text, attachments: attachments, workflow: options.workflow, chatModel: options.model, chatEffort: options.effort
                 ))
                 adoptNewChat(request, fromDraft: draftID)
             }
-            leadChatRevision += 1
+            chatRevision += 1
             return true
         } catch {
             alert = AppAlert(title: "Couldn’t send the message", message: error.localizedDescription)
@@ -207,7 +207,7 @@ extension DaemonWorkspace {
         let title = "Couldn’t restart onboarding"
         guard let projectID = project.id else { return false }
         guard !project.isRemote else {
-            alert = AppAlert(title: title, message: LeadChatError.remoteOnboarding.localizedDescription)
+            alert = AppAlert(title: title, message: ChatSessionError.remoteOnboarding.localizedDescription)
             return false
         }
         var created: Chat?
@@ -223,7 +223,7 @@ extension DaemonWorkspace {
             let onboarding = try await send(ChatCommands.RerunOnboarding(chatID: chatID))
             if created != nil { adoptNewChat(onboarding, fromDraft: draftID) }
             try? await pullRemoteFiles(project)
-            leadChatRevision += 1
+            chatRevision += 1
             return true
         } catch {
             if let chatID = created?.id { _ = try? await send(ChatCommands.Delete(chatID: chatID)) }
@@ -232,40 +232,40 @@ extension DaemonWorkspace {
         }
     }
 
-    func startProposal(_ proposal: LeadMessage) {
+    func startProposal(_ proposal: ChatMessage) {
         if (try? database.task(id: proposal.taskId))?.isClosed == true {
             alert = AppAlert(title: "Couldn’t start the run", message: "This request is closed. Send a message to reopen it first.")
             return
         }
         guard let messageID = proposal.id else { return }
         dispatch("Couldn’t start the run", ChatCommands.StartProposal(messageID: messageID))
-        leadChatRevision += 1
+        chatRevision += 1
     }
 
-    func rejectProposal(_ proposal: LeadMessage) {
+    func rejectProposal(_ proposal: ChatMessage) {
         guard let messageID = proposal.id else { return }
         dispatch("Couldn’t reject the spec", ChatCommands.RejectProposal(messageID: messageID))
-        leadChatRevision += 1
+        chatRevision += 1
         composerFocusToken += 1
     }
 
-    func dismissProposal(_ proposal: LeadMessage) {
+    func dismissProposal(_ proposal: ChatMessage) {
         guard let messageID = proposal.id else { return }
         dispatch("Couldn’t dismiss the proposal", ChatCommands.DismissProposal(messageID: messageID))
-        leadChatRevision += 1
+        chatRevision += 1
     }
 
-    func applySetupProposal(_ card: LeadMessage, in project: Project) async {
+    func applySetupProposal(_ card: ChatMessage, in project: Project) async {
         guard let messageID = card.id else { return }
         guard await command("Couldn’t apply the setup", ChatCommands.ApplySetupProposal(messageID: messageID)) != nil else { return }
         reloadConfig(for: project)
-        leadChatRevision += 1
+        chatRevision += 1
     }
 
-    func dismissSetupProposal(_ card: LeadMessage) {
+    func dismissSetupProposal(_ card: ChatMessage) {
         guard let messageID = card.id else { return }
         dispatch("Couldn’t dismiss the setup", ChatCommands.DismissSetupProposal(messageID: messageID))
-        leadChatRevision += 1
+        chatRevision += 1
     }
 
     func requestThread(for task: Chat, in project: Project) -> RequestThreadData? {
@@ -275,9 +275,9 @@ extension DaemonWorkspace {
         for run in runs {
             if let id = run.id, let timeline = timeline(for: run) { timelines[id] = timeline }
         }
-        let lead = try? database.leadAgent(taskId: taskID)
-        let role = lead.flatMap { config(for: project).role($0.role) } ?? runs.last.flatMap { leadRole(for: $0, in: project) } ?? leadRole(in: project)
-        let messages = (try? database.leadMessages(taskId: taskID)) ?? []
+        let owner = try? database.chatOwner(taskId: taskID)
+        let role = owner.flatMap { config(for: project).role($0.role) } ?? runs.last.flatMap { ownerRole(for: $0, in: project) } ?? ownerRole(in: project)
+        let messages = (try? database.chatMessages(taskId: taskID)) ?? []
         var thread = RequestThread(
             task: task,
             messages: messages,
@@ -287,10 +287,10 @@ extension DaemonWorkspace {
             heldRunIDs: Set(runs.compactMap(\.id).filter { connection.holds[$0] != nil })
         )
         thread.items = Self.placingPermissions(messages.filter { $0.kind == .permission }, in: thread.items)
-        return RequestThreadData(thread: thread, timelines: timelines, leadRole: role, leadName: lead.map { AgentNaming.displayName(of: $0) } ?? role.name)
+        return RequestThreadData(thread: thread, timelines: timelines, ownerRole: role, ownerName: owner.map { AgentNaming.displayName(of: $0) } ?? role.name)
     }
 
-    static func placingPermissions(_ cards: [LeadMessage], in items: [RequestThread.Item]) -> [RequestThread.Item] {
+    static func placingPermissions(_ cards: [ChatMessage], in items: [RequestThread.Item]) -> [RequestThread.Item] {
         guard !cards.isEmpty else { return items }
         let liveStart = items.firstIndex(where: \.isLive) ?? items.endIndex
         var settled = Array(items[..<liveStart])
@@ -332,8 +332,8 @@ extension DaemonWorkspace {
         return title + " · waiting for your reviews to clear"
     }
 
-    func leadRole(for run: Run, in project: Project) -> RoleDefinition? {
-        runWorkflow(run)?.hasLead == true ? leadRole(in: project) : nil
+    func ownerRole(for run: Run, in project: Project) -> RoleDefinition? {
+        runWorkflow(run)?.hasPilot == true ? ownerRole(in: project) : nil
     }
 
     func requestTask(for run: Run) -> Chat? {

@@ -224,7 +224,7 @@ extension DaemonWorkspace {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let previous = try? Data(contentsOf: url)
             try? data.write(to: url, options: .atomic)
-            if previous != data { leadChatRevision += 1 }
+            if previous != data { chatRevision += 1 }
         }
         return url
     }

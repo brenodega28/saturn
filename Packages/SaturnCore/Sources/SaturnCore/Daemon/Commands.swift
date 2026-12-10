@@ -194,15 +194,40 @@ public enum ChatCommands {
         public var text: String
         public var attachments: [ChatAttachment]
         public var workflow: String?
-        public var leadModel: String?
-        public var leadEffort: LeadEffort?
-        public init(projectID: Int64, text: String, attachments: [ChatAttachment] = [], workflow: String? = nil, leadModel: String? = nil, leadEffort: LeadEffort? = nil) {
+        public var chatModel: String?
+        public var chatEffort: ChatEffort?
+        public init(projectID: Int64, text: String, attachments: [ChatAttachment] = [], workflow: String? = nil, chatModel: String? = nil, chatEffort: ChatEffort? = nil) {
             self.projectID = projectID
             self.text = text
             self.attachments = attachments
             self.workflow = workflow
-            self.leadModel = leadModel
-            self.leadEffort = leadEffort
+            self.chatModel = chatModel
+            self.chatEffort = chatEffort
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case projectID, text, attachments, workflow, chatModel, chatEffort
+            case leadModel, leadEffort
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            projectID = try container.decode(Int64.self, forKey: .projectID)
+            text = try container.decode(String.self, forKey: .text)
+            attachments = try container.decodeIfPresent([ChatAttachment].self, forKey: .attachments) ?? []
+            workflow = try container.decodeIfPresent(String.self, forKey: .workflow)
+            chatModel = try container.decodeIfPresent(String.self, forKey: .chatModel) ?? container.decodeIfPresent(String.self, forKey: .leadModel)
+            chatEffort = try container.decodeIfPresent(ChatEffort.self, forKey: .chatEffort) ?? container.decodeIfPresent(ChatEffort.self, forKey: .leadEffort)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(projectID, forKey: .projectID)
+            try container.encode(text, forKey: .text)
+            try container.encode(attachments, forKey: .attachments)
+            try container.encodeIfPresent(workflow, forKey: .workflow)
+            try container.encodeIfPresent(chatModel, forKey: .chatModel)
+            try container.encodeIfPresent(chatEffort, forKey: .chatEffort)
         }
     }
 
@@ -278,14 +303,16 @@ public enum ChatCommands {
         public init(projectID: Int64) { self.projectID = projectID }
     }
 
-    public struct GlobalChat: DaemonCommand {
-        public static let name = "chat.globalChat"
+    public struct GeneralChat: DaemonCommand {
+        public static let name = "chat.generalChat"
+        public static let legacyNames = ["chat.globalChat"]
         public typealias Response = Chat
         public init() {}
     }
 
-    public struct NewGlobalChat: DaemonCommand {
-        public static let name = "chat.newGlobalChat"
+    public struct NewGeneralChat: DaemonCommand {
+        public static let name = "chat.newGeneralChat"
+        public static let legacyNames = ["chat.newGlobalChat"]
         public typealias Response = Chat
         public init() {}
     }
@@ -343,12 +370,13 @@ public enum ChatCommands {
         public init(chatID: Int64) { self.chatID = chatID }
     }
 
-    public struct SetLead: DaemonCommand {
-        public static let name = "chat.setLead"
+    public struct SetChatModel: DaemonCommand {
+        public static let name = "chat.setModel"
+        public static let legacyNames = ["chat.setLead"]
         public var chatID: Int64
         public var model: String?
-        public var effort: LeadEffort?
-        public init(chatID: Int64, model: String?, effort: LeadEffort?) {
+        public var effort: ChatEffort?
+        public init(chatID: Int64, model: String?, effort: ChatEffort?) {
             self.chatID = chatID
             self.model = model
             self.effort = effort

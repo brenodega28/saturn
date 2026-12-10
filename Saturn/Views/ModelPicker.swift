@@ -5,9 +5,9 @@ import SwiftUI
 struct ModelPicker: View {
     let selection: String
     let onSelect: (String) -> Void
-    var effort: Binding<LeadEffort>?
+    var effort: Binding<ChatEffort>?
 
-    init(selection: String, onSelect: @escaping (String) -> Void, effort: Binding<LeadEffort>? = nil) {
+    init(selection: String, onSelect: @escaping (String) -> Void, effort: Binding<ChatEffort>? = nil) {
         self.selection = selection
         self.onSelect = onSelect
         self.effort = effort
@@ -34,7 +34,7 @@ struct ModelPicker: View {
             }
             if let effort {
                 Section("Effort") {
-                    ForEach(LeadEffort.allCases, id: \.self) { level in
+                    ForEach(ChatEffort.allCases, id: \.self) { level in
                         Button {
                             effort.wrappedValue = level
                         } label: {

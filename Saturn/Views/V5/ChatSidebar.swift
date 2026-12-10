@@ -35,9 +35,9 @@ struct ChatSidebar: View {
             }
             .frame(height: 30)
             SearchChatsButton()
-            GlobalLeadRow()
+            GeneralRow()
             if model.hasOpenProjects { ProjectFilterBar(filter: $projectFilter) }
-            PinnedLeadRows(filter: filter)
+            CommanderRows(filter: filter)
             ScrollView {
                 ChatList(groups: groups, drafts: Self.only(filter, drafts), isEmpty: groups.isEmpty && closedTasks.isEmpty && drafts.isEmpty)
             }

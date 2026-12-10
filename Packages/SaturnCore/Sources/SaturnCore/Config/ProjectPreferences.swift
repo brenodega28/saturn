@@ -103,7 +103,13 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
     }
 
     static func setting<Value>(_ value: Value?, for kind: AgentKind, in values: [String: Value]) -> [String: Value] {
-        var values = canonical(values)
+        var values = values
+        for legacy in kind.legacyIDs {
+            guard let shared = values.removeValue(forKey: legacy) else { continue }
+            for sibling in AgentKind.chatOwners where sibling != kind && sibling.legacyIDs.contains(legacy) && values[sibling.rawValue] == nil {
+                values[sibling.rawValue] = shared
+            }
+        }
         values[kind.rawValue] = value
         return values
     }

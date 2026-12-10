@@ -26,7 +26,7 @@ struct RequestListView: View {
     @State private var filter: Filter = .all
 
     var body: some View {
-        let requests = LeadRequest.partition(workspace.leadRequests(in: project))
+        let requests = NewChat.partition(workspace.chats(in: project))
         let open = filter == .closed ? [] : requests.open.filter(matchesQuery)
         let closed = filter == .open ? [] : requests.closed.filter(matchesQuery)
         let needsYouTaskIDs = workspace.needsYouTaskIDs()
@@ -37,7 +37,7 @@ struct RequestListView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 Button {
-                    workspace.startNewLeadRequest(in: project)
+                    workspace.startNewChat(in: project)
                 } label: {
                     Label("New request", systemImage: "plus")
                 }

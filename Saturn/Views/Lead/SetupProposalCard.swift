@@ -4,7 +4,7 @@ import SwiftUI
 
 struct SetupProposalCard: View {
     @Environment(DaemonWorkspace.self) private var workspace
-    let card: LeadMessage
+    let card: ChatMessage
     let project: Project
     @State private var expanded: Set<String> = []
     @State private var isApplying = false

@@ -6,7 +6,7 @@ import Testing
 @Suite(.serialized) struct MainChatTaskTests {
     typealias Setup = WorkflowDriverTests.Setup
 
-    func make() async throws -> (Setup, LeadChat, SpecReviews, FakeLavish) {
+    func make() async throws -> (Setup, ChatSession, SpecReviews, FakeLavish) {
         try await SpecReviewTests().make()
     }
 
@@ -17,14 +17,14 @@ import Testing
         )
     }
 
-    func mainChat(_ setup: Setup, _ chat: LeadChat) async throws -> (Chat, Agent) {
+    func mainChat(_ setup: Setup, _ chat: ChatSession) async throws -> (Chat, Agent) {
         let main = try await chat.createRequest("CHAT hi", in: setup.project)
-        try await waitUntil { messages(setup, main).contains { $0.kind == .lead } }
-        return (main, try #require(try setup.harness.database.leadAgent(taskId: main.id!)))
+        try await waitUntil { messages(setup, main).contains { $0.kind == .agent } }
+        return (main, try #require(try setup.harness.database.chatOwner(taskId: main.id!)))
     }
 
-    func messages(_ setup: Setup, _ chat: Chat) -> [LeadMessage] {
-        (try? setup.harness.database.leadMessages(taskId: chat.id!)) ?? []
+    func messages(_ setup: Setup, _ chat: Chat) -> [ChatMessage] {
+        (try? setup.harness.database.chatMessages(taskId: chat.id!)) ?? []
     }
 
     func sent(_ setup: Setup, to agent: Agent) -> [String] {
@@ -41,14 +41,14 @@ import Testing
         ))
     }
 
-    @Test func theMainLeadGetsTaskToolsButNotRunTools() async throws {
+    @Test func theCommanderGetsTaskToolsButNotRunTools() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead) = try await mainChat(setup, chat)
+        let (main, owner) = try await mainChat(setup, chat)
 
         #expect(main.isMainChat && main.parentChatId == nil)
         #expect(try setup.harness.database.mainChat(projectId: setup.project.id!)?.id == main.id)
-        let tools = setup.driver.tools(for: lead)
+        let tools = setup.driver.tools(for: owner)
         #expect(tools.isSuperset(of: [.askHuman, .readChat, .listAgents, .draftSpec, .replySpec, .createTask, .listTasks, .messageTask]))
         #expect(tools.isDisjoint(with: [.proposeRun, .spawnAgent, .setChatStatus, .resolveRunHold, .messageAgent]))
         let launch = try #require(setup.harness.launches().last)
@@ -57,13 +57,13 @@ import Testing
         #expect(!launch.contains("mcp__saturn__propose_run"))
     }
 
-    @Test func theMainLeadDraftsTwoSpecsSideBySideEachWithItsOwnPage() async throws {
+    @Test func theCommanderDraftsTwoSpecsSideBySideEachWithItsOwnPage() async throws {
         let (setup, chat, reviews, fake) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead) = try await mainChat(setup, chat)
+        let (main, owner) = try await mainChat(setup, chat)
 
-        _ = try await setup.driver.receive(.draftSpec(spec("Alpha", draftId: "alpha")), from: lead.id!)
-        _ = try await setup.driver.receive(.draftSpec(spec("Beta", draftId: "beta")), from: lead.id!)
+        _ = try await setup.driver.receive(.draftSpec(spec("Alpha", draftId: "alpha")), from: owner.id!)
+        _ = try await setup.driver.receive(.draftSpec(spec("Beta", draftId: "beta")), from: owner.id!)
 
         let store = SpecStore(paths: setup.harness.runtime.paths, database: setup.harness.database)
         #expect(try store.draft(projectId: main.projectId, taskId: main.id!, draftId: "alpha")?.title == "Alpha")
@@ -79,19 +79,19 @@ import Testing
     @Test func createTaskRefusesADraftTheUserHasNotApproved() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead) = try await mainChat(setup, chat)
-        _ = try await setup.driver.receive(.draftSpec(spec("Alpha", draftId: "alpha")), from: lead.id!)
+        let (main, owner) = try await mainChat(setup, chat)
+        _ = try await setup.driver.receive(.draftSpec(spec("Alpha", draftId: "alpha")), from: owner.id!)
 
-        await #expect(throws: HandoffError.self) { _ = try await setup.driver.receive(.createTask(draftId: "alpha"), from: lead.id!) }
-        await #expect(throws: HandoffError.self) { _ = try await setup.driver.receive(.createTask(draftId: "missing"), from: lead.id!) }
+        await #expect(throws: HandoffError.self) { _ = try await setup.driver.receive(.createTask(draftId: "alpha"), from: owner.id!) }
+        await #expect(throws: HandoffError.self) { _ = try await setup.driver.receive(.createTask(draftId: "missing"), from: owner.id!) }
         #expect(try setup.harness.database.tasks(parentChatId: main.id!).isEmpty)
     }
 
     @Test func approvingAMainChatSpecCreatesATaskWhoseRunStartsWithoutASecondApproval() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead) = try await mainChat(setup, chat)
-        _ = try await setup.driver.receive(.draftSpec(spec("Alpha and beta", draftId: "alpha")), from: lead.id!)
+        let (main, owner) = try await mainChat(setup, chat)
+        _ = try await setup.driver.receive(.draftSpec(spec("Alpha and beta", draftId: "alpha")), from: owner.id!)
 
         let task = try await chat.approveMainChatSpec(chatId: main.id!, draftId: "alpha", in: setup.project)
 
@@ -100,9 +100,9 @@ import Testing
         let database = setup.harness.database
         #expect(try database.runs(taskId: main.id!).isEmpty)
         let run = try #require(try database.runs(taskId: task.id!).first)
-        let subLead = try #require(try database.leadAgent(taskId: task.id!))
-        #expect(subLead.id != lead.id && subLead.runId == run.id)
-        #expect(sent(setup, to: subLead).first?.contains("you are the sub-lead of the task “Alpha and beta”") == true)
+        let pilot = try #require(try database.chatOwner(taskId: task.id!))
+        #expect(pilot.id != owner.id && pilot.runId == run.id)
+        #expect(sent(setup, to: pilot).first?.contains("you are the sub-lead of the task “Alpha and beta”") == true)
         #expect(messages(setup, task).first?.text.contains("Task started from") == true)
         #expect(messages(setup, main).contains { $0.text.contains("saturn://chat/\(task.id!)") })
         #expect(messages(setup, main).first { $0.kind == .specDraft }?.status == .started)
@@ -121,14 +121,14 @@ import Testing
     @Test func createTaskWorksForAnApprovedDraft() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead) = try await mainChat(setup, chat)
-        _ = try await setup.driver.receive(.draftSpec(spec("Beta", draftId: "beta")), from: lead.id!)
+        let (main, owner) = try await mainChat(setup, chat)
+        _ = try await setup.driver.receive(.draftSpec(spec("Beta", draftId: "beta")), from: owner.id!)
         let store = SpecStore(paths: setup.harness.runtime.paths, database: setup.harness.database)
         var approved = try #require(try store.draft(projectId: main.projectId, taskId: main.id!, draftId: "beta"))
         approved.status = .approved
         try store.write(approved, to: store.draftURL(projectId: main.projectId, taskId: main.id!, draftId: "beta"))
 
-        let reply = try await setup.driver.receive(.createTask(draftId: "beta"), from: lead.id!)
+        let reply = try await setup.driver.receive(.createTask(draftId: "beta"), from: owner.id!)
 
         let task = try #require(try setup.harness.database.tasks(parentChatId: main.id!).first)
         #expect(reply.contains("Created task \(task.id!) “Beta”"))
@@ -140,58 +140,58 @@ import Testing
     @Test func listTasksShowsOnlyThisChatsTasksWithTheirStatus() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead) = try await mainChat(setup, chat)
+        let (main, owner) = try await mainChat(setup, chat)
         let open = try task(setup, parent: main, title: "Open one")
         let done = try task(setup, parent: main, title: "Done one")
         try setup.harness.database.setFinished(taskId: done.id!, at: .now)
         let other = try setup.harness.database.insert(Chat(projectId: main.projectId, title: "Old", body: "", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now))
         _ = try task(setup, parent: other, title: "Someone else’s")
 
-        let listing = try await setup.driver.receive(.listTasks, from: lead.id!)
+        let listing = try await setup.driver.receive(.listTasks, from: owner.id!)
 
         #expect(listing.contains("task \(open.id!) “Open one”: status Open; stage idle"))
         #expect(listing.contains("task \(done.id!) “Done one”: status Finished; stage finished"))
         #expect(!listing.contains("Someone else’s"))
     }
 
-    @Test func messageTaskDeliversToThatSubLeadAndRefusesOtherChatsTasks() async throws {
+    @Test func messageTaskDeliversToThatPilotAndRefusesOtherChatsTasks() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead) = try await mainChat(setup, chat)
+        let (main, owner) = try await mainChat(setup, chat)
         let mine = try task(setup, parent: main)
         let other = try setup.harness.database.insert(Chat(projectId: main.projectId, title: "Old", body: "", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now))
         let theirs = try task(setup, parent: other)
 
-        let reply = try await setup.driver.receive(.messageTask(taskID: mine.id!, message: "Use blue"), from: lead.id!)
+        let reply = try await setup.driver.receive(.messageTask(taskID: mine.id!, message: "Use blue"), from: owner.id!)
 
         #expect(reply.contains("Sent to the sub-lead of task \(mine.id!)"))
-        let subLead = try #require(try setup.harness.database.leadAgent(taskId: mine.id!))
-        try await waitUntil { sent(setup, to: subLead).contains { $0.contains("Use blue") } }
-        #expect(sent(setup, to: subLead).first?.contains("Do the side thing.") == true)
-        #expect(!sent(setup, to: lead).contains { $0.contains("Use blue") })
-        await #expect(throws: HandoffError.self) { _ = try await setup.driver.receive(.messageTask(taskID: theirs.id!, message: "x"), from: lead.id!) }
-        await #expect(throws: HandoffError.self) { _ = try await setup.driver.receive(.messageTask(taskID: main.id!, message: "x"), from: lead.id!) }
-        #expect(try setup.harness.database.leadAgent(taskId: theirs.id!) == nil)
+        let pilot = try #require(try setup.harness.database.chatOwner(taskId: mine.id!))
+        try await waitUntil { sent(setup, to: pilot).contains { $0.contains("Use blue") } }
+        #expect(sent(setup, to: pilot).first?.contains("Do the side thing.") == true)
+        #expect(!sent(setup, to: owner).contains { $0.contains("Use blue") })
+        await #expect(throws: HandoffError.self) { _ = try await setup.driver.receive(.messageTask(taskID: theirs.id!, message: "x"), from: owner.id!) }
+        await #expect(throws: HandoffError.self) { _ = try await setup.driver.receive(.messageTask(taskID: main.id!, message: "x"), from: owner.id!) }
+        #expect(try setup.harness.database.chatOwner(taskId: theirs.id!) == nil)
     }
 
-    @Test func runHoldsAndAgentQuestionsGoToTheSubLeadNeverTheMainLead() async throws {
+    @Test func runHoldsAndAgentQuestionsGoToThePilotNeverTheCommander() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         setup.driver.questionWindow = .milliseconds(50)
-        let (main, lead) = try await mainChat(setup, chat)
-        _ = try await setup.driver.receive(.draftSpec(spec("Routing", draftId: "routing")), from: lead.id!)
+        let (main, owner) = try await mainChat(setup, chat)
+        _ = try await setup.driver.receive(.draftSpec(spec("Routing", draftId: "routing")), from: owner.id!)
         let task = try await chat.approveMainChatSpec(chatId: main.id!, draftId: "routing", in: setup.project)
         let database = setup.harness.database
         let run = try #require(try database.runs(taskId: task.id!).first)
-        let subLead = try #require(try database.leadAgent(taskId: task.id!))
+        let pilot = try #require(try database.chatOwner(taskId: task.id!))
         let builder = try database.insert(Agent(projectId: main.projectId, runId: run.id, role: "builder", name: "Asker", status: .working, createdAt: .now, updatedAt: .now))
 
         _ = try await setup.driver.receive(.question("Which colour should alpha be?"), from: builder.id!)
         chat.handOff(RunHold(reason: .stepFailed, stepId: "build", message: "Build failed"), of: run, brief: "HOLD-BRIEF fix the build")
 
-        try await waitUntil { sent(setup, to: subLead).contains { $0.contains("Which colour should alpha be?") } }
-        try await waitUntil { sent(setup, to: subLead).contains { $0.contains("HOLD-BRIEF") } }
-        #expect(!sent(setup, to: lead).contains { $0.contains("Which colour") || $0.contains("HOLD-BRIEF") })
+        try await waitUntil { sent(setup, to: pilot).contains { $0.contains("Which colour should alpha be?") } }
+        try await waitUntil { sent(setup, to: pilot).contains { $0.contains("HOLD-BRIEF") } }
+        #expect(!sent(setup, to: owner).contains { $0.contains("Which colour") || $0.contains("HOLD-BRIEF") })
         #expect(messages(setup, task).contains { $0.text.contains("Build failed") })
         #expect(!messages(setup, main).contains { $0.text.contains("Build failed") })
         try await setup.engine.cancel(try #require(try database.run(id: run.id!)))
@@ -212,7 +212,7 @@ import Testing
         #expect(try database.archivedChats(projectId: main.projectId).map(\.id) == [main.id])
         #expect(try database.task(id: child.id!)?.parentChatId == main.id)
         #expect(try database.startNewMainChat(projectId: main.projectId, reusingEmpty: true).id == fresh.id)
-        await #expect(throws: LeadChatError.archivedChat) {
+        await #expect(throws: ChatSessionError.archivedChat) {
             try await chat.send("CHAT hello", to: try #require(try database.task(id: main.id!)), in: setup.project)
         }
     }

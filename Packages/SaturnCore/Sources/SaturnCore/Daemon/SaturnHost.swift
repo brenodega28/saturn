@@ -49,7 +49,7 @@ public final class SaturnHost {
     public let runtime: AgentRuntime
     public let driver: AgentWorkflowDriver
     public let engine: RunEngine
-    public let leadChat: LeadChat
+    public let chatSession: ChatSession
     public let idleCleanup: IdleCleanupScheduler
     public let stallReporter: StallReporter
     public let specReviews: SpecReviews
@@ -120,7 +120,7 @@ public final class SaturnHost {
         self.driver = AgentWorkflowDriver(runtime: runtime)
         if let pollInterval = options.pollInterval { driver.pollInterval = pollInterval }
         self.engine = RunEngine(database: database, driver: driver)
-        self.leadChat = LeadChat(runtime: runtime, engine: engine, driver: driver)
+        self.chatSession = ChatSession(runtime: runtime, engine: engine, driver: driver)
         self.idleCleanup = IdleCleanupScheduler(runtime: runtime)
         self.stallReporter = StallReporter(database: database)
         self.specReviews = SpecReviews(paths: paths, database: database) { throw LavishError.packageMissing }
@@ -145,13 +145,13 @@ public final class SaturnHost {
         runtime.observeTurnEnds { [weak self] session in
             guard session.agent.ownsChat, session.agent.status == .idle, let taskId = session.agent.taskId,
                   !session.isRunning, !session.isQueued else { return }
-            self?.server?.broadcast(.event(.leadTurnEnded(taskId: taskId)))
+            self?.server?.broadcast(.event(.chatTurnEnded(taskId: taskId)))
         }
         let updater = PinnedMemoryUpdater(runtime: runtime)
         driver.memoryUpdater = updater
         driver.autoStartProposal = { [weak self] proposal, project in
             guard let self else { return }
-            try await leadChat.start(proposal, in: project)
+            try await chatSession.start(proposal, in: project)
         }
         updater.observe(engine)
         wireSpecReviews()
@@ -253,7 +253,7 @@ public final class SaturnHost {
     func deleteAgentsOfClosedRequests() async {
         for project in (try? database.liveProjects()) ?? [] {
             guard let git = git(for: project) else { continue }
-            await leadChat.deleteAgentsOfClosedRequests(in: project, git: git)
+            await chatSession.deleteAgentsOfClosedRequests(in: project, git: git)
         }
     }
 

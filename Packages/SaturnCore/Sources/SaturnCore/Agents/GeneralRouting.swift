@@ -58,12 +58,12 @@ extension AgentWorkflowDriver {
         (try? runtime.database.project(id: chat.projectId))??.isGlobal == true
     }
 
-    func globalChat(of agent: Agent) -> Chat? {
+    func generalChat(of agent: Agent) -> Chat? {
         mainChat(of: agent).flatMap { isGlobal($0) ? $0 : nil }
     }
 
     func specTarget(_ reference: String?, for agent: Agent) throws -> Project? {
-        guard globalChat(of: agent) != nil else {
+        guard generalChat(of: agent) != nil else {
             guard reference == nil else {
                 throw HandoffError.notAllowed("`project` only works in the global Lead chat. This chat’s specs always run in its own project; leave `project` out.")
             }
@@ -73,7 +73,7 @@ extension AgentWorkflowDriver {
     }
 
     func listProjects(from agent: Agent) throws -> String {
-        guard globalChat(of: agent) != nil else { throw HandoffError.notAllowed("Only the global Lead lists projects.") }
+        guard generalChat(of: agent) != nil else { throw HandoffError.notAllowed("Only the global Lead lists projects.") }
         let listing = try GlobalTargets.taskProjects(runtime.database).map(ProjectListing.init)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

@@ -19,8 +19,8 @@ import Testing
         #expect(config.issues.isEmpty)
         #expect(config.migrationNotices.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: repository.appending(path: ".saturn/roles").path))
-        #expect(config.roles.map(\.id) == ["lead", "builder", "checker"])
-        #expect(config.roles.map(\.name) == ["Lead", "Builder", "Checker"])
+        #expect(config.roles.map(\.id) == ["commander", "pilot", "builder", "checker"])
+        #expect(config.roles.map(\.name) == ["Commander", "Pilot", "Builder", "Checker"])
         #expect(config.role("lead")?.canSpawn == true)
         #expect(config.role("lead")?.editsCode == false)
         #expect(config.role("lead")?.model == "opus")
@@ -31,7 +31,7 @@ import Testing
         let feature = try #require(config.workflow("feature-delivery"))
         #expect(feature.steps.map(\.id) == ["plan", "build", "checks", "gates", "review", "criteria", "approve"])
         #expect(feature.steps.map(\.type) == [.agent, .spawn, .check, .gates, .agent, .gates, .approval])
-        #expect(feature.steps.map(\.agent) == [.lead, .builder, nil, nil, .lead, nil, nil])
+        #expect(feature.steps.map(\.agent) == [.pilot, .builder, nil, nil, .pilot, nil, nil])
         #expect(feature.step("plan")?.model == "opus")
         #expect(feature.step("gates")?.routes["changes_requested"]?.to == "build")
         #expect(feature.step("review")?.routes["changes_requested"] == WorkflowRoute(to: "build", maxLoops: 1))
@@ -124,7 +124,7 @@ import Testing
 
         #expect(messages.contains(".saturn/workflows/bad.yaml: steps.a: model “gpt” isn’t a known model"))
         #expect(messages.contains(".saturn/workflows/bad.yaml: steps.a: routes to unknown step “nowhere”"))
-        #expect(messages.contains(".saturn/workflows/bad.yaml: steps.b: needs an agent: one of lead, builder, checker"))
+        #expect(messages.contains(".saturn/workflows/bad.yaml: steps.b: needs an agent: one of pilot, builder, checker"))
         #expect(messages.contains(".saturn/workflows/bad.yaml: steps.s: spawn steps start builders; use agent: builder"))
         #expect(messages.contains(".saturn/workflows/bad.yaml: steps.c: needs a condition"))
         #expect(messages.contains { $0.hasPrefix(".saturn/workflows/typo.yaml: steps.[0].agent:") || $0.hasPrefix(".saturn/workflows/typo.yaml: steps[0].agent:") || ($0.hasPrefix(".saturn/workflows/typo.yaml") && $0.contains("reviewer")) })
@@ -133,14 +133,14 @@ import Testing
     @Test func docsResolvePerKind() throws {
         let config = ProjectConfig(docs: DocsIndex(docs: [
             DocEntry(title: "AGENTS.md", path: "AGENTS.md"),
-            DocEntry(title: "Roadmap", path: "docs/ROADMAP.md", readers: .leads),
+            DocEntry(title: "Roadmap", path: "docs/ROADMAP.md", readers: .commanders),
             DocEntry(title: "Payments rules", prompt: "Pin payments changes.", readers: .coding),
             DocEntry(title: "Old", path: "OLD.md", enabled: false),
             DocEntry(title: "QA notes", path: "QA.md", readers: .roles(["qa-engineer"])),
             DocEntry(title: "Shared", path: "S.md", readers: .roles(["django-developer", "lead"])),
         ]))
 
-        #expect(config.docs(for: .lead).map(\.title) == ["AGENTS.md", "Roadmap", "Shared"])
+        #expect(config.docs(for: .pilot).map(\.title) == ["AGENTS.md", "Roadmap", "Shared"])
         #expect(config.docs(for: .builder).map(\.title) == ["AGENTS.md", "Payments rules", "Shared"])
         #expect(config.docs(for: .checker).map(\.title) == ["AGENTS.md", "QA notes"])
     }
@@ -175,7 +175,7 @@ import Testing
         ]}
         """
         let plan = try JSONDecoder().decode(Plan.self, from: Data(json.utf8))
-        #expect(plan.tasks.map(\.agent) == [.builder, .checker, .lead])
+        #expect(plan.tasks.map(\.agent) == [.builder, .checker, .pilot])
         #expect(plan.tasks.allSatisfy { $0.skills.isEmpty })
         #expect(plan.tasks.first?.files == ["api/"])
 
@@ -187,19 +187,19 @@ import Testing
 
     @Test func legacyStepRolesDecodeToKindsByName() throws {
         let workflow = try YAMLWorkflow.decode(LegacyWorkflows.featureDelivery)
-        #expect(workflow.steps.map(\.agent) == [.lead, .builder, .lead, .checker, nil])
+        #expect(workflow.steps.map(\.agent) == [.pilot, .builder, .pilot, .checker, nil])
         #expect(workflow.steps.compactMap(\.legacyRole) == ["tech-lead", "claude-code", "tech-lead", "qa-engineer"])
     }
 
     @Test func permissionsResolveByKind() {
         let permissions = PermissionsConfig()
-        #expect(permissions.resolve(for: .lead, readOnly: true).id == "lead")
-        #expect(permissions.resolve(for: .lead, readOnly: false).id == "developer")
+        #expect(permissions.resolve(for: .pilot, readOnly: true).id == "pilot")
+        #expect(permissions.resolve(for: .pilot, readOnly: false).id == "developer")
         #expect(permissions.resolve(for: .builder).id == "developer")
         #expect(permissions.resolve(for: .checker).id == "reviewer")
         #expect(permissions.resolve(for: nil, readOnly: true).id == "reviewer")
         #expect(permissions.resolve(for: nil).id == "developer")
-        for kind in [AgentKind.lead, .checker] {
+        for kind in [AgentKind.pilot, .checker] {
             let policy = PermissionPolicy(profile: permissions.resolve(for: kind, readOnly: true), readOnly: true)
             #expect(policy.level(.editFiles) == .never)
             #expect(policy.level(.gitPush) == .never)

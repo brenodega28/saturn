@@ -5,7 +5,7 @@ import Observation
 public enum ChatNotificationEvent: String, CaseIterable, Sendable {
     case permissionCard
     case runProposal
-    case leadReply
+    case chatReply
     case runFinished
 }
 
@@ -30,7 +30,7 @@ public struct ChatNotification: Sendable, Hashable {
         self.dedupeKey = dedupeKey
     }
 
-    public init?(message: LeadMessage) {
+    public init?(message: ChatMessage) {
         guard let id = message.id else { return nil }
         let key = "lead-message-\(id)"
         switch message.kind {
@@ -48,13 +48,13 @@ public struct ChatNotification: Sendable, Hashable {
             )
         case .agent:
             self.init(
-                event: .leadReply, projectId: message.projectId, taskId: message.taskId,
+                event: .chatReply, projectId: message.projectId, taskId: message.taskId,
                 title: "The lead replied", body: Self.excerpt(message.text), dedupeKey: key
             )
         case .repoRating:
             guard let card = message.repoRating else { return nil }
             self.init(
-                event: .leadReply, projectId: message.projectId, taskId: message.taskId,
+                event: .chatReply, projectId: message.projectId, taskId: message.taskId,
                 title: "Repo rated \(card.score) · \(card.band)", body: Self.excerpt(card.summary), dedupeKey: key, messageId: id
             )
         case .user, .note, .specFeedback, .specDraft, .setupProposal:
@@ -137,22 +137,22 @@ public enum NotificationSuppression {
 }
 
 extension AppDatabase {
-    static let notifiedMessageKinds: [LeadMessageKind] = [.permission, .proposal]
+    static let notifiedMessageKinds: [ChatMessageKind] = [.permission, .proposal]
     static let finishedRunStatuses: [RunStatus] = [.succeeded, .failed, .cancelled]
 
-    static func fetchLeadTurnSources(_ db: Database, taskId: Int64, since date: Date) throws -> (messages: [LeadMessage], runs: [Run]) {
-        let messages = try LeadMessage
-            .filter(LeadMessage.Columns.taskId == taskId)
-            .filter(LeadMessage.Columns.createdAt >= date)
-            .order(LeadMessage.Columns.createdAt, Column("id"))
+    static func fetchOwnerTurnSources(_ db: Database, taskId: Int64, since date: Date) throws -> (messages: [ChatMessage], runs: [Run]) {
+        let messages = try ChatMessage
+            .filter(ChatMessage.Columns.taskId == taskId)
+            .filter(ChatMessage.Columns.createdAt >= date)
+            .order(ChatMessage.Columns.createdAt, Column("id"))
             .fetchAll(db)
         let runs = try Run.filter(Column("taskId") == taskId).fetchAll(db)
         return (messages, runs)
     }
 
-    static func fetchChatNotificationSources(_ db: Database, since date: Date) throws -> (messages: [LeadMessage], runs: [Run]) {
-        let messages = try LeadMessage
-            .filter(LeadMessage.Columns.createdAt >= date)
+    static func fetchChatNotificationSources(_ db: Database, since date: Date) throws -> (messages: [ChatMessage], runs: [Run]) {
+        let messages = try ChatMessage
+            .filter(ChatMessage.Columns.createdAt >= date)
             .filter(notifiedMessageKinds.map(\.rawValue).contains(Column("kind")))
             .order(Column("id"))
             .fetchAll(db)
@@ -204,7 +204,7 @@ public final class ChatNotificationFeed {
         status == .waitingOnYou || ChatNotification.outcome(of: status) != nil
     }
 
-    public static func finalReply(in messages: [LeadMessage], runs: [Run]) -> LeadMessage? {
+    public static func finalReply(in messages: [ChatMessage], runs: [Run]) -> ChatMessage? {
         guard runs.allSatisfy({ isWaitingOnUser($0.status) }) else { return nil }
         let conversation = messages.filter { $0.kind == .agent || $0.kind == .user }
         guard let reply = conversation.last, reply.kind == .agent,
@@ -214,24 +214,24 @@ public final class ChatNotificationFeed {
         return turnRaisedCard ? nil : reply
     }
 
-    public func leadTurnEnded(taskId: Int64, liveRun: (Run) -> Run = { $0 }) {
+    public func chatTurnEnded(taskId: Int64, liveRun: (Run) -> Run = { $0 }) {
         let since = launchedAt
         do {
-            let sources = try database.writer.read { db in try AppDatabase.fetchLeadTurnSources(db, taskId: taskId, since: since) }
-            receiveLeadTurnEnd(messages: sources.messages, runs: sources.runs.map(liveRun).map(workingWhileLeadFixes))
+            let sources = try database.writer.read { db in try AppDatabase.fetchOwnerTurnSources(db, taskId: taskId, since: since) }
+            receiveChatTurnEnd(messages: sources.messages, runs: sources.runs.map(liveRun).map(workingWhilePilotFixes))
         } catch {
             lastError = error.localizedDescription
         }
     }
 
-    func workingWhileLeadFixes(_ run: Run) -> Run {
+    func workingWhilePilotFixes(_ run: Run) -> Run {
         guard run.status == .waitingOnYou, let id = run.id, (try? database.engineState(runId: id))?.hold?.isPilotFixing == true else { return run }
         var working = run
         working.status = .running
         return working
     }
 
-    public func receiveLeadTurnEnd(messages: [LeadMessage], runs: [Run]) {
+    public func receiveChatTurnEnd(messages: [ChatMessage], runs: [Run]) {
         let fresh = messages.filter { $0.createdAt >= launchedAt }
         guard let latestID = fresh.last(where: { $0.kind == .agent })?.id, !consideredReplies.contains(latestID) else { return }
         consideredReplies.insert(latestID)
@@ -239,7 +239,7 @@ public final class ChatNotificationFeed {
         onNew?([notification])
     }
 
-    public func receive(messages: [LeadMessage], runs: [Run]) {
+    public func receive(messages: [ChatMessage], runs: [Run]) {
         var fresh: [ChatNotification] = []
         for message in messages where message.createdAt >= launchedAt && message.kind != .agent {
             guard let id = message.id, !seenMessages.contains(id), let notification = ChatNotification(message: message) else { continue }

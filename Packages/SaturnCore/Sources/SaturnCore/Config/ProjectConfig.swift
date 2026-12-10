@@ -134,7 +134,7 @@ public struct ProjectConfig: Sendable, Hashable {
         self.migrationNotices = migrationNotices
     }
 
-    public var roles: [RoleDefinition] { AgentKind.allCases.map(role(for:)) }
+    public var roles: [RoleDefinition] { AgentKind.projectKinds.map(role(for:)) }
 
     public var commander: RoleDefinition { role(for: .commander) }
 
@@ -392,7 +392,7 @@ public enum ConfigValidator {
                         continue
                     }
                     guard let agent = config.resolve(step)?.kind else {
-                        let kinds = AgentKind.allCases.map(\.rawValue).joined(separator: ", ")
+                        let kinds = AgentKind.stepKinds.map(\.rawValue).joined(separator: ", ")
                         issues.append(ConfigIssue(file: file, message: prefix + "needs an agent: one of \(kinds)"))
                         continue
                     }

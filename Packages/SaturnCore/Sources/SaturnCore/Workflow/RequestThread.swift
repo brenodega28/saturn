@@ -3,7 +3,7 @@ import Foundation
 public struct RequestThread: Sendable, Hashable {
     public enum Item: Sendable, Hashable, Identifiable {
         case request(Chat)
-        case message(LeadMessage)
+        case message(ChatMessage)
         case runStarted(Run)
         case step(Run, RunTimeline.Entry)
         case answeredQuestion(ChatRequest)
@@ -41,7 +41,7 @@ public struct RequestThread: Sendable, Hashable {
 
     public init(
         task: Chat,
-        messages: [LeadMessage],
+        messages: [ChatMessage],
         runs: [Run],
         timelines: [Int64: RunTimeline],
         requests: [ChatRequest],
@@ -58,7 +58,7 @@ public struct RequestThread: Sendable, Hashable {
         if !task.isOnboarding, !task.isTask, !(task.isMainChat && task.body.isEmpty), !messages.contains(where: { $0.kind == .user }) {
             add(task.createdAt, .request(task))
         }
-        var cardsAwaitingReply: [LeadMessage] = []
+        var cardsAwaitingReply: [ChatMessage] = []
         func addCardsAwaitingReply(at date: Date? = nil) {
             for card in cardsAwaitingReply { add(date ?? card.createdAt, .message(card)) }
             cardsAwaitingReply = []
@@ -102,7 +102,7 @@ public struct RequestThread: Sendable, Hashable {
         self.items = items
     }
 
-    static func taskApproval(after message: LeadMessage) -> Item? {
+    static func taskApproval(after message: ChatMessage) -> Item? {
         guard message.kind == .note, let title = message.title.flatMap(TaskReport.Title.parse), let approval = title.approval else { return nil }
         return .taskApproval(taskId: title.taskId, runId: approval.runId, stepId: approval.stepId)
     }

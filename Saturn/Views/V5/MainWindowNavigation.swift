@@ -252,12 +252,12 @@ extension DaemonWorkspace {
             app.focusProject(project)
             app.tabs[project] = .lead
             runDetailIDs[project.id] = nil
-            leadSelections[project.id] = chatID.map(LeadSelection.request) ?? .newRequest
+            chatSelections[project.id] = chatID.map(ChatSelection.request) ?? .newRequest
         case .newChat(_, let project):
             app.focusProject(project)
             app.tabs[project] = .lead
             runDetailIDs[project.id] = nil
-            leadSelections[project.id] = .newRequest
+            chatSelections[project.id] = .newRequest
         case .tool(let tool, let project?):
             app.focusProject(project)
             if let tab = tool.projectTab { app.tabs[project] = tab }

@@ -60,7 +60,7 @@ import Testing
         #expect(deliveries.batches.map { $0.questions.map(\.body) } == [["First"], ["Second"]])
     }
 
-    @Test func theLeadMessageNamesEachAgentWithTheirQuestionsAndSaysWhatToDo() {
+    @Test func thePilotMessageNamesEachAgentWithTheirQuestionsAndSaysWhatToDo() {
         let message = QuestionRelay.message(for: [
             question("Postgres on localhost:5432 is down.", from: "Dev 1", agentId: 1, questions: [
                 HumanQuestion(question: "How should I run the tests?", options: ["Start Docker", "Use SQLite"]),
@@ -80,17 +80,17 @@ import Testing
     }
 
     @MainActor
-    struct LeadRun {
+    struct PilotRun {
         let harness: AgentHarness
         let driver: AgentWorkflowDriver
         let run: Run
-        let lead: Agent
+        let owner: Agent
         let builders: [Agent]
 
         var database: AppDatabase { harness.database }
 
-        func leadTranscript() -> String {
-            (try? String(contentsOf: harness.runtime.paths.transcript(lead.id!), encoding: .utf8)) ?? ""
+        func chatTranscript() -> String {
+            (try? String(contentsOf: harness.runtime.paths.transcript(owner.id!), encoding: .utf8)) ?? ""
         }
 
         func questionItems() throws -> [ChatRequest] {
@@ -98,7 +98,7 @@ import Testing
         }
     }
 
-    func makeLeadRun(workflow workflowID: String = "feature-delivery", withLead: Bool = true) async throws -> LeadRun {
+    func makePilotRun(workflow workflowID: String = "feature-delivery", withOwner: Bool = true) async throws -> PilotRun {
         let harness = try await AgentHarness.make(mode: "workflow")
         try ProjectConfigLoader.installDefaults(repository: harness.repo.root)
         try LegacyWorkflows.install(repository: harness.repo.root)
@@ -122,29 +122,29 @@ import Testing
         ), state: RunEngineState())
         let runId = try #require(run.id)
 
-        let lead = try harness.runtime.createLeadAgent(in: harness.project, taskId: taskId)
-        lead.attach(toRun: runId)
+        let owner = try harness.runtime.createChatOwner(in: harness.project, taskId: taskId)
+        owner.attach(toRun: runId)
         let builders = try ["Dev 1", "Dev 2"].map { name in
             try harness.database.insert(Agent(
                 projectId: projectId, runId: runId, role: "builder", name: name, status: .idle, readOnly: true, createdAt: now, updatedAt: now
             ))
         }
-        if !withLead {
-            try harness.database.deleteAgent(id: lead.id)
+        if !withOwner {
+            try harness.database.deleteAgent(id: owner.id)
         }
-        return LeadRun(harness: harness, driver: driver, run: run, lead: lead.agent, builders: builders)
+        return PilotRun(harness: harness, driver: driver, run: run, owner: owner.agent, builders: builders)
     }
 
-    @Test func aRunAgentsQuestionGoesToTheLeadInsteadOfTheUser() async throws {
-        let setup = try await makeLeadRun()
+    @Test func aRunAgentsQuestionGoesToThePilotInsteadOfTheUser() async throws {
+        let setup = try await makePilotRun()
         defer { setup.harness.cleanUp() }
 
         let reply = try await setup.driver.receive(.question("Postgres on localhost:5432 is down, so I can’t run the tests."), from: setup.builders[0].id!)
 
         #expect(reply == "Your question was sent to your lead, who will answer it or ask the user. End your turn now; the answer arrives as your next message.")
         #expect(try setup.questionItems().isEmpty)
-        try await waitUntil { setup.leadTranscript().contains("Questions from your run’s agents") }
-        let transcript = setup.leadTranscript()
+        try await waitUntil { setup.chatTranscript().contains("Questions from your run’s agents") }
+        let transcript = setup.chatTranscript()
         #expect(transcript.contains("Dev 1 asks:"))
         #expect(transcript.contains("Postgres on localhost:5432 is down, so I can’t run the tests."))
         #expect(try setup.questionItems().isEmpty)
@@ -152,16 +152,16 @@ import Testing
         #expect(!setup.driver.questionRelay.hasPendingTimers)
     }
 
-    @Test func twoAgentsAskingInsideTheWindowReachTheLeadInOneMessage() async throws {
-        let setup = try await makeLeadRun()
+    @Test func twoAgentsAskingInsideTheWindowReachThePilotInOneMessage() async throws {
+        let setup = try await makePilotRun()
         defer { setup.harness.cleanUp() }
 
         _ = try await setup.driver.receive(.question("Postgres is down.", [HumanQuestion(question: "Start Docker?", options: ["Yes", "No"])]), from: setup.builders[0].id!)
         _ = try await setup.driver.receive(.question("The database is down for me too."), from: setup.builders[1].id!)
 
-        try await waitUntil { setup.leadTranscript().contains("Questions from your run’s agents") }
+        try await waitUntil { setup.chatTranscript().contains("Questions from your run’s agents") }
         try await Task.sleep(for: .milliseconds(150))
-        let transcript = setup.leadTranscript()
+        let transcript = setup.chatTranscript()
         #expect(transcript.components(separatedBy: "Questions from your run’s agents").count == 2)
         #expect(transcript.contains("Dev 1 asks:"))
         #expect(transcript.contains("Start Docker?"))
@@ -171,8 +171,8 @@ import Testing
         #expect(try setup.questionItems().isEmpty)
     }
 
-    @Test func aRunWithoutALeadStepStillAsksTheUser() async throws {
-        let setup = try await makeLeadRun(workflow: "small-task")
+    @Test func aRunWithoutAPilotStepStillAsksTheUser() async throws {
+        let setup = try await makePilotRun(workflow: "small-task")
         defer { setup.harness.cleanUp() }
 
         let reply = try await setup.driver.receive(.question("Which database?"), from: setup.builders[0].id!)
@@ -185,8 +185,8 @@ import Testing
         #expect(setup.driver.questionRelay.bufferedRunIDs.isEmpty)
     }
 
-    @Test func aRunWithoutARequestLeadStillAsksTheUser() async throws {
-        let setup = try await makeLeadRun(withLead: false)
+    @Test func aRunWithoutARequestPilotStillAsksTheUser() async throws {
+        let setup = try await makePilotRun(withOwner: false)
         defer { setup.harness.cleanUp() }
 
         _ = try await setup.driver.receive(.question("Which database?"), from: setup.builders[0].id!)
@@ -194,14 +194,14 @@ import Testing
         #expect(try setup.questionItems().map(\.body) == ["Which database?"])
     }
 
-    @Test func questionsBecomeInboxItemsWhenTheLeadIsGoneAtFlushTime() async throws {
-        let setup = try await makeLeadRun()
+    @Test func questionsBecomeInboxItemsWhenThePilotIsGoneAtFlushTime() async throws {
+        let setup = try await makePilotRun()
         defer { setup.harness.cleanUp() }
         let options = [HumanQuestion(question: "Start Docker?", options: ["Yes", "No"])]
 
         _ = try await setup.driver.receive(.question("Postgres is down.", options), from: setup.builders[0].id!)
         _ = try await setup.driver.receive(.question("Me too."), from: setup.builders[1].id!)
-        try setup.database.deleteAgent(id: setup.lead.id!)
+        try setup.database.deleteAgent(id: setup.owner.id!)
 
         try await waitUntil { (try? setup.questionItems().count) == 2 }
         let items = try setup.questionItems().sorted { $0.agentId ?? 0 < $1.agentId ?? 0 }
@@ -210,24 +210,24 @@ import Testing
         #expect(items.map(\.runId) == [setup.run.id, setup.run.id])
         #expect(items.first?.questions == options)
         #expect(items.last?.questions == nil)
-        #expect(!setup.leadTranscript().contains("Questions from your run’s agents"))
+        #expect(!setup.chatTranscript().contains("Questions from your run’s agents"))
     }
 
-    @Test func theLeadsOwnQuestionStillGoesToTheUser() async throws {
-        let setup = try await makeLeadRun()
+    @Test func thePilotsOwnQuestionStillGoesToTheUser() async throws {
+        let setup = try await makePilotRun()
         defer { setup.harness.cleanUp() }
 
-        let reply = try await setup.driver.receive(.question("Ship it on Friday?"), from: setup.lead.id!)
+        let reply = try await setup.driver.receive(.question("Ship it on Friday?"), from: setup.owner.id!)
 
         #expect(reply.contains("sent to the user"))
         let items = try setup.questionItems()
         #expect(items.map(\.body) == ["Ship it on Friday?"])
-        #expect(items.first?.agentId == setup.lead.id)
+        #expect(items.first?.agentId == setup.owner.id)
         #expect(setup.driver.questionRelay.bufferedRunIDs.isEmpty)
     }
 
-    @Test func anAgentWaitingOnItsLeadIsNotNudgedUntilTheLeadReplies() async throws {
-        let setup = try await makeLeadRun()
+    @Test func anAgentWaitingOnItsPilotIsNotNudgedUntilThePilotReplies() async throws {
+        let setup = try await makePilotRun()
         defer { setup.harness.cleanUp() }
         let builder = try #require(setup.harness.runtime.session(for: setup.builders[0]))
         let transcript = { (try? String(contentsOf: setup.harness.runtime.paths.transcript(builder.id), encoding: .utf8)) ?? "" }
@@ -237,7 +237,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(300))
         #expect(!transcript().contains("You ended your turn"))
 
-        let sent = try await setup.driver.receive(.agentMessage(agent: "Dev 1", message: "Use SQLite."), from: setup.lead.id!)
+        let sent = try await setup.driver.receive(.agentMessage(agent: "Dev 1", message: "Use SQLite."), from: setup.owner.id!)
         #expect(sent == "Sent to Dev 1.")
 
         await #expect(throws: WorkflowDriverError.self) { try await follow.value }
@@ -246,7 +246,7 @@ import Testing
     }
 
     @Test func cancellingARunFlushesBufferedQuestionsAndStopsTheTimer() async throws {
-        let setup = try await makeLeadRun()
+        let setup = try await makePilotRun()
         defer { setup.harness.cleanUp() }
         setup.driver.questionWindow = .seconds(60)
 
@@ -257,17 +257,17 @@ import Testing
 
         #expect(!setup.driver.questionRelay.hasPendingTimers)
         #expect(setup.driver.questionRelay.bufferedRunIDs.isEmpty)
-        try await waitUntil { setup.leadTranscript().contains("Questions from your run’s agents") }
-        #expect(setup.leadTranscript().contains("Postgres is down."))
+        try await waitUntil { setup.chatTranscript().contains("Questions from your run’s agents") }
+        #expect(setup.chatTranscript().contains("Postgres is down."))
     }
 
-    @Test func finishingARunFlushesBufferedQuestionsToTheInboxWhenTheLeadIsGone() async throws {
-        let setup = try await makeLeadRun()
+    @Test func finishingARunFlushesBufferedQuestionsToTheInboxWhenThePilotIsGone() async throws {
+        let setup = try await makePilotRun()
         defer { setup.harness.cleanUp() }
         setup.driver.questionWindow = .seconds(60)
 
         _ = try await setup.driver.receive(.question("Postgres is down."), from: setup.builders[0].id!)
-        try setup.database.deleteAgent(id: setup.lead.id!)
+        try setup.database.deleteAgent(id: setup.owner.id!)
 
         _ = try await setup.driver.finish(setup.run, end: WorkflowEnd(action: .leave, cleanUpWorktrees: false))
 

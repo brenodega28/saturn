@@ -14,7 +14,7 @@ struct RequestChat: View {
     @State private var revealCount = 0
 
     var body: some View {
-        let session = workspace.leadSession(for: task)
+        let session = workspace.ownerSession(for: task)
         let isThinking = session.map { $0.isRunning || $0.isQueued } ?? false
         let working = workspace.workingSessions(for: task)
         thread(isThinking: isThinking, session: session, working: working)
@@ -22,7 +22,7 @@ struct RequestChat: View {
     }
 
     private func thread(isThinking: Bool, session: LiveAgentSession?, working: [LiveAgentSession]) -> some View {
-        let delivering = workspace.sendsDelivering(to: workspace.leadSendTarget(for: task, in: project))
+        let delivering = workspace.sendsDelivering(to: workspace.chatSendTarget(for: task, in: project))
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
@@ -48,7 +48,7 @@ struct RequestChat: View {
                     WorkerRoster(chat: task, project: project)
                         .id(Self.workingID)
                     if isThinking {
-                        ThinkingRow(role: data?.leadRole, name: data?.leadName ?? "Lead", session: session)
+                        ThinkingRow(role: data?.ownerRole, name: data?.ownerName ?? "Lead", session: session)
                             .id(Self.thinkingID)
                     }
                 }
@@ -84,7 +84,7 @@ struct RequestChat: View {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
-        .onChange(of: model.leadChatRevision) { reload() }
+        .onChange(of: model.chatRevision) { reload() }
         .onChange(of: workspace.connection.revision) { reload() }
     }
 
@@ -158,9 +158,9 @@ struct RequestChat: View {
                 messageRow(message, data: data)
             }
         case .runStarted(let run):
-            LeadBubble(role: data.leadRole, name: data.leadName, date: run.startedAt) {
+            AgentBubble(role: data.ownerRole, name: data.ownerName, date: run.startedAt) {
                 HStack(spacing: 8) {
-                    if workspace.runWorkflow(run).map({ !$0.hasLead }) == true {
+                    if workspace.runWorkflow(run).map({ !$0.hasPilot }) == true {
                         NoPlanPill()
                     }
                     Text("Started the run.").font(.system(size: 14))
@@ -178,7 +178,7 @@ struct RequestChat: View {
         case .hold(let run):
             let current = live(run)
             if let hold = run.id.flatMap({ workspace.connection.holds[$0] }), let timeline = run.id.flatMap({ data.timelines[$0] }) {
-                LeadBubble(role: data.leadRole, name: data.leadName, date: .now) {
+                AgentBubble(role: data.ownerRole, name: data.ownerName, date: .now) {
                     Text(holdSentence(hold, run: current)).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
                     HoldCard(run: current, project: project, hold: hold, timeline: timeline, reload: reload)
                 }
@@ -191,12 +191,12 @@ struct RequestChat: View {
     }
 
     @ViewBuilder
-    private func messageRow(_ message: LeadMessage, data: RequestThreadData) -> some View {
+    private func messageRow(_ message: ChatMessage, data: RequestThreadData) -> some View {
         switch message.kind {
         case .user:
             RequestBubble(text: message.text, date: message.createdAt, attachments: message.storedAttachments, isQueued: isQueued(message))
         case .lead:
-            LeadBubble(role: data.leadRole, name: data.leadName, date: message.createdAt) {
+            AgentBubble(role: data.ownerRole, name: data.ownerName, date: message.createdAt) {
                 ChatText(message.text)
             }
         case .proposal:
@@ -223,9 +223,9 @@ struct RequestChat: View {
         }
     }
 
-    private func isQueued(_ message: LeadMessage) -> Bool {
+    private func isQueued(_ message: ChatMessage) -> Bool {
         guard let id = message.id else { return false }
-        return workspace.leadSession(for: task)?.queuedMessageIds.contains(id) ?? false
+        return workspace.ownerSession(for: task)?.queuedMessageIds.contains(id) ?? false
     }
 
     private func activeRun(in data: RequestThreadData) -> Run? {
@@ -327,7 +327,7 @@ struct ClearingNotice: View {
 struct ProposalCard: View {
     @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
-    let proposal: LeadMessage
+    let proposal: ChatMessage
     let project: Project
     var spec: SpecFile? = nil
     var document: SpecDocument? = nil
@@ -335,7 +335,7 @@ struct ProposalCard: View {
     let isRequestClosed: Bool
     @State private var showsBrief = false
 
-    static func attachedSpec(_ spec: SpecFile, to proposal: LeadMessage) -> SpecDocument? {
+    static func attachedSpec(_ spec: SpecFile, to proposal: ChatMessage) -> SpecDocument? {
         guard let document = spec.document else { return nil }
         if proposal.status == .open { return document.status == .done ? nil : document }
         return proposal.runId.map(document.linkedRuns.contains) == true ? document : nil
@@ -352,7 +352,7 @@ struct ProposalCard: View {
             HStack(spacing: 8) {
                 Text("Proposed run").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tokens.text2)
                 Text(workflow?.displayName ?? proposal.workflow ?? "").font(.system(size: 12)).foregroundStyle(Tokens.link)
-                if workflow.map({ !$0.hasLead }) == true {
+                if workflow.map({ !$0.hasPilot }) == true {
                     NoPlanPill()
                 }
                 Spacer(minLength: 0)
@@ -465,7 +465,7 @@ struct SpecTargetLabel: View {
 
 struct SpecCard: View {
     @Environment(DaemonWorkspace.self) private var workspace
-    let card: LeadMessage
+    let card: ChatMessage
     let task: Chat
     let project: Project
     let spec: SpecDocument?
@@ -592,7 +592,7 @@ struct SpecQuickView: View {
 }
 
 private struct SpecFeedbackBubble: View {
-    let message: LeadMessage
+    let message: ChatMessage
     let openSpec: () -> Void
 
     var body: some View {
@@ -789,7 +789,7 @@ private struct SentImage: View {
     }
 }
 
-struct LeadBubble<Content: View>: View {
+struct AgentBubble<Content: View>: View {
     @Environment(AppModel.self) private var model
     let role: RoleDefinition?
     let name: String

@@ -247,12 +247,12 @@ public struct ClaudeLaunch: Sendable, Equatable {
 
     public static let handOffRule = "Hand a step to the user only as a last resort, when your tools or permissions can't do it. Whenever you need the user to do something, give the exact commands to run, each in its own code block, with the directory to run it from."
 
-    public static let leadHandOffRule = "Never give the user a command you could run yourself: run it, and let Saturn ask the user for the OK. Hand a step to the user only after a command is denied or your tools can't do it; then say what was denied and give the exact command, in its own code block, with the directory to run it from."
+    public static let ownerHandOffRule = "Never give the user a command you could run yourself: run it, and let Saturn ask the user for the OK. Hand a step to the user only after a command is denied or your tools can't do it; then say what was denied and give the exact command, in its own code block, with the directory to run it from."
 
     public static let standardSelfService = selfServiceRule + " " + handOffRule
 
     public static func selfService(for policy: PermissionPolicy) -> String {
-        policy.writeGuard.guardsSourceOnly ? selfServiceRule + " " + leadHandOffRule : standardSelfService
+        policy.writeGuard.guardsSourceOnly ? selfServiceRule + " " + ownerHandOffRule : standardSelfService
     }
 
     static let readOnlyWritesRule = "Because you are read-only, commands that change files (mv, cp, mkdir, touch, sed -i, tee, > redirects, formatters that write, and git commands that change the repo) need the user’s OK too, except file changes inside temp folders (/tmp, /private/tmp, the scratchpad), which don’t need asking."

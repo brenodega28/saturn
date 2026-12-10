@@ -334,12 +334,12 @@ public typealias RepoRatingDetail = RatingPayload<RepoRatingFix>
 
 extension AppDatabase {
     @discardableResult
-    public func insertRepoRating(_ rating: RepoRating) throws -> (rating: RepoRating, message: LeadMessage) {
+    public func insertRepoRating(_ rating: RepoRating) throws -> (rating: RepoRating, message: ChatMessage) {
         try writer.write { db in
             var rating = rating
             try rating.insert(db)
             let previous = try Self.previousRating(before: rating, db)
-            var message = LeadMessage(
+            var message = ChatMessage(
                 projectId: rating.projectId, taskId: rating.taskId, kind: .repoRating, text: rating.card(previous: previous).json,
                 title: "Repo rating", createdAt: rating.createdAt
             )
@@ -363,10 +363,10 @@ extension AppDatabase {
         }
     }
 
-    public func repoRatingMessage(ratingId: Int64) throws -> LeadMessage? {
+    public func repoRatingMessage(ratingId: Int64) throws -> ChatMessage? {
         try writer.read { db in
-            try LeadMessage
-                .filter(Column("kind") == LeadMessageKind.repoRating.rawValue)
+            try ChatMessage
+                .filter(Column("kind") == ChatMessageKind.repoRating.rawValue)
                 .filter(sql: "json_extract(text, '$.ratingId') = ?", arguments: [ratingId])
                 .fetchOne(db)
         }
@@ -379,8 +379,8 @@ extension AppDatabase {
             rating.startedChats.merge(started) { _, new in new }
             try rating.update(db)
             let previous = try Self.previousRating(before: rating, db)
-            if var message = try LeadMessage
-                .filter(Column("kind") == LeadMessageKind.repoRating.rawValue)
+            if var message = try ChatMessage
+                .filter(Column("kind") == ChatMessageKind.repoRating.rawValue)
                 .filter(sql: "json_extract(text, '$.ratingId') = ?", arguments: [ratingId])
                 .fetchOne(db) {
                 message.text = rating.card(previous: previous).json

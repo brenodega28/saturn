@@ -17,7 +17,7 @@ enum NotificationPreferences {
     }
 
     static func isEnabled(_ event: ChatNotificationEvent) -> Bool {
-        AppDefaults.store.object(forKey: key(event)) as? Bool ?? (event != .leadReply)
+        AppDefaults.store.object(forKey: key(event)) as? Bool ?? (event != .chatReply)
     }
 }
 

@@ -50,7 +50,7 @@ extension DaemonWorkspace {
         onboardingsInFlight.insert(id)
         defer { onboardingsInFlight.remove(id) }
         guard let chat = await command("Couldn’t start onboarding with the Lead", ChatCommands.OpenOnboarding(projectID: id)) else { return }
-        leadChatRevision += 1
+        chatRevision += 1
         showRequest(chat)
     }
 }

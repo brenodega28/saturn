@@ -40,7 +40,7 @@ private struct NeedsYouBanner: View {
     var body: some View {
         let chat = summary.chat
         HStack(spacing: 14) {
-            AgentAvatar(size: 34, appearance: RoleAppearance(role: workspace.leadRole(in: summary.project)))
+            AgentAvatar(size: 34, appearance: RoleAppearance(role: workspace.ownerRole(in: summary.project)))
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(summary.statusTitle) · \(ChatTime.label(summary.lastActivity))")
                     .font(.system(size: 11.5, weight: .semibold))

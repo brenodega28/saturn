@@ -2,7 +2,7 @@ import SaturnCore
 import SaturnUI
 import SwiftUI
 
-struct PinnedLeadRow: View {
+struct CommanderRow: View {
     @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
     let project: Project
@@ -14,18 +14,18 @@ struct PinnedLeadRow: View {
         let title = title ?? project.name
         let subtitle = subtitle ?? Self.location(of: workspace)
         let main = workspace.mainChat(in: project)
-        let badge = workspace.leadBadge(in: project)
+        let badge = workspace.commanderBadge(in: project)
         let isSelected = main?.id.map { model.activePage?.kind.shows(chat: $0, on: workspace.id) == true } ?? false
         HStack(spacing: 2) {
             Button { workspace.openMainChat(in: project) } label: {
-                LeadRowLabel(title: title, subtitle: subtitle, badge: badge)
+                CommanderRowLabel(title: title, subtitle: subtitle, badge: badge)
             }
             .buttonStyle(.plain)
             HistoryMenu(project: project)
         }
         .background(isSelected ? Tokens.selection : isHovered ? Tokens.hover : .clear, in: .rect(cornerRadius: 9, style: .continuous))
         .onHover { isHovered = $0 }
-        .contextMenu { LeadHistoryItems(project: project) }
+        .contextMenu { ChatHistoryItems(project: project) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Lead chat, \(title), \(subtitle)\(badge == .needsYou ? ", a task needs you" : badge == .readyToMerge ? ", a task is ready to merge" : badge == .unread ? ", new task updates" : "")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -40,14 +40,14 @@ struct PinnedLeadRow: View {
     }
 }
 
-struct LeadRowLabel: View {
+struct CommanderRowLabel: View {
     let title: String
     let subtitle: String
-    let badge: LeadBadge
+    let badge: CommanderBadge
 
     var body: some View {
         HStack(spacing: 9) {
-            leadGlyph(badge)
+            commanderGlyph(badge)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(title)
@@ -73,7 +73,7 @@ struct LeadRowLabel: View {
         .contentShape(.rect)
     }
 
-    private func leadGlyph(_ badge: LeadBadge) -> some View {
+    private func commanderGlyph(_ badge: CommanderBadge) -> some View {
         Image(systemName: "sparkles")
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(Tokens.accent)
@@ -92,7 +92,7 @@ struct LeadRowLabel: View {
     }
 }
 
-private extension LeadBadge {
+private extension CommanderBadge {
     var dotColor: Color {
         switch self {
         case .needsYou: Tokens.need
@@ -119,12 +119,12 @@ private struct HistoryMenu: View {
         .help("Lead chat history")
         .accessibilityLabel("Lead chat history")
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
-            LeadHistoryPanel(project: project) { isOpen = false }
+            ChatHistoryPanel(project: project) { isOpen = false }
         }
     }
 }
 
-private struct LeadHistoryPanel: View {
+private struct ChatHistoryPanel: View {
     @Environment(DaemonWorkspace.self) private var workspace
     let project: Project
     let close: () -> Void
@@ -173,7 +173,7 @@ private struct HistoryRowStyle: ButtonStyle {
     }
 }
 
-struct LeadHistoryItems: View {
+struct ChatHistoryItems: View {
     @Environment(DaemonWorkspace.self) private var workspace
     let project: Project
 
@@ -193,7 +193,7 @@ struct LeadHistoryItems: View {
     }
 }
 
-struct PinnedLeadRows: View {
+struct CommanderRows: View {
     @Environment(AppModel.self) private var model
     let filter: String
 
@@ -202,7 +202,7 @@ struct PinnedLeadRows: View {
         if !projects.isEmpty {
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(projects, id: \.project.id) { workspace, project in
-                    PinnedLeadRow(project: project).environment(workspace)
+                    CommanderRow(project: project).environment(workspace)
                 }
             }
         }

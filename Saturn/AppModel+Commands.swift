@@ -53,9 +53,9 @@ extension AppModel {
         currentWorkspace.setTab(tabs[index], for: project)
     }
 
-    func sendToLead(_ text: String) {
+    func sendToOwner(_ text: String) {
         guard let project = currentProject else { return }
-        currentWorkspace.sendToLead(text, in: project)
+        currentWorkspace.sendToOwner(text, in: project)
     }
 
     func openFileFinder() {
@@ -69,7 +69,7 @@ extension AppModel {
 
 extension DaemonWorkspace {
     func newChat(in project: Project) {
-        startNewLeadRequest(in: project)
+        startNewChat(in: project)
         composerFocusToken += 1
     }
 
@@ -87,11 +87,11 @@ extension DaemonWorkspace {
         select(session, in: project)
     }
 
-    func sendToLead(_ text: String, in project: Project) {
+    func sendToOwner(_ text: String, in project: Project) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        guard let draft = startNewLeadRequest(in: project) else { return }
-        deliverLeadMessage(PendingMessage(text: trimmed), lead: leadRole(in: project), to: nil, fromDraft: draft.id, in: project)
+        guard let draft = startNewChat(in: project) else { return }
+        deliverOwnerMessage(PendingMessage(text: trimmed), owner: ownerRole(in: project), to: nil, fromDraft: draft.id, in: project)
     }
 
     func openFile(_ path: String, in project: Project, line: Int? = nil) {

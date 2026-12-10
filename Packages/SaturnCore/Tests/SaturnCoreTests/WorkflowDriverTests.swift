@@ -65,18 +65,18 @@ import Testing
         #expect(steps.first { $0.stepId == "qa" }?.outcome == "passed")
 
         let agents = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id }
-        #expect(agents.filter { $0.role == "lead" }.count == 1)
+        #expect(agents.filter { $0.role == "pilot" }.count == 1)
         #expect(agents.filter { $0.planTaskId != nil }.count == 2)
         #expect(agents.filter { $0.role == "checker" }.count == 1)
 
-        let lead = try #require(agents.first { $0.role == "lead" })
-        let leadLaunches = setup.harness.launches().filter { $0.contains("You are \(lead.name),") }
-        #expect(leadLaunches.count == 3)
-        #expect(leadLaunches.allSatisfy { $0.contains("--session-id") && !$0.contains("--resume") })
-        let leadTranscript = try String(contentsOf: setup.harness.runtime.paths.transcript(lead.id!), encoding: .utf8)
-        #expect(leadTranscript.components(separatedBy: "Your last check (round 1)").count == 2)
-        #expect(leadTranscript.contains("Add a second line to alpha.txt (alpha.txt)"))
-        #expect(leadTranscript.contains("` was at `"))
+        let owner = try #require(agents.first { $0.role == "pilot" })
+        let ownerLaunches = setup.harness.launches().filter { $0.contains("You are \(owner.name),") }
+        #expect(ownerLaunches.count == 3)
+        #expect(ownerLaunches.allSatisfy { $0.contains("--session-id") && !$0.contains("--resume") })
+        let chatTranscript = try String(contentsOf: setup.harness.runtime.paths.transcript(owner.id!), encoding: .utf8)
+        #expect(chatTranscript.components(separatedBy: "Your last check (round 1)").count == 2)
+        #expect(chatTranscript.contains("Add a second line to alpha.txt (alpha.txt)"))
+        #expect(chatTranscript.contains("` was at `"))
 
         let alphaBuilder = try #require(agents.first { $0.planTaskId != nil && $0.task == "Add alpha" })
         let alpha = try String(contentsOf: alphaBuilder.worktreeURL!.appending(path: "alpha.txt"), encoding: .utf8)
@@ -137,14 +137,14 @@ import Testing
         defer { setup.harness.cleanUp() }
         let run = try startRun(setup)
         try await waitForHold(setup, run: run, .planApproval)
-        let lead = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.role == "lead" })
+        let owner = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.role == "pilot" })
 
-        let reply = try await setup.driver.receive(.question("Which database?"), from: lead.id!)
+        let reply = try await setup.driver.receive(.question("Which database?"), from: owner.id!)
 
         #expect(reply.contains("End your turn"))
         let open = try setup.harness.database.openChatRequests(projectId: setup.project.id!).filter { $0.kind == .question }
         #expect(open.map(\.body) == ["Which database?"])
-        #expect(open.first?.agentId == lead.id)
+        #expect(open.first?.agentId == owner.id)
     }
 
     @Test func plansWithUnknownSkillsOrCheckerTasksAreRejectedToTheAgent() async throws {
@@ -152,13 +152,13 @@ import Testing
         defer { setup.harness.cleanUp() }
         let run = try startRun(setup)
         try await waitForHold(setup, run: run, .planApproval)
-        let lead = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.kind == .lead })
+        let owner = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.ownsChat })
 
         await #expect(throws: AgentError.unknownSkills(["rust-wizard"])) {
-            try await setup.driver.receive(.plan(Plan(summary: "x", tasks: [PlanTask(title: "t", skills: ["rust-wizard"])])), from: lead.id!)
+            try await setup.driver.receive(.plan(Plan(summary: "x", tasks: [PlanTask(title: "t", skills: ["rust-wizard"])])), from: owner.id!)
         }
         await #expect(throws: HandoffError.self) {
-            try await setup.driver.receive(.plan(Plan(summary: "x", tasks: [PlanTask(title: "t", agent: .checker)])), from: lead.id!)
+            try await setup.driver.receive(.plan(Plan(summary: "x", tasks: [PlanTask(title: "t", agent: .checker)])), from: owner.id!)
         }
     }
 

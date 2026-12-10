@@ -1,6 +1,6 @@
 import Foundation
 
-public enum LeadRequest {
+public enum NewChat {
     public static let maxTitleLength = 80
 
     public static func title(for text: String) -> String {
@@ -37,13 +37,13 @@ public enum LeadRequest {
 }
 
 extension WorkflowDefinition {
-    public var hasLead: Bool {
+    public var hasPilot: Bool {
         steps.contains { $0.type == .agent && $0.agent == .pilot }
     }
 }
 
 extension Run {
-    public static func leadOrdering(_ runs: [Run]) -> [Run] {
+    public static func chatOrdering(_ runs: [Run]) -> [Run] {
         runs.sorted { lhs, rhs in
             if lhs.isActive != rhs.isActive { return lhs.isActive }
             return (lhs.startedAt, lhs.id ?? 0) > (rhs.startedAt, rhs.id ?? 0)

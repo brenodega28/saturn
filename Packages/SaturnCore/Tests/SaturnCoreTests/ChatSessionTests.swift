@@ -3,31 +3,31 @@ import Testing
 @testable import SaturnCore
 
 @MainActor
-@Suite(.serialized) struct LeadChatTests {
+@Suite(.serialized) struct ChatSessionTests {
     typealias Setup = WorkflowDriverTests.Setup
 
-    func makeChat() async throws -> (Setup, LeadChat, RoleDefinition) {
+    func makeChat() async throws -> (Setup, ChatSession, RoleDefinition) {
         let setup = try await WorkflowDriverTests().makeSetup()
-        let chat = LeadChat(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
+        let chat = ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
         #expect(setup.harness.runtime.mcpServer == nil)
-        return (setup, chat, setup.config.lead)
+        return (setup, chat, setup.config.commander)
     }
 
-    func messages(_ setup: Setup, _ task: Chat) -> [LeadMessage] {
-        (try? setup.harness.database.leadMessages(taskId: task.id!)) ?? []
+    func messages(_ setup: Setup, _ task: Chat) -> [ChatMessage] {
+        (try? setup.harness.database.chatMessages(taskId: task.id!)) ?? []
     }
 
-    @Test func aNewRequestStartsAChatWithItsOwnLeadAndRecordsTheFinalReply() async throws {
-        let (setup, chat, lead) = try await makeChat()
+    @Test func aNewRequestStartsAChatWithItsOwnPilotAndRecordsTheFinalReply() async throws {
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
 
         let task = try await chat.createRequest("CHAT what is in this repo?", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
 
-        #expect(messages(setup, task).map(\.kind) == [.user, .lead])
+        #expect(messages(setup, task).map(\.kind) == [.user, .agent])
         #expect(messages(setup, task).map(\.text) == ["CHAT what is in this repo?", "The repo only has a README."])
-        let agent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
-        #expect(agent.kind == .lead && agent.name == "Lead" && agent.model == "opus" && agent.readOnly && agent.runId == nil && agent.worktreePath == nil)
+        let agent = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
+        #expect(agent.kind == .pilot && agent.name == "Pilot" && agent.model == "opus" && agent.readOnly && agent.runId == nil && agent.worktreePath == nil)
         #expect(try setup.harness.database.runs(taskId: task.id!).isEmpty)
         let launch = try #require(setup.harness.launches().last)
         #expect(launch.contains("mcp__saturn__propose_run"))
@@ -36,7 +36,7 @@ import Testing
         #expect(launch.contains("questions the run's agents ask with `mcp__saturn__ask_human` come to you, not the user"))
         #expect(launch.contains("ONE merged `mcp__saturn__ask_human` that names the agents each point affects"))
         #expect(launch.contains("`feature-delivery`"))
-        #expect(try setup.harness.database.leadRequests(projectId: setup.project.id!).map(\.id) == [task.id])
+        #expect(try setup.harness.database.chats(projectId: setup.project.id!).map(\.id) == [task.id])
     }
 
     func allowedTools(_ arguments: [String]) throws -> [String] {
@@ -59,46 +59,46 @@ import Testing
         ).arguments
     }
 
-    @Test func theLeadModelChosenForAChatIsUsedOnTheNextTurn() async throws {
+    @Test func thePilotModelChosenForAChatIsUsedOnTheNextTurn() async throws {
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
 
-        try chat.setLead(model: "sonnet", effort: .low, for: task)
+        try chat.setChatModel(model: "sonnet", effort: .low, for: task)
         try await chat.send("CHAT again", to: try #require(try setup.harness.database.task(id: task.id!)), in: setup.project)
-        try await waitUntil { messages(setup, task).filter { $0.kind == .lead }.count == 2 }
+        try await waitUntil { messages(setup, task).filter { $0.kind == .agent }.count == 2 }
 
-        let agent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
+        let agent = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
         #expect(agent.model == "sonnet")
-        #expect(try setup.harness.database.task(id: task.id!)?.leadEffort == .low)
+        #expect(try setup.harness.database.task(id: task.id!)?.chatEffort == .low)
         #expect(setup.harness.launches().last?.contains("sonnet") == true)
     }
 
-    @Test func aNewChatKeepsItsWorkflowAndLeadModelAndTellsTheLead() async throws {
+    @Test func aNewChatKeepsItsWorkflowAndPilotModelAndTellsThePilot() async throws {
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
 
-        let task = try await chat.createRequest("CHAT hi", in: setup.project, workflow: "small-task", leadModel: "haiku", leadEffort: .high, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
+        let task = try await chat.createRequest("CHAT hi", in: setup.project, workflow: "small-task", chatModel: "haiku", chatEffort: .high, kind: .task)
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
 
         let stored = try #require(try setup.harness.database.task(id: task.id!))
-        #expect(stored.workflow == "small-task" && stored.leadModel == "haiku" && stored.leadEffort == .high)
-        let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
-        #expect(lead.model == "haiku")
-        let sent = setup.harness.runtime.session(for: lead)?.transcript.entries.compactMap { entry -> String? in
+        #expect(stored.workflow == "small-task" && stored.chatModel == "haiku" && stored.chatEffort == .high)
+        let owner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
+        #expect(owner.model == "haiku")
+        let sent = setup.harness.runtime.session(for: owner)?.transcript.entries.compactMap { entry -> String? in
             if case .user(let text) = entry.content { return text }
             return nil
         } ?? []
         #expect(sent.contains { $0.contains("picked the `small-task` workflow") })
     }
 
-    @Test func theChatLeadMayFetchAndSearchTheWebAlongsideItsHandoffTools() async throws {
-        let (setup, chat, lead) = try await makeChat()
+    @Test func theChatOwnerMayFetchAndSearchTheWebAlongsideItsHandoffTools() async throws {
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         try setup.harness.supervise()
         let task = try await chat.createRequest("CHAT what is in this repo?", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
 
         let launch = try #require(setup.harness.launches().last)
         let allowed = try allowedTools(launch.split(separator: " ").map(String.init))
@@ -112,8 +112,8 @@ import Testing
         #expect(allowed.contains("mcp__saturn__propose_run"))
         #expect(allowed.contains("mcp__saturn__message_agent"))
 
-        let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
-        let turn = try setup.harness.runtime.turnSetup(for: leadAgent)
+        let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
+        let turn = try setup.harness.runtime.turnSetup(for: chatOwner)
         #expect(Array(turn.extraAllowedTools.prefix(2)) == AgentPermissions.webTools)
         #expect(Array(turn.extraAllowedTools.dropFirst(2).prefix(4)) == AgentPermissions.artifactTools)
         #expect(turn.systemPrompt.contains("`WebFetch` and `WebSearch`"))
@@ -122,21 +122,21 @@ import Testing
     }
 
     @Test func agentsOutsideTheChatGetNoWebTools() async throws {
-        let (setup, chat, lead) = try await makeChat()
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
         #expect(setup.harness.runtime.mcpServer != nil)
 
-        #expect(lead.id == "lead")
+        #expect(owner.id == "commander")
         let runtime = setup.harness.runtime
         let git = setup.harness.repo.git
         var others: [AgentSession] = []
-        for kind in AgentKind.allCases {
+        for kind in AgentKind.projectKinds {
             others += try await runtime.spawn(in: setup.project, kind: kind, count: 1, git: git)
         }
 
-        #expect(others.count == 3)
+        #expect(others.count == 4)
         for session in others {
             #expect(session.agent.taskId == nil)
             let allowed = try allowedTools(launchArguments(try runtime.turnSetup(for: session.agent)))
@@ -145,11 +145,11 @@ import Testing
         }
     }
 
-    @Test func aStartedProposalIsPlannedByTheSameLeadWithTheBrief() async throws {
-        let (setup, chat, lead) = try await makeChat()
+    @Test func aStartedProposalIsPlannedByTheSamePilotWithTheBrief() async throws {
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
 
         try await chat.send("CHAT-PROPOSE build alpha and beta", to: task, in: setup.project)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
@@ -160,31 +160,31 @@ import Testing
         let run = try await chat.start(proposal, in: setup.project)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
 
-        let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
-        #expect(leadAgent.runId == run.id)
-        let runLeads = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id && $0.kind == .lead }
-        #expect(runLeads.map(\.id) == [leadAgent.id])
-        #expect(try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.kind == .lead }.count == 1)
+        let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
+        #expect(chatOwner.runId == run.id)
+        let runPilots = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id && $0.ownsChat }
+        #expect(runPilots.map(\.id) == [chatOwner.id])
+        #expect(try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.ownsChat }.count == 1)
         #expect(run.title == "Add alpha and beta")
         let input = try #require(try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }?.input)
         #expect(input.contains("Create alpha.txt and beta.txt, as agreed."))
         #expect(messages(setup, task).first { $0.id == proposal.id }?.status == .started)
 
-        await #expect(throws: LeadChatError.proposalClosed) { try await chat.start(proposal, in: setup.project) }
+        await #expect(throws: ChatSessionError.proposalClosed) { try await chat.start(proposal, in: setup.project) }
         await #expect(throws: HandoffError.self) {
-            try await setup.driver.receive(.proposal(RunProposal(workflow: "feature-delivery", title: "Again", brief: "x")), from: leadAgent.id!)
+            try await setup.driver.receive(.proposal(RunProposal(workflow: "feature-delivery", title: "Again", brief: "x")), from: chatOwner.id!)
         }
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 
-    func chatLead(_ setup: Setup, _ chat: LeadChat) async throws -> (Chat, Agent) {
+    func openChat(_ setup: Setup, _ chat: ChatSession) async throws -> (Chat, Agent) {
         setup.driver.autoStartProposal = { try await chat.start($0, in: $1) }
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
-        return (task, try #require(try setup.harness.database.leadAgent(taskId: task.id!)))
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
+        return (task, try #require(try setup.harness.database.chatOwner(taskId: task.id!)))
     }
 
-    @Test func onlyWorkflowsWithALeadOrSpawnStepNeedAPlan() async throws {
+    @Test func onlyWorkflowsWithAPilotOrSpawnStepNeedAPlan() async throws {
         let (setup, _, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
         #expect(try #require(setup.config.workflow("feature-delivery")).needsPlan)
@@ -194,9 +194,9 @@ import Testing
     @Test func aProposalWithNoPlanningStepStartsRightAway() async throws {
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (task, lead) = try await chatLead(setup, chat)
+        let (task, owner) = try await openChat(setup, chat)
 
-        let reply = try await setup.driver.receive(.proposal(RunProposal(workflow: "small-task", title: "Fix typo", brief: "Fix it")), from: lead.id!)
+        let reply = try await setup.driver.receive(.proposal(RunProposal(workflow: "small-task", title: "Fix typo", brief: "Fix it")), from: owner.id!)
 
         #expect(reply.contains("started automatically"))
         let run = try #require(try setup.harness.database.runs(taskId: task.id!).first)
@@ -209,9 +209,9 @@ import Testing
     @Test func aProposalThatNeedsAPlanWaitsForStart() async throws {
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (task, lead) = try await chatLead(setup, chat)
+        let (task, owner) = try await openChat(setup, chat)
 
-        let reply = try await propose(setup, from: lead)
+        let reply = try await propose(setup, from: owner)
 
         #expect(reply.contains("Start button"))
         #expect(try setup.harness.database.runs(taskId: task.id!).isEmpty)
@@ -219,14 +219,14 @@ import Testing
         #expect(ChatNotification(message: proposal)?.event == .runProposal)
     }
 
-    @Test func aFailedAutoStartLeavesTheStartButtonAndTellsTheLead() async throws {
+    @Test func aFailedAutoStartLeavesTheStartButtonAndTellsThePilot() async throws {
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (task, lead) = try await chatLead(setup, chat)
-        setup.driver.autoStartProposal = { _, _ in throw LeadChatError.unknownWorkflow("small-task") }
+        let (task, owner) = try await openChat(setup, chat)
+        setup.driver.autoStartProposal = { _, _ in throw ChatSessionError.unknownWorkflow("small-task") }
 
         await #expect(throws: HandoffError.self) {
-            try await setup.driver.receive(.proposal(RunProposal(workflow: "small-task", title: "Fix typo", brief: "Fix it")), from: lead.id!)
+            try await setup.driver.receive(.proposal(RunProposal(workflow: "small-task", title: "Fix typo", brief: "Fix it")), from: owner.id!)
         }
 
         #expect(try setup.harness.database.runs(taskId: task.id!).isEmpty)
@@ -236,8 +236,8 @@ import Testing
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 
-    @Test func theLeadRelaysToRunAgentsAndSeesTheRunStatus() async throws {
-        let (setup, chat, lead) = try await makeChat()
+    @Test func thePilotRelaysToRunAgentsAndSeesTheRunStatus() async throws {
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
@@ -248,12 +248,12 @@ import Testing
         try setup.engine.approvePlan(run, plan: plan)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
-        let runLeads = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id && $0.kind == .lead }
-        let chatLead = try #require(runLeads.first { $0.taskId == task.id })
-        let reviewer = try #require(runLeads.first { $0.taskId == nil })
-        #expect(runLeads.count == 2)
+        let runPilots = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id && $0.ownsChat }
+        let chatOwner = try #require(runPilots.first { $0.taskId == task.id })
+        let reviewer = try #require(runPilots.first { $0.taskId == nil })
+        #expect(runPilots.count == 2)
         #expect(reviewer.readOnly && reviewer.costUSD > 0)
-        let chatTranscript = try String(contentsOf: setup.harness.runtime.paths.transcript(chatLead.id!), encoding: .utf8)
+        let chatTranscript = try String(contentsOf: setup.harness.runtime.paths.transcript(chatOwner.id!), encoding: .utf8)
         #expect(chatTranscript.contains("Each task gets its own builder"))
         #expect(!chatTranscript.contains("# Review the code"))
 
@@ -263,19 +263,19 @@ import Testing
         let builder = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.runId == run.id && $0.planTaskId != nil })
         #expect(note.contains(builder.name))
 
-        let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
+        let taskOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
         let launchesBefore = setup.harness.launches().count
-        let reply = try await setup.driver.receive(.agentMessage(agent: builder.name.uppercased(), message: "Also add gamma"), from: leadAgent.id!)
+        let reply = try await setup.driver.receive(.agentMessage(agent: builder.name.uppercased(), message: "Also add gamma"), from: taskOwner.id!)
         #expect(reply == "Sent to \(builder.name).")
         try await waitUntil { setup.harness.launches().count > launchesBefore }
         await #expect(throws: HandoffError.self) {
-            try await setup.driver.receive(.agentMessage(agent: "Nobody 9", message: "x"), from: leadAgent.id!)
+            try await setup.driver.receive(.agentMessage(agent: "Nobody 9", message: "x"), from: taskOwner.id!)
         }
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 
     @Test func dismissedProposalsCantStart() async throws {
-        let (setup, chat, lead) = try await makeChat()
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT-PROPOSE alpha", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
@@ -284,10 +284,10 @@ import Testing
         try chat.dismiss(proposal)
         let dismissed = try #require(messages(setup, task).first { $0.id == proposal.id })
         #expect(dismissed.status == .dismissed)
-        await #expect(throws: LeadChatError.proposalClosed) { try await chat.start(dismissed, in: setup.project) }
+        await #expect(throws: ChatSessionError.proposalClosed) { try await chat.start(dismissed, in: setup.project) }
     }
 
-    func startedRun(_ setup: Setup, _ chat: LeadChat) async throws -> (Chat, Run) {
+    func startedRun(_ setup: Setup, _ chat: ChatSession) async throws -> (Chat, Run) {
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
@@ -295,25 +295,25 @@ import Testing
         return (task, run)
     }
 
-    func endedRunWithAgents(_ setup: Setup, _ chat: LeadChat) async throws -> (Chat, Agent, [Agent]) {
+    func endedRunWithAgents(_ setup: Setup, _ chat: ChatSession) async throws -> (Chat, Agent, [Agent]) {
         let (task, run) = try await startedRun(setup, chat)
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
         let runtime = setup.harness.runtime
-        let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
+        let owner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
         let builder = try await runtime.createRunAgent(
             in: setup.project, kind: .builder, runId: run.id!, runStepId: nil, task: "old work", git: setup.harness.repo.git
         )
         let spawned = try await runtime.spawn(
-            in: setup.project, kind: .builder, count: 1, git: setup.harness.repo.git, name: "Helper", spawnedBy: lead
+            in: setup.project, kind: .builder, count: 1, git: setup.harness.repo.git, name: "Helper", spawnedBy: owner
         )
-        return (task, lead, [builder.agent] + spawned.map(\.agent))
+        return (task, owner, [builder.agent] + spawned.map(\.agent))
     }
 
-    func propose(_ setup: Setup, from lead: Agent) async throws -> String {
-        try await setup.driver.receive(.proposal(RunProposal(workflow: "feature-delivery", title: "Follow up", brief: "More work")), from: lead.id!)
+    func propose(_ setup: Setup, from owner: Agent) async throws -> String {
+        try await setup.driver.receive(.proposal(RunProposal(workflow: "feature-delivery", title: "Follow up", brief: "More work")), from: owner.id!)
     }
 
-    func openProposal(_ setup: Setup, _ task: Chat) throws -> LeadMessage {
+    func openProposal(_ setup: Setup, _ task: Chat) throws -> ChatMessage {
         try #require(messages(setup, task).last { $0.kind == .proposal && $0.status == .open })
     }
 
@@ -321,18 +321,18 @@ import Testing
         try await setup.harness.repo.git.run(["branch", "--list"], in: setup.project.url)
     }
 
-    @Test func startingAFollowUpRunClearsAgentsFromEarlierRunsButKeepsTheLeadAndBranches() async throws {
+    @Test func startingAFollowUpRunClearsAgentsFromEarlierRunsButKeepsThePilotAndBranches() async throws {
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (task, lead, old) = try await endedRunWithAgents(setup, chat)
+        let (task, owner, old) = try await endedRunWithAgents(setup, chat)
         let database = setup.harness.database
         #expect(Set(try database.previousRunAgents(taskId: task.id!).map(\.id)) == Set(old.map(\.id)))
         let worktrees = old.compactMap(\.worktreeURL)
         #expect(worktrees.count == 2 && worktrees.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
-        let transcript = setup.harness.runtime.paths.transcript(lead.id!)
+        let transcript = setup.harness.runtime.paths.transcript(owner.id!)
         #expect(FileManager.default.fileExists(atPath: transcript.path))
 
-        let reply = try await propose(setup, from: lead)
+        let reply = try await propose(setup, from: owner)
         let names = old.map { database.displayName(of: $0) }
         #expect(reply.contains("Starting it clears 2 agents from earlier runs (\(names.joined(separator: ", "))). Tell the user in your reply."))
 
@@ -341,21 +341,21 @@ import Testing
         let remaining = try database.agents(inProject: setup.project.id!).map(\.id)
         #expect(old.allSatisfy { !remaining.contains($0.id) })
         #expect(worktrees.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
-        #expect(try database.leadAgent(taskId: task.id!)?.id == lead.id)
+        #expect(try database.chatOwner(taskId: task.id!)?.id == owner.id)
         #expect(FileManager.default.fileExists(atPath: transcript.path))
         let branchList = try await branches(setup)
         #expect(old.compactMap(\.branch).allSatisfy { branchList.contains($0) })
         let note = try #require(messages(setup, task).last { $0.kind == .note })
         #expect(note.text == "Cleared 2 agents from earlier runs: \(names.joined(separator: ", "))")
-        #expect(try database.previousRunAgents(taskId: task.id!).allSatisfy { $0.runId == run.id || $0.id == lead.id })
+        #expect(try database.previousRunAgents(taskId: task.id!).allSatisfy { $0.runId == run.id || $0.id == owner.id })
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 
     @Test func dismissingAFollowUpProposalKeepsEarlierRunAgents() async throws {
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (task, lead, old) = try await endedRunWithAgents(setup, chat)
-        _ = try await propose(setup, from: lead)
+        let (task, owner, old) = try await endedRunWithAgents(setup, chat)
+        _ = try await propose(setup, from: owner)
 
         try chat.dismiss(try openProposal(setup, task))
 
@@ -369,10 +369,10 @@ import Testing
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
-        let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
+        let owner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
 
-        let reply = try await propose(setup, from: lead)
+        let reply = try await propose(setup, from: owner)
 
         #expect(!reply.contains("clears"))
         #expect(try setup.harness.database.previousRunAgents(taskId: task.id!).isEmpty)
@@ -387,11 +387,11 @@ import Testing
     }
 
     @Test func closingAsResolvedOrClosedRecordsTheReason() async throws {
-        let (setup, chat, lead) = try await makeChat()
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let finished = try await chat.createRequest("CHAT finished", in: setup.project, kind: .task)
         let abandoned = try await chat.createRequest("CHAT abandoned", in: setup.project, kind: .task)
-        try await waitUntil { [finished, abandoned].allSatisfy { messages(setup, $0).contains { $0.kind == .lead } } }
+        try await waitUntil { [finished, abandoned].allSatisfy { messages(setup, $0).contains { $0.kind == .agent } } }
         let doneAt = Date(timeIntervalSince1970: 2_000_000_000)
         let droppedAt = doneAt.addingTimeInterval(60)
 
@@ -406,17 +406,17 @@ import Testing
     }
 
     @Test func closingIsRefusedWhileARunIsActiveAndARunEndingKeepsTheClosedState() async throws {
-        let (setup, chat, lead) = try await makeChat()
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let (task, run) = try await startedRun(setup, chat)
 
-        await #expect(throws: LeadChatError.runInProgress) {
+        await #expect(throws: ChatSessionError.runInProgress) {
             try await chat.close(task, as: .done, in: setup.project, git: setup.harness.repo.git)
         }
         #expect(try !stored(setup, task).isClosed)
-        let requests = try setup.harness.database.leadRequests(projectId: setup.project.id!)
-        #expect(LeadRequest.partition(requests).open.map(\.id) == [task.id])
-        #expect(try setup.harness.database.leadAgent(taskId: task.id!)?.status != .stopped)
+        let requests = try setup.harness.database.chats(projectId: setup.project.id!)
+        #expect(NewChat.partition(requests).open.map(\.id) == [task.id])
+        #expect(try setup.harness.database.chatOwner(taskId: task.id!)?.status != .stopped)
 
         let closedAt = Date(timeIntervalSince1970: 2_000_000_000)
         try setup.harness.database.setClosed(taskId: task.id!, reason: .dropped, at: closedAt)
@@ -441,7 +441,7 @@ import Testing
 
     @Test func closingDeletesTheRequestsAgentsWorktreesAndBranchesAndNothingElse() async throws {
         for reason in RequestCloseReason.allCases {
-            let (setup, chat, lead) = try await makeChat()
+            let (setup, chat, owner) = try await makeChat()
             defer { setup.harness.cleanUp() }
             let (task, run) = try await startedRun(setup, chat)
             try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
@@ -452,21 +452,21 @@ import Testing
             let builderWorktree = try #require(builder.agent.worktreeURL)
             let builderBranch = try #require(builder.agent.branch)
             let outsider = try await setup.harness.repo.manager.create(agent: "Outsider", slug: "keep")
-            let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
-            let leadSession = try #require(setup.harness.runtime.session(for: leadAgent))
-            try await waitUntil { !leadSession.isRunning }
+            let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
+            let ownerSession = try #require(setup.harness.runtime.session(for: chatOwner))
+            try await waitUntil { !ownerSession.isRunning }
             let requestAgentIDs = try setup.harness.database.requestAgents(taskId: task.id!).map(\.id)
-            #expect(requestAgentIDs.contains(leadAgent.id) && requestAgentIDs.contains(builder.id))
+            #expect(requestAgentIDs.contains(chatOwner.id) && requestAgentIDs.contains(builder.id))
             let messagesBefore = messages(setup, task)
 
             let closed = try await chat.close(task, as: reason, in: setup.project, git: setup.harness.repo.git)
 
             #expect(closed.closeReason == reason)
-            #expect(!leadSession.isRunning)
+            #expect(!ownerSession.isRunning)
             try expectDeleted(setup, requestAgentIDs)
             #expect(try setup.harness.database.requestAgents(taskId: task.id!).isEmpty)
-            #expect(try setup.harness.database.leadAgent(taskId: task.id!) == nil)
-            #expect(chat.leadSession(for: closed) == nil)
+            #expect(try setup.harness.database.chatOwner(taskId: task.id!) == nil)
+            #expect(chat.ownerSession(for: closed) == nil)
             #expect(!FileManager.default.fileExists(atPath: builderWorktree.path))
             #expect(try await setup.harness.repo.manager.list().map(\.agent) == [outsider.agent])
             #expect(try await !branchExists(setup, builderBranch))
@@ -476,7 +476,7 @@ import Testing
     }
 
     @Test func launchCleanupDeletesAgentsOfRequestsClosedBeforeClosingDeletedThem() async throws {
-        let (setup, chat, lead) = try await makeChat()
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let (task, run) = try await startedRun(setup, chat)
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
@@ -488,8 +488,8 @@ import Testing
         let builderBranch = try #require(builder.agent.branch)
         let worktree = try #require(try await setup.harness.repo.manager.list().first { $0.agent == builder.agent.worktreeURL?.lastPathComponent })
         try await setup.harness.repo.manager.remove(worktree, force: true, deleteBranch: false)
-        let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
-        try await waitUntil { runtime.session(for: leadAgent)?.isRunning == false }
+        let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
+        try await waitUntil { runtime.session(for: chatOwner)?.isRunning == false }
         for agent in try setup.harness.database.requestAgents(taskId: task.id!) {
             runtime.session(for: agent)?.archive(detail: "Closing the request removed this agent’s worktree.", at: .now)
         }
@@ -499,22 +499,22 @@ import Testing
         #expect(try await branchExists(setup, builderBranch))
 
         let open = try await chat.createRequest("CHAT still going", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, open).contains { $0.kind == .lead } }
-        let openLead = try #require(try setup.harness.database.leadAgent(taskId: open.id!))
+        try await waitUntil { messages(setup, open).contains { $0.kind == .agent } }
+        let openOwner = try #require(try setup.harness.database.chatOwner(taskId: open.id!))
 
         await chat.deleteAgentsOfClosedRequests(in: setup.project, git: setup.harness.repo.git)
 
         try expectDeleted(setup, closedAgentIDs)
         #expect(try await !branchExists(setup, builderBranch))
-        #expect(try setup.harness.database.leadAgent(taskId: open.id!)?.id == openLead.id)
+        #expect(try setup.harness.database.chatOwner(taskId: open.id!)?.id == openOwner.id)
         #expect(try stored(setup, task).closeReason == .done)
 
         await chat.deleteAgentsOfClosedRequests(in: setup.project, git: setup.harness.repo.git)
-        #expect(try setup.harness.database.leadAgent(taskId: open.id!)?.id == openLead.id)
+        #expect(try setup.harness.database.chatOwner(taskId: open.id!)?.id == openOwner.id)
     }
 
     @Test func launchCleanupSkipsClosedRequestsWithAnActiveRun() async throws {
-        let (setup, chat, lead) = try await makeChat()
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let (task, run) = try await startedRun(setup, chat)
         try setup.harness.database.setClosed(taskId: task.id!, reason: .dropped, at: .now)
@@ -526,17 +526,17 @@ import Testing
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 
-    @Test func sendingToAClosedRequestReopensItWithANewLeadThatAnswers() async throws {
-        let (setup, chat, lead) = try await makeChat()
+    @Test func sendingToAClosedRequestReopensItWithANewPilotThatAnswers() async throws {
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
-        let firstLead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
+        let firstOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
         let closed = try await chat.close(task, as: .done, in: setup.project, git: setup.harness.repo.git)
-        #expect(try setup.harness.database.leadAgent(taskId: task.id!) == nil)
+        #expect(try setup.harness.database.chatOwner(taskId: task.id!) == nil)
         let projectID = setup.project.id!
-        #expect(LeadRequest.partition(try setup.harness.database.leadRequests(projectId: projectID)).closed.map(\.id) == [task.id])
-        #expect(LeadRequest.partition(try setup.harness.database.leadRequests(projectId: projectID)).open.isEmpty)
+        #expect(NewChat.partition(try setup.harness.database.chats(projectId: projectID)).closed.map(\.id) == [task.id])
+        #expect(NewChat.partition(try setup.harness.database.chats(projectId: projectID)).open.isEmpty)
         let launchesBefore = setup.harness.launches().count
 
         try await chat.send("CHAT one more thing", to: closed, in: setup.project)
@@ -544,18 +544,18 @@ import Testing
         let reopened = try stored(setup, task)
         #expect(!reopened.isClosed && reopened.closeReason == nil)
         #expect(reopened.updatedAt > closed.updatedAt)
-        #expect(LeadRequest.partition(try setup.harness.database.leadRequests(projectId: projectID)).open.map(\.id) == [task.id])
-        try await waitUntil { messages(setup, task).filter { $0.kind == .lead }.count == 2 }
-        #expect(messages(setup, task).map(\.kind) == [.user, .lead, .user, .lead])
+        #expect(NewChat.partition(try setup.harness.database.chats(projectId: projectID)).open.map(\.id) == [task.id])
+        try await waitUntil { messages(setup, task).filter { $0.kind == .agent }.count == 2 }
+        #expect(messages(setup, task).map(\.kind) == [.user, .agent, .user, .agent])
         #expect(setup.harness.launches().count == launchesBefore + 1)
         #expect(setup.harness.launches().last?.contains("--resume") == false)
-        let leads = try setup.harness.database.agents(inProject: projectID).filter { $0.taskId == task.id }
-        #expect(leads.count == 1)
-        #expect(leads.first?.id != firstLead.id && leads.first?.kind == .lead)
+        let owners = try setup.harness.database.agents(inProject: projectID).filter { $0.taskId == task.id }
+        #expect(owners.count == 1)
+        #expect(owners.first?.id != firstOwner.id && owners.first?.kind == .pilot)
     }
 
     @Test func startingAnOpenProposalOnAClosedRequestReopensIt() async throws {
-        let (setup, chat, lead) = try await makeChat()
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
@@ -567,13 +567,13 @@ import Testing
         #expect(run.isActive && run.taskId == task.id)
         let reopened = try stored(setup, task)
         #expect(!reopened.isClosed && reopened.closeReason == nil)
-        #expect(LeadRequest.partition(try setup.harness.database.leadRequests(projectId: setup.project.id!)).open.map(\.id) == [task.id])
+        #expect(NewChat.partition(try setup.harness.database.chats(projectId: setup.project.id!)).open.map(\.id) == [task.id])
         try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 
-    @Test func closingAgainDeletesTheNewLeadAndIsSafe() async throws {
-        let (setup, chat, lead) = try await makeChat()
+    @Test func closingAgainDeletesTheNewPilotAndIsSafe() async throws {
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let (task, run) = try await startedRun(setup, chat)
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
@@ -585,10 +585,10 @@ import Testing
         try expectDeleted(setup, [builder.id])
 
         try await chat.send("CHAT back again", to: try stored(setup, task), in: setup.project)
-        try await waitUntil { messages(setup, task).filter { $0.kind == .lead }.count == 2 }
-        let secondLead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
+        try await waitUntil { messages(setup, task).filter { $0.kind == .agent }.count == 2 }
+        let secondOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
         try await chat.close(try stored(setup, task), as: .dropped, in: setup.project, git: setup.harness.repo.git)
-        try expectDeleted(setup, [secondLead.id])
+        try expectDeleted(setup, [secondOwner.id])
 
         let closedAgain = try await chat.close(try stored(setup, task), as: .done, in: setup.project, git: setup.harness.repo.git)
 
@@ -597,14 +597,14 @@ import Testing
     }
 
     @Test func aRequestCanBeOnlyAttachments() async throws {
-        let (setup, chat, lead) = try await makeChat()
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         try StdinRecorder.install(in: setup.harness)
         let paste = ChatAttachment.pastedText(id: UUID(), index: 1, text: "CHAT crash log\n" + String(repeating: "frame\n", count: 30))
         let image = try ChatAttachment.image(data: try TestImages.encoded(width: 10, height: 10, as: .png), fileName: "shot.png")
 
         let task = try await chat.createRequest("", attachments: [paste, image], in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
 
         #expect(task.title == "CHAT crash log")
         #expect(task.body == ChatAttachment.prompt(text: "", attachments: [paste]))
@@ -620,7 +620,7 @@ import Testing
     }
 
     @Test func followUpsCarryAttachmentsAndTheTypedTextStaysPlain() async throws {
-        let (setup, chat, lead) = try await makeChat()
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         try StdinRecorder.install(in: setup.harness)
         let image = try ChatAttachment.image(data: try TestImages.encoded(width: 10, height: 10, as: .png), fileName: "shot.png")
@@ -628,9 +628,9 @@ import Testing
         #expect(task.title == "Image")
         #expect(task.body == "")
 
-        try await waitUntil { chat.leadSession(for: task).map { !$0.isRunning && $0.agent.status == .idle } == true }
+        try await waitUntil { chat.ownerSession(for: task).map { !$0.isRunning && $0.agent.status == .idle } == true }
         try await chat.send("CHAT what about this one?", attachments: [image], to: task, in: setup.project)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
 
         #expect(messages(setup, task).filter { $0.kind == .user }.map(\.text) == ["", "CHAT what about this one?"])
         let line = try #require(StdinRecorder.lines(in: setup.harness).last)
@@ -638,14 +638,14 @@ import Testing
     }
 
     @Test func requestsNeedTextOrAttachments() async throws {
-        let (setup, chat, lead) = try await makeChat()
+        let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         await #expect(throws: AgentError.emptyTask) { try await chat.createRequest("  ", in: setup.project, kind: .task) }
     }
 
     static let failingWorkflow = WorkflowDefinition(id: "one", name: "One", steps: [WorkflowStep(id: "build", type: .agent, agent: .builder)])
 
-    func heldRun(_ setup: Setup, in task: Chat, _ reason: HoldReason = .stepFailed, handledBy: HoldHandler = .lead) throws -> Run {
+    func heldRun(_ setup: Setup, in task: Chat, _ reason: HoldReason = .stepFailed, handledBy: HoldHandler = .pilot) throws -> Run {
         let hold = RunHold(reason: reason, stepId: "build", message: "“build” failed", body: "boom Retry the step, or fail the run.", handledBy: handledBy)
         let run = try setup.harness.database.insert(Run(
             projectId: task.projectId, taskId: task.id!, workflow: "one", workflowVersion: "1", currentStep: "build", status: .waitingOnYou,
@@ -656,24 +656,24 @@ import Testing
         return run
     }
 
-    func sentToLead(_ setup: Setup, _ lead: Agent) -> [String] {
-        setup.harness.runtime.session(for: lead)?.transcript.entries.compactMap { entry -> String? in
+    func sentToOwner(_ setup: Setup, _ owner: Agent) -> [String] {
+        setup.harness.runtime.session(for: owner)?.transcript.entries.compactMap { entry -> String? in
             if case .user(let text) = entry.content { return text }
             return nil
         } ?? []
     }
 
-    @Test func aLeadHandledHoldIsSentToTheChatLeadWithANoteForTheUser() async throws {
+    @Test func aPilotHandledHoldIsSentToTheChatOwnerWithANoteForTheUser() async throws {
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (task, lead) = try await chatLead(setup, chat)
-        #expect(setup.engine.leadShouldHandle != nil && setup.driver.engine === setup.engine)
+        let (task, owner) = try await openChat(setup, chat)
+        #expect(setup.engine.pilotShouldHandle != nil && setup.driver.engine === setup.engine)
         let run = try heldRun(setup, in: task)
         let hold = try #require(try setup.harness.database.engineState(runId: run.id!).hold)
 
         chat.handOff(hold, of: run, brief: "Saturn note: run \(run.id!) failed at build.")
 
-        try await waitUntil { sentToLead(setup, lead).contains("Saturn note: run \(run.id!) failed at build.") }
+        try await waitUntil { sentToOwner(setup, owner).contains("Saturn note: run \(run.id!) failed at build.") }
         let note = try #require(messages(setup, task).last { $0.kind == .note })
         #expect(note.text == "“build” failed — Saturn asked the lead to fix it before asking you.")
         #expect(note.runId == run.id)
@@ -681,11 +681,11 @@ import Testing
         #expect(try chat.statusNote(taskId: task.id!)?.contains("waiting for you to fix a failed step, then call `mcp__saturn__resolve_run_hold` with run_id \(run.id!)") == true)
     }
 
-    @Test func onlyAChatLeadGetsTheResolveRunHoldTool() async throws {
+    @Test func onlyAChatOwnerGetsTheResolveRunHoldTool() async throws {
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (_, lead) = try await chatLead(setup, chat)
-        #expect(setup.driver.tools(for: lead).contains(.resolveRunHold))
+        let (_, owner) = try await openChat(setup, chat)
+        #expect(setup.driver.tools(for: owner).contains(.resolveRunHold))
         let builder = try await setup.harness.runtime.spawn(in: setup.project, kind: .builder, count: 1, git: setup.harness.repo.git)
         #expect(!setup.driver.tools(for: try #require(builder.first).agent).contains(.resolveRunHold))
         #expect(try HandoffTool.resolveRunHold.decode(.object(["run_id": .number(4), "action": .string(" Retry "), "note": .string(" ")])) == .resolveRunHold(runID: 4, action: .retry, note: nil))
@@ -693,60 +693,60 @@ import Testing
         #expect(throws: HandoffError.missing("run_id")) { try HandoffTool.resolveRunHold.decode(.object(["action": .string("fail")])) }
     }
 
-    @Test func theLeadResolvesItsRunHoldLikeTheFailButton() async throws {
+    @Test func thePilotResolvesItsRunHoldLikeTheFailButton() async throws {
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (task, lead) = try await chatLead(setup, chat)
+        let (task, owner) = try await openChat(setup, chat)
         let run = try heldRun(setup, in: task)
 
         await #expect(throws: HandoffError.self) {
-            try await setup.driver.receive(.resolveRunHold(runID: run.id!, action: .continue, note: nil), from: lead.id!)
+            try await setup.driver.receive(.resolveRunHold(runID: run.id!, action: .continue, note: nil), from: owner.id!)
         }
-        let reply = try await setup.driver.receive(.resolveRunHold(runID: run.id!, action: .fail, note: "The API is gone"), from: lead.id!)
+        let reply = try await setup.driver.receive(.resolveRunHold(runID: run.id!, action: .fail, note: "The API is gone"), from: owner.id!)
 
         #expect(reply.contains("stopped as failed"))
         let failed = try #require(try setup.harness.database.run(id: run.id!))
         #expect(failed.status == .failed && failed.lastError == "“build” failed")
         #expect(messages(setup, task).last { $0.kind == .note }?.text == "Lead chose fail on “build” failed — The API is gone")
         await #expect(throws: HandoffError.self) {
-            try await setup.driver.receive(.resolveRunHold(runID: run.id!, action: .fail, note: nil), from: lead.id!)
+            try await setup.driver.receive(.resolveRunHold(runID: run.id!, action: .fail, note: nil), from: owner.id!)
         }
     }
 
-    @Test func onlyTheLeadOfTheRunsChatMayResolveItsHold() async throws {
+    @Test func onlyThePilotOfTheRunsChatMayResolveItsHold() async throws {
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (task, _) = try await chatLead(setup, chat)
+        let (task, _) = try await openChat(setup, chat)
         let run = try heldRun(setup, in: task)
         let other = try await chat.createRequest("CHAT another", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, other).contains { $0.kind == .lead } }
-        let otherLead = try #require(try setup.harness.database.leadAgent(taskId: other.id!))
+        try await waitUntil { messages(setup, other).contains { $0.kind == .agent } }
+        let otherOwner = try #require(try setup.harness.database.chatOwner(taskId: other.id!))
 
         await #expect(throws: HandoffError.self) {
-            try await setup.driver.receive(.resolveRunHold(runID: run.id!, action: .fail, note: nil), from: otherLead.id!)
+            try await setup.driver.receive(.resolveRunHold(runID: run.id!, action: .fail, note: nil), from: otherOwner.id!)
         }
         #expect(try setup.harness.database.run(id: run.id!)?.status == .waitingOnYou)
     }
 
-    @Test func userHandledHoldsCantBeResolvedByTheLead() async throws {
+    @Test func userHandledHoldsCantBeResolvedByThePilot() async throws {
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (task, lead) = try await chatLead(setup, chat)
+        let (task, owner) = try await openChat(setup, chat)
         let run = try heldRun(setup, in: task, handledBy: .user)
 
         await #expect(throws: HandoffError.notAllowed("Run \(run.id!) has no hold for the lead to resolve.")) {
-            try await setup.driver.receive(.resolveRunHold(runID: run.id!, action: .fail, note: nil), from: lead.id!)
+            try await setup.driver.receive(.resolveRunHold(runID: run.id!, action: .fail, note: nil), from: owner.id!)
         }
     }
 
-    @Test func theLeadAskingTheUserEscalatesTheHoldWithItsQuestion() async throws {
+    @Test func thePilotAskingTheUserEscalatesTheHoldWithItsQuestion() async throws {
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (task, lead) = try await chatLead(setup, chat)
+        let (task, owner) = try await openChat(setup, chat)
         let run = try heldRun(setup, in: task)
         #expect(try setup.harness.database.chatRequests(runId: run.id!).isEmpty)
 
-        let reply = try await setup.driver.receive(.question("Should I drop the flaky test?", [HumanQuestion(question: "Drop it?")]), from: lead.id!)
+        let reply = try await setup.driver.receive(.question("Should I drop the flaky test?", [HumanQuestion(question: "Drop it?")]), from: owner.id!)
 
         #expect(reply.contains("sent to the user"))
         let hold = try #require(try setup.harness.database.engineState(runId: run.id!).hold)
@@ -754,19 +754,19 @@ import Testing
         let card = try #require(try setup.harness.database.chatRequests(runId: run.id!).first { $0.kind == .failure })
         #expect(card.id == hold.requestId && card.title == "“build” failed")
         #expect(card.body == "boom Retry the step, or fail the run.\n\nThe lead asks: Should I drop the flaky test?\nDrop it?")
-        #expect(try setup.harness.database.openChatRequests(projectId: setup.project.id!).contains { $0.kind == .question && $0.title == "Lead asks" })
+        #expect(try setup.harness.database.openChatRequests(projectId: setup.project.id!).contains { $0.kind == .question && $0.title == "Pilot asks" })
     }
 
-    @Test func aFailedManualMergeIsSentToTheLeadWithTheBranchAndBase() async throws {
+    @Test func aFailedManualMergeIsSentToThePilotWithTheBranchAndBase() async throws {
         let (setup, chat, _) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (task, lead) = try await chatLead(setup, chat)
+        let (task, owner) = try await openChat(setup, chat)
         let run = try heldRun(setup, in: task)
 
         setup.engine.mergeFailed?(run, "CONFLICT (content): Merge conflict in alpha.txt")
 
-        try await waitUntil { sentToLead(setup, lead).contains { $0.contains("the user clicked Merge for run \(run.id!)") } }
-        let brief = try #require(sentToLead(setup, lead).last { $0.contains("clicked Merge") })
+        try await waitUntil { sentToOwner(setup, owner).contains { $0.contains("the user clicked Merge for run \(run.id!)") } }
+        let brief = try #require(sentToOwner(setup, owner).last { $0.contains("clicked Merge") })
         #expect(brief.contains("Branch: crew/delivery-run-9") && brief.contains("Base: main"))
         #expect(brief.contains("CONFLICT (content): Merge conflict in alpha.txt"))
         #expect(brief.contains("tell the user it is ready to merge again"))
@@ -783,8 +783,8 @@ import Testing
         Chat(id: 1, projectId: 1, title: "Add alpha", body: "Add alpha please", source: .chat, status: .running, createdAt: at(0), updatedAt: at(0))
     }
 
-    func message(_ id: Int64, _ kind: LeadMessageKind, _ minutes: Double) -> LeadMessage {
-        LeadMessage(id: id, projectId: 1, taskId: 1, kind: kind, text: "m\(id)", createdAt: at(minutes))
+    func message(_ id: Int64, _ kind: ChatMessageKind, _ minutes: Double) -> ChatMessage {
+        ChatMessage(id: id, projectId: 1, taskId: 1, kind: kind, text: "m\(id)", createdAt: at(minutes))
     }
 
     func entry(_ id: Int64, status: RunStepStatus, ended: Double?) -> RunTimeline.Entry {
@@ -803,7 +803,7 @@ import Testing
         withEntries.entries = [entry(30, status: .succeeded, ended: 4.5), entry(31, status: .running, ended: nil)]
 
         let thread = RequestThread(
-            task: task, messages: [message(1, .user, 1), message(2, .lead, 2), message(3, .proposal, 2.5), message(4, .user, 6)],
+            task: task, messages: [message(1, .user, 1), message(2, .agent, 2), message(3, .proposal, 2.5), message(4, .user, 6)],
             runs: [run], timelines: [7: withEntries], requests: [answered, open], heldRunIDs: [7]
         )
 
@@ -811,17 +811,17 @@ import Testing
         #expect(thread.items.suffix(2).allSatisfy { $0.isLive })
     }
 
-    @Test func aProposalShowsAfterTheLeadsReplyFromTheSameTurn() {
+    @Test func aProposalShowsAfterThePilotsReplyFromTheSameTurn() {
         let thread = RequestThread(
-            task: task, messages: [message(1, .user, 1), message(2, .proposal, 2), message(3, .lead, 3), message(4, .user, 4), message(5, .proposal, 5)],
+            task: task, messages: [message(1, .user, 1), message(2, .proposal, 2), message(3, .agent, 3), message(4, .user, 4), message(5, .proposal, 5)],
             runs: [], timelines: [:], requests: [], heldRunIDs: []
         )
         #expect(thread.items.map(\.id) == ["message-1", "message-3", "message-2", "message-4", "message-5"])
     }
 
-    @Test func aSpecCardShowsAfterTheLeadsReplyFromTheSameTurn() {
+    @Test func aSpecCardShowsAfterThePilotsReplyFromTheSameTurn() {
         let thread = RequestThread(
-            task: task, messages: [message(1, .user, 1), message(2, .specDraft, 2), message(3, .lead, 3)],
+            task: task, messages: [message(1, .user, 1), message(2, .specDraft, 2), message(3, .agent, 3)],
             runs: [], timelines: [:], requests: [], heldRunIDs: []
         )
         #expect(thread.items.map(\.id) == ["message-1", "message-3", "message-2"])
@@ -829,7 +829,7 @@ import Testing
 
     @Test func twoSpecCardsShowBelowTheReplyInDraftOrder() {
         let thread = RequestThread(
-            task: task, messages: [message(1, .user, 1), message(2, .specDraft, 2), message(3, .specDraft, 2.5), message(4, .lead, 3), message(5, .user, 4)],
+            task: task, messages: [message(1, .user, 1), message(2, .specDraft, 2), message(3, .specDraft, 2.5), message(4, .agent, 3), message(5, .user, 4)],
             runs: [], timelines: [:], requests: [], heldRunIDs: []
         )
         #expect(thread.items.map(\.id) == ["message-1", "message-4", "message-2", "message-3", "message-5"])
@@ -846,7 +846,7 @@ import Testing
 
     @Test func permissionCardsStayOutOfTheThread() {
         let thread = RequestThread(
-            task: task, messages: [message(1, .user, 1), message(2, .proposal, 2), message(3, .permission, 3), message(4, .lead, 4)],
+            task: task, messages: [message(1, .user, 1), message(2, .proposal, 2), message(3, .permission, 3), message(4, .agent, 4)],
             runs: [], timelines: [:], requests: [], heldRunIDs: []
         )
         #expect(thread.items.map(\.id) == ["message-1", "message-4", "message-2"])

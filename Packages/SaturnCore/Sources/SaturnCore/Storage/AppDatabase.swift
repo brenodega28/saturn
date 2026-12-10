@@ -640,7 +640,7 @@ extension AppDatabase {
     }
 
     @discardableResult
-    public func globalChat() throws -> Chat {
+    public func generalChat() throws -> Chat {
         try ensureMainChat(projectId: try globalProject().id ?? -1)
     }
 
@@ -650,7 +650,7 @@ extension AppDatabase {
                 SELECT json_extract(text, '$.projectId') FROM chatMessage
                 WHERE taskId = ? AND kind = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?
                 ORDER BY id DESC LIMIT 1
-                """, arguments: [chatId, LeadMessageKind.specDraft.rawValue, draftId ?? ""])
+                """, arguments: [chatId, ChatMessageKind.specDraft.rawValue, draftId ?? ""])
         }
     }
 

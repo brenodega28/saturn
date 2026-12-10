@@ -12,7 +12,7 @@ extension AgentWorkflowDriver {
         return chat
     }
 
-    func mainLeadTools(_ agent: Agent, chat: Chat) -> Set<HandoffTool> {
+    func commanderTools(_ agent: Agent, chat: Chat) -> Set<HandoffTool> {
         if isGlobal(chat) { return General.tools }
         var tools: Set<HandoffTool> = [.askHuman, .readChat, .listAgents, .draftSpec, .replySpec, .createTask, .listTasks, .messageTask, .postRepoRating]
         if agent.readOnly, agent.worktreePath == nil { tools.insert(.openWorktree) }
@@ -87,13 +87,13 @@ extension AgentWorkflowDriver {
         let hold = latest?.id.flatMap { engine?.holds[$0] ?? (try? database.engineState(runId: $0))?.hold }
         let open = ((try? database.chatRequests(taskId: taskId)) ?? []).filter { $0.status == .open }
         let proposals = (try? database.openProposalChatIDs(projectId: task.projectId)) ?? []
-        let lead = (try? database.leadAgent(taskId: taskId)).flatMap { $0 }.flatMap { runtime.session(for: $0) }
+        let owner = (try? database.chatOwner(taskId: taskId)).flatMap { $0 }.flatMap { runtime.session(for: $0) }
         let permissions = (try? database.pendingPermissionCounts(projectId: task.projectId))?[taskId] ?? 0
         return ChatStage.facts(
             for: task, latestRun: latest,
             currentStep: latest.flatMap { run in run.currentStep.flatMap { try? engine?.workflow(for: run).step($0) } },
             hold: hold, openRequests: open.map(\.kind), pendingPermissions: permissions, hasOpenProposal: proposals.contains(taskId),
-            leadIsWorking: lead.map { $0.isRunning || $0.isQueued } ?? false
+            commanderIsWorking: owner.map { $0.isRunning || $0.isQueued } ?? false
         )
     }
 

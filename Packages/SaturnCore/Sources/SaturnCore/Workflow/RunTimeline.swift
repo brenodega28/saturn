@@ -39,7 +39,7 @@ public struct RunTimeline: Sendable, Hashable {
     public var pendingPlan: Plan?
     public var questions: [ChatRequest]
     public var holdItem: ChatRequest?
-    public var leadFixing: String?
+    public var pilotFixing: String?
 
     public init(run: Run, workflow: WorkflowDefinition, steps: [RunStep], hold: RunHold?, inbox: [ChatRequest] = []) {
         self.entries = steps.compactMap { step in
@@ -61,7 +61,7 @@ public struct RunTimeline: Sendable, Hashable {
         }
         self.questions = inbox.filter { $0.kind == .question && $0.status == .open }
         self.holdItem = hold?.requestId.flatMap { id in inbox.first { $0.id == id } }
-        self.leadFixing = hold?.pilotFixingTitle
+        self.pilotFixing = hold?.pilotFixingTitle
     }
 
     public var approvedPlan: Plan? {

@@ -2,7 +2,7 @@ import SaturnCore
 import SaturnUI
 import SwiftUI
 
-struct LeadView: View {
+struct ChatView: View {
     let project: Project
 
     var body: some View {

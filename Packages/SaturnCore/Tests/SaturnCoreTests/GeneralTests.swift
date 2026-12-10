@@ -4,7 +4,7 @@ import Testing
 @testable import SaturnCore
 
 @MainActor
-@Suite(.serialized) struct GlobalLeadTests {
+@Suite(.serialized) struct GeneralTests {
     typealias Setup = WorkflowDriverTests.Setup
     let helper = MainChatTaskTests()
 
@@ -14,11 +14,11 @@ import Testing
         return home
     }
 
-    func globalChat(_ setup: Setup, _ chat: LeadChat) async throws -> (Chat, Agent, Project) {
+    func generalChat(_ setup: Setup, _ chat: ChatSession) async throws -> (Chat, Agent, Project) {
         let global = try setup.harness.database.globalProject(home: try home(setup))
         let main = try await chat.createRequest("CHAT hi", in: global)
-        try await waitUntil { helper.messages(setup, main).contains { $0.kind == .lead } }
-        return (main, try #require(try setup.harness.database.leadAgent(taskId: main.id!)), global)
+        try await waitUntil { helper.messages(setup, main).contains { $0.kind == .agent } }
+        return (main, try #require(try setup.harness.database.chatOwner(taskId: main.id!)), global)
     }
 
     func spec(_ title: String, draftId: String, project: String?) -> SpecDraftRequest {
@@ -71,9 +71,9 @@ import Testing
         #expect(try database.existingGlobalProject()?.path == home.path + "/")
         #expect(Set(try database.openProjects().map(\.id)) == [repo.id, opened.id])
 
-        let chat = try database.globalChat()
+        let chat = try database.generalChat()
         #expect(chat.projectId == global.id && chat.isMainChat)
-        #expect(try database.globalChat().id == chat.id)
+        #expect(try database.generalChat().id == chat.id)
     }
 
     @Test func aProjectAlreadyAtTheHomePathKeepsItsRowAndChats() throws {
@@ -96,25 +96,25 @@ import Testing
     @Test func newGlobalChatArchivesTheCurrentOneIntoHistory() throws {
         let database = try AppDatabase.inMemory()
         let global = try database.globalProject(home: URL(fileURLWithPath: "/tmp/global-lead-home"))
-        let first = try database.globalChat()
-        try database.insert(LeadMessage(projectId: global.id!, taskId: first.id!, kind: .user, text: "hi", createdAt: .now))
+        let first = try database.generalChat()
+        try database.insert(ChatMessage(projectId: global.id!, taskId: first.id!, kind: .user, text: "hi", createdAt: .now))
 
         let fresh = try database.startNewMainChat(projectId: global.id!, reusingEmpty: true)
 
-        let current = try database.globalChat()
+        let current = try database.generalChat()
         #expect(fresh.id != first.id && current.id == fresh.id)
         #expect(try database.archivedChats(projectId: global.id!).map(\.id) == [first.id])
     }
 
-    @Test func theGlobalLeadWorksFromHomeWithEditToolsAndTheGlobalChatTools() async throws {
+    @Test func theGeneralWorksFromHomeWithEditToolsAndTheGlobalChatTools() async throws {
         let (setup, chat, reviews, _) = try await helper.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (_, lead, global) = try await globalChat(setup, chat)
+        let (_, owner, global) = try await generalChat(setup, chat)
 
-        #expect(!lead.readOnly && lead.kind == .lead && lead.model == "opus" && lead.worktreePath == nil)
-        #expect(setup.driver.tools(for: lead) == General.tools)
+        #expect(!owner.readOnly && owner.kind == .general && owner.model == "opus" && owner.worktreePath == nil)
+        #expect(setup.driver.tools(for: owner) == General.tools)
         #expect(General.tools.isDisjoint(with: [.openWorktree, .spawnAgent, .proposeRun, .messageAgent, .listAgents]))
-        let turn = try setup.harness.runtime.turnSetup(for: lead)
+        let turn = try setup.harness.runtime.turnSetup(for: owner)
         #expect(turn.directory.path == global.path && !turn.readOnly)
         #expect(turn.mode == .standard)
         let policy = try #require(turn.permissions)
@@ -129,48 +129,48 @@ import Testing
         #expect(!launch.contains("You never edit code yourself"))
     }
 
-    @Test func theGlobalLeadRoleIsOverridableInTheHomeSaturnFolder() throws {
+    @Test func theGeneralRoleIsOverridableInTheHomeSaturnFolder() throws {
         let preferences = ProjectPreferences(roleModels: [General.roleID: "sonnet"], rolePermissionModes: [General.roleID: .supervised])
         #expect(preferences.generalRole.model == "sonnet" && preferences.generalRole.permissionMode == .supervised)
         #expect(ProjectPreferences().generalRole.model == "opus" && ProjectPreferences().generalRole.permissionMode == .standard)
-        #expect(ProjectPreferences().role(for: .lead).model == AgentKind.lead.defaultModel)
+        #expect(ProjectPreferences().role(for: .pilot).model == AgentKind.pilot.defaultModel)
     }
 
-    @Test func listProjectsReturnsOpenLocalProjectsForTheGlobalLeadOnly() async throws {
+    @Test func listProjectsReturnsOpenLocalProjectsForTheGeneralOnly() async throws {
         let (setup, chat, reviews, _) = try await helper.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (_, lead, _) = try await globalChat(setup, chat)
+        let (_, owner, _) = try await generalChat(setup, chat)
         _ = try setup.harness.database.openRemoteProject(path: "/srv/app", host: "box")
 
-        let listing = try await setup.driver.receive(.listProjects, from: lead.id!)
+        let listing = try await setup.driver.receive(.listProjects, from: owner.id!)
 
         let projects = try JSONDecoder().decode([[String: JSONValue]].self, from: Data(listing.utf8))
         #expect(projects.map { $0["id"]?.int } == [Int(setup.project.id!)])
         #expect(projects.first?["name"]?.string == setup.project.name && projects.first?["path"]?.string == setup.project.path)
         #expect(projects.first?["host"] == .null)
 
-        let (_, projectLead) = try await helper.mainChat(setup, chat)
-        #expect(!setup.driver.tools(for: projectLead).contains(.listProjects))
-        #expect(await refusal(setup, .listProjects, from: projectLead).contains("Only the global Lead"))
+        let (_, projectOwner) = try await helper.mainChat(setup, chat)
+        #expect(!setup.driver.tools(for: projectOwner).contains(.listProjects))
+        #expect(await refusal(setup, .listProjects, from: projectOwner).contains("Only the global Lead"))
     }
 
     @Test func draftSpecInTheGlobalChatNeedsAKnownLocalProject() async throws {
         let (setup, chat, reviews, _) = try await helper.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead, _) = try await globalChat(setup, chat)
+        let (main, owner, _) = try await generalChat(setup, chat)
         _ = try setup.harness.database.openRemoteProject(path: "/srv/app", host: "box")
         let open = "Open projects: \(setup.project.name) (id \(setup.project.id!)"
 
-        let missing = await refusal(setup, .draftSpec(spec("Alpha", draftId: "alpha", project: nil)), from: lead)
+        let missing = await refusal(setup, .draftSpec(spec("Alpha", draftId: "alpha", project: nil)), from: owner)
         #expect(missing.contains("pass `project`") && missing.contains(open))
-        let unknown = await refusal(setup, .draftSpec(spec("Alpha", draftId: "alpha", project: "nope")), from: lead)
+        let unknown = await refusal(setup, .draftSpec(spec("Alpha", draftId: "alpha", project: "nope")), from: owner)
         #expect(unknown.contains("no open project “nope”") && unknown.contains(open))
-        let remote = await refusal(setup, .draftSpec(spec("Alpha", draftId: "alpha", project: "app")), from: lead)
+        let remote = await refusal(setup, .draftSpec(spec("Alpha", draftId: "alpha", project: "app")), from: owner)
         #expect(remote.contains("can’t create tasks there yet") && remote.contains(open))
         #expect(!helper.messages(setup, main).contains { $0.kind == .specDraft })
 
-        _ = try await setup.driver.receive(.draftSpec(spec("Alpha", draftId: "alpha", project: setup.project.name.uppercased())), from: lead.id!)
-        _ = try await setup.driver.receive(.draftSpec(spec("Beta", draftId: "beta", project: String(setup.project.id!))), from: lead.id!)
+        _ = try await setup.driver.receive(.draftSpec(spec("Alpha", draftId: "alpha", project: setup.project.name.uppercased())), from: owner.id!)
+        _ = try await setup.driver.receive(.draftSpec(spec("Beta", draftId: "beta", project: String(setup.project.id!))), from: owner.id!)
 
         let cards = helper.messages(setup, main).compactMap(\.specDraft)
         #expect(cards.map(\.projectId) == [setup.project.id, setup.project.id])
@@ -178,21 +178,21 @@ import Testing
         #expect(try setup.harness.database.specDraftTarget(chatId: main.id!, draftId: "beta") == setup.project.id)
     }
 
-    @Test func projectLeadsCantTargetAnotherProject() async throws {
+    @Test func projectPilotsCantTargetAnotherProject() async throws {
         let (setup, chat, reviews, _) = try await helper.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead) = try await helper.mainChat(setup, chat)
+        let (main, owner) = try await helper.mainChat(setup, chat)
 
-        #expect(await refusal(setup, .draftSpec(spec("Alpha", draftId: "alpha", project: "x")), from: lead).contains("only works in the global Lead chat"))
-        _ = try await setup.driver.receive(.draftSpec(spec("Alpha", draftId: "alpha", project: nil)), from: lead.id!)
+        #expect(await refusal(setup, .draftSpec(spec("Alpha", draftId: "alpha", project: "x")), from: owner).contains("only works in the global Lead chat"))
+        _ = try await setup.driver.receive(.draftSpec(spec("Alpha", draftId: "alpha", project: nil)), from: owner.id!)
         #expect(helper.messages(setup, main).compactMap(\.specDraft).map(\.projectId) == [nil])
     }
 
     @Test func approvingAGlobalSpecCreatesATaskInTheTargetProject() async throws {
         let (setup, chat, reviews, _) = try await helper.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead, global) = try await globalChat(setup, chat)
-        _ = try await setup.driver.receive(.draftSpec(spec("Alpha file", draftId: "alpha", project: setup.project.name)), from: lead.id!)
+        let (main, owner, global) = try await generalChat(setup, chat)
+        _ = try await setup.driver.receive(.draftSpec(spec("Alpha file", draftId: "alpha", project: setup.project.name)), from: owner.id!)
 
         let task = try await chat.approveMainChatSpec(chatId: main.id!, draftId: "alpha", in: global)
 
@@ -200,31 +200,31 @@ import Testing
         #expect(task.isTask && task.projectId == setup.project.id && task.parentChatId == main.id && task.workflow == "feature-delivery")
         let run = try #require(try database.runs(taskId: task.id!).first)
         #expect(run.projectId == setup.project.id)
-        let subLead = try #require(try database.leadAgent(taskId: task.id!))
-        #expect(subLead.projectId == setup.project.id && subLead.readOnly && subLead.id != lead.id)
+        let pilot = try #require(try database.chatOwner(taskId: task.id!))
+        #expect(pilot.projectId == setup.project.id && pilot.readOnly && pilot.id != owner.id)
         #expect(helper.messages(setup, main).contains { $0.text.contains("saturn://chat/\(task.id!)") && $0.projectId == global.id })
         #expect(try database.tasks(projectId: setup.project.id!).map(\.id) == [task.id])
         let store = SpecStore(paths: setup.harness.runtime.paths, database: database)
         #expect(try store.draft(projectId: setup.project.id!, taskId: task.id!)?.title == "Alpha file")
         #expect(try store.draft(projectId: global.id!, taskId: main.id!, draftId: "alpha") == nil)
 
-        let listing = try await setup.driver.receive(.listTasks, from: lead.id!)
+        let listing = try await setup.driver.receive(.listTasks, from: owner.id!)
         #expect(listing.contains("task \(task.id!) “Alpha file”"))
-        #expect(try await setup.driver.receive(.messageTask(taskID: task.id!, message: "Use blue"), from: lead.id!).contains("Sent to the sub-lead"))
+        #expect(try await setup.driver.receive(.messageTask(taskID: task.id!, message: "Use blue"), from: owner.id!).contains("Sent to the sub-lead"))
         try await setup.engine.cancel(try #require(try database.run(id: run.id!)))
     }
 
     @Test func createTaskFromTheGlobalChatRunsInTheDraftsProject() async throws {
         let (setup, chat, reviews, _) = try await helper.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead, global) = try await globalChat(setup, chat)
-        _ = try await setup.driver.receive(.draftSpec(spec("Beta", draftId: "beta", project: setup.project.name)), from: lead.id!)
+        let (main, owner, global) = try await generalChat(setup, chat)
+        _ = try await setup.driver.receive(.draftSpec(spec("Beta", draftId: "beta", project: setup.project.name)), from: owner.id!)
         let store = SpecStore(paths: setup.harness.runtime.paths, database: setup.harness.database)
         var approved = try #require(try store.draft(projectId: global.id!, taskId: main.id!, draftId: "beta"))
         approved.status = .approved
         try store.write(approved, to: store.draftURL(projectId: global.id!, taskId: main.id!, draftId: "beta"))
 
-        let reply = try await setup.driver.receive(.createTask(draftId: "beta"), from: lead.id!)
+        let reply = try await setup.driver.receive(.createTask(draftId: "beta"), from: owner.id!)
 
         let task = try #require(try setup.harness.database.tasks(parentChatId: main.id!).first)
         #expect(reply.contains("Created task \(task.id!) “Beta”") && task.projectId == setup.project.id)
@@ -233,10 +233,10 @@ import Testing
         try await setup.engine.cancel(run)
     }
 
-    @Test func taskReportsLandInTheGlobalChatAndWakeTheGlobalLead() async throws {
+    @Test func taskReportsLandInTheGlobalChatAndWakeTheGeneral() async throws {
         let (setup, chat, reviews, _) = try await helper.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead, global) = try await globalChat(setup, chat)
+        let (main, owner, global) = try await generalChat(setup, chat)
         let database = setup.harness.database
         let task = try database.insert(Chat(
             projectId: setup.project.id!, title: "Elsewhere", body: "Do it.", source: .chat, status: .incoming,
@@ -248,42 +248,66 @@ import Testing
         try await waitUntil { helper.messages(setup, main).contains { $0.title == "task-report:\(task.id!):finished" } }
         let report = try #require(helper.messages(setup, main).first { $0.title == "task-report:\(task.id!):finished" })
         #expect(report.projectId == global.id && report.text == "Task “Elsewhere” finished — saturn://chat/\(task.id!)")
-        try await waitUntil { helper.sent(setup, to: lead).contains { $0.contains("Saturn task update") && $0.contains("finished") } }
+        try await waitUntil { helper.sent(setup, to: owner).contains { $0.contains("Saturn task update") && $0.contains("finished") } }
     }
 }
 
 @MainActor
-@Suite(.serialized) struct GlobalChatCommandTests {
-    @Test func clientsGetAndRenewTheGlobalChatWithoutSeeingItsProject() async throws {
+@Suite(.serialized) struct GeneralChatCommandTests {
+    @Test func clientsGetAndRenewTheGeneralChatWithoutSeeingItsProject() async throws {
         let h = try await DaemonHarness.make()
         defer { Task { await h.cleanUp() } }
         let project = try await h.host.perform(ProjectCommands.Open(path: h.repo.root.path))
 
-        let chat = try await h.host.perform(ChatCommands.GlobalChat())
-        let again = try await h.host.perform(ChatCommands.GlobalChat())
+        let chat = try await h.host.perform(ChatCommands.GeneralChat())
+        let again = try await h.host.perform(ChatCommands.GeneralChat())
         let global = try #require(try h.host.database.existingGlobalProject())
 
         #expect(chat.id == again.id && chat.projectId == global.id && chat.isMainChat)
         #expect(try h.host.database.openProjects().map(\.id) == [project.id])
-        try h.host.database.insert(LeadMessage(projectId: global.id!, taskId: chat.id!, kind: .user, text: "hi", createdAt: .now))
+        try h.host.database.insert(ChatMessage(projectId: global.id!, taskId: chat.id!, kind: .user, text: "hi", createdAt: .now))
 
-        let fresh = try await h.host.perform(ChatCommands.NewGlobalChat())
+        let fresh = try await h.host.perform(ChatCommands.NewGeneralChat())
 
         #expect(fresh.id != chat.id && fresh.projectId == global.id)
         #expect(try h.host.database.archivedChats(projectId: global.id!).map(\.id) == [chat.id])
         #expect(try await h.host.perform(ChatCommands.MainChat(projectID: global.id!)).id == fresh.id)
     }
 
-    @Test func theGlobalLeadsSessionReachesTheLiveState() async throws {
+    @Test func olderClientsStillReachTheGeneralChatByTheOldCommandNames() async throws {
         let h = try await DaemonHarness.make()
         defer { Task { await h.cleanUp() } }
-        let chat = try await h.host.perform(ChatCommands.GlobalChat())
+        let general = try await h.host.perform(ChatCommands.GeneralChat())
+
+        let old = await h.host.handle(CommandEnvelope(name: "chat.globalChat", args: Data("{}".utf8)), origin: .remote(deviceID: UUID()))
+        #expect(old.error == nil)
+        #expect(try CommandCoding.response(of: ChatCommands.GeneralChat.self, from: old).id == general.id)
+
+        let renewed = await h.host.handle(CommandEnvelope(name: "chat.newGlobalChat", args: Data("{}".utf8)), origin: .remote(deviceID: UUID()))
+        #expect(try CommandCoding.response(of: ChatCommands.NewGeneralChat.self, from: renewed).projectId == general.projectId)
+
+        let args = Data(#"{"chatID":\#(general.id!),"model":"haiku"}"#.utf8)
+        #expect(await h.host.handle(CommandEnvelope(name: "chat.setLead", args: args), origin: .remote(deviceID: UUID())).error == nil)
+        #expect(try h.host.database.task(id: general.id!)?.chatModel == "haiku")
+    }
+
+    @Test func oldChatCreateFieldsStillDecode() throws {
+        let json = #"{"projectID":1,"text":"hi","attachments":[],"leadModel":"haiku","leadEffort":"high"}"#
+        let command = try CommandCoding.decoder.decode(ChatCommands.Create.self, from: Data(json.utf8))
+        #expect(command.chatModel == "haiku" && command.chatEffort == .high)
+        #expect(String(decoding: try CommandCoding.encoder.encode(command), as: UTF8.self).contains("chatModel"))
+    }
+
+    @Test func theGeneralsSessionReachesTheLiveState() async throws {
+        let h = try await DaemonHarness.make()
+        defer { Task { await h.cleanUp() } }
+        let chat = try await h.host.perform(ChatCommands.GeneralChat())
         _ = try await h.host.perform(ChatCommands.Send(chatID: chat.id!, text: "CHAT what's in Downloads?"))
-        let lead = try #require(try h.host.database.leadAgent(taskId: chat.id!))
+        let owner = try #require(try h.host.database.chatOwner(taskId: chat.id!))
 
         try await waitUntil {
             h.host.publishLive()
-            return h.host.live.agents[lead.id!].map { $0.isRunning || $0.isQueued } == true
+            return h.host.live.agents[owner.id!].map { $0.isRunning || $0.isQueued } == true
         }
     }
 }

@@ -334,7 +334,7 @@ public final class AgentRuntime {
             )
             : ClaudeLaunch.systemPrompt(agentName: name, worktree: directory, branch: agent.branch, shellRules: shellRules)
         if let guide = ClaudeLaunch.askGuide(policy, mode: mode), mcpServer != nil { prompt += "\n\n" + guide }
-        let isLead = agent.ownsChat
+        let ownsChat = agent.ownsChat
         if global {
             prompt += "\n\n" + Self.webToolsGuide
             if let files, let memory = memoryPromptSection(for: agent, repository: files) { prompt += "\n\n" + memory }
@@ -345,19 +345,19 @@ public final class AgentRuntime {
                 ).systemPrompt
                 if !context.isEmpty { prompt += "\n\n" + context }
             }
-            if isLead {
+            if ownsChat {
                 prompt += "\n\n" + Self.skillsGuide(SkillLibrary.skills(in: files, pluginSkills: pluginSkills(project)))
                 if let guide = Self.agentProfilesGuide(config) { prompt += "\n\n" + guide }
             }
             if let taskId = agent.taskId {
                 let request = try database.task(id: taskId)
-                if isLead, request?.isMainChat == true {
+                if ownsChat, request?.isMainChat == true {
                     prompt += "\n\n" + AgentKind.commanderPrompt + "\n" + Self.webToolsGuide
                 } else {
-                    prompt += "\n\n" + Self.leadChatGuide(workflows: config.workflows, defaultWorkflow: config.preferences.defaultWorkflow)
-                    if isLead, request?.isTask == true { prompt += "\n\n" + AgentKind.pilotPrompt }
+                    prompt += "\n\n" + Self.chatGuide(workflows: config.workflows, defaultWorkflow: config.preferences.defaultWorkflow)
+                    if ownsChat, request?.isTask == true { prompt += "\n\n" + AgentKind.pilotPrompt }
                 }
-                if isLead, request?.isOnboarding == true {
+                if ownsChat, request?.isOnboarding == true {
                     prompt += "\n\n" + OnboardingDefinition.bundled.instructions
                 }
             } else if agent.runId != nil {
@@ -374,7 +374,7 @@ public final class AgentRuntime {
         }
 
         var additional: [URL] = []
-        if agent.readOnly || isLead, let runId = agent.runId {
+        if agent.readOnly || ownsChat, let runId = agent.runId {
             let resolve: (URL) -> String = { realPath(of: $0) }
             let root = resolve(directory) + "/"
             additional = try database.agents(inProject: agent.projectId)
@@ -408,7 +408,7 @@ public final class AgentRuntime {
             let hookURL = server.hookURL(for: registered)
             setup.hooks = Self.hookSettings(checks: hookChecks, policy: policy, mode: mode, url: hookURL)
         }
-        if isLead { setup.extraArguments += SaturnSkills.launchArguments(paths: paths) }
+        if ownsChat { setup.extraArguments += SaturnSkills.launchArguments(paths: paths) }
         return try addingMemoryAccess(to: setup, for: agent, repository: files)
     }
 
@@ -449,7 +449,7 @@ public final class AgentRuntime {
         return quoted.dropLast().joined(separator: ", ") + " and " + last
     }
 
-    static func leadChatGuide(workflows: [WorkflowDefinition], defaultWorkflow: String? = nil) -> String {
+    static func chatGuide(workflows: [WorkflowDefinition], defaultWorkflow: String? = nil) -> String {
         let list = workflows.map { workflow in
             let marker = workflow.id == defaultWorkflow ? " (the default: propose it unless another fits clearly better)" : ""
             return "- `\(workflow.id)`: \(workflow.displayName)\(marker)\(workflow.description.isEmpty ? "" : " — \(workflow.description)")"
@@ -720,9 +720,9 @@ extension AgentRuntime {
         try Self.refuseSSHProject(project)
         let agent = session.agent
         let baseBranch = try await git.baseBranch(of: project.url)
-        let taskSlug = Slug.make((agent.task.nilIfEmpty ?? "lead").split(whereSeparator: \.isWhitespace).prefix(6).joined(separator: " "))
+        let taskSlug = Slug.make((agent.task.nilIfEmpty ?? "chat").split(whereSeparator: \.isWhitespace).prefix(6).joined(separator: " "))
         let worktree = try await WorktreeManager(project: project, git: git)
-            .create(agent: agent.name, slug: taskSlug.isEmpty ? "lead" : taskSlug, from: baseBranch)
+            .create(agent: agent.name, slug: taskSlug.isEmpty ? "chat" : taskSlug, from: baseBranch)
         session.adoptWorktree(worktree, baseBranch: baseBranch, port: try nextPort(forProject: agent.projectId))
         usageDidChange()
         try await prepareWorktree(of: session)
@@ -737,7 +737,7 @@ extension AgentRuntime {
         ProjectPreferences.load(repository: project.filesRoot).role(for: kind)
     }
 
-    public func createLeadAgent(in project: Project, taskId: Int64, now: Date = .now) throws -> AgentSession {
+    public func createChatOwner(in project: Project, taskId: Int64, now: Date = .now) throws -> AgentSession {
         guard providerMode != nil else { throw AgentError.providerNotChosen }
         guard let projectId = project.id else { throw AgentError.emptyTask }
         let kind = try chatOwnerKind(in: project, taskId: taskId)

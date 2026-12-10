@@ -1,6 +1,6 @@
 ---
 title: Activity lines in task chats
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -44,15 +44,15 @@ In a task's chat (kind=task, the sub-lead chat), show compact activity lines bet
 
 ## Acceptance criteria
 
-- [ ] In a task chat, the stretch between two chat messages shows one activity line per agent that used tools in that stretch, including the sub-lead
-- [ ] Lines use plain labels: a Developer that edited 4 files, ran `swift test` and ran `xcodebuild build` reads "Edited 4 files · Ran tests · Built the app"; a QA agent that ran `npm run screenshots` and read 3 PNGs reads "Ran e2e tests · Took screenshots · Checked 3 screenshots" or similar; an unrecognised shell command counts toward "Ran N commands"
-- [ ] Repeated actions of the same kind merge into one label with a count (files are de-duplicated by path)
-- [ ] A line updates live while its agent works, shows a spinner while running and a check mark when its stretch ends, and shows a red failure count when any tool call in it errored
-- [ ] Clicking a line expands it to show the tool calls grouped under each action (command text, file paths) and an "Open transcript" link that opens that agent's transcript; clicking again collapses it
-- [ ] The main Lead chat shows no activity lines
-- [ ] Saturn Remote shows the same lines in task chats at phone width, with an accessible expand toggle
-- [ ] The protocol change is mirrored in web/src/protocol.ts, and the developer's report states the exact command or field names and the JSON shape
-- [ ] SaturnCore unit tests cover the classifier for every action kind and the fallback, the stretch cutting at message timestamps, the merging and counts, and the failure count; Vitest tests cover the web line rendering and toggle
+- [x] In a task chat, the stretch between two chat messages shows one activity line per agent that used tools in that stretch, including the sub-lead
+- [x] Lines use plain labels: a Developer that edited 4 files, ran `swift test` and ran `xcodebuild build` reads "Edited 4 files · Ran tests · Built the app"; a QA agent that ran `npm run screenshots` and read 3 PNGs reads "Ran e2e tests · Took screenshots · Checked 3 screenshots" or similar; an unrecognised shell command counts toward "Ran N commands"
+- [x] Repeated actions of the same kind merge into one label with a count (files are de-duplicated by path)
+- [x] A line updates live while its agent works, shows a spinner while running and a check mark when its stretch ends, and shows a red failure count when any tool call in it errored
+- [x] Clicking a line expands it to show the tool calls grouped under each action (command text, file paths) and an "Open transcript" link that opens that agent's transcript; clicking again collapses it
+- [x] The main Lead chat shows no activity lines
+- [x] Saturn Remote shows the same lines in task chats at phone width, with an accessible expand toggle
+- [x] The protocol change is mirrored in web/src/protocol.ts, and the developer's report states the exact command or field names and the JSON shape
+- [x] SaturnCore unit tests cover the classifier for every action kind and the fallback, the stretch cutting at message timestamps, the merging and counts, and the failure count; Vitest tests cover the web line rendering and toggle
 - [ ] `swift test --package-path Packages/SaturnCore`, `xcodebuild -scheme Saturn build`, and in web/ `npm test` and `npm run build` pass
 
 ## Verification

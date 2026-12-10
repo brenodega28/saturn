@@ -87,10 +87,11 @@ extension AgentWorkflowDriver {
         let open = ((try? database.chatRequests(taskId: taskId)) ?? []).filter { $0.status == .open }
         let proposals = (try? database.openProposalChatIDs(projectId: task.projectId)) ?? []
         let lead = (try? database.leadAgent(taskId: taskId)).flatMap { $0 }.flatMap { runtime.session(for: $0) }
-        return ChatStage.Facts(
-            closeReason: task.closeReason, isClosed: task.isClosed, isFinished: task.isFinished, latestRun: latest,
+        let permissions = (try? database.pendingPermissionCounts(projectId: task.projectId))?[taskId] ?? 0
+        return ChatStage.facts(
+            for: task, latestRun: latest,
             currentStep: latest.flatMap { run in run.currentStep.flatMap { try? engine?.workflow(for: run).step($0) } },
-            hold: hold, openRequests: open.map(\.kind), pendingPermissions: 0, hasOpenProposal: proposals.contains(taskId),
+            hold: hold, openRequests: open.map(\.kind), pendingPermissions: permissions, hasOpenProposal: proposals.contains(taskId),
             leadIsWorking: lead.map { $0.isRunning || $0.isQueued } ?? false
         )
     }

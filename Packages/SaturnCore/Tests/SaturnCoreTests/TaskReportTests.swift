@@ -36,6 +36,22 @@ import Testing
         #expect(ChatActivity.isUnread(viewedAt: .now.addingTimeInterval(-60), createdAt: main.createdAt, lastActivity: unread))
     }
 
+    @Test func aPendingPermissionPromptReportsNeedsYou() async throws {
+        let (setup, chat, reviews, _) = try await helper.make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let (main, _) = try await helper.mainChat(setup, chat)
+        let task = try helper.task(setup, parent: main, title: "Needs a curl")
+
+        try setup.harness.database.insert(LeadMessage(
+            projectId: task.projectId, taskId: task.id!, kind: .permission, text: "curl example.com", title: "Builder",
+            createdAt: .now, permissionRequestId: 1, permissionStatus: .pending, capability: .network
+        ))
+
+        try await waitUntil { !reports(setup, in: main).isEmpty }
+        #expect(reports(setup, in: main).map(\.text) == ["Task “Needs a curl” needs you — saturn://chat/\(task.id!)"])
+        #expect(setup.driver.taskFacts(task).pendingPermissions == 1)
+    }
+
     @Test func finishedAndFailedTasksReportBack() async throws {
         let (setup, chat, reviews, _) = try await helper.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }

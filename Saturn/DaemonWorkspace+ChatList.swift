@@ -98,8 +98,8 @@ extension DaemonWorkspace {
                 let latest = runsByChat[chatID]?.max { ($0.startedAt, $0.id ?? 0) < ($1.startedAt, $1.id ?? 0) }
                 let hold = latest?.id.flatMap { connection.hold(runID: $0) }
                 let lead = leadSession(for: chat)
-                let facts = ChatStage.Facts(
-                    closeReason: chat.closeReason, isClosed: chat.isClosed, isFinished: chat.isFinished, latestRun: latest,
+                let facts = ChatStage.facts(
+                    for: chat, latestRun: latest,
                     currentStep: latest.flatMap { run in run.currentStep.flatMap { runWorkflow(run)?.step($0) } },
                     hold: hold, openRequests: openRequests[chatID]?.map(\.kind) ?? [],
                     pendingPermissions: pendingPermissions.count(taskId: chatID), hasOpenProposal: proposals.contains(chatID),

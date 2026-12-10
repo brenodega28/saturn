@@ -42,6 +42,16 @@ public enum ChatStage: String, Sendable, Hashable, CaseIterable {
         }
     }
 
+    public static func facts(
+        for chat: Chat, latestRun: Run?, currentStep: WorkflowStep?, hold: RunHold?, openRequests: [ChatRequestKind],
+        pendingPermissions: Int, hasOpenProposal: Bool, leadIsWorking: Bool
+    ) -> Facts {
+        Facts(
+            closeReason: chat.closeReason, isClosed: chat.isClosed, isFinished: chat.isFinished, latestRun: latestRun, currentStep: currentStep,
+            hold: hold, openRequests: openRequests, pendingPermissions: pendingPermissions, hasOpenProposal: hasOpenProposal, leadIsWorking: leadIsWorking
+        )
+    }
+
     static let stuckKinds: Set<ChatRequestKind> = [.failure, .loopLimit]
     static let stuckHolds: Set<HoldReason> = [.stepFailed, .timedOut, .loopLimit]
 

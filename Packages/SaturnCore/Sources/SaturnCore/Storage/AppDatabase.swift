@@ -662,6 +662,17 @@ extension AppDatabase {
     }
 
     @discardableResult
+    public func startNewMainChat(projectId: Int64, title: String, body: String, now: Date = .now) throws -> Chat {
+        var chat = try startNewMainChat(projectId: projectId, reusingEmpty: true, now: now)
+        chat.title = title
+        chat.body = body
+        chat.createdAt = now
+        chat.updatedAt = now
+        try writer.write { db in try chat.update(db) }
+        return chat
+    }
+
+    @discardableResult
     public func startNewMainChat(projectId: Int64, reusingEmpty: Bool = false, now: Date = .now) throws -> Chat {
         try writer.write { db in
             if reusingEmpty, let main = try Self.mainChat(projectId: projectId, db: db), let id = main.id, try Self.isEmpty(chatId: id, db: db) {

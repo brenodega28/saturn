@@ -210,11 +210,8 @@ extension SaturnHost {
             )
         }
         router.register(ChatCommands.CreateEmpty.self) { [unowned self] command in
-            let now = Date()
-            return try database.insert(Chat(
-                projectId: command.projectID, title: command.title, body: command.body, source: .chat,
-                status: .incoming, createdAt: now, updatedAt: now
-            ))
+            _ = try requireProject(command.projectID)
+            return try database.startNewMainChat(projectId: command.projectID, title: command.title, body: command.body)
         }
         router.register(ChatCommands.Send.self) { [unowned self] command in
             let chat = try requireChat(command.chatID)

@@ -41,7 +41,7 @@ public final class TaskReport {
 
     func start() {
         guard let database = chat?.database, !database.isReplica, observation == nil else { return }
-        observation = DatabaseRegionObservation(tracking: Table("task"), Table("run"), Table("chatRequest")).start(
+        observation = DatabaseRegionObservation(tracking: Table("task"), Table("run"), Table("chatRequest"), Table("permissionRequest"), Table("leadMessage")).start(
             in: database.writer,
             onError: { _ in },
             onChange: { [weak self] _ in Task { @MainActor in self?.schedule() } }

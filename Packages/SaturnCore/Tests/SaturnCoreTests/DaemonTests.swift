@@ -361,6 +361,27 @@ import Testing
         await h.cleanUp()
     }
 
+    @Test func createEmptyArchivesTheCurrentLeadChatSoOnlyOneStaysOpen() async throws {
+        let h = try await DaemonHarness.make()
+        let client = try await h.connectedClient()
+        defer { client.stop() }
+        let project = try await client.send(ProjectCommands.Open(path: h.repo.root.path))
+        let projectID = try #require(project.id)
+        let database = await h.host.database
+        let first = try #require(try database.mainChat(projectId: projectID))
+        try database.insert(LeadMessage(projectId: projectID, taskId: first.id!, kind: .user, text: "hi", createdAt: .now))
+
+        let created = try await client.send(ChatCommands.CreateEmpty(projectID: projectID, title: "Set up", body: "Onboard"))
+
+        #expect(created.isMainChat && created.title == "Set up" && created.body == "Onboard")
+        #expect(try database.mainChat(projectId: projectID)?.id == created.id)
+        #expect(try database.task(id: first.id!)?.closeReason == .archived)
+        let open = try await database.writer.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM task WHERE projectId = ? AND kind = 'chat' AND closedAt IS NULL", arguments: [projectID])
+        }
+        #expect(open == 1)
+    }
+
     @Test func featureDeliveryRunsEndToEndThroughProtocolCommands() async throws {
         let h = try await DaemonHarness.make()
         try await h.installWorkflows()

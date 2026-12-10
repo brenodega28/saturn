@@ -52,7 +52,8 @@ extension LeadChat: TaskHost {
         try database.insert(LeadMessage(projectId: chat.projectId, taskId: chatId, kind: .note, text: TaskReport.createdNote(task), createdAt: now))
 
         try await driver.ensureServer()
-        _ = try leadSession(for: task, in: project)
+        let lead = try leadSession(for: task, in: project, seeding: false)
+        defer { seed(lead, for: task) }
         do {
             let run = try await start(RunLaunch(taskId: taskId, workflow: workflowId, title: document.title, brief: brief), in: project) {}
             try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: run.id)

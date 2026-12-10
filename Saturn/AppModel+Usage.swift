@@ -24,9 +24,19 @@ extension AppModel {
 
     var displayedUsageTotals: UsageTotals { local.displayedUsageTotals }
 
-    var monthlySpend: Double { local.monthlySpend }
+    var macSpends: [MacSpend] { orderedWorkspaces.map(\.macSpend) }
 
-    var weeklySpend: Double { local.weeklySpend }
+    var spendTotals: SpendSummary { MacSpend.total(macSpends) }
+
+    var monthlySpend: Double { spendTotals.monthUSD }
+
+    var weeklySpend: Double { spendTotals.weekUSD }
+
+    var planLimits: PlanLimits? { local.live.planLimits }
+
+    func refreshPlanLimits() async {
+        _ = try? await local.send(UsageCommands.RefreshLimits())
+    }
 }
 
 extension DaemonWorkspace {
@@ -40,9 +50,19 @@ extension DaemonWorkspace {
         return (try? database.usageTotals(countingSince: app.usageResetPoint)) ?? UsageTotals()
     }
 
-    var monthlySpend: Double {
+    var macSpend: MacSpend {
+        let resolved = MacSpend.resolve(live: daemonSpend, lastKnown: lastKnownSpend, isConnected: isConnected) { replicaSpend }
+        return MacSpend(id: id.uuidString, name: displayName, spend: resolved.spend, isOffline: resolved.isOffline)
+    }
+
+    private var daemonSpend: SpendSummary? {
+        guard let reset = app.usageResetPoint, reset > (UsagePeriod.month.start(at: .now) ?? .distantPast) else { return live.spend }
+        return nil
+    }
+
+    var replicaSpend: SpendSummary {
         _ = connection.usageRevision
-        return (try? database.monthlySpend()) ?? 0
+        return (try? database.spendSummary(countingSince: app.usageResetPoint)) ?? SpendSummary()
     }
 
     func migrateSettingsToDaemon() async {

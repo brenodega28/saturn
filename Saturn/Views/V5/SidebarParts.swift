@@ -172,25 +172,140 @@ private struct SpendPopover: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Spend").font(.system(size: 13, weight: .semibold))
-            row("This week", spent: model.weeklySpend)
-            row("This month", spent: model.monthlySpend)
-            Button("Open Usage →") { model.open(.usage) }
+        SpendLimitsCard(macs: model.macSpends, limits: model.planLimits) { model.open(.usage) }
+            .task { await model.refreshPlanLimits() }
+    }
+}
+
+struct SpendLimitsCard: View {
+    let macs: [MacSpend]
+    let limits: PlanLimits?
+    var openUsage: () -> Void = {}
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            spendSection
+            Divider().overlay(Tokens.hair)
+            claudeSection
+            Divider().overlay(Tokens.hair)
+            antigravitySection
+            Button("Open Usage →", action: openUsage)
                 .buttonStyle(.plain)
                 .foregroundStyle(Tokens.link)
                 .font(.system(size: 12.5))
         }
         .padding(14)
-        .frame(width: 280)
+        .frame(width: 320)
     }
 
-    private func row(_ title: String, spent: Double) -> some View {
+    private var spendSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                sectionTitle("Spend")
+                Spacer()
+                amountHeader("Week")
+                amountHeader("Month")
+            }
+            ForEach(macs) { mac in
+                spendRow(mac.name, spend: mac.spend, isOffline: mac.isOffline)
+            }
+            spendRow("Total", spend: MacSpend.total(macs), isTotal: true)
+        }
+    }
+
+    private var claudeSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionTitle("Claude")
+            if let claude = limits?.claude {
+                if claude.needsSignIn {
+                    note("Not signed in")
+                } else if claude.session == nil && claude.week == nil {
+                    note("No plan usage reported")
+                } else {
+                    if let session = claude.session {
+                        limitRow("5-hour", PlanLimitsDisplay.used(session), PlanLimitsDisplay.resets(session.resetsAt, showsDay: false))
+                    }
+                    if let week = claude.week {
+                        limitRow("Weekly", PlanLimitsDisplay.used(week), PlanLimitsDisplay.resets(week.resetsAt, showsDay: true))
+                    }
+                }
+            } else {
+                note("Checking…")
+            }
+        }
+    }
+
+    private var antigravitySection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionTitle("Antigravity")
+            if let antigravity = limits?.antigravity {
+                if antigravity.notInstalled {
+                    note("Not installed")
+                } else if antigravity.needsSignIn {
+                    note("Not signed in")
+                } else if antigravity.quotas.isEmpty {
+                    note("No quotas reported")
+                } else {
+                    ForEach(PlanLimitsDisplay.groups(antigravity.quotas)) { group in
+                        Text(group.name).font(.system(size: 12, weight: .medium)).foregroundStyle(Tokens.text)
+                        if let quota = group.fiveHour {
+                            limitRow("5-hour", PlanLimitsDisplay.left(quota), PlanLimitsDisplay.resets(quota.resetsAt, showsDay: false))
+                        }
+                        if let quota = group.weekly {
+                            limitRow("Weekly", PlanLimitsDisplay.left(quota), PlanLimitsDisplay.resets(quota.resetsAt, showsDay: true))
+                        }
+                    }
+                }
+            } else {
+                note("Checking…")
+            }
+        }
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tokens.text)
+    }
+
+    private func amountHeader(_ title: String) -> some View {
+        Text(title).font(.system(size: 11)).foregroundStyle(Tokens.text3).frame(width: 56, alignment: .trailing)
+    }
+
+    private func spendRow(_ name: String, spend: SpendSummary, isOffline: Bool = false, isTotal: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            Text(name).foregroundStyle(isTotal ? Tokens.text : Tokens.text2).lineLimit(1).truncationMode(.middle)
+            if isOffline {
+                Text("offline")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Tokens.text3)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Tokens.fill, in: .capsule)
+            }
+            Spacer()
+            amount(spend.weekUSD)
+            amount(spend.monthUSD)
+        }
+        .font(.system(size: 12, weight: isTotal ? .semibold : .regular))
+        .opacity(isOffline ? 0.75 : 1)
+    }
+
+    private func amount(_ value: Double) -> some View {
+        Text(PlanLimitsDisplay.dollars(value)).font(Tokens.mono(11.5)).frame(width: 56, alignment: .trailing)
+    }
+
+    private func limitRow(_ title: String, _ value: String, _ reset: String?) -> some View {
         HStack {
             Text(title).foregroundStyle(Tokens.text2)
             Spacer()
-            Text(String(format: "$%.0f", spent)).font(Tokens.mono(11.5))
+            Text(value).font(Tokens.mono(11.5))
+            if let reset {
+                Text(reset).foregroundStyle(Tokens.text3)
+            }
         }
         .font(.system(size: 12))
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.system(size: 12)).foregroundStyle(Tokens.text2)
     }
 }

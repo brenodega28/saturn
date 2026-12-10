@@ -72,3 +72,46 @@ extension PlanLimits.Claude {
         }
     }
 }
+
+public struct AntigravityGroup: Sendable, Hashable, Identifiable {
+    public var name: String
+    public var fiveHour: AntigravityQuota?
+    public var weekly: AntigravityQuota?
+
+    public var id: String { name }
+}
+
+public enum PlanLimitsDisplay {
+    public static func groups(_ quotas: [AntigravityQuota]) -> [AntigravityGroup] {
+        var groups: [AntigravityGroup] = []
+        for quota in quotas {
+            if !groups.contains(where: { $0.name == quota.group }) {
+                groups.append(AntigravityGroup(name: quota.group))
+            }
+            let index = groups.firstIndex { $0.name == quota.group }!
+            switch quota.window {
+            case .fiveHour: groups[index].fiveHour = quota
+            case .weekly: groups[index].weekly = quota
+            }
+        }
+        return groups
+    }
+
+    public static func used(_ window: PlanLimits.Window) -> String {
+        "\(PlanUsageDisplay.percent(window.utilization))% used"
+    }
+
+    public static func left(_ quota: AntigravityQuota) -> String {
+        "\(PlanUsageDisplay.percent(quota.remaining))% left"
+    }
+
+    public static func resets(_ date: Date?, showsDay: Bool, timeZone: TimeZone = .current, locale: Locale = .current) -> String? {
+        guard let date else { return nil }
+        let style = Date.FormatStyle(locale: locale, timeZone: timeZone)
+        return "resets " + date.formatted(showsDay ? style.weekday(.abbreviated).hour().minute() : style.hour().minute())
+    }
+
+    public static func dollars(_ amount: Double) -> String {
+        String(format: "$%.0f", amount)
+    }
+}

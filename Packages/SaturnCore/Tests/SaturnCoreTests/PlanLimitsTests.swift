@@ -222,3 +222,24 @@ struct StubCredentials: PlanUsageCredentialSource {
         await host.stop()
     }
 }
+
+@Suite struct PlanLimitsDisplayTests {
+    @Test func groupsQuotasByGroupInOrder() {
+        let groups = PlanLimitsDisplay.groups(AntigravityUsage.parse(AntigravityUsageTests.realOutput))
+        #expect(groups.map(\.name) == ["Gemini Models", "Claude and GPT models"])
+        #expect(groups[0].fiveHour?.remaining == 1)
+        #expect(groups[0].weekly?.remaining == 74)
+        #expect(groups[1].weekly?.resetsAt == nil)
+    }
+
+    @Test func formatsPercentsAndResets() {
+        let utc = TimeZone(identifier: "UTC")!
+        let locale = Locale(identifier: "en_US")
+        #expect(PlanLimitsDisplay.used(PlanLimits.Window(utilization: 41.6)) == "42% used")
+        #expect(PlanLimitsDisplay.left(AntigravityQuota(group: "g", window: .weekly, remaining: 74)) == "74% left")
+        #expect(PlanLimitsDisplay.resets(nil, showsDay: false) == nil)
+        let reset = PlanLimitsDisplay.resets(UsageReportTests.date("2026-12-17T19:40:07Z"), showsDay: true, timeZone: utc, locale: locale)
+        #expect(reset?.hasPrefix("resets Thu") == true)
+        #expect(reset?.contains("7:40") == true)
+    }
+}

@@ -1,0 +1,17 @@
+profiles:
+- id: developer
+  name: Developer
+  edit_files: allow
+  run_shell: allow
+  network: ask
+  install_packages: ask
+  git_push: never
+  risky_commands: ask
+- id: lead
+  name: Lead
+  edit_files: never
+  run_shell: allow
+  network: allow
+  install_packages: never
+  git_push: never
+  risky_commands: ask

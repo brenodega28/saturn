@@ -114,13 +114,15 @@ public struct ProjectConfig: Sendable, Hashable {
     public var testing: TestingExpectations?
     public var issues: [ConfigIssue]
     public var migrationNotices: [MigrationNotice]
+    public var legacyAgentNameFiles: [String]
 
     public init(
         workflows: [WorkflowDefinition] = [], agents: [AgentProfile] = [], docs: DocsIndex = DocsIndex(), checks: ChecksConfig? = nil,
         review: ReviewPolicy = ReviewPolicy(), permissions: PermissionsConfig = PermissionsConfig(),
         preferences: ProjectPreferences = ProjectPreferences(), specs: SpecsConfig = SpecsConfig(), testing: TestingExpectations? = nil, issues: [ConfigIssue] = [],
-        migrationNotices: [MigrationNotice] = []
+        migrationNotices: [MigrationNotice] = [], legacyAgentNameFiles: [String] = []
     ) {
+        self.legacyAgentNameFiles = legacyAgentNameFiles
         self.permissions = permissions
         self.preferences = preferences
         self.specs = specs
@@ -133,6 +135,8 @@ public struct ProjectConfig: Sendable, Hashable {
         self.issues = issues
         self.migrationNotices = migrationNotices
     }
+
+    public var usesLegacyAgentNames: Bool { !legacyAgentNameFiles.isEmpty }
 
     public var roles: [RoleDefinition] { AgentKind.projectKinds.map(role(for:)) }
 
@@ -232,7 +236,8 @@ public enum ProjectConfigLoader {
         issues += testing?.problems.map { ConfigIssue(file: TestingExpectations.relativePath, message: $0) } ?? []
         var config = ProjectConfig(
             workflows: workflows, agents: agents, docs: docs, checks: checks, review: review, permissions: permissions,
-            preferences: ProjectPreferences.load(repository: repository), specs: specs, testing: testing, issues: issues, migrationNotices: notices
+            preferences: ProjectPreferences.load(repository: repository), specs: specs, testing: testing, issues: issues, migrationNotices: notices,
+            legacyAgentNameFiles: LegacyAgentNames.files(in: repository)
         )
         config.issues += ConfigValidator.validate(config)
         return config

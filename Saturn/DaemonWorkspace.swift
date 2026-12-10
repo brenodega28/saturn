@@ -300,6 +300,14 @@ final class DaemonWorkspace: Identifiable {
         Task { await pullAllRemoteFiles() }
     }
 
+    func updateAgentNames(in project: Project) {
+        guard let id = project.id else { return }
+        Task {
+            await command("Couldn’t update the .saturn files", ProjectCommands.UpdateAgentNames(projectID: id))
+            reloadConfig(for: project)
+        }
+    }
+
     func installDefaultConfig(in project: Project) {
         guard let id = project.id else { return }
         Task {

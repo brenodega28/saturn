@@ -332,6 +332,9 @@ private struct GeneralSettings: View {
             if !workspace.hasConfig(project) {
                 InstallDefaultsCard(project: project)
             }
+            if config.usesLegacyAgentNames {
+                LegacyAgentNamesHint(project: project, files: config.legacyAgentNameFiles)
+            }
             IssueList(issues: config.issues)
             Button("Reload Config") { workspace.reloadConfig(for: project) }
                 .buttonStyle(SectionButtonStyle())

@@ -138,6 +138,10 @@ extension SaturnHost {
             let project = try requireProject(command.projectID)
             return try await runtime.checkHarness(of: project, git: try requireGit(for: project))
         }
+        router.register(ProjectCommands.UpdateAgentNames.self) { [unowned self] command in
+            let project = try requireProject(command.projectID)
+            return try LegacyAgentNames.rewrite(in: project.filesRoot)
+        }
         router.register(ProjectCommands.InstallDefaults.self) { [unowned self] command in
             let project = try requireProject(command.projectID)
             try ProjectConfigLoader.installDefaults(repository: project.filesRoot)

@@ -143,6 +143,13 @@ public enum ProjectCommands {
         public init(projectID: Int64) { self.projectID = projectID }
     }
 
+    public struct UpdateAgentNames: DaemonCommand {
+        public static let name = "project.updateAgentNames"
+        public typealias Response = [String]
+        public var projectID: Int64
+        public init(projectID: Int64) { self.projectID = projectID }
+    }
+
     public struct InstallDefaults: DaemonCommand {
         public static let name = "project.installDefaults"
         public var projectID: Int64

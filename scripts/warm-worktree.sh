@@ -2,6 +2,8 @@
 # Seeds this worktree's package checkouts from another checkout (default: the main checkout) with APFS clones,
 # so SwiftPM and xcodebuild resolve dependencies offline in seconds.
 #   scripts/warm-worktree.sh [<source-checkout>]
+# The source needs resolved packages to seed: run `swift package --package-path Packages/SaturnCore resolve`
+# (and the same for Packages/SaturnUI) once in it; Xcode's are found in its DerivedData.
 # Compiled output is not cloned: SwiftPM .build and DerivedData record absolute paths, so a copy in another
 # worktree rebuilds from scratch. Compiled Xcode work is shared through the compilation cache in the agent build:
 #   xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO -derivedDataPath .build/DerivedData \

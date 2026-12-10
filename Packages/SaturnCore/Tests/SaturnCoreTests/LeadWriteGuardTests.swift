@@ -120,6 +120,29 @@ import Testing
         #expect(repo.asks("echo x > build/other").isEmpty)
     }
 
+    @Test func ignoredWorktreesAndNestedReposStillCountAsSource() async throws {
+        let repo = try await Self.makeRepo()
+        defer { repo.test.delete() }
+        try "/.crew/\n/vendor/\n".write(toFile: repo.root + "/.git/info/exclude", atomically: true, encoding: .utf8)
+        try await repo.test.git.run(["worktree", "add", ".crew/builder-1", "-b", "crew/builder-1"], in: repo.test.root)
+        try FileManager.default.createDirectory(atPath: repo.root + "/vendor/lib/.git", withIntermediateDirectories: true)
+        let ignored = try await repo.test.git.run(["check-ignore", ".crew/builder-1/AGENTS.md", "vendor/lib/x.swift"], in: repo.test.root)
+        #expect(ignored.split(separator: "\n").count == 2)
+
+        let cases: [(String, [String])] = [
+            ("sed -i '' 's/1/2/' .crew/builder-1/Sources/App/a.swift", ["sed -i"]),
+            ("echo x > .crew/builder-1/AGENTS.md", ["write files with >"]),
+            ("cp AGENTS.md .crew/builder-1/New.swift", ["cp"]),
+            ("cd .crew/builder-1 && touch build/x", ["touch"]),
+            ("mv .crew/builder-1 build/moved", ["mv"]),
+            ("echo x > vendor/lib/x.swift", ["write files with >"]),
+        ]
+        for (command, rules) in cases {
+            #expect(repo.risky(command).map(\.rule) == rules, "\(command)")
+        }
+        #expect(repo.asks("mkdir -p build/x && echo x > build/x/log").isEmpty)
+    }
+
     @Test func pushInstallsAndFileEditsStayBlockedForTheLead() async throws {
         let repo = try await Self.makeRepo()
         defer { repo.test.delete() }

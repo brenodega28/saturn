@@ -321,6 +321,26 @@ import Testing
         #expect(Self.decision(await setup.hook("git push origin main", from: setup.lead)) == "deny")
     }
 
+    @Test func theLeadsSourceGuardResolvesTargetsAgainstTheShellsCurrentDirectory() async throws {
+        let setup = try await makeRun()
+        defer { setup.harness.cleanUp() }
+        let root = setup.harness.repo.root
+        try "/notes.txt\n".write(to: root.appending(path: ".gitignore"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: root.appending(path: "web"), withIntermediateDirectories: true)
+        func hook(_ command: String, cwd: String) async -> JSONValue {
+            let input = JSONValue.object([
+                "hook_event_name": .string("PreToolUse"), "tool_name": .string("Bash"), "cwd": .string(cwd),
+                "tool_input": .object(["command": .string(command)]),
+            ])
+            return await setup.harness.runtime.handleHook(input, agentID: setup.lead.id)
+        }
+
+        #expect(Self.decision(await hook("echo x > notes.txt", cwd: root.path)) == "allow")
+        #expect(Self.decision(await hook("echo x > notes.txt", cwd: "/opt/elsewhere")) == "allow")
+        #expect(Self.reason(await hook("echo x > notes.txt", cwd: root.appending(path: "web").path)) == AgentRuntime.leadChatReason)
+        #expect(try setup.requests().map(\.rules) == [["write files with >"]])
+    }
+
     @Test func theLeadRunsBuildsWithoutAskingInAutoModeToo() async throws {
         let setup = try await makeRun()
         defer { setup.harness.cleanUp() }

@@ -46,6 +46,11 @@ extension AgentRuntime {
         return events.isEmpty ? nil : .object(events)
     }
 
+    nonisolated static func shellDirectory(_ input: JSONValue, policy: PermissionPolicy) -> String? {
+        guard case .sourceFiles(let repo) = policy.writeGuard, input["tool_name"]?.string == "Bash" else { return nil }
+        return SourceTargets(repo: repo).shellDirectory(input["cwd"]?.string)
+    }
+
     nonisolated static func sourceGuardedAllowance(_ input: JSONValue, policy: PermissionPolicy, directory: String) -> JSONValue {
         guard policy.writeGuard.guardsSourceOnly, let tool = input["tool_name"]?.string,
               policy.allowsWithoutAsking(tool: tool, input: input["tool_input"], directory: directory) else { return .object([:]) }
@@ -80,8 +85,9 @@ extension AgentRuntime {
                 let protected = await protectFiles(input, agent: agent, worktree: worktree, checks: checks)
                 if protected != .object([:]) { return protected }
             }
-            guard mode.isSupervised else { return Self.sourceGuardedAllowance(input, policy: policy, directory: directory) }
-            return (try? permissionDecision(input, agent: agent, policy: policy, directory: directory)) ?? .object([:])
+            let shellDirectory = Self.shellDirectory(input, policy: policy) ?? directory
+            guard mode.isSupervised else { return Self.sourceGuardedAllowance(input, policy: policy, directory: shellDirectory) }
+            return (try? permissionDecision(input, agent: agent, policy: policy, directory: shellDirectory)) ?? .object([:])
         case "PermissionRequest":
             return (try? nativePermissionDecision(input, agent: agent, mode: mode, directory: directory)) ?? .object([:])
         default:

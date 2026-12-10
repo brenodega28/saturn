@@ -76,8 +76,28 @@ final class SourceTargets {
     func allowsWrite(to path: String, directory: Bool = false, context: ShellContext) -> Bool {
         if context.isTemp(path) { return true }
         guard let absolute = context.absolutePath(path) else { return false }
-        let candidates = [relative(absolute), Self.resolvingLinks(absolute).flatMap(relative)]
-        return candidates.map { isIgnored($0, directory: directory) }.allSatisfy(\.self)
+        let resolved = Self.resolvingLinks(absolute)
+        let candidates = [relative(absolute), resolved.flatMap(relative)]
+        let nested = [absolute, resolved].contains { $0.map(insideNestedCheckout) ?? true }
+        return candidates.map { isIgnored($0, directory: directory) }.allSatisfy(\.self) && !nested
+    }
+
+    func shellDirectory(_ cwd: String?) -> String? {
+        guard let cwd, cwd.hasPrefix("/") else { return nil }
+        let path = TempPaths.standardized(cwd)
+        return relative(path) != nil || Self.resolvingLinks(path).flatMap(relative) != nil ? path : nil
+    }
+
+    private func insideNestedCheckout(_ absolute: String) -> Bool {
+        guard let relative = relative(absolute), !relative.isEmpty else { return false }
+        var parts = relative.split(separator: "/")
+        let base = String(absolute.dropLast(relative.count + 1))
+        while !parts.isEmpty {
+            let directory = base + "/" + parts.joined(separator: "/")
+            if (try? FileManager.default.attributesOfItem(atPath: directory + "/.git")) != nil { return true }
+            parts.removeLast()
+        }
+        return false
     }
 
     private func isIgnored(_ relative: String?, directory: Bool) -> Bool {

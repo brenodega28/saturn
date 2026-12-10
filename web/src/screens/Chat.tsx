@@ -8,8 +8,8 @@ import { newUUID, toBase64 } from '../protocol'
 import type { LiveState } from '../protocol'
 import type { ChatRequest, LeadMessage, Records } from '../records'
 import { selectAttentionCount, selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
-import type { RunEvent, SpecInfo, ThreadItem } from '../thread'
-import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady } from '../thread'
+import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
+import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
 import { Avatar, Dots, Icon, IconButton, ProjectTile, StatusDot } from '../ui'
 
@@ -201,6 +201,7 @@ function ThreadRow({ item, queued }: { item: ThreadItem; queued: Set<number> }) 
     case 'approval': return <ApprovalCard request={item.request} />
     case 'problem': return <ProblemCard request={item.request} />
     case 'events': return <EventRows events={item.events} />
+    case 'taskApproval': return <TaskApprovalCard approval={item.approval} />
   }
 }
 
@@ -386,6 +387,74 @@ function ApprovalCard({ request }: { request: ChatRequest }) {
       )}
     </section>
   )
+}
+
+export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
+  const state = useApp()
+  const records = selectRecords(state)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const run = records.runs.find((candidate) => candidate.id === approval.runId)
+  if (!run) return null
+  const task = records.chats.find((chat) => chat.id === approval.taskId)
+  const outcome = taskApprovalState(run, records.steps.filter((step) => step.runId === run.id), approval.stepId)
+  const request = records.requests.find((candidate) => candidate.runId === run.id && candidate.kind === 'approval' && candidate.status === 'open')
+  const title = task?.title ?? run.title
+  const openTask = (
+    <button type="button" className="text-link" onClick={() => state.openChat(approval.taskId)}>Open task</button>
+  )
+  if (outcome.kind !== 'waiting') {
+    const [tone, icon, label] = outcome.kind === 'changesRequested' ? ['idle', '↩', 'Changes requested']
+      : outcome.merged ? ['done', '✓', 'Approved · merged']
+      : outcome.error ? ['stuck', '✗', `Merge failed: ${outcome.error}`] : ['build', '✓', 'Approved · merging…']
+    return (
+      <section className="task-approval-outcome" aria-label={`Approval for ${title}`}>
+        <span className={`tone-${tone}`} aria-hidden="true">{icon}</span>
+        <span className="task-approval-text"><b>{title}</b> <span className={`tone-${tone}`}>{label}</span></span>
+        {openTask}
+      </section>
+    )
+  }
+  const resolve = async (approved: boolean) => {
+    setBusy(true)
+    const trimmed = note?.trim() || undefined
+    const done = await state.run(async (commands) => {
+      await commands.resolveApproval(run.id, approved, approved ? undefined : trimmed, request?.id)
+      return true
+    }, 'Couldn’t answer the approval')
+    if (done) setNote(null)
+    setBusy(false)
+  }
+  return (
+    <section className="card bg-need" aria-label={`Approval for ${title}`}>
+      <span className="card-title"><span>{request?.title ?? runHoldTitle(run)}</span><span className="pill bg-need tone-need">Ready to merge</span></span>
+      <span className="task-approval-task"><span>{title}</span> · {openTask}</span>
+      {request?.body && <p className="lead-text">{request.body}</p>}
+      {note === null ? (
+        <div className="card-actions">
+          <button type="button" className="button primary" disabled={busy} onClick={() => resolve(true)}>Approve & merge into {run.baseBranch ?? 'main'}</button>
+          <button type="button" className="button" disabled={busy} onClick={() => setNote('')}>Request changes</button>
+        </div>
+      ) : (
+        <form className="task-approval-changes" onSubmit={(event) => { event.preventDefault(); void resolve(false) }}>
+          <label className="sr-only" htmlFor={`changes-${approval.stepId}`}>What should change?</label>
+          <textarea id={`changes-${approval.stepId}`} rows={2} placeholder="What should change?" value={note} onChange={(event) => setNote(event.target.value)} />
+          <div className="card-actions">
+            <button type="submit" className="button primary" disabled={busy}>Request changes</button>
+            <button type="button" className="button" disabled={busy} onClick={() => setNote(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </section>
+  )
+}
+
+function runHoldTitle(run: { engineState: string }): string {
+  try {
+    return (JSON.parse(run.engineState) as { hold?: { message?: string } }).hold?.message ?? 'Approve the work'
+  } catch {
+    return 'Approve the work'
+  }
 }
 
 function ProblemCard({ request }: { request: ChatRequest }) {

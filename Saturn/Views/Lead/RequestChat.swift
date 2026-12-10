@@ -185,6 +185,8 @@ struct RequestChat: View {
             }
         case .notice(let request):
             ChatRequestCard(item: request)
+        case .taskApproval(let taskId, let runId, let stepId):
+            TaskApprovalCard(taskId: taskId, runId: runId, stepId: stepId)
         }
     }
 

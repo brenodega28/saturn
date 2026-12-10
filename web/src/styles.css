@@ -423,3 +423,17 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .markdown blockquote { padding-left: 12px; border-left: 3px solid var(--hair2); color: var(--text2); }
 .markdown hr { border: 0; border-top: 1px solid var(--hair); margin: 16px 0; }
 .markdown a { color: var(--link); }
+.task-approval-task { font-size: 13px; color: var(--text2); overflow-wrap: anywhere; }
+.task-approval-outcome {
+  display: flex; align-items: center; gap: 8px; padding: 2px 14px; border-radius: 12px; border: 1px solid var(--hair); background: var(--raised);
+  font-size: 13.5px; line-height: 1.4; min-width: 0;
+}
+.task-approval-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.task-approval-changes { display: flex; flex-direction: column; gap: 8px; }
+.task-approval-changes textarea {
+  min-height: 44px; resize: none; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--hair2); background: var(--card);
+  color: var(--text); font-size: 16px; line-height: 22px; outline: none;
+}
+.text-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; border: 0; padding: 0; background: none; color: var(--link); font: inherit; font-size: 13px; cursor: pointer; flex: none; text-decoration: underline; }
+.task-approval-task { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.task-approval-task > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -11,6 +11,7 @@ public struct RequestThread: Sendable, Hashable {
         case openQuestion(ChatRequest)
         case hold(Run)
         case notice(ChatRequest)
+        case taskApproval(taskId: Int64, runId: Int64, stepId: Int64)
 
         public var id: String {
             switch self {
@@ -23,6 +24,7 @@ public struct RequestThread: Sendable, Hashable {
             case .openQuestion(let item): "question-\(item.id ?? 0)"
             case .hold(let run): "hold-\(run.id ?? 0)"
             case .notice(let request): "notice-\(request.id ?? 0)"
+            case .taskApproval(_, let runId, let stepId): "task-approval-\(runId)-\(stepId)"
             }
         }
 
@@ -73,6 +75,7 @@ public struct RequestThread: Sendable, Hashable {
             default:
                 addCardsAwaitingReply()
                 add(message.createdAt, .message(message))
+                if task.isMainChat, let approval = Self.taskApproval(after: message) { add(message.createdAt, approval) }
             }
         }
         addCardsAwaitingReply()
@@ -97,5 +100,10 @@ public struct RequestThread: Sendable, Hashable {
         items += runs.filter { run in run.isActive && run.id.map(heldRunIDs.contains) == true }.map(Item.hold)
         items += notices.filter { $0.status == .open }.sorted { $0.createdAt < $1.createdAt }.map(Item.notice)
         self.items = items
+    }
+
+    static func taskApproval(after message: LeadMessage) -> Item? {
+        guard message.kind == .note, let title = message.title.flatMap(TaskReport.Title.parse), let approval = title.approval else { return nil }
+        return .taskApproval(taskId: title.taskId, runId: approval.runId, stepId: approval.stepId)
     }
 }

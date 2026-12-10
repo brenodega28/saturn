@@ -190,12 +190,6 @@ public final class SaturnHost {
                 self?.publishLive()
             }
         })
-        loops.append(Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                self?.publishActivity()
-            }
-        })
         if options.listens {
             server = try DaemonServer(host: self, socket: options.socketPath ?? paths.daemonSocket)
         }
@@ -203,6 +197,12 @@ public final class SaturnHost {
 
     private func startLoops() {
         idleCleanup.start()
+        loops.append(Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                self?.publishActivity()
+            }
+        })
         loops.append(Task { [weak self] in
             await self?.specReviews.resume()
         })

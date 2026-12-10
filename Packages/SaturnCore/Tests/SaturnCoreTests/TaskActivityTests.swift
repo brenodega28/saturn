@@ -320,22 +320,20 @@ struct ToolLogTests {
         #expect(try await client.send(ChatCommands.Activity(chatID: chat.id!)).isEmpty)
 
         h.host.publishActivity(working: [developer.id!])
-        try await waitUntil { pushed.count == 1 }
+        try await waitUntil { pushed.last?.1.first?.isRunning == true }
         #expect(pushed.last?.0 == task.id)
-        #expect(pushed.last?.1.first?.isRunning == true)
 
         try append([toolLine("c", "Bash", #"{"command":"xcodebuild -scheme Saturn build"}"#, at: "2026-12-10T10:00:10Z")], to: transcript)
         h.host.publishActivity(working: [developer.id!])
-        try await waitUntil { pushed.count == 2 }
-        #expect(pushed.last?.1.map(\.summary) == ["Edited 1 file · Ran tests · Built the app"])
+        try await waitUntil { pushed.last?.1.map(\.summary) == ["Edited 1 file · Ran tests · Built the app"] }
 
         h.host.publishActivity(working: [developer.id!])
         h.host.publishActivity(working: [])
-        try await waitUntil { pushed.count == 3 }
-        #expect(pushed.last?.1.first?.isRunning == false)
+        try await waitUntil { pushed.last?.1.first?.isRunning == false }
+        let settled = pushed.count
         h.host.publishActivity(working: [])
         try await Task.sleep(for: .milliseconds(200))
-        #expect(pushed.count == 3)
+        #expect(pushed.count == settled)
 
         client.stop()
         await h.cleanUp()

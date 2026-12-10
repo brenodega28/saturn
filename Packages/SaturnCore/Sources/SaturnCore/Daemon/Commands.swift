@@ -312,7 +312,7 @@ public enum ChatCommands {
 
     public struct GeneralChat: DaemonCommand {
         public static let name = "chat.generalChat"
-        public static let legacyNames = ["chat.generalChat"]
+        public static let legacyNames = ["chat.globalChat"]
         public typealias Response = Chat
         public init() {}
     }

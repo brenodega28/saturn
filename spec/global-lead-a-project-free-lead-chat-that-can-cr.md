@@ -1,6 +1,6 @@
 ---
 title: "Global Lead: a project-free Lead chat that can create tasks in any project on this Mac"
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -47,17 +47,17 @@ This spec adds a global Lead: a Lead chat that isn't tied to a project. It works
 
 ## Acceptance criteria
 
-- [ ] The sidebar shows a pinned 'Lead · All projects' row above every project; clicking it opens the global chat
-- [ ] In the global chat, asking 'what's in ~/Downloads' runs a command in the home folder and answers; asking it to edit a file outside any project edits it after the usual permission card is allowed
-- [ ] The global project never appears in project lists, the project filter, recent projects, the new-chat picker or the status groups
-- [ ] 'New chat' archives the current global chat into its history menu, and the history menu reopens archived global chats
-- [ ] Asking the global Lead for a change in project X drafts a spec whose card names project X; approving it creates a task in project X that runs on X's workflow with X's sub-lead
-- [ ] That task shows in project X's sidebar groups, links back to the global chat, and its finished, needs-you and ready-to-merge reports land in the global chat and wake the global Lead
-- [ ] draft_spec without `project` in the global chat, or with an unknown project, is refused with a readable error listing the open projects
-- [ ] Saturn Remote shows the global Lead row at the top of the chats drawer at phone width, and the global chat, its spec cards (with the project name) and task reports work there
-- [ ] The project Leads behave exactly as before
-- [ ] SaturnCore tests cover the migration, globalProject() exclusion from lists, the global-lead role tools and permissions, list_projects, draft_spec project routing, create_task into another project and report-back; Vitest tests cover the drawer row and project label
-- [ ] `swift test --package-path Packages/SaturnCore`, `xcodebuild -scheme Saturn build`, and in web/ `npm test` and `npm run build` pass
+- [x] The sidebar shows a pinned 'Lead · All projects' row above every project; clicking it opens the global chat
+- [x] In the global chat, asking 'what's in ~/Downloads' runs a command in the home folder and answers; asking it to edit a file outside any project edits it after the usual permission card is allowed
+- [x] The global project never appears in project lists, the project filter, recent projects, the new-chat picker or the status groups
+- [x] 'New chat' archives the current global chat into its history menu, and the history menu reopens archived global chats
+- [x] Asking the global Lead for a change in project X drafts a spec whose card names project X; approving it creates a task in project X that runs on X's workflow with X's sub-lead
+- [x] That task shows in project X's sidebar groups, links back to the global chat, and its finished, needs-you and ready-to-merge reports land in the global chat and wake the global Lead
+- [x] draft_spec without `project` in the global chat, or with an unknown project, is refused with a readable error listing the open projects
+- [x] Saturn Remote shows the global Lead row at the top of the chats drawer at phone width, and the global chat, its spec cards (with the project name) and task reports work there
+- [x] The project Leads behave exactly as before
+- [x] SaturnCore tests cover the migration, globalProject() exclusion from lists, the global-lead role tools and permissions, list_projects, draft_spec project routing, create_task into another project and report-back; Vitest tests cover the drawer row and project label
+- [x] `swift test --package-path Packages/SaturnCore`, `xcodebuild -scheme Saturn build`, and in web/ `npm test` and `npm run build` pass
 
 ## Verification
 

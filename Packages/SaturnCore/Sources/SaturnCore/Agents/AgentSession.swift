@@ -123,6 +123,15 @@ public final class AgentSession: Identifiable {
         persist()
     }
 
+    func releaseWorktree() {
+        agent.worktreePath = nil
+        agent.branch = nil
+        agent.baseBranch = nil
+        agent.port = nil
+        agent.readOnly = true
+        persist()
+    }
+
     func startNewSession() {
         guard handle == nil, !isQueued, agent.sessionId != nil else { return }
         agent.sessionId = nil

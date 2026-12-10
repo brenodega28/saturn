@@ -75,6 +75,7 @@ public struct LiveState: Codable, Sendable, Hashable {
     public var environment = DaemonEnvironment()
     public var mcpReady = false
     public var startedAt = Date()
+    public var mergeQueue: [MergeQueueEntry]? = nil
 
     public init() {}
 

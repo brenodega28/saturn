@@ -11,6 +11,7 @@ import { selectAttentionCount, selectCurrent, selectRecords, selectSummaries, us
 import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
 import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
+import { MergeQueueCard, shownMergeQueue } from '../components/MergeQueueCard'
 import { Avatar, Dots, Icon, IconButton, ProjectTile, StatusDot } from '../ui'
 
 export function ChatScreen({ composing, onComposed }: { composing: boolean; onComposed: () => void }) {
@@ -41,9 +42,17 @@ export function ChatScreen({ composing, onComposed }: { composing: boolean; onCo
           <IconButton label="Dismiss" icon="close" className="muted" onClick={() => state.showNotice(null)} />
         </div>
       )}
+      {summary && !composing && <MergeQueueDock summary={summary} />}
       <Composer summary={composing ? null : summary} onComposed={onComposed} />
     </main>
   )
+}
+
+function MergeQueueDock({ summary }: { summary: ChatSummary }) {
+  const entries = useApp((state) => state.live.mergeQueue)
+  const shown = shownMergeQueue(summary.chat, summary.project, entries)
+  if (shown.length === 0) return null
+  return <div className="merge-queue-dock"><MergeQueueCard entries={shown} /></div>
 }
 
 export function OfflineBanner() {

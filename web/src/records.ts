@@ -53,7 +53,7 @@ export interface Run {
   filesChanged: number | null
 }
 
-export type RunStatus = 'pending' | 'running' | 'waitingOnYou' | 'paused' | 'interrupted' | 'succeeded' | 'failed' | 'cancelled'
+export type RunStatus = 'pending' | 'running' | 'waitingOnYou' | 'paused' | 'interrupted' | 'queuedToMerge' | 'succeeded' | 'failed' | 'cancelled'
 export type AgentKind = 'lead' | 'builder' | 'checker'
 
 export interface Agent {
@@ -299,7 +299,7 @@ export function runHold(run: Pick<Run, 'engineState' | 'status'>): RunHold | nul
 }
 
 export function isActiveRun(run: Pick<Run, 'status'>): boolean {
-  return ['pending', 'running', 'waitingOnYou', 'paused', 'interrupted'].includes(run.status)
+  return ['pending', 'running', 'waitingOnYou', 'paused', 'interrupted', 'queuedToMerge'].includes(run.status)
 }
 
 export interface Records {

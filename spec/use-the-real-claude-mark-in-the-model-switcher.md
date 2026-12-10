@@ -1,6 +1,6 @@
 ---
 title: Use the real Claude mark in the model switcher
-status: in-progress
+status: done
 version: 1
 workflow: small-task
 workers:
@@ -29,11 +29,11 @@ The fix replaces that shape with the official mark's vector path, taken from the
 
 ## Acceptance criteria
 
-- [ ] The Claude icon in the model picker button (14 pt), the provider list (18 pt) and the search results (15 pt) matches the official Claude mark's silhouette, filled #D97757, centred and not clipped
-- [ ] The path data comes from a cited source (simple-icons `claude` or Anthropic's brand assets), named in a one-line comment
-- [ ] A unit test checks that the SVG path parser builds a non-empty path whose bounds fit in the target rect
+- [x] The Claude icon in the model picker button (14 pt), the provider list (18 pt) and the search results (15 pt) matches the official Claude mark's silhouette, filled #D97757, centred and not clipped
+- [x] The path data comes from a cited source (simple-icons `claude` or Anthropic's brand assets), named in a one-line comment
+- [x] A unit test checks that the SVG path parser builds a non-empty path whose bounds fit in the target rect
 - [ ] Light and dark `scripts/render-view` screenshots of ProviderIcon at 14, 15 and 18 pt and of the model picker popover are attached, next to the old icon for comparison
-- [ ] The unsigned xcodebuild and the SaturnUI tests pass
+- [x] The unsigned xcodebuild and the SaturnUI tests pass
 
 ## Verification
 

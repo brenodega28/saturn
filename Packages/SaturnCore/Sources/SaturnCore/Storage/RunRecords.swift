@@ -291,3 +291,19 @@ extension Run {
         [.pending, .running, .waitingOnYou, .paused, .interrupted].contains(status)
     }
 }
+
+extension AppDatabase {
+    public func effectiveExpectations(runId: Int64) throws -> EffectiveExpectations? {
+        let text = try writer.read { db in
+            try String.fetchOne(db, sql: "SELECT effectiveExpectations FROM run WHERE id = ?", arguments: [runId])
+        }
+        return try text.map { try CommandCoding.decoder.decode(EffectiveExpectations.self, from: Data($0.utf8)) }
+    }
+
+    public func setEffectiveExpectations(_ expectations: EffectiveExpectations?, runId: Int64) throws {
+        let text = try expectations.map { String(decoding: try CommandCoding.encoder.encode($0), as: UTF8.self) }
+        try writer.write { db in
+            try db.execute(sql: "UPDATE run SET effectiveExpectations = ? WHERE id = ?", arguments: [text, runId])
+        }
+    }
+}

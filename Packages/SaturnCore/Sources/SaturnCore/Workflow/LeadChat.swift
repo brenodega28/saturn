@@ -26,6 +26,7 @@ public final class LeadChat {
     public let engine: RunEngine
     public let driver: AgentWorkflowDriver
     public let titler: ChatTitler
+    public let capabilities: HostCapabilityMonitor
     var database: AppDatabase { runtime.database }
 
     public init(runtime: AgentRuntime, engine: RunEngine, driver: AgentWorkflowDriver, titler: ChatTitler? = nil) {
@@ -33,6 +34,10 @@ public final class LeadChat {
         self.engine = engine
         self.driver = driver
         self.titler = titler ?? ChatTitler(runtime: runtime)
+        self.capabilities = HostCapabilityMonitor(database: runtime.database) { [weak runtime] project in
+            if let override = HostCapabilityMonitor.probeOverride.withLock({ $0 }) { return try await override(project) }
+            return try await HostCapabilityProbe(project: project, runner: CommandRunner(environment: runtime?.processEnvironment ?? [:])).probe()
+        }
         runtime.observeReplies { [weak self] agent, reply in self?.record(reply: reply, from: agent) }
         runtime.observeTurnEnds { [weak self] session in self?.cleanUpAfterLeadTurn(session) }
         driver.engine = engine
@@ -361,6 +366,7 @@ public final class LeadChat {
         let config = ProjectConfigLoader.load(repository: project.filesRoot)
         guard let workflow = config.workflow(launch.workflow) else { throw LeadChatError.unknownWorkflow(launch.workflow) }
         try await clearPreviousRunAgents(taskId: taskId, in: project)
+        let adapted = await capabilities.expectations(for: project, testing: config.testing)
         try recheck()
         guard let task = try database.task(id: taskId) else { throw RunEngineError.invalidState("The request is gone.") }
         guard try !database.runs(taskId: taskId).contains(where: \.isActive) else { throw LeadChatError.runInProgress }
@@ -370,6 +376,7 @@ public final class LeadChat {
             try database.setClosed(taskId: taskId, reason: nil, at: .now)
         }
         let run = try engine.start(task: task, workflow: workflow, project: project, title: launch.title, brief: launch.brief)
+        record(adapted.expectations, problem: adapted.problem, on: run)
         if let spec {
             try attachSpec(to: run, taskId: taskId, document: spec, project: project, config: config)
             Task { [weak self] in await self?.driver.specReviews?.endSpecReview(taskId: taskId) }
@@ -379,6 +386,13 @@ public final class LeadChat {
             runtime.session(for: lead)?.attach(toRun: runID)
         }
         return run
+    }
+
+    func record(_ expectations: EffectiveExpectations?, problem: String?, on run: Run) {
+        guard let runId = run.id else { return }
+        try? database.setEffectiveExpectations(expectations, runId: runId)
+        guard let problem else { return }
+        _ = try? database.insert(LeadMessage(projectId: run.projectId, taskId: run.taskId, kind: .note, text: problem, runId: runId, createdAt: .now))
     }
 
     private func setSpecStatus(_ status: SpecStatus, of document: SpecDocument, in task: Chat) throws {

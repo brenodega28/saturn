@@ -647,7 +647,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
                 continue
             } else {
                 clearHandoffs(session.id)
-                active.append((session, buildMessage(task: task, context: context, testing: config.testing)))
+                active.append((session, buildMessage(task: task, context: context, testing: effectiveTesting(for: context.step.run, config: config))))
             }
         }
 
@@ -926,7 +926,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             if let lastCheck = previousCheck(in: context) {
                 parts.append(lastCheck)
             }
-            if let testing = config.testing, context.kind == .checker {
+            if let testing = effectiveTesting(for: context.run, config: config), context.kind == .checker {
                 parts.append(isTestingStep(context.step) ? testing.qaGuide : testing.promptBlock)
             }
             if isTestingStep(context.step) {
@@ -940,7 +940,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             } else if let guide = testFirstGuide(for: context.run) {
                 parts.append(guide)
             }
-            if let testing = config.testing, context.kind == .builder { parts.append(testing.promptBlock) }
+            if let testing = effectiveTesting(for: context.run, config: config), context.kind == .builder { parts.append(testing.promptBlock) }
             parts.append("When you’re done and tests pass, commit, then call `\(HandoffTool.submitResult.qualifiedName)` with what you changed and how you verified it. Then end your turn. \(Self.stopBackgroundTasksGuide)")
         }
         return parts.joined(separator: "\n\n")
@@ -999,7 +999,12 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         "Saturn restarted while you were working. Continue where you left off, then call `\(expected.tool.qualifiedName)` and end your turn."
     }
 
-    private func buildMessage(task: PlanTask, context: SpawnContext, testing: TestingExpectations?) -> String {
+    func effectiveTesting(for run: Run, config: ProjectConfig) -> EffectiveExpectations? {
+        if let runId = run.id, let stored = try? runtime.database.effectiveExpectations(runId: runId) { return stored }
+        return config.testing.map { EffectiveExpectations.unadapted($0) }
+    }
+
+    private func buildMessage(task: PlanTask, context: SpawnContext, testing: EffectiveExpectations?) -> String {
         var parts = ["# Your task: \(task.title)"]
         if !task.details.isEmpty { parts.append(task.details) }
         if !task.files.isEmpty { parts.append("You own: \(task.files.joined(separator: ", ")). Don’t change files other tasks own.") }

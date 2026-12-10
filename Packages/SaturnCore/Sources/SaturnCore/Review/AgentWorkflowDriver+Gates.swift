@@ -16,7 +16,7 @@ extension AgentWorkflowDriver {
             try Task.checkCancellation()
             findings += await gateFindings(
                 for: session.agent, policy: policy, labels: context.inputs.labels, evidence: evidence,
-                screenshotsExpected: Self.expectsScreenshots(config.testing), git: git
+                screenshotEvidence: Self.screenshotEvidence(effectiveTesting(for: context.run, config: config)), git: git
             )
         }
         let criteria = criteriaGate(context)
@@ -26,12 +26,17 @@ extension AgentWorkflowDriver {
         return StepResult(outcome: outcome, output: StepOutput(summary: report.summary, gates: report))
     }
 
-    nonisolated static func expectsScreenshots(_ testing: TestingExpectations?) -> Bool {
-        testing?.expects(.screenshots) ?? true
+    nonisolated static func screenshotEvidence(_ testing: EffectiveExpectations?) -> Set<EvidenceKind> {
+        guard let testing else { return [.screenshot, .recording] }
+        return switch testing.resolution(of: .screenshots) {
+        case .kept?: [.screenshot, .recording]
+        case .fallback?: [.screenshot, .recording, .log]
+        case .dropped?, nil: []
+        }
     }
 
     func gateFindings(
-        for agent: Agent, policy: ReviewPolicy, labels: [String], evidence: [Evidence], screenshotsExpected: Bool = true, git: GitClient
+        for agent: Agent, policy: ReviewPolicy, labels: [String], evidence: [Evidence], screenshotEvidence: Set<EvidenceKind> = [.screenshot, .recording], git: GitClient
     ) async -> [GateFinding] {
         guard let worktree = agent.worktreeURL, let base = agent.baseBranch else { return [] }
         let start = await ProtectedChanges.mergeBase(of: base, in: worktree, git: git)
@@ -72,8 +77,8 @@ extension AgentWorkflowDriver {
         findings += ComplexityScanner.scan(diff, limit: policy.gates.maxComplexityIncrease, agentName: agent.name)
 
         let mine = evidence.filter { $0.agentId == agent.id }
-        if screenshotsExpected, let ui = changes.first(where: { change in policy.evidence.uiPaths.contains { PathGlob($0).matches(change.path) } }),
-           !mine.contains(where: { [.screenshot, .recording].contains($0.kind) }) {
+        if !screenshotEvidence.isEmpty, let ui = changes.first(where: { change in policy.evidence.uiPaths.contains { PathGlob($0).matches(change.path) } }),
+           !mine.contains(where: { screenshotEvidence.contains($0.kind) }) {
             findings.append(GateFinding(
                 kind: .evidence, severity: .warning, title: "UI change without a screenshot",
                 detail: "\(ui.path) changes what people see, but \(displayName(of: agent)) attached no screenshot or recording. Ask for one, or check the UI yourself.",

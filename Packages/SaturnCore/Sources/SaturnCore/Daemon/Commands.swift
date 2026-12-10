@@ -26,8 +26,13 @@ public struct ProjectStatus: Codable, Sendable, Hashable {
     public var pruned: [WorktreeInfo]
     public var orphanedDirectories: [String]
     public var missing: Bool
+    public var hostCapabilities: HostCapabilities?
 
-    public init(branch: String? = nil, worktrees: [WorktreeInfo] = [], pruned: [WorktreeInfo] = [], orphanedDirectories: [String] = [], missing: Bool = false) {
+    public init(
+        branch: String? = nil, worktrees: [WorktreeInfo] = [], pruned: [WorktreeInfo] = [], orphanedDirectories: [String] = [],
+        missing: Bool = false, hostCapabilities: HostCapabilities? = nil
+    ) {
+        self.hostCapabilities = hostCapabilities
         self.branch = branch
         self.worktrees = worktrees
         self.pruned = pruned
@@ -41,6 +46,11 @@ public struct ProjectStatus: Codable, Sendable, Hashable {
             orphanedDirectories: orphanedDirectories.map { URL(fileURLWithPath: $0, isDirectory: true) }
         )
     }
+}
+
+public struct HostCapabilitiesResult: Codable, Sendable, Hashable {
+    public var capabilities: HostCapabilities
+    public init(capabilities: HostCapabilities) { self.capabilities = capabilities }
 }
 
 public enum ProjectCommands {
@@ -115,6 +125,13 @@ public enum ProjectCommands {
     public struct ConfigFiles: DaemonCommand {
         public static let name = "project.configFiles"
         public typealias Response = [String: Data]
+        public var projectID: Int64
+        public init(projectID: Int64) { self.projectID = projectID }
+    }
+
+    public struct RecheckHostCapabilities: DaemonCommand {
+        public static let name = "project.recheckHostCapabilities"
+        public typealias Response = HostCapabilitiesResult
         public var projectID: Int64
         public init(projectID: Int64) { self.projectID = projectID }
     }

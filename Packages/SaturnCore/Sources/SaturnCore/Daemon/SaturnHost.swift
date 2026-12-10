@@ -53,6 +53,7 @@ public final class SaturnHost {
     public let driver: AgentWorkflowDriver
     public let engine: RunEngine
     public let leadChat: LeadChat
+    public let mergeQueue: MergeQueue
     public let idleCleanup: IdleCleanupScheduler
     public let stallReporter: StallReporter
     public let specReviews: SpecReviews
@@ -126,6 +127,7 @@ public final class SaturnHost {
         if let pollInterval = options.pollInterval { driver.pollInterval = pollInterval }
         self.engine = RunEngine(database: database, driver: driver)
         self.leadChat = LeadChat(runtime: runtime, engine: engine, driver: driver)
+        self.mergeQueue = MergeQueue(driver: driver, engine: engine)
         self.idleCleanup = IdleCleanupScheduler(runtime: runtime)
         self.stallReporter = StallReporter(database: database)
         self.specReviews = SpecReviews(paths: paths, database: database) { throw LavishError.packageMissing }
@@ -159,6 +161,8 @@ public final class SaturnHost {
             try await leadChat.start(proposal, in: project)
         }
         updater.observe(engine)
+        mergeQueue.wakeLead = { [weak leadChat] chat, prompt in leadChat?.wakeMainLead(chat, with: prompt) }
+        mergeQueue.onChange = { [weak self] in self?.publishLive() }
         wireSpecReviews()
         wireChatRelay()
         registerCommands()
@@ -181,6 +185,11 @@ public final class SaturnHost {
         for problem in launchProblems {
             FileHandle.standardError.write(Data("saturnd: \(problem)\n".utf8))
         }
+        do {
+            try mergeQueue.recover()
+        } catch {
+            launchProblems.append("Couldn’t recover the merge queue: \(error.localizedDescription)")
+        }
         engine.startOrphanWatchdog()
         publishLive()
         if options.runsBackgroundLoops {
@@ -190,6 +199,7 @@ public final class SaturnHost {
             while !Task.isCancelled {
                 guard let interval = self?.options.livePublishInterval else { return }
                 try? await Task.sleep(for: interval)
+                self?.mergeQueue.refresh()
                 self?.publishLive()
             }
         })
@@ -369,6 +379,7 @@ public final class SaturnHost {
         state.waitingForCapacity = engine.waitingForCapacity
         state.drivingRunIDs = Set(engine.runs.keys.filter { engine.isDriving(runID: $0) })
         state.mcpReady = runtime.mcpServer != nil
+        state.mergeQueue = mergeQueue.entries.isEmpty ? nil : mergeQueue.entries
         let updating = driver.memoryUpdater?.updatingAgentIDs ?? []
         for project in (try? database.liveProjects()) ?? [] {
             guard let id = project.id else { continue }

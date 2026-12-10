@@ -372,6 +372,11 @@ public enum HandoffMessage: Sendable, Hashable {
     case listTasks
     case messageTask(taskID: Int64, message: String)
     case listProjects
+    case mergeQueue
+    case takeMergeConflict(taskID: Int64)
+    case requeueMerge(taskID: Int64, summary: String, checks: [String])
+    case reorderMergeQueue(taskIDs: [Int64])
+    case holdMerge(taskID: Int64, untilTaskID: Int64?)
 }
 
 public enum ChatStatusTarget: String, Sendable, Hashable, CaseIterable {
@@ -498,6 +503,13 @@ public enum HandoffTool: String, Sendable, CaseIterable {
     case listTasks = "list_tasks"
     case messageTask = "message_task"
     case listProjects = "list_projects"
+    case mergeQueue = "merge_queue"
+    case takeMergeConflict = "take_merge_conflict"
+    case requeueMerge = "requeue_merge"
+    case reorderMergeQueue = "reorder_merge_queue"
+    case holdMerge = "hold_merge"
+
+    public static let mergeQueueTools: Set<HandoffTool> = [.mergeQueue, .takeMergeConflict, .requeueMerge, .reorderMergeQueue, .holdMerge]
 
     public static let leadTools: Set<HandoffTool> = [.messageAgent, .listAgents, .spawnAgent, .stopAgent, .deleteAgent]
 
@@ -553,6 +565,16 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             "List the open projects on this Mac you can create tasks in, with each project's id, name, path and host. Pass a project's name or id as `project` to draft_spec."
         case .messageTask:
             "Send a message to the sub-lead of one of this Lead chat's tasks, by its task id from list_tasks. It arrives as that sub-lead's next message."
+        case .mergeQueue:
+            "List the merge queue: the approved tasks waiting to merge into their project's base branch, in order, with each one's state (queued, merging, conflict, resolving, held, failed), conflict files, hold and error."
+        case .takeMergeConflict:
+            "Take a task whose merge conflicted. Saturn gives you a worktree on the task's delivery branch with the latest base merged in and the conflict markers left in, and returns its path and the conflicting files. Resolve them there, run the touched suites and builds, commit, then call requeue_merge."
+        case .requeueMerge:
+            "Put a task back in the merge queue at its old place after you resolved its conflict and committed, or after the user fixed a blocked checkout. Saturn checks the branch has no conflict markers or unmerged paths and contains the latest base. Give a short summary of the resolution and the commands you ran."
+        case .reorderMergeQueue:
+            "Change the merge queue order of a project. List task ids in the order they should merge; tasks you leave out keep their relative order after them."
+        case .holdMerge:
+            "Hold a queued task until another task merges, for example one that builds on it; it then merges right after that task. Leave until_task_id out to release the hold."
         case .resolveRunHold:
             "Resolve a run hold Saturn sent you: a failed, timed-out or looping step of this chat’s run. Fix the problem first, then pick retry (run the failed step again), continue (allow one more loop round) or fail (stop the run). These do exactly what the user’s Retry, Continue once and Fail buttons do."
         }
@@ -560,6 +582,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
 
     public var inputSchema: JSONValue {
         func string(_ description: String) -> JSONValue { .object(["type": .string("string"), "description": .string(description)]) }
+        let taskID: JSONValue = .object(["type": .string("integer"), "description": .string("The task id from merge_queue")])
         func array(_ items: JSONValue) -> JSONValue { .object(["type": .string("array"), "items": items]) }
         func object(_ properties: [String: JSONValue], required: [String]) -> JSONValue {
             .object(["type": .string("object"), "properties": .object(properties), "required": .array(required.map(JSONValue.string))])
@@ -748,8 +771,23 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             ], required: ["text"])
         case .createTask:
             return object(["draft_id": string("The approved draft's draft_id; leave it out for the draft without one")], required: [])
-        case .listTasks, .listProjects:
+        case .listTasks, .listProjects, .mergeQueue:
             return object([:], required: [])
+        case .takeMergeConflict:
+            return object(["task_id": taskID], required: ["task_id"])
+        case .requeueMerge:
+            return object([
+                "task_id": taskID,
+                "summary": string("How you resolved the conflict, or what the user fixed"),
+                "checks": array(string("A command you ran, with its result")),
+            ], required: ["task_id", "summary"])
+        case .reorderMergeQueue:
+            return object(["task_ids": array(.object(["type": .string("integer")]))], required: ["task_ids"])
+        case .holdMerge:
+            return object([
+                "task_id": taskID,
+                "until_task_id": .object(["type": .string("integer"), "description": .string("The task it waits for; leave out to release the hold")]),
+            ], required: ["task_id"])
         case .messageTask:
             return object([
                 "task_id": .object(["type": .string("integer"), "description": .string("The task id from list_tasks")]),
@@ -877,6 +915,20 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             return .listTasks
         case .listProjects:
             return .listProjects
+        case .mergeQueue:
+            return .mergeQueue
+        case .takeMergeConflict:
+            return .takeMergeConflict(taskID: try Self.taskID(arguments["task_id"], field: "task_id"))
+        case .requeueMerge:
+            guard let summary = arguments["summary"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty else { throw HandoffError.missing("summary") }
+            let checks = (arguments["checks"]?.array ?? []).compactMap { $0.string?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty }
+            return .requeueMerge(taskID: try Self.taskID(arguments["task_id"], field: "task_id"), summary: summary, checks: checks)
+        case .reorderMergeQueue:
+            guard let ids = arguments["task_ids"]?.array, !ids.isEmpty else { throw HandoffError.missing("task_ids") }
+            return .reorderMergeQueue(taskIDs: try ids.map { try Self.taskID($0, field: "task_ids") })
+        case .holdMerge:
+            let until = arguments["until_task_id"].flatMap { $0 == .null ? nil : $0 }
+            return .holdMerge(taskID: try Self.taskID(arguments["task_id"], field: "task_id"), untilTaskID: try until.map { try Self.taskID($0, field: "until_task_id") })
         case .messageTask:
             guard let taskID = arguments["task_id"]?.int ?? arguments["task_id"]?.string.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }) else {
                 throw HandoffError.missing("task_id")
@@ -904,6 +956,13 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             let note = arguments["note"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             return .resolveRunHold(runID: Int64(runID), action: action, note: note)
         }
+    }
+}
+
+extension HandoffTool {
+    static func taskID(_ value: JSONValue?, field: String) throws -> Int64 {
+        guard let id = value?.int ?? value?.string.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }) else { throw HandoffError.missing(field) }
+        return Int64(id)
     }
 }
 

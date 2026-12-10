@@ -269,6 +269,24 @@ export interface LiveStateWire {
   environment: DaemonEnvironment
   mcpReady: boolean
   startedAt: ISODate
+  mergeQueue?: MergeQueueEntry[]
+}
+
+export type MergeQueueState = 'queued' | 'merging' | 'conflict' | 'resolving' | 'held' | 'merged' | 'failed'
+
+export interface MergeQueueEntry {
+  id: number
+  projectId: number
+  taskId: number
+  runId: number
+  ownerChatId?: number
+  title: string
+  state: MergeQueueState
+  position: number
+  conflictFiles: string[]
+  holdUntilTaskId?: number
+  holdUntilTitle?: string
+  error?: string
 }
 
 export interface LiveState {
@@ -280,6 +298,7 @@ export interface LiveState {
   agyModels: ModelOption[]
   autoFailover: boolean
   providerLimits: Record<string, ISODate>
+  mergeQueue: MergeQueueEntry[]
 }
 
 export type DaemonEvent =
@@ -367,6 +386,7 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     agyModels: wire.environment?.agyModels ?? [],
     autoFailover: wire.environment?.autoFailover ?? true,
     providerLimits: wire.providerLimits ?? {},
+    mergeQueue: wire.mergeQueue ?? [],
   }
 }
 
@@ -380,6 +400,7 @@ export function emptyLive(): LiveState {
     agyModels: [],
     autoFailover: true,
     providerLimits: {},
+    mergeQueue: [],
   }
 }
 

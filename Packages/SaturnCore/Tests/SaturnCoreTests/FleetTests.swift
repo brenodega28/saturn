@@ -293,4 +293,59 @@ extension DaemonHarness {
         #expect(try pair.remote.host.database.leadMessages(taskId: task.id!).allSatisfy { !$0.text.contains("Use red") })
         await pair.cleanUp()
     }
+    @Test func theGlobalLeadListsDraftsAndApprovesATaskOnAnSSHHost() async throws {
+        var pair = try await FleetPair.make()
+        try await pair.register()
+        let local = pair.local.host
+        let global = try await local.perform(ChatCommands.GlobalChat())
+        let globalProject = try #require(try local.database.project(id: global.projectId))
+        let lead = try local.leadChat.leadSession(for: global, in: globalProject).agent
+        let name = pair.remoteProject.name
+
+        let listed = try await local.driver.receive(.listProjects, from: lead.id!)
+        #expect(listed.contains("\"host\":\"build-box\"") && listed.contains("\"id\":\(pair.remoteProject.id!),\"name\":\"\(name)\""))
+
+        let unknown = SpecDraftRequest(title: "Nope", summary: "x", acceptanceCriteria: ["y"], draftId: "nope", project: "missing@build-box")
+        await #expect(throws: HandoffError.self) { _ = try await local.driver.receive(.draftSpec(unknown), from: lead.id!) }
+
+        let request = SpecDraftRequest(
+            title: "Hello line", summary: "Add a hello line on the build box.", acceptanceCriteria: ["hello.txt exists"], verification: "cat hello.txt",
+            workers: [SpecWorker(role: "builder", name: "Builder")], draftId: "hello", project: "\(name)@build-box"
+        )
+        _ = try await local.driver.receive(.draftSpec(request), from: lead.id!)
+        func card() throws -> LeadMessage? { try local.database.leadMessages(taskId: global.id!).last { $0.kind == .specDraft } }
+        let info = try #require(try card()?.specDraft)
+        #expect(info.projectId == pair.remoteProject.id && info.host == FleetPair.destination)
+        #expect(info.targetLabel == "\(name) · SSH · build-box")
+
+        await pair.remote.host.stop()
+        try await waitUntil(timeout: .seconds(10)) { local.fleet.statuses.first?.state != .connected }
+        do {
+            _ = try await local.perform(ChatCommands.ApproveSpec(chatID: global.id!, draftID: "hello"))
+            Issue.record("Expected the host to be unreachable")
+        } catch {
+            #expect(error.localizedDescription == "build-box is unreachable — reconnect it and approve again.")
+        }
+        #expect(try card()?.status == .open)
+        let store = SpecStore(paths: local.paths, database: local.database)
+        #expect(try store.draft(projectId: global.projectId, taskId: global.id!, draftId: "hello")?.status != .approved)
+
+        pair.remote = try await pair.remote.restarted()
+        try await pair.waitUntilConnected()
+        _ = try await local.perform(ChatCommands.ApproveSpec(chatID: global.id!, draftID: "hello"))
+
+        let ref = try #require(try local.database.remoteTasks(originChatId: global.id!).first)
+        let task = try #require(try pair.remote.host.database.task(id: ref.remoteTaskId))
+        #expect(task.title == "Hello line" && task.parentChatId == nil && task.projectId == pair.remoteProject.id)
+        #expect(try pair.remote.host.database.runs(taskId: ref.remoteTaskId).count == 1)
+        #expect(try card()?.status == .started)
+        let notes = try local.database.leadMessages(taskId: global.id!).map(\.text)
+        #expect(notes.contains("Created task “Hello line” in \(name) · SSH · build-box — \(ref.link)"))
+
+        try pair.askQuestion(on: task, database: pair.remote.host.database)
+        try await waitUntil(timeout: .seconds(15)) {
+            ((try? local.database.leadMessages(taskId: global.id!)) ?? []).contains { $0.text == "Task “Hello line” in \(name) · SSH · build-box needs you — \(ref.link)" }
+        }
+        await pair.cleanUp()
+    }
 }

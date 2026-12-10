@@ -42,7 +42,11 @@ public struct TurnResult: Sendable, Hashable {
     public var processOutputTokens: Int? = nil
 
     public var wasInterrupted: Bool { subtype == "error_during_execution" }
-    public var isAPIError: Bool { isError && terminalReason == "api_error" }
+    public var isAPIError: Bool {
+        guard isError else { return false }
+        if terminalReason == "api_error" { return true }
+        return text.map(ProviderFailover.isLimitMessage) ?? false
+    }
 }
 
 public struct SessionInfo: Sendable, Hashable {
@@ -73,6 +77,7 @@ public enum SaturnNotice: String, Sendable, Hashable, Codable {
     case takenOver
     case handedBack
     case retrying
+    case providerSwitched
     case restoringWorktree
     case permissionModeLowered
     case failed
@@ -105,7 +110,11 @@ public enum ClaudeEvent: Sendable, Hashable {
     }
 
     public static func parse(line: String) -> [ClaudeEvent] {
-        guard let json = JSONValue.parse(line), let type = json["type"]?.string else { return [] }
+        guard let json = JSONValue.parse(line) else { return [] }
+        if json["type"] == nil, let event = json["event"]?.string {
+            return parseAntigravity(event: event, json: json)
+        }
+        guard let type = json["type"]?.string else { return [] }
         switch type {
         case "stream_event":
             return streamEvent(json["event"]).map { [$0] } ?? []
@@ -279,6 +288,103 @@ public enum ClaudeEvent: Sendable, Hashable {
             return event["index"]?.int.map { .blockStopped(index: $0) }
         default:
             return nil
+        }
+    }
+
+    private static func parseAntigravity(event: String, json: JSONValue) -> [ClaudeEvent] {
+        switch event {
+        case "init":
+            guard let sessionID = json["conversation_id"]?.string, !sessionID.isEmpty else { return [] }
+            let info = json["init"]
+            return [.sessionStarted(SessionInfo(
+                sessionID: sessionID,
+                model: info?["model"]?.string ?? "",
+                cwd: info?["cwd"]?.string ?? "",
+                version: nil,
+                apiKeySource: nil,
+                permissionMode: info?["permission_mode"]?.string
+            ))]
+        case "step_update":
+            guard let update = json["step_update"], let stepType = update["step_type"]?.string else { return [] }
+            let index = update["step_index"]?.int ?? 0
+            let state = update["state"]?.string ?? ""
+            switch stepType {
+            case "agent_response":
+                var events: [ClaudeEvent] = []
+                if let delta = update["text_delta"]?.string, !delta.isEmpty {
+                    events.append(.assistantTextDelta(index: index, text: delta))
+                }
+                if state == "DONE" {
+                    events.append(.blockStopped(index: index))
+                }
+                return events
+            case "tool":
+                let info = update["tool_info"]
+                let name = info?["name"]?.string ?? update["tool_name"]?.string ?? "tool"
+                let input = info?["parameters"] ?? .object([:])
+                let toolID = "agy-step-\(index)"
+                if state == "DONE" {
+                    let errorMessage = info?["error"]?["message"]?.string
+                    let output = errorMessage ?? info?["output"]?.string ?? ""
+                    return [
+                        .messageStopped,
+                        .toolCall(ToolCall(id: toolID, name: name, input: input, parentToolUseID: nil)),
+                        .toolResult(ToolResult(toolUseID: toolID, content: output, isError: errorMessage != nil)),
+                    ]
+                }
+                return [
+                    .messageStopped,
+                    .toolCall(ToolCall(id: toolID, name: name, input: input, parentToolUseID: nil)),
+                ]
+            default:
+                return []
+            }
+        case "result":
+            guard let result = json["result"] else { return [] }
+            let status = result["status"]?.string ?? ""
+            let isError = status != "SUCCESS"
+            let response = result["response"]?.string
+            let errorText = result["error"]?.string
+            let usage = result["usage"]
+            let durationMS = Int(((result["duration_seconds"]?.double) ?? 0) * 1000)
+            let tokenUsage = TokenUsage(
+                input: usage?["input_tokens"]?.int ?? 0,
+                output: usage?["output_tokens"]?.int ?? 0,
+                cacheRead: usage?["cache_read_tokens"]?.int ?? 0,
+                cacheWrite: 0
+            )
+            let turnResult = TurnResult(
+                subtype: isError ? status.lowercased() : "success",
+                isError: isError,
+                text: isError ? (errorText ?? response) : response,
+                totalCostUSD: 0,
+                usage: tokenUsage,
+                permissionDenials: [],
+                durationMS: durationMS,
+                terminalReason: isError ? "api_error" : nil
+            )
+            var events: [ClaudeEvent] = []
+            if isError {
+                let message = errorText ?? response ?? "Antigravity returned status \(status)."
+                let lower = message.lowercased()
+                let kind: String
+                if lower.contains("authentication") || lower.contains("login") || lower.contains("unauthorized") {
+                    kind = "authentication_failed"
+                } else if ProviderFailover.isLimitMessage(message) {
+                    kind = "rate_limit"
+                } else if lower.contains("invalid model") || lower.contains("not recognized") {
+                    kind = "invalid_request"
+                } else {
+                    kind = "invalid_request"
+                }
+                events.append(.apiError(ClaudeAPIError(kind: kind, message: message)))
+            } else if let response, !response.isEmpty {
+                events.append(.assistantText(response))
+            }
+            events.append(.turnCompleted(turnResult))
+            return events
+        default:
+            return []
         }
     }
 

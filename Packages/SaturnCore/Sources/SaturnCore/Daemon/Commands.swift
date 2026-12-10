@@ -278,6 +278,18 @@ public enum ChatCommands {
         public init(projectID: Int64) { self.projectID = projectID }
     }
 
+    public struct GlobalChat: DaemonCommand {
+        public static let name = "chat.globalChat"
+        public typealias Response = Chat
+        public init() {}
+    }
+
+    public struct NewGlobalChat: DaemonCommand {
+        public static let name = "chat.newGlobalChat"
+        public typealias Response = Chat
+        public init() {}
+    }
+
     public struct Read: DaemonCommand {
         public static let name = "chat.read"
         public typealias Response = String
@@ -811,6 +823,26 @@ public enum SettingsCommands {
         public typealias Response = DaemonEnvironment
         public var mode: ProviderMode
         public init(mode: ProviderMode) { self.mode = mode }
+    }
+
+    public struct SetAutoFailover: DaemonCommand {
+        public static let name = "settings.setAutoFailover"
+        public typealias Response = DaemonEnvironment
+        public var enabled: Bool
+        public init(enabled: Bool) { self.enabled = enabled }
+    }
+
+    public struct ReportProviderLimit: DaemonCommand {
+        public static let name = "settings.reportProviderLimit"
+        public typealias Response = Done
+        public var provider: AgentProvider
+        public var until: Date?
+        public var reason: String?
+        public init(provider: AgentProvider, until: Date?, reason: String? = nil) {
+            self.provider = provider
+            self.until = until
+            self.reason = reason
+        }
     }
 
     public struct Get: DaemonCommand {

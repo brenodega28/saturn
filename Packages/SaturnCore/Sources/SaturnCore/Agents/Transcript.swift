@@ -13,7 +13,11 @@ public struct ToolActivity: Sendable, Hashable {
     public var isFinished: Bool { result != nil }
 
     public var filePath: String? {
-        input["file_path"]?.string ?? input["notebook_path"]?.string
+        input["file_path"]?.string
+            ?? input["notebook_path"]?.string
+            ?? input["Path"]?.string
+            ?? input["TargetFile"]?.string
+            ?? input["AbsolutePath"]?.string
     }
 
     public func target(relativeTo root: String?) -> String {
@@ -22,9 +26,13 @@ public struct ToolActivity: Sendable, Hashable {
         }
         switch name {
         case "Bash": return input["command"]?.string ?? ""
+        case "run_command": return input["CommandLine"]?.string ?? ""
         case "Grep", "Glob": return input["pattern"]?.string ?? ""
+        case "grep_search": return input["Query"]?.string ?? ""
+        case "find_by_name": return input["Pattern"]?.string ?? ""
         case "WebFetch": return input["url"]?.string ?? ""
-        case "WebSearch": return input["query"]?.string ?? ""
+        case "read_url_content": return input["Url"]?.string ?? ""
+        case "WebSearch", "search_web": return input["query"]?.string ?? ""
         case "Task", "Agent": return input["description"]?.string ?? ""
         default: return input == .null ? "" : input.compactJSON
         }
@@ -35,13 +43,35 @@ public struct ToolActivity: Sendable, Hashable {
         case "Edit":
             guard let old = input["old_string"]?.string, let new = input["new_string"]?.string else { return nil }
             return LineDiff.compute(old: old, new: new)
+        case "edit_file":
+            if let old = input["Target"]?.string, let new = input["Replacement"]?.string {
+                return LineDiff.compute(old: old, new: new)
+            }
+            guard let edits = input["Edits"]?.array else { return nil }
+            return edits.flatMap { edit in
+                LineDiff.compute(old: edit["Target"]?.string ?? "", new: edit["Replacement"]?.string ?? "")
+            }
+        case "replace_file_content":
+            guard let old = input["TargetContent"]?.string, let new = input["ReplacementContent"]?.string else { return nil }
+            return LineDiff.compute(old: old, new: new)
         case "MultiEdit":
             guard let edits = input["edits"]?.array else { return nil }
             return edits.flatMap { edit in
                 LineDiff.compute(old: edit["old_string"]?.string ?? "", new: edit["new_string"]?.string ?? "")
             }
+        case "multi_replace_file_content":
+            guard let chunks = input["ReplacementChunks"]?.array else { return nil }
+            return chunks.flatMap { chunk in
+                LineDiff.compute(old: chunk["TargetContent"]?.string ?? "", new: chunk["ReplacementContent"]?.string ?? "")
+            }
         case "Write":
             guard let content = input["content"]?.string else { return nil }
+            return LineDiff.compute(old: "", new: content)
+        case "write_file":
+            guard let content = input["Content"]?.string else { return nil }
+            return LineDiff.compute(old: "", new: content)
+        case "write_to_file":
+            guard let content = input["CodeContent"]?.string else { return nil }
             return LineDiff.compute(old: "", new: content)
         default:
             return nil
@@ -188,8 +218,16 @@ public struct Transcript: Sendable, Hashable {
             closeStreaming(at: now)
         case .toolCall(let call):
             finishThinking(at: now)
-            toolIndex[call.id] = entries.count
-            append(.tool(ToolActivity(id: call.id, name: call.name, input: call.input, result: nil, isError: false, startedAt: now, parentToolUseID: call.parentToolUseID)))
+            if let existing = toolIndex[call.id], case .tool(let current) = entries[existing].content {
+                entries[existing].content = .tool(ToolActivity(
+                    id: current.id, name: call.name, input: call.input == .null ? current.input : call.input,
+                    result: current.result, isError: current.isError, startedAt: current.startedAt,
+                    finishedAt: current.finishedAt, parentToolUseID: call.parentToolUseID ?? current.parentToolUseID
+                ))
+            } else {
+                toolIndex[call.id] = entries.count
+                append(.tool(ToolActivity(id: call.id, name: call.name, input: call.input, result: nil, isError: false, startedAt: now, parentToolUseID: call.parentToolUseID)))
+            }
         case .toolResult(let result):
             guard let index = toolIndex[result.toolUseID], case .tool(var tool) = entries[index].content else { return }
             tool.result = result.content

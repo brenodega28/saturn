@@ -2,6 +2,7 @@ import Foundation
 
 public struct HostOptions: Sendable {
     public var claudeExecutable: URL?
+    public var agyExecutable: URL?
     public var processEnvironment: [String: String]?
     public var changeRetention: Int
     public var listens: Bool
@@ -17,6 +18,7 @@ public struct HostOptions: Sendable {
 
     public init(
         claudeExecutable: URL? = nil,
+        agyExecutable: URL? = nil,
         processEnvironment: [String: String]? = nil,
         changeRetention: Int = ChangeLog.defaultRetention,
         listens: Bool = true,
@@ -34,6 +36,7 @@ public struct HostOptions: Sendable {
         self.fleetTransport = fleetTransport
         self.fleetBackoff = fleetBackoff
         self.claudeExecutable = claudeExecutable
+        self.agyExecutable = agyExecutable
         self.processEnvironment = processEnvironment
         self.changeRetention = changeRetention
         self.listens = listens
@@ -125,8 +128,10 @@ public final class SaturnHost {
         let environment = options.processEnvironment ?? ToolLocator().environment()
         self.runtime = AgentRuntime(
             database: database, paths: paths, secrets: secrets, providerMode: settings.providerMode,
-            claudeExecutable: options.claudeExecutable, processEnvironment: environment, stopGracePeriod: options.stopGracePeriod
+            claudeExecutable: options.claudeExecutable, agyExecutable: options.agyExecutable,
+            processEnvironment: environment, stopGracePeriod: options.stopGracePeriod
         )
+        self.runtime.autoFailover = settings.isAutoFailoverEnabled
         self.driver = AgentWorkflowDriver(runtime: runtime)
         if let pollInterval = options.pollInterval { driver.pollInterval = pollInterval }
         self.engine = RunEngine(database: database, driver: driver)
@@ -275,7 +280,7 @@ public final class SaturnHost {
     public var isStopped: Bool { stopped }
 
     func deleteAgentsOfClosedRequests() async {
-        for project in (try? database.openProjects()) ?? [] {
+        for project in (try? database.liveProjects()) ?? [] {
             guard let git = git(for: project) else { continue }
             await leadChat.deleteAgentsOfClosedRequests(in: project, git: git)
         }
@@ -308,6 +313,8 @@ public final class SaturnHost {
         change(&settings)
         try DaemonFiles.saveSettings(settings, paths: paths)
         runtime.providerMode = settings.providerMode
+        runtime.autoFailover = settings.isAutoFailoverEnabled
+        environment.autoFailover = settings.isAutoFailoverEnabled
     }
 
     @discardableResult
@@ -321,17 +328,28 @@ public final class SaturnHost {
         if options.claudeExecutable == nil {
             runtime.claudeExecutable = report.claude.isOK ? report.claude.path : nil
         }
+        if options.agyExecutable == nil {
+            runtime.agyExecutable = (report.agy?.isOK ?? false) ? report.agy?.path : nil
+        }
+        runtime.availableAntigravityModels = report.agyModels
+        runtime.isClaudeAccountReady = options.claudeExecutable != nil || report.isClaudeReady
+        runtime.isAntigravityAccountReady = options.agyExecutable != nil || report.isAntigravityReady
         runtime.processEnvironment = baseEnvironment
         var environment = DaemonEnvironment(
             gitPath: report.git.path?.path,
             claudePath: (options.claudeExecutable ?? report.claude.path)?.path,
             claudeProblem: Self.problem(report.claude, tool: "Claude Code"),
             gitProblem: Self.problem(report.git, tool: "git"),
+            agyPath: (options.agyExecutable ?? report.agy?.path)?.path,
+            agyProblem: report.agy.flatMap { Self.problem($0, tool: "Antigravity") } ?? report.agyProblem,
+            agyModels: report.agyModels,
             providerMode: settings.providerMode,
             providerReady: report.provider.isOK,
-            providerProblem: Self.describe(report.provider)
+            providerProblem: Self.describe(report.provider),
+            autoFailover: settings.isAutoFailoverEnabled
         )
         if options.claudeExecutable != nil { environment.claudeProblem = nil }
+        if options.agyExecutable != nil { environment.agyProblem = nil }
         environment.fileVaultOn = await Self.fileVaultStatus()
         environment.report = report
         environment.dataDirectory = paths.root.path
@@ -370,11 +388,13 @@ public final class SaturnHost {
         state.environment = environment
         state.usageRevision = runtime.usageRevision
         state.apiCooldownUntil = runtime.apiCooldownUntil
+        let limits = runtime.activeProviderLimits
+        state.providerLimits = limits.isEmpty ? nil : limits
         state.waitingForCapacity = engine.waitingForCapacity
         state.drivingRunIDs = Set(engine.runs.keys.filter { engine.isDriving(runID: $0) })
         state.mcpReady = runtime.mcpServer != nil
         let updating = driver.memoryUpdater?.updatingAgentIDs ?? []
-        for project in (try? database.openProjects()) ?? [] {
+        for project in (try? database.liveProjects()) ?? [] {
             guard let id = project.id else { continue }
             for session in (try? runtime.sessions(inProject: id)) ?? [] {
                 var agent = LiveAgent()

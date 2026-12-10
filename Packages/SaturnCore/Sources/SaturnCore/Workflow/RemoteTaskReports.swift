@@ -4,6 +4,11 @@ import Foundation
 public protocol RemoteTaskRouting: AnyObject {
     func remoteTaskLines(originChatId: Int64) async -> [String]
     func messageRemoteTask(_ taskId: Int64, daemon: DaemonID, originChatId: Int64, message: String) async throws -> String
+    func remoteTarget(_ reference: String?, local: [Project]) throws -> Project?
+    func remoteProjectListings() -> [ProjectListing]
+    func createTask(
+        spec markdown: String, workflow: String?, workers: [SpecWorker]?, projectId: Int64, projectName: String, destination: String, originChat: Chat
+    ) async throws -> RemoteTaskRef
 }
 
 @MainActor
@@ -138,6 +143,62 @@ extension RemoteTaskReports: RemoteTaskRouting {
             throw HandoffError.notAllowed("\(error.host) is unreachable, so the message wasn’t sent. Try again once it reconnects.")
         }
         return "Sent to the sub-lead of task \(taskId) “\(ref.title)” on \(ref.hostName)."
+    }
+}
+
+extension RemoteTaskReports {
+    func remoteProjects() -> [Project] {
+        fleet.statuses.flatMap { status -> [Project] in
+            guard let database = fleet.link(destination: status.destination)?.client.database else { return [] }
+            return ((try? database.openProjects()) ?? []).filter { !$0.isRemote }.map { project in
+                var project = project
+                project.host = status.destination
+                return project
+            }
+        }
+    }
+
+    public func remoteProjectListings() -> [ProjectListing] {
+        remoteProjects().map { project in
+            var listing = ProjectListing(project)
+            listing.host = project.host.map(SSHDestination.displayName)
+            return listing
+        }
+    }
+
+    public func remoteTarget(_ reference: String?, local: [Project]) throws -> Project? {
+        guard let reference = reference?.trimmingCharacters(in: .whitespacesAndNewlines), !reference.isEmpty else { return nil }
+        let projects = remoteProjects()
+        if let at = reference.firstIndex(of: "@") {
+            let name = String(reference[..<at])
+            let hostText = String(reference[reference.index(after: at)...])
+            if let destination = fleet.statuses.map(\.destination).first(where: { Self.names($0, hostText) }) {
+                let hosted = projects.filter { $0.host == destination }
+                guard fleet.link(destination: destination)?.client.database != nil else {
+                    throw HandoffError.notAllowed("\(SSHDestination.displayName(destination)) is unreachable — reconnect it and draft the spec again.")
+                }
+                if let match = hosted.first(where: { String($0.id ?? -1) == name || $0.name.caseInsensitiveCompare(name) == .orderedSame }) { return match }
+                throw HandoffError.notAllowed("There’s no open project “\(name)” on \(SSHDestination.displayName(destination)). " + Self.list(hosted))
+            }
+        }
+        if local.contains(where: { String($0.id ?? -1) == reference || $0.name.caseInsensitiveCompare(reference) == .orderedSame }) { return nil }
+        let named = projects.filter { $0.name.caseInsensitiveCompare(reference) == .orderedSame }
+        guard named.count <= 1 else {
+            throw HandoffError.notAllowed("“\(reference)” is open on several hosts. Pass one of: " + named.map(Self.reference).joined(separator: ", ") + ".")
+        }
+        return named.first
+    }
+
+    static func names(_ destination: String, _ text: String) -> Bool {
+        destination.caseInsensitiveCompare(text) == .orderedSame || SSHDestination.displayName(destination).caseInsensitiveCompare(text) == .orderedSame
+    }
+
+    static func reference(_ project: Project) -> String {
+        "\(project.name)@\(project.host.map(SSHDestination.displayName) ?? "")"
+    }
+
+    static func list(_ projects: [Project]) -> String {
+        projects.isEmpty ? "No projects are open there." : "Open projects there: " + projects.map(reference).joined(separator: ", ") + "."
     }
 }
 

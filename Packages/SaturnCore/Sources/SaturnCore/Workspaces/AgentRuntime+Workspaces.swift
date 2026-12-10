@@ -176,7 +176,12 @@ extension AgentRuntime {
     }
 
     func launchEnvironment(for agent: Agent) throws -> [String: String] {
-        var environment = try launchEnvironment()
+        var environment: [String: String]
+        if ModelCatalog.agentProvider(for: agent.model) == .antigravity {
+            environment = processEnvironment
+        } else {
+            environment = try launchEnvironment()
+        }
         if let port = agent.port {
             environment["PORT"] = String(port)
             environment["SATURN_PORT"] = String(port)

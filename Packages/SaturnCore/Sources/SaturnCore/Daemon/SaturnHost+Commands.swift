@@ -246,6 +246,12 @@ extension SaturnHost {
             _ = try requireProject(command.projectID)
             return try database.ensureMainChat(projectId: command.projectID)
         }
+        router.register(ChatCommands.GlobalChat.self) { [unowned self] _ in
+            try database.globalChat()
+        }
+        router.register(ChatCommands.NewGlobalChat.self) { [unowned self] _ in
+            try database.startNewMainChat(projectId: try database.globalProject().id ?? -1, reusingEmpty: true)
+        }
         router.register(ChatCommands.Read.self) { [unowned self] command in
             var request = command.request
             request.daemon = nil
@@ -552,6 +558,20 @@ extension SaturnHost {
         router.register(SettingsCommands.SetProviderMode.self) { [unowned self] command in
             try updateSettings { $0.providerMode = command.mode }
             return await checkEnvironment()
+        }
+        router.register(SettingsCommands.SetAutoFailover.self) { [unowned self] command in
+            try updateSettings { $0.autoFailover = command.enabled }
+            publishLive()
+            return environment
+        }
+        router.register(SettingsCommands.ReportProviderLimit.self) { [unowned self] command in
+            if let until = command.until, until > .now {
+                runtime.markProviderLimited(command.provider, until: until, reason: command.reason)
+            } else {
+                runtime.clearProviderLimit(command.provider)
+            }
+            publishLive()
+            return Done()
         }
         router.register(SettingsCommands.Get.self) { [unowned self] _ in settings }
         router.register(SettingsCommands.SaveAPIKey.self) { [unowned self] command in

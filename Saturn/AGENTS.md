@@ -4,7 +4,8 @@ The native SwiftUI app in `Saturn/` (Swift 6, macOS 26) and the shared component
 
 ## Commands
 - Generate the project: `xcodegen generate` (after adding or removing files; `project.yml` is the source of truth)
-- Build: `xcodebuild -scheme Saturn build`
+- Build (agents, unsigned): `xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO -derivedDataPath .build/DerivedData COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$HOME/Library/Developer/Xcode/DerivedData/CompilationCache.noindex"`, after `scripts/warm-worktree.sh` in a new worktree
+- Screenshots in light and dark: `scripts/render-view --view <TypeName> --out <dir>` (`--list` for fixtures; add one in `tools/render-view/Sources/Tool/Fixtures.swift`)
 - App tests: `xcodebuild -scheme Saturn test`
 - SaturnUI tests: `swift test --package-path Packages/SaturnUI`
 

@@ -200,6 +200,7 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
     public var title: String
     public var owner: String?
     public var summary: String
+    public var brief: String
     public var interfaces: [String]
     public var outOfScope: [String]
     public var acceptanceCriteria: [String]
@@ -207,12 +208,16 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
     public var workers: [SpecWorker]
     public var workflow: String?
     public var draftId: String?
+    public var project: String?
 
     public init(
-        title: String, owner: String? = nil, summary: String = "", interfaces: [String] = [], outOfScope: [String] = [],
-        acceptanceCriteria: [String] = [], verification: String = "", workers: [SpecWorker] = [], workflow: String? = nil, draftId: String? = nil
+        title: String, owner: String? = nil, summary: String = "", brief: String = "", interfaces: [String] = [], outOfScope: [String] = [],
+        acceptanceCriteria: [String] = [], verification: String = "", workers: [SpecWorker] = [], workflow: String? = nil, draftId: String? = nil,
+        project: String? = nil
     ) {
         self.draftId = SpecKey.normalized(draftId)
+        self.brief = brief.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.project = project?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.workers = workers
         self.workflow = workflow?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.title = title
@@ -225,7 +230,7 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case title, owner, summary, interfaces, verification, workers, workflow
+        case title, owner, summary, brief, interfaces, verification, workers, workflow, project
         case outOfScope = "out_of_scope"
         case acceptanceCriteria = "acceptance_criteria"
         case draftId = "draft_id"
@@ -240,12 +245,19 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
         self.title = try container.decode(String.self, forKey: .title).trimmingCharacters(in: .whitespacesAndNewlines)
         self.owner = try container.decodeIfPresent(String.self, forKey: .owner)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.summary = try container.decodeIfPresent(String.self, forKey: .summary)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.brief = try container.decodeIfPresent(String.self, forKey: .brief)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.interfaces = clean(try container.decodeIfPresent([String].self, forKey: .interfaces))
         self.outOfScope = clean(try container.decodeIfPresent([String].self, forKey: .outOfScope))
         self.acceptanceCriteria = clean(try container.decodeIfPresent([String].self, forKey: .acceptanceCriteria))
         self.verification = try container.decodeIfPresent(String.self, forKey: .verification)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.workers = (try container.decodeIfPresent([SpecWorker].self, forKey: .workers) ?? []).filter { !$0.name.isEmpty }
         self.workflow = try container.decodeIfPresent(String.self, forKey: .workflow)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        self.project = try Self.projectReference(in: container)
+    }
+
+    static func projectReference(in container: KeyedDecodingContainer<CodingKeys>) throws -> String? {
+        if let id = try? container.decodeIfPresent(Int64.self, forKey: .project) { return String(id) }
+        return try container.decodeIfPresent(String.self, forKey: .project)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
     }
 }
 
@@ -359,6 +371,7 @@ public enum HandoffMessage: Sendable, Hashable {
     case createTask(draftId: String?)
     case listTasks
     case messageTask(taskID: Int64, message: String, daemon: DaemonID? = nil)
+    case listProjects
 }
 
 public enum ChatStatusTarget: String, Sendable, Hashable, CaseIterable {
@@ -484,6 +497,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
     case createTask = "create_task"
     case listTasks = "list_tasks"
     case messageTask = "message_task"
+    case listProjects = "list_projects"
 
     public static let leadTools: Set<HandoffTool> = [.messageAgent, .listAgents, .spawnAgent, .stopAgent, .deleteAgent]
 
@@ -522,7 +536,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .readChat:
             "Read a Saturn request chat from any project: its messages, runs, run step history and agent transcripts. A link saturn://chat/<request_id>?message=<message_id> maps to request_id and message_id, and its ?daemon=<uuid> maps to daemon; call this tool whenever a message contains such a link. Start with the overview section, then page with offset and limit or pull the messages, run or transcript section."
         case .draftSpec:
-            "Create or replace this request’s spec draft: a summary, interfaces, out of scope, checkable acceptance criteria, how to verify the whole change, the workflow the run will use, and every worker the run will need (builders you will start and the checkers its review and QA steps run), in start order, each with a one-line reason and its skills and model. You propose the agent count; the user confirms it by approving the spec. Split builders only where tasks own distinct files and none needs another's output. Saturn renders it as a review page the user annotates in Lavish, with the workflow, the worker table, the total agent count and an Approve & start button; their notes arrive as chat messages tagged as spec feedback. Send the complete spec each time. Draft a spec before proposing a run for any non-trivial request; starting the run commits it. Approving the spec is the user’s go-ahead for the plan, the workflow and the agent count: once approved, don’t ask again for approval of the plan or how many agents to start. A plan that needs more builders or a new role than the spec lists stops for the user’s approval."
+            "Create or replace this request’s spec draft: a summary, a brief of one or two plain sentences for the spec card’s quick view, interfaces, out of scope, checkable acceptance criteria, how to verify the whole change, the workflow the run will use, and every worker the run will need (builders you will start and the checkers its review and QA steps run), in start order, each with a one-line reason and its skills and model. You propose the agent count; the user confirms it by approving the spec. Split builders only where tasks own distinct files and none needs another's output. Saturn renders it as a review page the user annotates in Lavish, with the workflow, the worker table, the total agent count and an Approve & start button; their notes arrive as chat messages tagged as spec feedback. Send the complete spec each time. Draft a spec before proposing a run for any non-trivial request; starting the run commits it. Approving the spec is the user’s go-ahead for the plan, the workflow and the agent count: once approved, don’t ask again for approval of the plan or how many agents to start. A plan that needs more builders or a new role than the spec lists stops for the user’s approval."
         case .replySpec:
             "Answer the user on this request’s spec review page in Lavish, after you handled their spec feedback. The reply shows in the page’s conversation panel and marks the notes you received as done. Keep it short."
         case .proposeSetup:
@@ -535,6 +549,8 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             "Create a task from an approved spec draft in this Lead chat. Pass the draft_id you gave draft_spec (leave it out for the draft without one). Saturn refuses drafts the user hasn't approved. The task gets its own sub-lead chat seeded with the spec and brief, and its run starts on the spec's workflow without another approval. The task reports back here when it finishes, needs the user or fails. Then end your turn."
         case .listTasks:
             "List the tasks this Lead chat created, with each task's id, title, status, stage, current run step and cost. Tasks on SSH hosts show their host and daemon id."
+        case .listProjects:
+            "List the open projects you can create tasks in, with each project's id, name, path and host. Projects on connected SSH hosts carry their host. Pass a project's name or id as `project` to draft_spec, or name@host for a project on an SSH host."
         case .messageTask:
             "Send a message to the sub-lead of one of this Lead chat's tasks, by its task id from list_tasks (and its daemon id when the task runs on an SSH host). It arrives as that sub-lead's next message."
         case .resolveRunHold:
@@ -666,12 +682,14 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                 "title": string("Short title of the spec; it also names the file"),
                 "owner": string("Who owns the spec, if the user said"),
                 "summary": string("One paragraph: what the change does and why"),
+                "brief": string("One or two sentences for the spec card's quick view: what changes, in plain words"),
                 "interfaces": array(string("A function, endpoint, type, setting or command the work adds or changes, with its signature")),
                 "out_of_scope": array(string("Something this work deliberately doesn't do")),
                 "acceptance_criteria": array(string("A checkable statement that is true when the work is done")),
                 "verification": string("How to verify the whole change end to end"),
                 "workflow": string("The workflow id the run uses, such as feature-delivery; defaults to the open proposal's workflow or feature-delivery"),
                 "draft_id": string("In the Lead chat: a short kebab-case id naming this draft, one per prospective task, so several specs can be drafted side by side. Reuse it to revise that draft"),
+                "project": string("In the global Lead chat (required there): the name or id of the open project the task runs in, from list_projects; for a project on an SSH host pass name@host, such as api@build-box. Leave it out in a project's chat"),
                 "workers": array(object([
                     "role": string("The role id from .saturn/roles that does this part"),
                     "name": string("The worker's display name, such as Django Dev 1"),
@@ -730,7 +748,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             ], required: ["text"])
         case .createTask:
             return object(["draft_id": string("The approved draft's draft_id; leave it out for the draft without one")], required: [])
-        case .listTasks:
+        case .listTasks, .listProjects:
             return object([:], required: [])
         case .messageTask:
             return object([
@@ -858,6 +876,8 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             return .createTask(draftId: SpecKey.normalized(arguments["draft_id"]?.string))
         case .listTasks:
             return .listTasks
+        case .listProjects:
+            return .listProjects
         case .messageTask:
             guard let taskID = arguments["task_id"]?.int ?? arguments["task_id"]?.string.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }) else {
                 throw HandoffError.missing("task_id")

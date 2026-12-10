@@ -188,3 +188,25 @@ extension AppDatabase {
         try writer.read { db in try TaskOrigin.filter(Column("taskId") == taskId).fetchOne(db) }
     }
 }
+
+public struct RemoteDraftTarget: Sendable, Hashable {
+    public var projectId: Int64
+    public var projectName: String
+    public var destination: String
+}
+
+extension AppDatabase {
+    public func remoteDraftTarget(chatId: Int64, draftId: String?) throws -> RemoteDraftTarget? {
+        try writer.read { db in
+            let row = try Row.fetchOne(db, sql: """
+                SELECT json_extract(text, '$.projectId') AS projectId, json_extract(text, '$.projectName') AS projectName,
+                       json_extract(text, '$.host') AS host
+                FROM leadMessage
+                WHERE taskId = ? AND kind = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?
+                ORDER BY id DESC LIMIT 1
+                """, arguments: [chatId, LeadMessageKind.specDraft.rawValue, draftId ?? ""])
+            guard let row, let projectId: Int64 = row["projectId"], let host: String = row["host"] else { return nil }
+            return RemoteDraftTarget(projectId: projectId, projectName: row["projectName"] ?? "Project \(projectId)", destination: host)
+        }
+    }
+}

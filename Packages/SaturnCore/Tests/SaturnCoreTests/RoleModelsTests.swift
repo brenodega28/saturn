@@ -4,28 +4,40 @@ import Yams
 @testable import SaturnCore
 
 @Suite struct ModelProviderCatalogTests {
-    @Test func claudeIsTheOnlyProviderWithAliasesAndPinnedVersions() throws {
-        #expect(ModelCatalog.providers.map(\.id) == ["claude-code"])
-        let claude = try #require(ModelCatalog.providers.first)
+    @Test func catalogRegistersClaudeAndAntigravityWithAllModels() throws {
+        #expect(ModelCatalog.providers.map(\.id) == ["claude-code", "antigravity"])
+        let claude = try #require(ModelCatalog.providers.first { $0.id == "claude-code" })
         #expect(claude.title == "Claude")
         #expect(claude.models.map(\.id) == ["opus", "sonnet", "haiku", "fable"])
         #expect(claude.models.allSatisfy { !$0.detail.isEmpty && $0.providerID == "claude-code" })
         #expect(claude.pinned.map(\.id) == ModelCatalog.fullNames)
         #expect(claude.pinned.allSatisfy { $0.detail == "Pinned" })
+
+        let agy = try #require(ModelCatalog.providers.first { $0.id == "antigravity" })
+        #expect(agy.title == "Antigravity")
+        #expect(agy.models == AntigravityModels.defaultModels)
+        #expect(agy.models.allSatisfy { $0.providerID == "antigravity" && $0.id.hasPrefix("agy:") })
     }
 
-    @Test func optionLooksUpAliasesAndPinnedIDs() {
+    @Test func optionLooksUpAliasesPinnedAndAntigravityIDs() {
         #expect(ModelCatalog.option(for: "opus")?.title == "Opus")
         #expect(ModelCatalog.option(for: "opus")?.detail == "Best plans and specs")
         #expect(ModelCatalog.option(for: "claude-sonnet-5-5")?.detail == "Pinned")
+        #expect(ModelCatalog.option(for: "agy:gemini-4-neon-high")?.title == "Gemini 4 Neon (High)")
+        #expect(ModelCatalog.option(for: "gemini-4-neon-high")?.id == "agy:gemini-4-neon-high")
+        #expect(ModelCatalog.option(for: "agy:claude-opus-5-5-high")?.providerID == "antigravity")
         #expect(ModelCatalog.option(for: "claude-opus-4-1") == nil)
         #expect(ModelCatalog.option(for: "gpt-5") == nil)
     }
 
-    @Test func providerFallsBackToClaudeForUnknownClaudeIDs() {
+    @Test func providerResolvesClaudeAndAntigravityIncludingUnknownIDs() {
         #expect(ModelCatalog.provider(for: "haiku")?.id == "claude-code")
         #expect(ModelCatalog.provider(for: "claude-opus-4-1")?.id == "claude-code")
+        #expect(ModelCatalog.provider(for: "agy:gemini-5-future-high")?.id == "antigravity")
+        #expect(ModelCatalog.provider(for: "gemini-4-neon-high")?.id == "antigravity")
+        #expect(ModelCatalog.provider(for: "agy:claude-opus-5-5-high")?.id == "antigravity")
         #expect(ModelCatalog.provider(for: "claude-") == nil)
+        #expect(ModelCatalog.provider(for: "agy:") == nil)
         #expect(ModelCatalog.provider(for: "gpt-5") == nil)
     }
 }

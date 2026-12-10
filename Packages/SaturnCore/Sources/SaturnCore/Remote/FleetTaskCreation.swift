@@ -36,3 +36,28 @@ extension LeadChat {
         return try database.task(id: taskId) ?? task
     }
 }
+
+extension LeadChat {
+    func createRemoteTask(fromDraft draftId: String?, in chat: Chat, target: RemoteDraftTarget) async throws -> Chat {
+        guard let chatId = chat.id else { throw HandoffError.notAllowed("The Lead chat is gone.") }
+        guard let remoteTasks = driver.remoteTasks else { throw HandoffError.notAllowed("Saturn can’t reach SSH hosts here.") }
+        let store = SpecStore(paths: runtime.paths, database: database)
+        let source = store.draftURL(projectId: chat.projectId, taskId: chatId, draftId: draftId)
+        let name = draftId.map { "“\($0)”" } ?? "without a draft_id"
+        guard let markdown = try? String(contentsOf: source, encoding: .utf8), let document = try store.draft(projectId: chat.projectId, taskId: chatId, draftId: draftId) else {
+            throw HandoffError.notAllowed("This Lead chat has no spec draft \(name). Draft it with `\(HandoffTool.draftSpec.qualifiedName)` first.")
+        }
+        guard document.status == .approved else {
+            throw HandoffError.notAllowed("The user hasn’t approved the spec “\(document.title)” (draft \(name)) yet. Ask them to approve it on its review page or spec card; approving creates the task.")
+        }
+        let ref = try await remoteTasks.createTask(
+            spec: markdown, workflow: document.workflow, workers: document.workers, projectId: target.projectId,
+            projectName: target.projectName, destination: target.destination, originChat: chat
+        )
+        try? FileManager.default.removeItem(at: source)
+        try? FileManager.default.removeItem(at: SpecPageRenderer.pageURL(for: source))
+        await driver.specReviews?.endSpecReview(key: SpecKey(taskId: chatId, draftId: draftId))
+        try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: nil)
+        return Chat(projectId: chat.projectId, title: ref.title, body: "", source: .chat, status: .incoming, kind: .task, createdAt: ref.createdAt, updatedAt: ref.createdAt)
+    }
+}

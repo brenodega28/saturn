@@ -314,7 +314,8 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             return try await readChat(request)
         case .draftSpec(var request):
             if mainChat(of: agent) == nil { request.draftId = nil }
-            return try await postSpecDraft(try draftSpec(request, from: agent), draftId: request.draftId, from: agent)
+            let target = try specTarget(request.project, for: agent)
+            return try await postSpecDraft(try draftSpec(request, from: agent), draftId: request.draftId, target: target, from: agent)
         case .setupProposal(let proposal):
             return try postSetupProposal(proposal, from: agent)
         case .repoRating(let draft):
@@ -333,6 +334,8 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             return try await listTasks(from: agent)
         case .messageTask(let taskID, let message, let daemon):
             return try await messageTask(taskID, message: message, daemon: daemon, from: agent)
+        case .listProjects:
+            return try listProjects(from: agent)
         }
     }
 

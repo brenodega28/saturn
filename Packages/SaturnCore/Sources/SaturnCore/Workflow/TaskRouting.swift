@@ -13,6 +13,7 @@ extension AgentWorkflowDriver {
     }
 
     func mainLeadTools(_ agent: Agent, chat: Chat) -> Set<HandoffTool> {
+        if isGlobal(chat) { return GlobalLead.tools }
         var tools: Set<HandoffTool> = [.askHuman, .readChat, .listAgents, .draftSpec, .replySpec, .createTask, .listTasks, .messageTask, .postRepoRating]
         if agent.readOnly, agent.worktreePath == nil { tools.insert(.openWorktree) }
         if chat.isOnboarding { tools.insert(.proposeSetup) }
@@ -34,6 +35,9 @@ extension AgentWorkflowDriver {
             throw error
         } catch {
             throw HandoffError.notAllowed("Saturn couldn’t create the task: \(error.localizedDescription)")
+        }
+        if task.id == nil, let ref = (try? runtime.database.remoteTasks(originChatId: chatId))?.last {
+            return "Created task \(ref.remoteTaskId) “\(ref.title)” \(RemoteTaskReports.label(ref)) (daemon \(ref.daemonId.lowercased())). Its sub-lead there has the spec and brief, and its run started. It reports back here when it finishes, needs the user or fails. End your turn now."
         }
         return "Created task \(task.id ?? 0) “\(task.title)”. Its sub-lead has the spec and brief, and its run started. It reports back here when it finishes, needs the user or fails. End your turn now."
     }
@@ -62,7 +66,7 @@ extension AgentWorkflowDriver {
             guard let chatId = chat.id, let remoteTasks else { throw HandoffError.notAllowed("Saturn can’t reach tasks on other machines here.") }
             return try await remoteTasks.messageRemoteTask(taskID, daemon: daemon, originChatId: chatId, message: text)
         }
-        guard let task = try runtime.database.task(id: taskID), task.isTask, task.parentChatId == chat.id, task.projectId == chat.projectId else {
+        guard let task = try runtime.database.task(id: taskID), task.isTask, task.parentChatId == chat.id, task.projectId == chat.projectId || isGlobal(chat) else {
             throw HandoffError.notAllowed("Task \(taskID) isn’t a task of this Lead chat. Use list_tasks to see yours.")
         }
         guard let taskHost else { throw HandoffError.notAllowed("Saturn can’t message tasks here.") }

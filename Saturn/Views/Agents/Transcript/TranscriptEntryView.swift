@@ -54,6 +54,7 @@ struct TranscriptEntryView: View {
         case .takenOver: "You took over the worktree"
         case .handedBack: "Handed back to the agent"
         case .retrying: "Retrying"
+        case .providerSwitched: "Switched subscription"
         case .restoringWorktree: "Restoring the worktree"
         case .permissionModeLowered: "Permission mode lowered"
         case .failed: "Failed"
@@ -64,7 +65,7 @@ struct TranscriptEntryView: View {
     static func color(for notice: SaturnNotice) -> Color {
         switch notice {
         case .failed: Theme.danger
-        case .retrying, .restoringWorktree, .permissionModeLowered: Theme.warning
+        case .retrying, .providerSwitched, .restoringWorktree, .permissionModeLowered: Theme.warning
         default: Theme.secondaryText
         }
     }

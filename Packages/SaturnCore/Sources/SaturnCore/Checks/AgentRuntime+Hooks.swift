@@ -46,6 +46,12 @@ extension AgentRuntime {
         return events.isEmpty ? nil : .object(events)
     }
 
+    nonisolated static func sourceGuardedAllowance(_ input: JSONValue, policy: PermissionPolicy, directory: String) -> JSONValue {
+        guard policy.writeGuard.guardsSourceOnly, let tool = input["tool_name"]?.string,
+              policy.allowsWithoutAsking(tool: tool, input: input["tool_input"], directory: directory) else { return .object([:]) }
+        return decision("allow")
+    }
+
     nonisolated static func checksGuide(_ checks: ChecksConfig) -> String? {
         var lines: [String] = []
         if !checks.checks.isEmpty {
@@ -66,7 +72,7 @@ extension AgentRuntime {
         let directory = (agent.worktreeURL ?? project.url).path
         switch input["hook_event_name"]?.string {
         case "PreToolUse":
-            let policy = PermissionPolicy(profile: config.permissions.resolve(for: agent.kind, readOnly: agent.readOnly), readOnly: agent.readOnly)
+            let policy = config.permissions.policy(for: agent.kind, readOnly: agent.readOnly, repository: directory)
             if let denial = Self.gitPushDenial(input) {
                 guard mode.isSupervised, Self.policyBlocksPush(input, policy: policy, directory: directory) else { return denial }
             }
@@ -74,7 +80,7 @@ extension AgentRuntime {
                 let protected = await protectFiles(input, agent: agent, worktree: worktree, checks: checks)
                 if protected != .object([:]) { return protected }
             }
-            guard mode.isSupervised else { return .object([:]) }
+            guard mode.isSupervised else { return Self.sourceGuardedAllowance(input, policy: policy, directory: directory) }
             return (try? permissionDecision(input, agent: agent, policy: policy, directory: directory)) ?? .object([:])
         case "PermissionRequest":
             return (try? nativePermissionDecision(input, agent: agent, mode: mode, directory: directory)) ?? .object([:])

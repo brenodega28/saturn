@@ -212,3 +212,67 @@ struct LeadRequestTests {
         #expect(timeline.questions.first?.agentId == agent.id)
     }
 }
+
+@MainActor
+@Suite(.serialized) struct LeadPromptTests {
+    static let oldSelfService = "Do everything you can yourself: run the commands, read the files, fix the environment. Hand a step to the user only as a last resort, when your tools or permissions can't do it. Whenever you need the user to do something, give the exact commands to run, each in its own code block, with the directory to run it from."
+    static let oldReadOnlyRule = "Because you are read-only, commands that change files (mv, cp, mkdir, touch, sed -i, tee, > redirects, formatters that write, and git commands that change the repo) need the user’s OK too, except file changes inside temp folders (/tmp, /private/tmp, the scratchpad), which don’t need asking."
+    static let leadHandOff = "Never give the user a command you could run yourself: run it, and let Saturn ask the user for the OK. Hand a step to the user only after a command is denied or your tools can't do it; then say what was denied and give the exact command, in its own code block, with the directory to run it from."
+    static let sourceRule = "Writes to tracked or new source files in the repo (including through mv, cp, sed -i, tee and > redirects) and git commands that change the repo need the user’s OK, while builds, tests, generators and writes to git-ignored paths or temp folders don’t."
+
+    let directory = URL(fileURLWithPath: "/tmp/repo")
+    var lead: PermissionPolicy { PermissionsConfig().policy(for: .lead, readOnly: true, repository: "/tmp/repo") }
+    var reviewer: PermissionPolicy { PermissionsConfig().policy(for: .checker, readOnly: true, repository: "/tmp/repo") }
+
+    @Test func theLeadIsToldToRunCommandsItselfAndHandOffOnlyAfterADenial() {
+        let rules = ClaudeLaunch.shellRules(lead)
+        let prompt = ClaudeLaunch.readOnlySystemPrompt(
+            agentName: "Lead", directory: directory, canOpenWorktree: true, shellRules: rules, selfService: ClaudeLaunch.selfService(for: lead)
+        )
+        #expect(prompt.contains(Self.leadHandOff))
+        #expect(prompt.contains("Do everything you can yourself: run the commands, read the files, fix the environment. " + Self.leadHandOff))
+        #expect(!prompt.contains("give the exact commands to run"))
+        #expect(!prompt.contains(Self.oldSelfService))
+        #expect(rules.contains(Self.sourceRule))
+        #expect(!rules.contains("Because you are read-only"))
+    }
+
+    @Test func otherReadOnlyPromptsAreUnchanged() {
+        let rules = ClaudeLaunch.shellRules(reviewer)
+        #expect(rules.contains(Self.oldReadOnlyRule) && !rules.contains(Self.sourceRule))
+        let expected = """
+        You are Reviewer, a read-only agent run by Saturn. You work from /tmp/repo and can read every file \
+        and worktree you are given, run tests and inspect history. You never edit, create or delete files outside temp folders and never commit. \
+        Report what you find; the coding agents and the user make the changes.
+
+        \(Self.oldSelfService)
+
+        \(rules)
+        """
+        #expect(ClaudeLaunch.readOnlySystemPrompt(agentName: "Reviewer", directory: directory, shellRules: rules) == expected)
+        #expect(ClaudeLaunch.readOnlySystemPrompt(agentName: "Reviewer", directory: directory, shellRules: rules, selfService: ClaudeLaunch.selfService(for: reviewer)) == expected)
+        #expect(ClaudeLaunch.selfService(for: reviewer) == Self.oldSelfService)
+        #expect(ClaudeLaunch.readOnlySystemPrompt(agentName: "Reviewer", directory: directory).contains(Self.oldSelfService + "\n\n" + ClaudeLaunch.shellRules(PermissionPolicy(profile: PermissionsConfig().resolve(for: nil, readOnly: true), readOnly: true))))
+        #expect(ClaudeLaunch.systemPrompt(agentName: "Builder", worktree: directory, branch: nil).contains(Self.oldSelfService))
+        for mode in PermissionMode.allCases {
+            #expect(ClaudeLaunch.shellRules(reviewer, mode: mode) == ClaudeLaunch.shellRules(PermissionPolicy(profile: reviewer.profile, readOnly: true), mode: mode))
+        }
+    }
+
+    @Test func aLaunchedLeadGetsTheLeadRulesAndACheckerKeepsItsOwn() async throws {
+        let harness = try await AgentHarness.make()
+        defer { harness.cleanUp() }
+        try await harness.startHookServer()
+        try harness.supervise()
+        let lead = try #require(try await harness.runtime.spawn(in: harness.project, kind: .lead, count: 1, git: harness.repo.git).first)
+        let checker = try #require(try await harness.runtime.spawn(in: harness.project, kind: .checker, count: 1, git: harness.repo.git).first)
+
+        let leadPrompt = try harness.runtime.turnSetup(for: lead.agent).systemPrompt
+        #expect(leadPrompt.contains(Self.leadHandOff) && leadPrompt.contains(Self.sourceRule))
+        #expect(!leadPrompt.contains(Self.oldSelfService) && !leadPrompt.contains(Self.oldReadOnlyRule))
+
+        let checkerPrompt = try harness.runtime.turnSetup(for: checker.agent).systemPrompt
+        #expect(checkerPrompt.contains(Self.oldSelfService) && checkerPrompt.contains(Self.oldReadOnlyRule))
+        #expect(!checkerPrompt.contains(Self.leadHandOff) && !checkerPrompt.contains(Self.sourceRule))
+    }
+}

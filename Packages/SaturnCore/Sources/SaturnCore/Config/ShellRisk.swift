@@ -100,41 +100,56 @@ enum ShellRisk {
 
     static let aliases: [String: String] = ["i": "install", "un": "uninstall", "rm": "uninstall", "r": "uninstall", "remove": "uninstall", "up": "update", "upgrade": "update"]
 
-    static func needs(ofLine line: String, readOnly: Bool, directory: String?, context: ShellContext = ShellContext()) -> [PermissionNeed] {
+    static func needs(ofLine line: String, guard writeGuard: WriteGuard, directory: String?, git: GitRunner = .live) -> [PermissionNeed] {
+        let start = ShellContext(shellDirectory: directory)
+        switch writeGuard {
+        case .allFiles:
+            return needs(ofLine: line, writes: .allFiles, directory: directory, context: start)
+        case .worktree:
+            return needs(ofLine: line, writes: .worktree, directory: directory, context: start)
+        case .sourceFiles(let repo):
+            let targets = SourceTargets(repo: repo)
+            _ = needs(ofLine: line, writes: .sourceFiles(targets), directory: directory, context: start)
+            targets.ignored = targets.asked.isEmpty ? [] : git.ignored(targets.asked.sorted(), in: targets.repo)
+            return needs(ofLine: line, writes: .sourceFiles(targets), directory: directory, context: start)
+        }
+    }
+
+    static func needs(ofLine line: String, writes: WriteCheck, directory: String?, context: ShellContext) -> [PermissionNeed] {
         var context = context
-        context.workspace = directory
-        return ShellCommandLine(line).commands.flatMap { needs(of: $0, readOnly: readOnly, directory: directory, context: &context) }
+        context.workspace = writes.repo ?? directory
+        return ShellCommandLine(line).commands.flatMap { needs(of: $0, writes: writes, directory: directory, context: &context) }
     }
 
-    static func needs(of command: ShellCommandLine.Command, readOnly: Bool, directory: String?, context: inout ShellContext) -> [PermissionNeed] {
+    static func needs(of command: ShellCommandLine.Command, writes: WriteCheck, directory: String?, context: inout ShellContext) -> [PermissionNeed] {
         defer { context.record(command) }
-        return command.redirects.compactMap { redirectNeed($0, readOnly: readOnly, directory: directory, context: context) }
-            + needs(ofWords: command.words, readOnly: readOnly, directory: directory, context: context)
+        return command.redirects.compactMap { redirectNeed($0, writes: writes, directory: directory, context: context) }
+            + needs(ofWords: command.words, writes: writes, directory: directory, context: context)
     }
 
-    static func needs(ofWords original: [String], readOnly: Bool, directory: String?, context: ShellContext) -> [PermissionNeed] {
+    static func needs(ofWords original: [String], writes: WriteCheck, directory: String?, context: ShellContext) -> [PermissionNeed] {
         guard let words = unwrapped(original), let first = words.first else { return [] }
         let program = basename(first)
         let arguments = Array(words.dropFirst())
         let text = words.joined(separator: " ")
         if program == "xargs" {
-            return needs(ofWords: xargsCommand(arguments), readOnly: readOnly, directory: directory, context: context.receivingArguments())
+            return needs(ofWords: xargsCommand(arguments), writes: writes, directory: directory, context: context.receivingArguments())
         }
         if let script = nestedScript(program, arguments) {
-            let inherited = program == "eval" ? context : ShellContext(cwd: context.cwd)
-            return needs(ofLine: script, readOnly: readOnly, directory: directory, context: inherited)
+            let inherited = program == "eval" ? context : ShellContext(cwd: context.cwd, shellDirectory: context.shellDirectory)
+            return needs(ofLine: script, writes: writes, directory: directory, context: inherited)
         }
         if program == "find" {
-            return findNeeds(arguments, text: text, readOnly: readOnly, directory: directory, context: context.receivingArguments())
+            return findNeeds(arguments, text: text, writes: writes, directory: directory, context: context.receivingArguments())
         }
         if program.hasPrefix("python"), arguments.first == "-m", arguments.count > 1, arguments[1] == "pip" {
-            return needs(ofWords: ["pip"] + arguments.dropFirst(2), readOnly: readOnly, directory: directory, context: context)
+            return needs(ofWords: ["pip"] + arguments.dropFirst(2), writes: writes, directory: directory, context: context)
         }
-        let (capability, rule) = classify(program, arguments, readOnly: readOnly, context: context)
+        let (capability, rule) = classify(program, arguments, writes: writes, context: context)
         return [PermissionNeed(capability: capability, rule: rule, command: text)]
     }
 
-    static func classify(_ program: String, _ arguments: [String], readOnly: Bool, context: ShellContext = ShellContext()) -> (PermissionCapability, String) {
+    static func classify(_ program: String, _ arguments: [String], writes: WriteCheck, context: ShellContext = ShellContext()) -> (PermissionCapability, String) {
         let positional = positional(arguments)
         let sub = positional.first
         if networkTools.contains(program) { return (.network, program) }
@@ -148,7 +163,7 @@ enum ShellRisk {
         if let depth = cloudTools[program] { return (.riskyCommands, ([program] + positional.prefix(depth)).joined(separator: " ")) }
         switch program {
         case "git":
-            return git(arguments, readOnly: readOnly, context: context)
+            return git(arguments, writes: writes, context: context)
         case "gh":
             if let rule = github(arguments, positional: positional) { return (.riskyCommands, rule) }
         case "docker", "podman":
@@ -167,13 +182,15 @@ enum ShellRisk {
         if let sub, riskySubcommands[program]?.contains(sub) == true {
             return (.riskyCommands, "\(program) \(sub)")
         }
-        if readOnly, let rule = fileChangingRule(program, arguments, positional: positional) {
-            return (.riskyCommands, rule)
+        if writes.guardsFiles, let rule = fileChangingRule(program, arguments, positional: positional) {
+            guard case .sourceFiles(let targets) = writes, let paths = writtenPaths(program, arguments, positional: positional),
+                  targets.allowsWrites(to: paths, directories: program == "mkdir", context: context) else { return (.riskyCommands, rule) }
+            return (.runShell, key(program, positional))
         }
         return (.runShell, key(program, positional))
     }
 
-    static func git(_ arguments: [String], readOnly: Bool, context: ShellContext) -> (PermissionCapability, String) {
+    static func git(_ arguments: [String], writes: WriteCheck, context: ShellContext) -> (PermissionCapability, String) {
         var index = 0
         var directory: String?
         while index < arguments.count, arguments[index].hasPrefix("-") {
@@ -202,7 +219,7 @@ enum ShellRisk {
         default: risky = false
         }
         if !risky, let targets = gitTargets(sub, rest, directory: directory), context.holdsOnlyTemp(targets) { return (.runShell, rule) }
-        if risky || (readOnly && gitChangesFiles(sub, rest: rest, positional: positional)) { return (.riskyCommands, rule) }
+        if risky || (writes.guardsFiles && gitChangesFiles(sub, rest: rest, positional: positional)) { return (.riskyCommands, rule) }
         return (.runShell, rule)
     }
 
@@ -275,10 +292,31 @@ enum ShellRisk {
         }
     }
 
-    static func redirectNeed(_ target: String, readOnly: Bool, directory: String?, context: ShellContext = ShellContext()) -> PermissionNeed? {
+    static func writtenPaths(_ program: String, _ arguments: [String], positional: [String]) -> [String]? {
+        switch program {
+        case "prettier", "eslint", "gofmt", "goimports", "black", "rustfmt", "swiftformat", "swift-format", "clang-format":
+            return operands(arguments)
+        case "ruff":
+            return Array(operands(arguments).dropFirst(["format", "check"].contains(positional.first ?? "") ? 1 : 0))
+        case "install", "patch", "split", "cargo", "go", "npm", "pnpm", "yarn", "bun":
+            return nil
+        default:
+            return changedPaths(program, arguments)
+        }
+    }
+
+    static func redirectNeed(_ target: String, writes: WriteCheck, directory: String?, context: ShellContext = ShellContext()) -> PermissionNeed? {
         guard !target.hasPrefix("/dev/"), !context.isTemp(target) else { return nil }
         let command = "> \(target)"
-        if readOnly { return PermissionNeed(capability: .riskyCommands, rule: "write files with >", command: command) }
+        switch writes {
+        case .allFiles:
+            return PermissionNeed(capability: .riskyCommands, rule: "write files with >", command: command)
+        case .sourceFiles(let targets):
+            let allowed = !context.receivesArguments && targets.allowsWrite(to: target, context: context)
+            return allowed ? nil : PermissionNeed(capability: .riskyCommands, rule: "write files with >", command: command)
+        case .worktree:
+            break
+        }
         guard writesOutside(target, directory: directory) else { return nil }
         return PermissionNeed(capability: .riskyCommands, rule: "write outside the worktree", command: command)
     }
@@ -302,7 +340,7 @@ enum ShellRisk {
         return !roots.contains { path == $0 || path.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }
     }
 
-    static func findNeeds(_ arguments: [String], text: String, readOnly: Bool, directory: String?, context: ShellContext) -> [PermissionNeed] {
+    static func findNeeds(_ arguments: [String], text: String, writes: WriteCheck, directory: String?, context: ShellContext) -> [PermissionNeed] {
         var found: [PermissionNeed] = []
         var index = 0
         while index < arguments.count {
@@ -317,7 +355,7 @@ enum ShellRisk {
                     index += 1
                 }
                 index += 1
-                found += needs(ofWords: inner, readOnly: readOnly, directory: directory, context: context)
+                found += needs(ofWords: inner, writes: writes, directory: directory, context: context)
             }
         }
         return found.isEmpty ? [PermissionNeed(capability: .runShell, rule: "find", command: text)] : found
@@ -412,8 +450,8 @@ extension ShellRisk {
         if program == "xargs" { return pushesToGit(words: xargsCommand(arguments)) }
         if let script = nestedScript(program, arguments) { return pushesToGit(script) }
         if program == "find" {
-            return findNeeds(arguments, text: "", readOnly: false, directory: nil, context: ShellContext()).contains { $0.capability == .gitPush }
+            return findNeeds(arguments, text: "", writes: .worktree, directory: nil, context: ShellContext()).contains { $0.capability == .gitPush }
         }
-        return program == "git" && git(arguments, readOnly: false, context: ShellContext()).0 == .gitPush
+        return program == "git" && git(arguments, writes: .worktree, context: ShellContext()).0 == .gitPush
     }
 }

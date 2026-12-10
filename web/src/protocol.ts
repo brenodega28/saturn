@@ -229,10 +229,21 @@ export interface LiveAgent {
   apiRetry?: LiveRetry
 }
 
+export interface ModelOption {
+  id: string
+  title: string
+  detail: string
+  providerID: string
+}
+
 export interface DaemonEnvironment {
   hostName: string
   homeDirectory: string
   providerReady: boolean
+  autoFailover?: boolean
+  agyPath?: string
+  agyProblem?: string
+  agyModels?: ModelOption[]
   [key: string]: unknown
 }
 
@@ -241,6 +252,7 @@ export interface LiveStateWire {
   drivingRunIDs: number[]
   waitingForCapacity: number[]
   apiCooldownUntil?: ISODate
+  providerLimits?: Record<string, ISODate>
   usageRevision: number
   environment: DaemonEnvironment
   mcpReady: boolean
@@ -253,6 +265,9 @@ export interface LiveState {
   waitingForCapacity: Set<number>
   usageRevision: number
   hostName: string
+  agyModels: ModelOption[]
+  autoFailover: boolean
+  providerLimits: Record<string, ISODate>
 }
 
 export type DaemonEvent =
@@ -337,11 +352,23 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     waitingForCapacity: new Set(wire.waitingForCapacity ?? []),
     usageRevision: wire.usageRevision ?? 0,
     hostName: wire.environment?.hostName ?? '',
+    agyModels: wire.environment?.agyModels ?? [],
+    autoFailover: wire.environment?.autoFailover ?? true,
+    providerLimits: wire.providerLimits ?? {},
   }
 }
 
 export function emptyLive(): LiveState {
-  return { agents: new Map(), drivingRunIDs: new Set(), waitingForCapacity: new Set(), usageRevision: 0, hostName: '' }
+  return {
+    agents: new Map(),
+    drivingRunIDs: new Set(),
+    waitingForCapacity: new Set(),
+    usageRevision: 0,
+    hostName: '',
+    agyModels: [],
+    autoFailover: true,
+    providerLimits: {},
+  }
 }
 
 export function toBase64(bytes: Uint8Array): string {

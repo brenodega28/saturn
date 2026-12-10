@@ -552,6 +552,20 @@ extension SaturnHost {
             try updateSettings { $0.providerMode = command.mode }
             return await checkEnvironment()
         }
+        router.register(SettingsCommands.SetAutoFailover.self) { [unowned self] command in
+            try updateSettings { $0.autoFailover = command.enabled }
+            publishLive()
+            return environment
+        }
+        router.register(SettingsCommands.ReportProviderLimit.self) { [unowned self] command in
+            if let until = command.until, until > .now {
+                runtime.markProviderLimited(command.provider, until: until, reason: command.reason)
+            } else {
+                runtime.clearProviderLimit(command.provider)
+            }
+            publishLive()
+            return Done()
+        }
         router.register(SettingsCommands.Get.self) { [unowned self] _ in settings }
         router.register(SettingsCommands.SaveAPIKey.self) { [unowned self] command in
             let key = command.key.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -12,6 +12,7 @@ public struct ClaudeAPIError: Sendable, Hashable {
     }
 
     public var isTransient: Bool {
+        if isRateLimit { return true }
         switch kind {
         case "authentication_failed", "billing_error", "invalid_request": return false
         case "rate_limit", "server_error": return true
@@ -21,10 +22,12 @@ public struct ClaudeAPIError: Sendable, Hashable {
         return [408, 429, 529].contains(status) || (500...599).contains(status)
     }
 
-    public var isRateLimit: Bool { kind == "rate_limit" || status == 429 }
+    public var isRateLimit: Bool {
+        kind == "rate_limit" || status == 429 || ProviderFailover.isLimitMessage(message)
+    }
 
     public var summary: String {
-        if isRateLimit { return "The Claude API rate limit was reached" }
+        if isRateLimit { return "The subscription rate limit was reached" }
         if isTransient { return "The Claude API was unavailable" }
         switch kind {
         case "authentication_failed": return "Claude rejected the credentials"

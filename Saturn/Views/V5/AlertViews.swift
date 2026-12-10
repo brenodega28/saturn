@@ -7,12 +7,16 @@ struct SidebarAlertCard: View {
     let alert: SystemAlert
 
     var body: some View {
+        let tint = alert.isCaution ? Tokens.caution : Tokens.stuck
+        let background = alert.isCaution ? Tokens.cautionBackground : Tokens.stuckBackground
+        let line = alert.isCaution ? Tokens.cautionLine : Tokens.stuckLine
+        let icon = alert.isCaution ? "arrow.triangle.2.circlepath" : "exclamationmark.triangle.fill"
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11))
+                Image(systemName: icon).font(.system(size: 11))
                 Text(alert.title).font(.system(size: 13, weight: .semibold))
             }
-            .foregroundStyle(Tokens.stuck)
+            .foregroundStyle(tint)
             Text(alert.message).font(.system(size: 12.5)).foregroundStyle(Tokens.text2).fixedSize(horizontal: false, vertical: true)
             Button(AlertCopy.action(alert)) { model.resolve(alert) }
                 .buttonStyle(SecondaryPillStyle())
@@ -20,8 +24,8 @@ struct SidebarAlertCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tokens.stuckBackground, in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tokens.stuckLine))
+        .background(background, in: .rect(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(line))
         .accessibilityElement(children: .contain)
     }
 }
@@ -31,8 +35,12 @@ struct ChatAlertBanner: View {
     let alert: SystemAlert
 
     var body: some View {
+        let tint = alert.isCaution ? Tokens.caution : Tokens.stuck
+        let background = alert.isCaution ? Tokens.cautionBackground : Tokens.stuckBackground
+        let line = alert.isCaution ? Tokens.cautionLine : Tokens.stuckLine
+        let icon = alert.isCaution ? "arrow.triangle.2.circlepath" : "exclamationmark.triangle.fill"
         HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tokens.stuck)
+            Image(systemName: icon).foregroundStyle(tint)
             Text(AlertCopy.banner(alert)).foregroundStyle(Tokens.text).fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button(AlertCopy.action(alert)) { model.resolve(alert) }.buttonStyle(.plain).foregroundStyle(Tokens.link)
@@ -40,8 +48,8 @@ struct ChatAlertBanner: View {
         .font(.system(size: 13))
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Tokens.stuckBackground, in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tokens.stuckLine))
+        .background(background, in: .rect(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(line))
     }
 }
 
@@ -50,6 +58,7 @@ enum AlertCopy {
         switch alert {
         case .claudeMissing, .claudeBroken: "Fix in Settings"
         case .rateLimited: "Details"
+        case .failoverActive: "Settings"
         case .hostDisconnected: "Reconnect"
         }
     }
@@ -59,6 +68,7 @@ enum AlertCopy {
         case .claudeMissing: "The Lead can’t reply: the Claude CLI isn’t installed."
         case .claudeBroken(let detail): "The Lead can’t reply: \(detail)"
         case .rateLimited: "\(alert.message) You can keep writing; messages send when it lifts."
+        case .failoverActive: alert.message
         case .hostDisconnected(_, let host, _, _): "\(host) is disconnected. This chat is paused until it reconnects."
         }
     }

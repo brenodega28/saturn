@@ -3,7 +3,7 @@ import type { ChatSummary } from '../chats'
 import { leadAgent, STAGE_TITLES, STAGE_TONE } from '../chats'
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
 import { slashCommand, slashSuggestions } from '../commands'
-import { clockTime, effortTitle, formatCost, hostTitle, modelTitle, plural, workflowTitle } from '../format'
+import { clockTime, effortTitle, formatCost, hostTitle, modelSupportsEffort, modelTitle, plural, workflowTitle } from '../format'
 import { newUUID, toBase64 } from '../protocol'
 import type { LiveState } from '../protocol'
 import type { ChatRequest, LeadMessage, Records } from '../records'
@@ -651,7 +651,10 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
         </form>
         <div className="composer-meta">
           <span><Icon name="workflow" size={13} />{workflowTitle(chat?.workflow ?? summary?.latestRun?.workflow)}</span>
-          <span>{modelTitle(chat?.leadModel)} · {effortTitle(chat?.leadEffort)}</span>
+          <span>
+            {modelTitle(chat?.leadModel, state.live.agyModels)}
+            {modelSupportsEffort(chat?.leadModel) && <> · {effortTitle(chat?.leadEffort)}</>}
+          </span>
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Connection } from '../src/connection'
 import { Replica } from '../src/replica'
 import { useApp } from '../src/store'
@@ -12,6 +12,8 @@ let server: FixtureServer | undefined
 afterEach(async () => {
   await server?.stop()
   server = undefined
+  vi.unstubAllGlobals()
+  history.replaceState(null, '', '/')
 })
 
 function message(id: number, text: string) {
@@ -93,5 +95,25 @@ describe('Connection', () => {
     render(<App socketURL={(token) => server!.url(token)} readSnapshot={readSnapshot} delays={[20]} />)
     expect(await screen.findByRole('heading', { name: 'Pair with Saturn' })).toBeInTheDocument()
     expect(server.tokens).toEqual(['stale'])
+  })
+
+  it('pairs on its own and opens the app when launched from the QR code link', async () => {
+    server = await startFixture()
+    const pairRequests: unknown[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      pairRequests.push({ url, body: JSON.parse(String(init.body)) })
+      return new Response(JSON.stringify({ token: server!.validToken, deviceID: 'D1' }), { status: 200 })
+    }))
+    history.replaceState(null, '', '/#pair=482913')
+    useApp.setState({ token: null, chatID: 3 })
+    const { render } = await import('@testing-library/react')
+    const { App } = await import('../src/App')
+    render(<App socketURL={(token) => server!.url(token)} readSnapshot={readSnapshot} delays={[20]} />)
+    await waitFor(() => expect(useApp.getState().status).toBe('online'))
+    expect(await screen.findByRole('main', { name: 'Chat' })).toBeInTheDocument()
+    expect(pairRequests).toEqual([{ url: 'pair', body: { code: '482913' } }])
+    expect(server.tokens).toEqual([server.validToken])
+    expect(window.location.hash).toBe('')
+    expect(localStorage.getItem('saturn.remoteDevice')).toBe('D1')
   })
 })

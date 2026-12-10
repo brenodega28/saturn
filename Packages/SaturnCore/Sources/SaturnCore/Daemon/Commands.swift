@@ -813,6 +813,26 @@ public enum SettingsCommands {
         public init(mode: ProviderMode) { self.mode = mode }
     }
 
+    public struct SetAutoFailover: DaemonCommand {
+        public static let name = "settings.setAutoFailover"
+        public typealias Response = DaemonEnvironment
+        public var enabled: Bool
+        public init(enabled: Bool) { self.enabled = enabled }
+    }
+
+    public struct ReportProviderLimit: DaemonCommand {
+        public static let name = "settings.reportProviderLimit"
+        public typealias Response = Done
+        public var provider: AgentProvider
+        public var until: Date?
+        public var reason: String?
+        public init(provider: AgentProvider, until: Date?, reason: String? = nil) {
+            self.provider = provider
+            self.until = until
+            self.reason = reason
+        }
+    }
+
     public struct Get: DaemonCommand {
         public static let name = "settings.get"
         public typealias Response = DaemonSettings

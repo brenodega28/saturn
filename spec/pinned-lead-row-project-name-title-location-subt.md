@@ -1,6 +1,6 @@
 ---
 title: "Pinned Lead row: project name title, location subtitle"
-status: in-progress
+status: done
 version: 1
 workflow: small-task
 workers:
@@ -32,14 +32,14 @@ Redesign the pinned Lead row in the macOS sidebar (Saturn/Views/V5/PinnedLeadRow
 
 ## Acceptance criteria
 
-- [ ] The pinned Lead row's title is the project name, not "Lead"
-- [ ] For a local project the subtitle reads "Local"
-- [ ] For a project on an SSH daemon the subtitle reads "SSH · <host>", using the same host string the sidebar shows elsewhere for that machine
-- [ ] The subtitle shows even when only one project is open
-- [ ] The subtitle no longer shows the project tile or a second copy of the project name
-- [ ] The sparkles glyph, badge dot, "Needs you" tag, history button, context menu, selection and hover look the same as before
-- [ ] Long project names and host names truncate on one line without pushing out the history button
-- [ ] `xcodegen generate` and `xcodebuild -scheme Saturn build` succeed with no new warnings
+- [x] The pinned Lead row's title is the project name, not "Lead"
+- [x] For a local project the subtitle reads "Local"
+- [x] For a project on an SSH daemon the subtitle reads "SSH · <host>", using the same host string the sidebar shows elsewhere for that machine
+- [x] The subtitle shows even when only one project is open
+- [x] The subtitle no longer shows the project tile or a second copy of the project name
+- [x] The sparkles glyph, badge dot, "Needs you" tag, history button, context menu, selection and hover look the same as before
+- [x] Long project names and host names truncate on one line without pushing out the history button
+- [x] `xcodegen generate` and `xcodebuild -scheme Saturn build` succeed with no new warnings
 
 ## Verification
 

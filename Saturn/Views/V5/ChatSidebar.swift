@@ -35,6 +35,7 @@ struct ChatSidebar: View {
             }
             .frame(height: 30)
             SearchChatsButton()
+            GlobalLeadRow()
             if model.hasOpenProjects { ProjectFilterBar(filter: $projectFilter) }
             PinnedLeadRows(filter: filter)
             ScrollView {

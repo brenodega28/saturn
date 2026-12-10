@@ -132,6 +132,13 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .kv > span:first-child { color: var(--text2); }
 .kv > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+.quick-view-toggle { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; border: 0; background: transparent; font-size: 13px; font-weight: 600; color: var(--text2); text-align: left; }
+.quick-view-toggle .icon { transition: transform .15s; }
+.quick-view-toggle[aria-expanded='false'] .icon { transform: rotate(-90deg); }
+.quick-view-body { display: flex; flex-direction: column; gap: 6px; padding: 0 0 4px 22px; }
+.quick-view-body[hidden] { display: none; }
+.quick-view-brief { margin: 0; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.quick-view-criteria { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .spec-text { margin: 0; max-height: 320px; overflow: auto; padding: 10px; border-radius: 10px; background: var(--code); border: 1px solid var(--hair); font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .question-text { margin: 0; font-size: 15px; line-height: 1.45; }
 .options { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -223,6 +230,10 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .chat-row .meta .mono { flex: none; font-size: 12px; }
 .crew { flex: none; margin-left: auto; display: flex; padding-left: 6px; }
 .crew span { margin-left: -5px; display: flex; border-radius: 6px; box-shadow: 0 0 0 2px var(--side); }
+.chat-row.global-lead { min-height: 54px; margin-bottom: 6px; align-items: center; }
+.global-glyph { position: relative; flex: none; width: 28px; height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: var(--fill); color: var(--accent); }
+.global-dot { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 2px var(--side); }
+.fill-accent { background: var(--accent); }
 .drawer-empty { padding: 24px 12px; text-align: center; font-size: 13.5px; color: var(--text2); }
 
 .tabs { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--fill); }

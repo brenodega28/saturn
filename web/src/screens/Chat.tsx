@@ -1,6 +1,6 @@
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ChatSummary } from '../chats'
-import { leadAgent, STAGE_TITLES, STAGE_TONE } from '../chats'
+import { leadAgent, projectLabel, STAGE_TITLES, STAGE_TONE, visibleProjects, withoutGlobal } from '../chats'
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
 import { slashCommand, slashSuggestions } from '../commands'
 import { clockTime, effortTitle, formatCost, hostTitle, modelTitle, plural, workflowTitle } from '../format'
@@ -8,7 +8,7 @@ import { newUUID, toBase64 } from '../protocol'
 import type { LiveState } from '../protocol'
 import type { ChatRequest, LeadMessage, Records } from '../records'
 import { selectAttentionCount, selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
-import type { RunEvent, ThreadItem } from '../thread'
+import type { RunEvent, SpecInfo, ThreadItem } from '../thread'
 import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
 import { Avatar, Dots, Icon, IconButton, ProjectTile, StatusDot } from '../ui'
@@ -67,8 +67,8 @@ function ChatHeading({ summary }: { summary: ChatSummary }) {
         <h1 className="chat-title">{summary.chat.title || 'New chat'}</h1>
       </span>
       <span className="chat-subtitle">
-        <ProjectTile name={summary.project.name} size={12} />
-        {summary.project.name} · {hostTitle(summary.project.host)}
+        <ProjectTile name={projectLabel(summary)} size={12} />
+        {projectLabel(summary)} · {hostTitle(summary.project.host)}
         {summary.costUSD > 0 && <> · <span className="mono">{formatCost(summary.costUSD)}</span></>}
       </span>
     </div>
@@ -125,8 +125,8 @@ function ChatLog({ summary }: { summary: ChatSummary }) {
 function NewChatLog() {
   const state = useApp()
   const summaries = selectSummaries(state)
-  const projects = selectRecords(state).projects.filter((project) => project.isOpen)
-  const empty = summaries.open.length === 0 && summaries.closed.length === 0
+  const projects = visibleProjects(selectRecords(state))
+  const empty = withoutGlobal(summaries.open).length === 0 && withoutGlobal(summaries.closed).length === 0
   return (
     <div className="chat-log" role="log" aria-label="New chat">
       <div className="empty">
@@ -193,7 +193,7 @@ function ThreadRow({ item, queued }: { item: ThreadItem; queued: Set<number> }) 
     case 'user': return <UserBubble message={item.message} queued={queued.has(item.message.id)} />
     case 'lead': return <LeadText message={item.message} />
     case 'note': return <NoteLine text={item.text} />
-    case 'spec': return <SpecCard message={item.message} criteria={item.info.criteria} version={item.info.version} />
+    case 'spec': return <SpecCard message={item.message} info={item.info} />
     case 'proposal': return <ProposalCard message={item.message} />
     case 'permission': return <PermissionCard message={item.message} />
     case 'repoRating': return <RepoRatingMessage message={item.message} />
@@ -217,7 +217,8 @@ const SPEC_STATUS: Record<string, [string, string]> = {
   open: ['Needs approval', 'need'], starting: ['Starting', 'build'], started: ['Approved', 'done'], applied: ['Approved', 'done'], dismissed: ['Replaced', 'idle'],
 }
 
-function SpecCard({ message, criteria, version }: { message: LeadMessage; criteria: number; version: number }) {
+function SpecCard({ message, info }: { message: LeadMessage; info: SpecInfo }) {
+  const { criteria, version } = info
   const run = useApp((state) => state.run)
   const session = useApp((state) => state.session)
   const [text, setText] = useState<string | null>(null)
@@ -237,7 +238,7 @@ function SpecCard({ message, criteria, version }: { message: LeadMessage; criter
   }
   const approve = async () => {
     setBusy(true)
-    await run((commands) => commands.approveSpec(message.taskId), 'Couldn’t approve the spec')
+    await run((commands) => commands.approveSpec(message.taskId, info.draftId), 'Couldn’t approve the spec')
     setBusy(false)
   }
   return (
@@ -246,8 +247,10 @@ function SpecCard({ message, criteria, version }: { message: LeadMessage; criter
         <span>Spec · {message.title ?? 'Untitled'}</span>
         <span className={`pill bg-${tone} tone-${tone}`}>{label}</span>
       </span>
+      {info.projectName && <div className="kv"><span>Project</span><span>in {info.projectName}</span></div>}
       <div className="kv"><span>Version</span><span>v{version}</span></div>
       <div className="kv"><span>Done when</span><span>{criteria} acceptance criteri{criteria === 1 ? 'on' : 'a'}</span></div>
+      <SpecQuickView brief={info.brief} criteria={info.criteriaText ?? []} />
       {text !== null && <pre className="spec-text">{text}</pre>}
       <div className="card-actions">
         {message.status === 'open' && (
@@ -257,6 +260,23 @@ function SpecCard({ message, criteria, version }: { message: LeadMessage; criter
       </div>
       {message.status === 'open' && <p className="muted-text">To change it, tell the Lead what to change below.</p>}
     </section>
+  )
+}
+
+function SpecQuickView({ brief, criteria }: { brief?: string; criteria: string[] }) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  if (!brief && criteria.length === 0) return null
+  return (
+    <div className="quick-view">
+      <button type="button" className="quick-view-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <Icon name="chevronDown" size={16} />Quick view
+      </button>
+      <div id={id} className="quick-view-body" hidden={!open}>
+        {brief && <p className="quick-view-brief">{brief}</p>}
+        {criteria.length > 0 && <ul className="quick-view-criteria">{criteria.map((text, index) => <li key={index}>{text}</li>)}</ul>}
+      </div>
+    </div>
   )
 }
 
@@ -445,7 +465,7 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
   const textarea = useRef<HTMLTextAreaElement>(null)
   const suggestions = slashSuggestions(text)
   const records = selectRecords(state)
-  const projectID = summary?.project.id ?? state.projectFilter ?? records.projects.find((project) => project.isOpen)?.id ?? null
+  const projectID = summary?.project.id ?? state.projectFilter ?? visibleProjects(records)[0]?.id ?? null
   const canSend = (text.trim().length > 0 || attachments.length > 0) && !busy && projectID !== null
 
   const send = async () => {

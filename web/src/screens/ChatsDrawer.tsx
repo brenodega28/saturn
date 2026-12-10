@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { ChatGroup, ChatSummary } from '../chats'
-import { GROUP_TITLES, GROUPS, STAGE_TITLES, STAGE_TONE, filterChats, groupChats, needsAttention } from '../chats'
+import type { LeadBadge } from '../chats'
+import { GROUP_TITLES, GROUPS, STAGE_TITLES, STAGE_TONE, filterChats, globalChat, groupChats, leadBadge, needsAttention, visibleProjects, withoutGlobal } from '../chats'
 import { formatCost, hostTitle, shortTime } from '../format'
 import { agentKind } from '../records'
 import { selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
@@ -9,11 +10,13 @@ import { Avatar, Icon, IconButton, ProjectTile } from '../ui'
 export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
   const state = useApp()
   const summaries = selectSummaries(state)
-  const projects = selectRecords(state).projects.filter((project) => project.isOpen)
+  const records = selectRecords(state)
+  const projects = visibleProjects(records)
+  const global = globalChat(records)
   const current = selectCurrent(state)
   const groups = useMemo(() => {
-    const open = groupChats(filterChats(summaries.open, state.projectFilter, state.search))
-    open.finished = [...open.finished, ...filterChats(summaries.closed, state.projectFilter, state.search)]
+    const open = groupChats(filterChats(withoutGlobal(summaries.open), state.projectFilter, state.search))
+    open.finished = [...open.finished, ...filterChats(withoutGlobal(summaries.closed), state.projectFilter, state.search)]
     return open
   }, [summaries, state.projectFilter, state.search])
   const [expanded, setExpanded] = useState<Record<ChatGroup, boolean>>({ readyToMerge: true, needsYou: true, inProgress: true, notStarted: true, finished: false })
@@ -44,6 +47,7 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
         )}
       </div>
       <div className="drawer-body">
+        <GlobalLeadRow badge={global ? leadBadge(records, global) : 'none'} current={current !== null && current.chat.id === global?.id} />
         {total === 0 && (
           <p className="drawer-empty">{searching || state.projectFilter !== null ? 'No chats match.' : 'No chats yet. Start one with the + button.'}</p>
         )}
@@ -72,6 +76,28 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
       </div>
       <WeekSpend />
     </nav>
+  )
+}
+
+const BADGE_LABEL: Record<LeadBadge, string> = { none: '', unread: ', new updates', readyToMerge: ', a task is ready to merge', needsYou: ', a task needs you' }
+const BADGE_TONE: Record<LeadBadge, string> = { none: '', unread: 'fill-accent', readyToMerge: 'fill-ready', needsYou: 'fill-need' }
+
+export function GlobalLeadRow({ badge, current }: { badge: LeadBadge; current: boolean }) {
+  const openGlobalChat = useApp((state) => state.openGlobalChat)
+  const unread = badge !== 'none'
+  const label = `Lead, all projects${BADGE_LABEL[badge]}`
+  return (
+    <button type="button" className={`chat-row hover global-lead ${unread ? 'unread' : ''}`} aria-current={current ? 'page' : undefined}
+      aria-label={label} onClick={() => void openGlobalChat()}>
+      <span className="global-glyph" aria-hidden="true">
+        <Icon name="sparkles" size={14} />
+        {unread && <span className={`global-dot ${BADGE_TONE[badge]}`} />}
+      </span>
+      <span className="body" aria-hidden="true">
+        <span className="top"><span className="name">Lead</span></span>
+        <span className="meta"><span>All projects</span></span>
+      </span>
+    </button>
   )
 }
 

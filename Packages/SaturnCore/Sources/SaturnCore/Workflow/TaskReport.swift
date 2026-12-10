@@ -94,7 +94,7 @@ public final class TaskReport {
         guard let taskId = task.id, let parent = try? chat.database.task(id: parentId) else { return }
         let text = Self.note(task, state: state)
         _ = try? chat.database.insert(LeadMessage(
-            projectId: task.projectId, taskId: parentId, kind: .note, text: text, title: "\(Self.marker):\(taskId):\(state.rawValue)", createdAt: .now
+            projectId: parent.projectId, taskId: parentId, kind: .note, text: text, title: "\(Self.marker):\(taskId):\(state.rawValue)", createdAt: .now
         ))
         chat.wakeMainLead(parent, with: Self.leadPrompt(task, state: state))
     }

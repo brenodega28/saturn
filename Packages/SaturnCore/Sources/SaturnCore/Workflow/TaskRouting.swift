@@ -13,6 +13,7 @@ extension AgentWorkflowDriver {
     }
 
     func mainLeadTools(_ agent: Agent, chat: Chat) -> Set<HandoffTool> {
+        if isGlobal(chat) { return GlobalLead.tools }
         var tools: Set<HandoffTool> = [.askHuman, .readChat, .listAgents, .draftSpec, .replySpec, .createTask, .listTasks, .messageTask, .postRepoRating]
         if agent.readOnly, agent.worktreePath == nil { tools.insert(.openWorktree) }
         if chat.isOnboarding { tools.insert(.proposeSetup) }
@@ -55,7 +56,7 @@ extension AgentWorkflowDriver {
 
     func messageTask(_ taskID: Int64, message: String, from agent: Agent) async throws -> String {
         let chat = try requireMainChat(agent)
-        guard let task = try runtime.database.task(id: taskID), task.isTask, task.parentChatId == chat.id, task.projectId == chat.projectId else {
+        guard let task = try runtime.database.task(id: taskID), task.isTask, task.parentChatId == chat.id, task.projectId == chat.projectId || isGlobal(chat) else {
             throw HandoffError.notAllowed("Task \(taskID) isn’t a task of this Lead chat. Use list_tasks to see yours.")
         }
         guard let taskHost else { throw HandoffError.notAllowed("Saturn can’t message tasks here.") }

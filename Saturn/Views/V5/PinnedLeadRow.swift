@@ -6,7 +6,6 @@ struct PinnedLeadRow: View {
     @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
     let project: Project
-    var showsProject = true
     @State private var isHovered = false
 
     var body: some View {
@@ -19,22 +18,20 @@ struct PinnedLeadRow: View {
                     leadGlyph(badge)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 6) {
-                            Text("Lead")
+                            Text(project.name)
                                 .font(.system(size: 13.5, weight: badge == .none ? .semibold : .bold))
                                 .foregroundStyle(Tokens.text)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
                             if badge == .needsYou {
-                                Text("Needs you").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.need)
+                                Text("Needs you").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.need).fixedSize()
                             }
                         }
-                        if showsProject {
-                            HStack(spacing: 5) {
-                                ProjectTile(project: project, size: 12)
-                                Text(project.name).lineLimit(1)
-                                MachineLabel(workspace: workspace, size: 11)
-                            }
+                        Text(Self.location(of: workspace))
                             .font(.system(size: 11.5))
                             .foregroundStyle(Tokens.text2)
-                        }
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                     Spacer(minLength: 4)
                 }
@@ -48,8 +45,16 @@ struct PinnedLeadRow: View {
         .onHover { isHovered = $0 }
         .contextMenu { LeadHistoryItems(project: project) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Lead chat, \(project.name)\(badge == .needsYou ? ", a task needs you" : badge == .unread ? ", new task updates" : "")")
+        .accessibilityLabel("Lead chat, \(project.name), \(Self.location(of: workspace))\(badge == .needsYou ? ", a task needs you" : badge == .unread ? ", new task updates" : "")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    static func location(of workspace: DaemonWorkspace) -> String {
+        location(remoteHost: workspace.isRemote ? workspace.displayName : nil)
+    }
+
+    static func location(remoteHost: String?) -> String {
+        remoteHost.map { "SSH · \($0)" } ?? "Local"
     }
 
     private func leadGlyph(_ badge: LeadBadge) -> some View {
@@ -171,7 +176,7 @@ struct PinnedLeadRows: View {
         if !projects.isEmpty {
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(projects, id: \.project.id) { workspace, project in
-                    PinnedLeadRow(project: project, showsProject: model.allOpenProjects.count > 1).environment(workspace)
+                    PinnedLeadRow(project: project).environment(workspace)
                 }
             }
         }

@@ -16,7 +16,7 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
     open.finished = [...open.finished, ...filterChats(summaries.closed, state.projectFilter, state.search)]
     return open
   }, [summaries, state.projectFilter, state.search])
-  const [expanded, setExpanded] = useState<Record<ChatGroup, boolean>>({ needsYou: true, inProgress: true, notStarted: true, finished: false })
+  const [expanded, setExpanded] = useState<Record<ChatGroup, boolean>>({ readyToMerge: true, needsYou: true, inProgress: true, notStarted: true, finished: false })
   const total = GROUPS.reduce((count, group) => count + groups[group].length, 0)
   const searching = state.search.trim().length > 0
   return (
@@ -52,7 +52,7 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
           const isOpen = expanded[group] || (searching && items.length > 0)
           return (
             <section key={group} aria-label={GROUP_TITLES[group]}>
-              <button type="button" className={`group-toggle ${group === 'needsYou' && items.length > 0 ? 'attention' : ''}`} aria-expanded={isOpen}
+              <button type="button" className={`group-toggle ${items.length > 0 ? GROUP_TOGGLE_TONE[group] : ''}`} aria-expanded={isOpen}
                 onClick={() => setExpanded((current) => ({ ...current, [group]: !isOpen }))}>
                 <Icon name="chevronDown" size={13} stroke={2.4} />
                 {GROUP_TITLES[group]}<span className="count">{items.length}</span>
@@ -74,6 +74,8 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
     </nav>
   )
 }
+
+const GROUP_TOGGLE_TONE: Record<ChatGroup, string> = { readyToMerge: 'ready', needsYou: 'attention', inProgress: '', notStarted: '', finished: '' }
 
 function ChatRow({ summary, current, onOpen }: { summary: ChatSummary; current: boolean; onOpen: () => void }) {
   const tone = STAGE_TONE[summary.stage]

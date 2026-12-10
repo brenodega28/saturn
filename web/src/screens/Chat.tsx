@@ -27,7 +27,7 @@ export function ChatScreen({ composing, onComposed }: { composing: boolean; onCo
         </IconButton>
         {composing || !summary ? <NewChatHeading /> : <ChatHeading summary={summary} />}
         <IconButton label="Open task details" icon="details" className="open-details" expanded={state.drawer === 'right'} onClick={() => state.setDrawer('right')}>
-          {summary && !composing && (review || summary.stage === 'needsYou' || summary.stage === 'stuck') && (
+          {summary && !composing && (review || summary.stage === 'readyToMerge' || summary.stage === 'needsYou' || summary.stage === 'stuck') && (
             <span className={`badge-dot fill-${review ? 'review' : STAGE_TONE[summary.stage]}`} aria-hidden="true" />
           )}
         </IconButton>

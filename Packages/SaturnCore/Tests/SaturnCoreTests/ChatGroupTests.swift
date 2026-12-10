@@ -16,7 +16,13 @@ struct ChatGroupTests {
         ChatGroup.grouped(items, stage: \.stage) { now.addingTimeInterval(-$0.minutesAgo * 60) }.mapValues { $0.map(\.name) }
     }
 
+    @Test func readyToMergeComesFirst() {
+        #expect(ChatGroup.allCases.first == .readyToMerge)
+        #expect(ChatGroup.allCases.prefix(2) == [.readyToMerge, .needsYou])
+    }
+
     @Test func stagesMapToGroups() {
+        #expect(ChatGroup.of(.readyToMerge) == .readyToMerge)
         #expect(ChatGroup.of(.needsYou) == .needsYou)
         #expect(ChatGroup.of(.stuck) == .needsYou)
         #expect(ChatGroup.of(.inReview) == .inProgress)
@@ -30,6 +36,7 @@ struct ChatGroupTests {
     @Test func groupsSortByStageThenNewestFirst() {
         let groups = grouped([
             Item(name: "stuck-new", stage: .stuck, minutesAgo: 1),
+            Item(name: "ready", stage: .readyToMerge, minutesAgo: 9),
             Item(name: "need-old", stage: .needsYou, minutesAgo: 50),
             Item(name: "need-new", stage: .needsYou, minutesAgo: 5),
             Item(name: "build", stage: .building, minutesAgo: 1),
@@ -40,11 +47,12 @@ struct ChatGroupTests {
             Item(name: "done", stage: .done, minutesAgo: 1),
             Item(name: "dropped", stage: .dropped, minutesAgo: 1),
         ])
+        #expect(groups[.readyToMerge] == ["ready"])
         #expect(groups[.needsYou] == ["need-new", "need-old", "stuck-new"])
         #expect(groups[.inProgress] == ["review", "build"])
         #expect(groups[.notStarted] == ["idle-new", "idle-old"])
         #expect(groups[.finished] == ["fin"])
-        #expect(groups.values.flatMap(\.self).count == 8)
+        #expect(groups.values.flatMap(\.self).count == 9)
     }
 
     @Test func onlyTasksAreGroupedAndMainChatsNeverAre() {

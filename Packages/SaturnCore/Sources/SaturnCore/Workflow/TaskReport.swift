@@ -2,6 +2,7 @@ import Foundation
 import GRDB
 
 public enum TaskReportState: String, Sendable, Hashable, CaseIterable {
+    case readyToMerge = "ready-to-merge"
     case needsYou = "needs-you"
     case finished
     case failed
@@ -11,12 +12,14 @@ public enum TaskReportState: String, Sendable, Hashable, CaseIterable {
         case .finished, .done: .finished
         case .stuck: facts.latestRun?.status == .failed ? .failed : .needsYou
         case .needsYou: .needsYou
+        case .readyToMerge: .readyToMerge
         case .building, .inReview, .idle, .dropped: nil
         }
     }
 
     var phrase: String {
         switch self {
+        case .readyToMerge: "is ready to merge"
         case .needsYou: "needs you"
         case .finished: "finished"
         case .failed: "failed"

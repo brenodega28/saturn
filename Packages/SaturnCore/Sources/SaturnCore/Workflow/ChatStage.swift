@@ -1,6 +1,7 @@
 import Foundation
 
 public enum ChatStage: String, Sendable, Hashable, CaseIterable {
+    case readyToMerge
     case needsYou
     case stuck
     case building
@@ -54,6 +55,7 @@ public enum ChatStage: String, Sendable, Hashable, CaseIterable {
 
     static let stuckKinds: Set<ChatRequestKind> = [.failure, .loopLimit]
     static let stuckHolds: Set<HoldReason> = [.stepFailed, .timedOut, .loopLimit]
+    static let readyToMergeKinds: Set<ChatRequestKind> = [.notice, .pinReview, .approval]
 
     public static func detail(_ facts: Facts) -> String? {
         facts.isClosed ? nil : facts.hold?.leadFixingTitle
@@ -65,6 +67,7 @@ public enum ChatStage: String, Sendable, Hashable, CaseIterable {
         if let hold, stuckHolds.contains(hold.reason) { return .stuck }
         if facts.openRequests.contains(where: stuckKinds.contains) { return .stuck }
         if let run = facts.latestRun, run.status == .failed || run.status == .interrupted { return .stuck }
+        if hold?.reason == .approval, isOnlyAwaitingApproval(facts) { return .readyToMerge }
         if hold != nil || facts.pendingPermissions > 0 || facts.hasOpenProposal { return .needsYou }
         if facts.openRequests.contains(where: { $0 != .notice && $0 != .pinReview }) { return .needsYou }
         if let run = facts.latestRun, run.isActive {
@@ -74,5 +77,9 @@ public enum ChatStage: String, Sendable, Hashable, CaseIterable {
         if facts.isFinished { return .finished }
         if let run = facts.latestRun, run.status == .succeeded { return .finished }
         return .idle
+    }
+
+    private static func isOnlyAwaitingApproval(_ facts: Facts) -> Bool {
+        facts.pendingPermissions == 0 && !facts.hasOpenProposal && facts.openRequests.allSatisfy(readyToMergeKinds.contains)
     }
 }

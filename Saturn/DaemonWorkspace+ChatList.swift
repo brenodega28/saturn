@@ -158,8 +158,7 @@ extension DaemonWorkspace {
         guard let chat = mainChat(in: project), let chatID = chat.id else { return .none }
         let since = chat.viewedAt ?? chat.createdAt
         let unread = ((try? database.leadMessages(taskId: chatID)) ?? []).filter { $0.createdAt > since && $0.kind != .user }
-        if unread.contains(where: { LeadBadge.needsYou(reportTitle: $0.title) }) { return .needsYou }
-        return unread.isEmpty ? .none : .unread
+        return LeadBadge.of(unreadTitles: unread.map(\.title))
     }
 
     func openMainChat(in project: Project) {
@@ -232,17 +231,33 @@ extension DaemonWorkspace {
 enum LeadBadge: Equatable {
     case none
     case unread
+    case readyToMerge
     case needsYou
 
+    static func of(unreadTitles: [String?]) -> LeadBadge {
+        if unreadTitles.contains(where: needsYou(reportTitle:)) { return .needsYou }
+        if unreadTitles.contains(where: readyToMerge(reportTitle:)) { return .readyToMerge }
+        return unreadTitles.isEmpty ? .none : .unread
+    }
+
     static func needsYou(reportTitle: String?) -> Bool {
-        guard let title = reportTitle, title.hasPrefix("task-report:") else { return false }
-        return title.hasSuffix(":needs-you") || title.hasSuffix(":failed")
+        reportState(reportTitle) == .needsYou || reportState(reportTitle) == .failed
+    }
+
+    static func readyToMerge(reportTitle: String?) -> Bool {
+        reportState(reportTitle) == .readyToMerge
+    }
+
+    private static func reportState(_ title: String?) -> TaskReportState? {
+        guard let title, title.hasPrefix("task-report:") else { return nil }
+        return title.split(separator: ":").last.flatMap { TaskReportState(rawValue: String($0)) }
     }
 }
 
 extension ChatStage {
     var title: String {
         switch self {
+        case .readyToMerge: "Ready to merge"
         case .needsYou: "Needs you"
         case .stuck: "Stuck · needs you"
         case .building: "Building"
@@ -256,6 +271,7 @@ extension ChatStage {
 
     var color: Color {
         switch self {
+        case .readyToMerge: Tokens.ready
         case .needsYou: Tokens.need
         case .stuck: Tokens.stuck
         case .building: Tokens.build
@@ -268,6 +284,7 @@ extension ChatStage {
 
     var background: Color {
         switch self {
+        case .readyToMerge: Tokens.readyBackground
         case .needsYou: Tokens.needBackground
         case .stuck: Tokens.stuckBackground
         case .building: Tokens.buildBackground

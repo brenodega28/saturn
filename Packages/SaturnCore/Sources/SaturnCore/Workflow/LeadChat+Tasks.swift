@@ -19,9 +19,11 @@ extension LeadChat: TaskHost {
     }
 
     public func createTask(fromDraft draftId: String?, inChat chatId: Int64) async throws -> Chat {
-        guard let chat = try database.task(id: chatId), chat.isMainChat, let project = try database.project(id: chat.projectId) else {
+        guard let chat = try database.task(id: chatId), chat.isMainChat, let home = try database.project(id: chat.projectId) else {
             throw HandoffError.notAllowed("Tasks are created from a project’s Lead chat.")
         }
+        let project = home.isGlobal ? try globalTarget(chatId: chatId, draftId: draftId) : home
+        guard let projectId = project.id else { throw HandoffError.notAllowed("The task’s project is gone.") }
         let store = SpecStore(paths: runtime.paths, database: database)
         let source = store.draftURL(projectId: chat.projectId, taskId: chatId, draftId: draftId)
         let name = draftId.map { "“\($0)”" } ?? "without a draft_id"
@@ -38,15 +40,15 @@ extension LeadChat: TaskHost {
         let now = Date()
         let brief = Self.brief(for: document)
         let task = try database.insert(Chat(
-            projectId: chat.projectId, title: document.title, body: brief, source: .chat, workflow: workflowId, status: .incoming,
+            projectId: projectId, title: document.title, body: brief, source: .chat, workflow: workflowId, status: .incoming,
             leadModel: chat.leadModel, leadEffort: chat.leadEffort, kind: .task, parentChatId: chatId, createdAt: now, updatedAt: now
         ))
         guard let taskId = task.id else { throw RunEngineError.invalidState("The task has no id.") }
-        try store.write(document, to: store.draftURL(projectId: chat.projectId, taskId: taskId))
+        try store.write(document, to: store.draftURL(projectId: projectId, taskId: taskId))
         try? FileManager.default.removeItem(at: source)
         try? FileManager.default.removeItem(at: SpecPageRenderer.pageURL(for: source))
         await driver.specReviews?.endSpecReview(key: SpecKey(taskId: chatId, draftId: draftId))
-        try database.insert(LeadMessage(projectId: chat.projectId, taskId: taskId, kind: .note, text: TaskSeed.note(parentTitle: chat.title, brief: brief), createdAt: now))
+        try database.insert(LeadMessage(projectId: projectId, taskId: taskId, kind: .note, text: TaskSeed.note(parentTitle: chat.title, brief: brief), createdAt: now))
         try database.insert(LeadMessage(projectId: chat.projectId, taskId: chatId, kind: .note, text: TaskReport.createdNote(task), createdAt: now))
 
         try await driver.ensureServer()
@@ -55,10 +57,15 @@ extension LeadChat: TaskHost {
             let run = try await start(RunLaunch(taskId: taskId, workflow: workflowId, title: document.title, brief: brief), in: project) {}
             try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: run.id)
         } catch {
-            _ = try? database.insert(LeadMessage(projectId: chat.projectId, taskId: taskId, kind: .note, text: "The run didn’t start: \(error.localizedDescription)", createdAt: .now))
+            _ = try? database.insert(LeadMessage(projectId: projectId, taskId: taskId, kind: .note, text: "The run didn’t start: \(error.localizedDescription)", createdAt: .now))
             throw HandoffError.notAllowed("Created task \(taskId) “\(task.title)”, but its run didn’t start: \(error.localizedDescription) Tell the user; its sub-lead can propose the run again.")
         }
         return try database.task(id: taskId) ?? task
+    }
+
+    private func globalTarget(chatId: Int64, draftId: String?) throws -> Project {
+        let id = try database.specDraftTarget(chatId: chatId, draftId: draftId)
+        return try GlobalTargets.resolve(id.map(String.init), in: database)
     }
 
     public func deliverToTask(_ task: Chat, message: String) async throws {

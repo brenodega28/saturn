@@ -299,6 +299,7 @@ final class PumpState: Sendable {
         try database.writer.backup(to: destination)
         try destination.writeWithoutTransaction { db in
             try db.execute(sql: "DELETE FROM changeLog")
+            try LegacyReplicaTables.add(db)
             try db.execute(sql: "PRAGMA journal_mode = DELETE")
         }
         try destination.close()

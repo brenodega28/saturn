@@ -9,6 +9,7 @@ enum AgentTierMigration {
         try renameMessageTable(db)
         try renameChatModelColumns(db)
         try rewriteAgents(db)
+        try rewriteMessageTitles(db)
         try rewriteChatTitles(db)
         try rewriteStoredIDs(db)
         if try db.tableExists(ChangeLog.tableName) {
@@ -58,6 +59,22 @@ enum AgentTierMigration {
             if name != oldName {
                 try db.execute(sql: "UPDATE chatMessage SET title = ? WHERE title = ? AND projectId = ?", arguments: [name, oldName, projectId])
             }
+        }
+    }
+
+    static func rewriteMessageTitles(_ db: Database) throws {
+        let rows = try Row.fetchAll(db, sql: """
+            SELECT chatMessage.id, chatMessage.title, task.kind AS chatKind, project.kind AS projectKind
+            FROM chatMessage
+            JOIN task ON task.id = chatMessage.taskId
+            JOIN project ON project.id = task.projectId
+            WHERE chatMessage.title = 'Lead' OR chatMessage.title LIKE 'Lead %'
+            """)
+        for row in rows {
+            let title: String = row["title"]
+            let renamed = renamed(title, to: tier(role: "lead", chatKind: row["chatKind"], projectKind: row["projectKind"]), taken: [])
+            guard renamed != title else { continue }
+            try db.execute(sql: "UPDATE chatMessage SET title = ? WHERE id = ?", arguments: [renamed, row["id"] as Int64])
         }
     }
 

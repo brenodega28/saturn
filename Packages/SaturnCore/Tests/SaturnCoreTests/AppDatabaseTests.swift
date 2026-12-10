@@ -36,7 +36,7 @@ import Testing
                     arguments: [id, project, role, name, taskId, runId, now, now]
                 )
             }
-            for (task, kind, title) in [(10, "lead", nil), (10, "user", nil), (11, "lead", nil), (11, "permission", "Lead 2"), (12, "note", nil)] as [(Int, String, String?)] {
+            for (task, kind, title) in [(10, "lead", nil), (10, "user", nil), (11, "lead", nil), (11, "permission", "Lead 2"), (12, "note", nil), (10, "permission", "Lead"), (11, "permission", "Lead 40"), (11, "permission", "Lead Backup")] as [(Int, String, String?)] {
                 try db.execute(sql: "INSERT INTO leadMessage (projectId, taskId, kind, text, title, createdAt) VALUES (1, ?, ?, 'hi', ?, ?)", arguments: [task, kind, title, now])
             }
         }
@@ -50,9 +50,9 @@ import Testing
         #expect(try database.agent(id: 5)?.kind == .general)
 
         let messages = try database.writer.read { db in try Row.fetchAll(db, sql: "SELECT kind, title FROM chatMessage ORDER BY id") }
-        #expect(messages.count == 5)
-        #expect(messages.map { $0["kind"] as String } == ["agent", "user", "agent", "permission", "note"])
-        #expect(messages[3]["title"] as String? == "Pilot 2")
+        #expect(messages.count == 8)
+        #expect(messages.map { $0["kind"] as String } == ["agent", "user", "agent", "permission", "note", "permission", "permission", "permission"])
+        #expect(messages.map { $0["title"] as String? } == [nil, nil, nil, "Pilot 2", nil, "Commander", "Pilot 40", "Lead Backup"])
 
         #expect(try database.task(id: 10)?.title == "Commander")
         #expect(try database.task(id: 12)?.title == "General")
@@ -69,8 +69,22 @@ import Testing
 
         try database.writer.write { db in try AgentTierMigration.migrate(db) }
         let again = try database.writer.read { db in try Int.fetchOne(db, sql: "SELECT count(*) FROM chatMessage") }
-        #expect(again == 5)
+        #expect(again == 8)
         #expect(try database.agent(id: 2)?.name == "Pilot 2")
+    }
+
+    @Test func snapshotsKeepALeadMessageCopyForOlderRemoteBuilds() throws {
+        let database = try AppDatabase.inMemory()
+        let now = Date()
+        try database.writer.write { db in
+            try db.execute(sql: "INSERT INTO project (id, name, path, isOpen, createdAt, lastOpenedAt) VALUES (1, 'p', '/tmp/p', 1, ?, ?)", arguments: [now, now])
+            try db.execute(sql: "INSERT INTO task (id, projectId, title, source, status, createdAt, updatedAt) VALUES (3, 1, 'c', 'chat', 'incoming', ?, ?)", arguments: [now, now])
+            try db.execute(sql: "INSERT INTO chatMessage (id, projectId, taskId, kind, text, createdAt) VALUES (7, 1, 3, 'agent', 'Hi', ?), (9, 1, 3, 'user', 'Yo', ?)", arguments: [now, now])
+            try LegacyReplicaTables.add(db)
+            try LegacyReplicaTables.add(db)
+        }
+        let rows = try database.writer.read { db in try Row.fetchAll(db, sql: "SELECT rowid, kind, text FROM leadMessage ORDER BY rowid") }
+        #expect(rows.map { "\($0["rowid"] as Int64):\($0["kind"] as String):\($0["text"] as String)" } == ["7:lead:Hi", "9:user:Yo"])
     }
 
     @Test func agentTiersMigrationRenamesAroundTakenNames() {

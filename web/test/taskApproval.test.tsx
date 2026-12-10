@@ -1,0 +1,121 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+import { useApp } from '../src/store'
+import { taskReportApproval } from '../src/thread'
+import type { FixtureServer } from './fixtureServer'
+import { upsert } from './fixtureServer'
+import { renderApp, startFixture } from './helpers'
+
+let server: FixtureServer | undefined
+
+afterEach(async () => {
+  await server?.stop()
+  server = undefined
+})
+
+const WORKFLOW = 'name: Small task\nsteps:\n  - id: build\n    type: agent\n    agent: builder\n  - id: approve\n    type: approval\n'
+const HOLD = JSON.stringify({ hold: { reason: 'approval', stepId: 'approve', runStepId: 900, requestId: 950, message: 'You approve', handledBy: 'user' } })
+
+function run(status: string, extra: Record<string, unknown> = {}) {
+  return upsert('run', 77, {
+    projectId: 1, taskId: 70, workflow: 'small-task', currentStep: 'approve', status, startedAt: '2026-11-25 15:00:00.000', title: 'Tidy the footer',
+    workflowSnapshot: WORKFLOW, engineState: status === 'waitingOnYou' ? HOLD : '{}', baseBranch: 'main', costUSD: 0, ...extra,
+  })
+}
+
+function approvalStep(status: string, outcome: string | null) {
+  return upsert('runStep', 900, {
+    runId: 77, stepId: 'approve', iteration: 1, status, outcome, costUSD: 0, startedAt: '2026-11-25 15:05:00.000', endedAt: outcome ? '2026-11-25 15:06:00.000' : null,
+  })
+}
+
+async function showWaitingCard(handlers = {}) {
+  server = await startFixture(handlers)
+  await renderApp(server)
+  server.pushChanges([
+    upsert('task', 70, { projectId: 1, title: 'Tidy the footer', body: '', status: 'running', kind: 'task', parentChatId: 3, createdAt: '2026-11-25 14:59:00.000', updatedAt: '2026-11-25 15:05:00.000' }),
+    run('waitingOnYou'),
+    approvalStep('waitingOnYou', null),
+    upsert('chatRequest', 950, { projectId: 1, taskId: 70, runId: 77, kind: 'approval', title: 'You approve', body: 'Merge the footer tidy-up?', status: 'open', createdAt: '2026-11-25 15:05:00.000' }),
+    upsert('leadMessage', 940, {
+      projectId: 1, taskId: 3, kind: 'note', text: 'Task “Tidy the footer” is ready to merge — saturn://chat/70', title: 'task-report:70:ready-to-merge:77:900',
+      createdAt: '2026-11-25 15:05:01.000',
+    }),
+  ])
+  return await screen.findByRole('region', { name: 'Approval for Tidy the footer' })
+}
+
+function lastCommand(name: string) {
+  return server!.commands.filter((command) => command.name === name).at(-1)
+}
+
+describe('Task approval card in the Lead chat', () => {
+  it('parses only ready-to-merge notes that carry a run and step', () => {
+    expect(taskReportApproval('task-report:70:ready-to-merge:77:900')).toEqual({ taskId: 70, runId: 77, stepId: 900 })
+    expect(taskReportApproval('task-report:70:ready-to-merge')).toBeNull()
+    expect(taskReportApproval('task-report:70:finished')).toBeNull()
+    expect(taskReportApproval(null)).toBeNull()
+  })
+
+  it('shows the live card below the note and approves through run.resolveApproval', async () => {
+    const card = await showWaitingCard({ 'run.resolveApproval': () => ({}) })
+    const note = screen.getByText(/Tidy the footer” is ready to merge/)
+    expect(note.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(card).getByText('You approve')).toBeInTheDocument()
+    expect(within(card).getByText('Merge the footer tidy-up?')).toBeInTheDocument()
+    await userEvent.setup().click(within(card).getByRole('button', { name: 'Approve & merge into main' }))
+    await waitFor(() => expect(lastCommand('run.resolveApproval')?.args).toEqual({ runID: 77, approved: true, requestID: 950 }))
+  })
+
+  it('requests changes with a note', async () => {
+    const card = await showWaitingCard({ 'run.resolveApproval': () => ({}) })
+    const user = userEvent.setup()
+    await user.click(within(card).getByRole('button', { name: 'Request changes' }))
+    await user.type(within(card).getByRole('textbox', { name: 'What should change?' }), 'Keep the old links')
+    await user.click(within(card).getByRole('button', { name: 'Request changes' }))
+    await waitFor(() => expect(lastCommand('run.resolveApproval')?.args).toEqual({ runID: 77, approved: false, note: 'Keep the old links', requestID: 950 }))
+  })
+
+  it('opens the task chat from its link', async () => {
+    const card = await showWaitingCard()
+    await userEvent.setup().click(within(card).getByRole('button', { name: 'Open task' }))
+    expect(useApp.getState().chatID).toBe(70)
+  })
+
+  it('shows Approved · merged once the run finishes', async () => {
+    await showWaitingCard()
+    server!.pushChanges([approvalStep('succeeded', 'approved'), run('succeeded', { currentStep: 'end', endedAt: '2026-11-25 15:07:00.000', mergedAt: '2026-11-25 15:07:00.000' })])
+    const card = await screen.findByRole('region', { name: 'Approval for Tidy the footer' })
+    await waitFor(() => expect(card).toHaveTextContent('Approved · merged'))
+    expect(within(card).queryByRole('button', { name: /Approve/ })).not.toBeInTheDocument()
+  })
+
+  it('shows the merge failure with its error', async () => {
+    await showWaitingCard()
+    server!.pushChanges([
+      approvalStep('succeeded', 'approved'),
+      upsert('runStep', 901, { runId: 77, stepId: 'end', iteration: 1, status: 'failed', output: JSON.stringify({ summary: 'Merge conflict in footer.css' }), costUSD: 0, startedAt: '2026-11-25 15:06:30.000' }),
+      run('waitingOnYou', { currentStep: 'end', engineState: '{}', lastError: 'Merge conflict in footer.css' }),
+    ])
+    const card = await screen.findByRole('region', { name: 'Approval for Tidy the footer' })
+    await waitFor(() => expect(card).toHaveTextContent('Merge failed: Merge conflict in footer.css'))
+  })
+
+  it('shows Changes requested once the step is sent back', async () => {
+    await showWaitingCard()
+    server!.pushChanges([approvalStep('succeeded', 'changes_requested'), run('running', { currentStep: 'build' })])
+    const card = await screen.findByRole('region', { name: 'Approval for Tidy the footer' })
+    await waitFor(() => expect(card).toHaveTextContent('Changes requested'))
+  })
+
+  it('keeps an old ready-to-merge note plain', async () => {
+    server = await startFixture()
+    await renderApp(server)
+    server.pushChanges([upsert('leadMessage', 941, {
+      projectId: 1, taskId: 3, kind: 'note', text: 'Task “Old” is ready to merge — saturn://chat/71', title: 'task-report:71:ready-to-merge', createdAt: '2026-11-25 15:05:01.000',
+    })])
+    expect(await screen.findByText(/Task “Old” is ready to merge/)).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: /^Approval for/ })).not.toBeInTheDocument()
+  })
+})

@@ -162,6 +162,31 @@ describe('Chat screen', () => {
     await waitFor(() => expect(lastCommand('chat.approveSpec')?.args).toEqual({ chatID: 5 }))
   })
 
+  it('opens and closes the spec quick view, and leaves it off older cards', async () => {
+    server = await startFixture()
+    await renderApp(server, 5)
+    const user = userEvent.setup()
+    const old = screen.getByRole('region', { name: /Spec E2E coverage check/ })
+    expect(within(old).queryByRole('button', { name: 'Quick view' })).not.toBeInTheDocument()
+    server.pushChanges([upsert('leadMessage', 700, {
+      projectId: 1, taskId: 5, kind: 'specDraft', title: 'Quick spec', status: 'open', createdAt: '2026-11-24 16:10:00.000',
+      text: '{"brief":"Adds an e2e test for the whole flow.","criteria":2,"criteriaText":["The test passes","It runs in CI"],"version":1}',
+    })])
+    const spec = await screen.findByRole('region', { name: /Spec Quick spec/ })
+    const toggle = within(spec).getByRole('button', { name: 'Quick view' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    const body = document.getElementById(toggle.getAttribute('aria-controls')!)!
+    expect(body).not.toBeVisible()
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(body).toBeVisible()
+    expect(within(body).getByText('Adds an e2e test for the whole flow.')).toBeInTheDocument()
+    expect(within(body).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['The test passes', 'It runs in CI'])
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(body).not.toBeVisible()
+  })
+
   it('shows a command failure, including forbidden', async () => {
     server = await startFixture({ 'chat.approveSpec': () => ({ error: { code: 'forbidden', message: 'Remote devices can’t run chat.approveSpec.' } }) })
     await renderApp(server, 5)

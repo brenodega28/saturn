@@ -113,7 +113,10 @@ const rows = {
     { id: 2, projectId: 1, taskId: 1, kind: 'lead', text: 'I need one decision before I write the spec.', createdAt: at('13:40:00') },
     { id: 10, projectId: 1, taskId: 3, kind: 'user', text: 'In mobile, create a hamburger icon with animation that opens a menu', createdAt: at('13:43:00') },
     { id: 11, projectId: 1, taskId: 3, kind: 'lead', text: 'One task for Front-end Dev, then a review. You approved the spec.', createdAt: at('13:44:00') },
-    { id: 12, projectId: 1, taskId: 3, kind: 'specDraft', title: 'Hamburger menu', status: 'started', text: '{"criteria":3,"version":1}', createdAt: at('13:43:30') },
+    { id: 12, projectId: 1, taskId: 3, kind: 'specDraft', title: 'Hamburger menu', status: 'started', text: JSON.stringify({
+      brief: 'Adds an animated hamburger icon on phones that opens a full-height menu and closes on Escape.', criteria: 3, version: 1,
+      criteriaText: ['The icon shows below 768px and morphs into a close icon', 'The menu traps focus and closes on Escape', 'An e2e test opens and closes the menu'],
+    }), createdAt: at('13:43:30') },
     { id: 20, projectId: 2, taskId: 4, kind: 'user', text: 'Check the deploy script on the build box', createdAt: at('13:20:00') },
     { id: 21, projectId: 2, taskId: 4, kind: 'lead', text: 'Starting Claude Code on it now.', createdAt: at('13:24:00') },
     { id: 30, projectId: 1, taskId: 5, kind: 'user', text: 'Verify if there’s an e2e test for the complete flow', createdAt: at('16:00:00', '2026-11-24') },

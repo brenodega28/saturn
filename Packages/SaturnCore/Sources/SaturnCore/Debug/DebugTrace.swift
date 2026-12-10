@@ -218,6 +218,7 @@ final class DebugTrace: @unchecked Sendable {
         case .resolveRunHold(let runID, let action, let note): (HandoffTool.resolveRunHold.rawValue, .object(["runId": JSONValue(runID), "action": JSONValue(action.rawValue), "note": JSONValue(note)]))
         case .createTask(let draftId): (HandoffTool.createTask.rawValue, .object(["draftId": JSONValue(draftId)]))
         case .listTasks: (HandoffTool.listTasks.rawValue, .null)
+        case .listProjects: (HandoffTool.listProjects.rawValue, .null)
         case .messageTask(let taskID, let message): (HandoffTool.messageTask.rawValue, .object(["taskId": JSONValue(taskID), "message": JSONValue(message)]))
         }
     }

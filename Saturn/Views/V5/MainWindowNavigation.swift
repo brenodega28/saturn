@@ -231,7 +231,7 @@ extension DaemonWorkspace {
     }
 
     func startNewChat(in project: Project) {
-        newChat(in: project)
+        startNewMainChat(in: project)
     }
 
     func openSpecScreen(_ path: String, in project: Project) {

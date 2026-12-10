@@ -61,7 +61,7 @@ extension AppModel {
     }
 
     func attentionCount(_ summaries: [ChatSummary]) -> Int {
-        summaries.count { $0.stage.needsAttention }
+        ChatGroup.sidebarRows(summaries, chat: \.chat).count { $0.stage.needsAttention }
     }
 
     func openChat(_ summary: ChatSummary) {
@@ -135,6 +135,56 @@ extension DaemonWorkspace {
         return (all.open + all.closed).first { $0.chat.id == chat.id }
     }
 
+    func mainChat(in project: Project) -> Chat? {
+        guard let id = project.id else { return nil }
+        _ = connection.revision
+        _ = leadChatRevision
+        return try? database.mainChat(projectId: id)
+    }
+
+    func archivedChats(in project: Project) -> [Chat] {
+        guard let id = project.id else { return [] }
+        _ = connection.revision
+        _ = leadChatRevision
+        return (try? database.archivedChats(projectId: id)) ?? []
+    }
+
+    func parentChat(of chat: Chat) -> Chat? {
+        guard chat.isTask, let parentID = chat.parentChatId else { return nil }
+        return try? database.task(id: parentID)
+    }
+
+    func leadBadge(in project: Project) -> LeadBadge {
+        guard let chat = mainChat(in: project), let chatID = chat.id else { return .none }
+        let since = chat.viewedAt ?? chat.createdAt
+        let unread = ((try? database.leadMessages(taskId: chatID)) ?? []).filter { $0.createdAt > since && $0.kind != .user }
+        if unread.contains(where: { LeadBadge.needsYou(reportTitle: $0.title) }) { return .needsYou }
+        return unread.isEmpty ? .none : .unread
+    }
+
+    func openMainChat(in project: Project) {
+        if let chat = mainChat(in: project) {
+            openChat(chat)
+            return
+        }
+        guard let id = project.id else { return }
+        Task {
+            guard let chat = await command("Couldn’t open the Lead chat", ChatCommands.MainChat(projectID: id)) else { return }
+            leadChatRevision += 1
+            openChat(chat)
+        }
+    }
+
+    func startNewMainChat(in project: Project) {
+        guard let id = project.id else { return }
+        Task {
+            guard let chat = await command("Couldn’t start a new Lead chat", ChatCommands.NewMainChat(projectID: id)) else { return }
+            leadChatRevision += 1
+            openChat(chat)
+            composerFocusToken += 1
+        }
+    }
+
     func chat(of agent: Agent) -> Chat? {
         if let chatID = agent.taskId { return try? database.task(id: chatID) }
         guard let runID = agent.runId, let run = liveRun(id: runID) else { return nil }
@@ -176,6 +226,17 @@ extension DaemonWorkspace {
         } catch {
             alert = AppAlert(title: "Couldn’t delete the chat", message: error.localizedDescription)
         }
+    }
+}
+
+enum LeadBadge: Equatable {
+    case none
+    case unread
+    case needsYou
+
+    static func needsYou(reportTitle: String?) -> Bool {
+        guard let title = reportTitle, title.hasPrefix("task-report:") else { return false }
+        return title.hasSuffix(":needs-you") || title.hasSuffix(":failed")
     }
 }
 

@@ -161,6 +161,8 @@ export interface ChatReply {
   id: number
   projectId: number
   isOnboarding?: boolean
+  kind?: 'chat' | 'task'
+  parentChatId?: number | null
 }
 
 export type CommandErrorCode = 'alreadyAnswered' | 'notFound' | 'unknownCommand' | 'invalidArguments' | 'failed' | 'forbidden'

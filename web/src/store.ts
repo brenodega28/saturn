@@ -5,8 +5,8 @@ import type { Commands, DiffInfo } from './commands'
 import { commands } from './commands'
 import type { ConnectionStatus } from './connection'
 import { Connection } from './connection'
-import type { LiveState } from './protocol'
-import { emptyLive } from './protocol'
+import type { DaemonEvent, LiveState, TaskActivityLine } from './protocol'
+import { decodeActivityLine, emptyLive } from './protocol'
 import type { Records } from './records'
 import { readRecords } from './records'
 import type { SnapshotReader } from './replica'
@@ -48,6 +48,7 @@ export interface AppState {
   reviewing: boolean
   composing: boolean
   diffs: Record<number, DiffState>
+  activity: Record<number, TaskActivityLine[]>
   notice: string | null
   session: Session | null
 
@@ -63,6 +64,7 @@ export interface AppState {
   setReviewing: (reviewing: boolean) => void
   setComposing: (composing: boolean) => void
   loadDiff: (runID: number, force?: boolean) => void
+  loadActivity: (chatID: number) => void
   showNotice: (notice: string | null) => void
   run: <T>(work: (commands: Commands) => Promise<T>, failure: string) => Promise<T | undefined>
 }
@@ -82,6 +84,7 @@ export const useApp = create<AppState>((set, get) => ({
   reviewing: false,
   composing: false,
   diffs: {},
+  activity: {},
   notice: null,
   session: null,
 
@@ -105,9 +108,10 @@ export const useApp = create<AppState>((set, get) => ({
       },
       onReplica: () => set({ version: replica.version }),
       onLive: (live) => set({ live }),
-      onWelcome: (welcome) => set({ daemonName: welcome.daemon.name }),
+      onWelcome: (welcome) => set({ daemonName: welcome.daemon.name, activity: {} }),
+      onEvent: (event) => receiveEvent(event),
     })
-    set({ session: { connection, replica, commands: commands(connection) }, status: 'connecting', everOnline: false, diffs: {} })
+    set({ session: { connection, replica, commands: commands(connection) }, status: 'connecting', everOnline: false, diffs: {}, activity: {} })
     connection.start()
   },
 
@@ -143,6 +147,16 @@ export const useApp = create<AppState>((set, get) => ({
     )
   },
 
+  loadActivity: (chatID) => {
+    const session = get().session
+    if (!session || loadingActivity.has(chatID)) return
+    loadingActivity.add(chatID)
+    session.commands.activity(chatID).then(
+      (lines) => set((state) => ({ activity: { ...state.activity, [chatID]: (Array.isArray(lines) ? lines : []).map(decodeActivityLine) } })),
+      () => undefined,
+    ).finally(() => loadingActivity.delete(chatID))
+  },
+
   run: async (work, failure) => {
     const session = get().session
     if (!session) return undefined
@@ -154,6 +168,14 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 }))
+
+const loadingActivity = new Set<number>()
+
+function receiveEvent(event: DaemonEvent) {
+  if (!('taskActivity' in event)) return
+  const { taskId, lines } = event.taskActivity
+  useApp.setState((state) => ({ activity: { ...state.activity, [taskId]: lines.map(decodeActivityLine) } }))
+}
 
 let recordsCache: { replica: Replica | null; version: number; records: Records } | null = null
 

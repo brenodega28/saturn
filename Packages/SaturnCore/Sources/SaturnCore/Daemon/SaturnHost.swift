@@ -57,6 +57,7 @@ public final class SaturnHost {
     public let idleCleanup: IdleCleanupScheduler
     public let stallReporter: StallReporter
     public let specReviews: SpecReviews
+    public let activityFeed: TaskActivityFeed
     public private(set) lazy var chatRelay = ChatRelay { [weak self] event in
         guard let server = self?.server, server.clientCount > 0 else { return false }
         server.broadcast(.event(event))
@@ -131,6 +132,7 @@ public final class SaturnHost {
         self.idleCleanup = IdleCleanupScheduler(runtime: runtime)
         self.stallReporter = StallReporter(database: database)
         self.specReviews = SpecReviews(paths: paths, database: database) { throw LavishError.packageMissing }
+        self.activityFeed = TaskActivityFeed(database: database, paths: paths)
     }
 
     private func wire() {
@@ -210,6 +212,12 @@ public final class SaturnHost {
 
     private func startLoops() {
         idleCleanup.start()
+        loops.append(Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                self?.publishActivity()
+            }
+        })
         loops.append(Task { [weak self] in
             await self?.specReviews.resume()
         })
@@ -404,6 +412,13 @@ public final class SaturnHost {
         guard state != live else { return }
         live = state
         server?.broadcast(.live(state))
+    }
+
+    func publishActivity(working: Set<Int64>? = nil) {
+        let working = working ?? Set(live.agents.filter(\.value.isRunning).map(\.key))
+        for change in activityFeed.changes(working: working) {
+            server?.broadcast(.event(.taskActivity(taskId: change.taskId, lines: change.lines)))
+        }
     }
 
     public func status() -> DaemonStatus {

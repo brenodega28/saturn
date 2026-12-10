@@ -284,7 +284,8 @@ extension DaemonWorkspace {
             runs: runs,
             timelines: timelines,
             requests: (try? database.chatRequests(taskId: taskID)) ?? [],
-            heldRunIDs: Set(runs.compactMap(\.id).filter { connection.holds[$0] != nil })
+            heldRunIDs: Set(runs.compactMap(\.id).filter { connection.holds[$0] != nil }),
+            activity: task.isTask ? connection.activity(taskId: taskID) : []
         )
         thread.items = Self.placingPermissions(messages.filter { $0.kind == .permission }, in: thread.items)
         return RequestThreadData(thread: thread, timelines: timelines, leadRole: role, leadName: lead.map { AgentNaming.displayName(of: $0) } ?? role.name)
@@ -313,7 +314,13 @@ extension DaemonWorkspace {
         case .runEnded(let run): run.endedAt
         case .openQuestion, .hold, .taskApproval: nil
         case .notice(let request): request.status == .open ? nil : request.createdAt
+        case .activity(let line): line.startedAt
         }
+    }
+
+    func openAgentTranscript(agentId: Int64, in project: Project) {
+        guard let agent = try? database.agent(id: agentId) else { return }
+        openAgentSession(agent, in: project)
     }
 
     func runWorkflow(_ run: Run) -> WorkflowDefinition? {

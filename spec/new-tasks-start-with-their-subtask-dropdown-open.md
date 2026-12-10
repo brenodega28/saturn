@@ -1,6 +1,6 @@
 ---
 title: New tasks start with their subtask dropdown open
-status: in-progress
+status: done
 version: 1
 workflow: small-task
 workers:
@@ -31,12 +31,12 @@ In the macOS sidebar, each task row's subtask dropdown (Saturn/Views/V5/SubtaskD
 
 ## Acceptance criteria
 
-- [ ] A task created after the update shows its subtask dropdown open in the sidebar as soon as it has workers, with no click needed
-- [ ] Collapsing that task's dropdown is remembered across relaunches
-- [ ] A task that existed before the update and was never toggled still starts collapsed
-- [ ] A task that existed before the update and that you had expanded or collapsed keeps that state
-- [ ] The cutoff is written once and is not moved forward by later launches
-- [ ] Unit tests in SaturnTests cover opensByDefault: a task after the cutoff, a task before it, a non-task chat, and a nil cutoff
+- [x] A task created after the update shows its subtask dropdown open in the sidebar as soon as it has workers, with no click needed
+- [x] Collapsing that task's dropdown is remembered across relaunches
+- [x] A task that existed before the update and was never toggled still starts collapsed
+- [x] A task that existed before the update and that you had expanded or collapsed keeps that state
+- [x] The cutoff is written once and is not moved forward by later launches
+- [x] Unit tests in SaturnTests cover opensByDefault: a task after the cutoff, a task before it, a non-task chat, and a nil cutoff
 - [ ] `xcodegen generate`, `xcodebuild -scheme Saturn build` and the SaturnTests suite pass
 
 ## Verification

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { ChatGroup, ChatSummary } from '../chats'
-import { GROUP_TITLES, GROUPS, STAGE_TITLES, STAGE_TONE, filterChats, groupChats, needsAttention } from '../chats'
+import { GROUP_TITLES, GROUPS, STAGE_TITLES, STAGE_TONE, filterChats, globalChat, groupChats, needsAttention, visibleProjects, withoutGlobal } from '../chats'
 import { formatCost, hostTitle, shortTime } from '../format'
 import { agentKind } from '../records'
 import { selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
@@ -9,11 +9,12 @@ import { Avatar, Icon, IconButton, ProjectTile } from '../ui'
 export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
   const state = useApp()
   const summaries = selectSummaries(state)
-  const projects = selectRecords(state).projects.filter((project) => project.isOpen)
+  const records = selectRecords(state)
+  const projects = visibleProjects(records)
   const current = selectCurrent(state)
   const groups = useMemo(() => {
-    const open = groupChats(filterChats(summaries.open, state.projectFilter, state.search))
-    open.finished = [...open.finished, ...filterChats(summaries.closed, state.projectFilter, state.search)]
+    const open = groupChats(filterChats(withoutGlobal(summaries.open), state.projectFilter, state.search))
+    open.finished = [...open.finished, ...filterChats(withoutGlobal(summaries.closed), state.projectFilter, state.search)]
     return open
   }, [summaries, state.projectFilter, state.search])
   const [expanded, setExpanded] = useState<Record<ChatGroup, boolean>>({ readyToMerge: true, needsYou: true, inProgress: true, notStarted: true, finished: false })
@@ -44,6 +45,8 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
         )}
       </div>
       <div className="drawer-body">
+        <GlobalLeadRow summary={[...summaries.open, ...summaries.closed].find((item) => item.chat.id === globalChat(records)?.id) ?? null}
+          current={current !== null && current.chat.id === globalChat(records)?.id} />
         {total === 0 && (
           <p className="drawer-empty">{searching || state.projectFilter !== null ? 'No chats match.' : 'No chats yet. Start one with the + button.'}</p>
         )}
@@ -72,6 +75,26 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
       </div>
       <WeekSpend />
     </nav>
+  )
+}
+
+export function GlobalLeadRow({ summary, current }: { summary: ChatSummary | null; current: boolean }) {
+  const openGlobalChat = useApp((state) => state.openGlobalChat)
+  const needsYou = summary ? needsAttention(summary.stage) || summary.stage === 'readyToMerge' : false
+  const unread = summary?.isUnread ?? false
+  const label = `Lead, all projects${needsYou ? ', needs you' : unread ? ', new updates' : ''}`
+  return (
+    <button type="button" className={`chat-row hover global-lead ${unread ? 'unread' : ''}`} aria-current={current ? 'page' : undefined}
+      aria-label={label} onClick={() => void openGlobalChat()}>
+      <span className="global-glyph" aria-hidden="true">
+        <Icon name="sparkles" size={14} />
+        {(needsYou || unread) && <span className={`global-dot ${needsYou ? 'fill-need' : 'fill-accent'}`} />}
+      </span>
+      <span className="body" aria-hidden="true">
+        <span className="top"><span className="name">Lead</span></span>
+        <span className="meta"><span>All projects</span></span>
+      </span>
+    </button>
   )
 }
 

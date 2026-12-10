@@ -223,6 +223,10 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .chat-row .meta .mono { flex: none; font-size: 12px; }
 .crew { flex: none; margin-left: auto; display: flex; padding-left: 6px; }
 .crew span { margin-left: -5px; display: flex; border-radius: 6px; box-shadow: 0 0 0 2px var(--side); }
+.chat-row.global-lead { min-height: 54px; margin-bottom: 6px; align-items: center; }
+.global-glyph { position: relative; flex: none; width: 28px; height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: var(--fill); color: var(--accent); }
+.global-dot { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 2px var(--side); }
+.fill-accent { background: var(--accent); }
 .drawer-empty { padding: 24px 12px; text-align: center; font-size: 13.5px; color: var(--text2); }
 
 .tabs { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--fill); }

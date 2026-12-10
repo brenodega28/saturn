@@ -157,6 +157,26 @@ export interface EffectiveExpectations {
   note?: string
 }
 
+export const GLOBAL_CHAT = 'chat.globalChat'
+export const NEW_GLOBAL_CHAT = 'chat.newGlobalChat'
+
+export type ProjectKind = 'project' | 'global'
+
+export interface SpecDraftInfo {
+  version: number
+  criteria: number
+  url?: string
+  reason?: string
+  draftId?: string
+  projectId?: number
+  projectName?: string
+}
+
+export interface ApproveSpecArgs {
+  chatID: number
+  draftID?: string
+}
+
 export interface ChatReply {
   id: number
   projectId: number

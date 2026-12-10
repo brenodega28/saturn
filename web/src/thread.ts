@@ -10,6 +10,8 @@ export interface SpecInfo {
   version: number
   criteria: number
   url?: string
+  draftId?: string
+  projectName?: string
 }
 
 export type ThreadItem =
@@ -79,7 +81,7 @@ export function stepSummary(step: RunStep): string | undefined {
 function specInfo(message: LeadMessage): SpecInfo {
   try {
     const info = JSON.parse(message.text) as Partial<SpecInfo>
-    return { version: info.version ?? 1, criteria: info.criteria ?? 0, url: info.url }
+    return { version: info.version ?? 1, criteria: info.criteria ?? 0, url: info.url, draftId: info.draftId, projectName: info.projectName }
   } catch {
     return { version: 1, criteria: 0 }
   }

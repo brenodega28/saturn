@@ -123,6 +123,7 @@ final class AppModel {
 
     init(connection: DaemonConnection, clientPaths: AppPaths, daemonPaths: AppPaths, locator: ToolLocator = ToolLocator()) {
         self.localID = connection.id
+        SubtaskDefaults.recordCutoff()
         self.daemonPaths = daemonPaths
         let known = Self.loadKnownDaemons(clientPaths)
         self.knownDaemons = known

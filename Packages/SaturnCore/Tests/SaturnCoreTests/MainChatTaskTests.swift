@@ -52,7 +52,7 @@ import Testing
         #expect(tools.isSuperset(of: [.askHuman, .readChat, .listAgents, .draftSpec, .replySpec, .createTask, .listTasks, .messageTask]))
         #expect(tools.isDisjoint(with: [.proposeRun, .spawnAgent, .setChatStatus, .resolveRunHold, .messageAgent]))
         let launch = try #require(setup.harness.launches().last)
-        #expect(launch.contains("The project's Lead chat"))
+        #expect(launch.contains("The project's Commander chat"))
         #expect(launch.contains("mcp__saturn__create_task"))
         #expect(!launch.contains("mcp__saturn__propose_run"))
     }
@@ -102,7 +102,7 @@ import Testing
         let run = try #require(try database.runs(taskId: task.id!).first)
         let pilot = try #require(try database.chatOwner(taskId: task.id!))
         #expect(pilot.id != owner.id && pilot.runId == run.id)
-        #expect(sent(setup, to: pilot).first?.contains("you are the sub-lead of the task “Alpha and beta”") == true)
+        #expect(sent(setup, to: pilot).first?.contains("you are the Pilot of the task “Alpha and beta”") == true)
         #expect(messages(setup, task).first?.text.contains("Task started from") == true)
         #expect(messages(setup, main).contains { $0.text.contains("saturn://chat/\(task.id!)") })
         #expect(messages(setup, main).first { $0.kind == .specDraft }?.status == .started)
@@ -164,7 +164,7 @@ import Testing
 
         let reply = try await setup.driver.receive(.messageTask(taskID: mine.id!, message: "Use blue"), from: owner.id!)
 
-        #expect(reply.contains("Sent to the sub-lead of task \(mine.id!)"))
+        #expect(reply.contains("Sent to the Pilot of task \(mine.id!)"))
         let pilot = try #require(try setup.harness.database.chatOwner(taskId: mine.id!))
         try await waitUntil { sent(setup, to: pilot).contains { $0.contains("Use blue") } }
         #expect(sent(setup, to: pilot).first?.contains("Do the side thing.") == true)

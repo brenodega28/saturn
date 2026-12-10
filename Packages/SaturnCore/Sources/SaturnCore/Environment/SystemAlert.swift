@@ -27,9 +27,9 @@ public enum SystemAlert: Identifiable, Hashable, Sendable {
     public var message: String {
         switch self {
         case .claudeMissing: "Saturn needs the claude CLI. Nothing can run until it’s installed."
-        case .claudeBroken(let detail): "The Lead can’t reply: \(detail)"
+        case .claudeBroken(let detail): "Saturn’s agents can’t reply: \(detail)"
         case .rateLimited(let resetsAt):
-            "The Lead and its workers are paused\(resetsAt.map { " until \($0.formatted(date: .omitted, time: .shortened))" } ?? ""). Queued messages send then."
+            "Saturn’s agents and crew are paused\(resetsAt.map { " until \($0.formatted(date: .omitted, time: .shortened))" } ?? ""). Queued messages send then."
         case .hostDisconnected(_, _, let name, _): "\(name)’s chats are paused until it reconnects."
         }
     }

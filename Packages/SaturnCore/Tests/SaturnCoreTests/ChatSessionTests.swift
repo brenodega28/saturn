@@ -675,7 +675,7 @@ import Testing
 
         try await waitUntil { sentToOwner(setup, owner).contains("Saturn note: run \(run.id!) failed at build.") }
         let note = try #require(messages(setup, task).last { $0.kind == .note })
-        #expect(note.text == "“build” failed — Saturn asked the lead to fix it before asking you.")
+        #expect(note.text == "“build” failed — Saturn asked the Pilot to fix it before asking you.")
         #expect(note.runId == run.id)
         #expect(ChatNotification(message: note) == nil)
         #expect(try chat.statusNote(taskId: task.id!)?.contains("waiting for you to fix a failed step, then call `mcp__saturn__resolve_run_hold` with run_id \(run.id!)") == true)
@@ -707,7 +707,7 @@ import Testing
         #expect(reply.contains("stopped as failed"))
         let failed = try #require(try setup.harness.database.run(id: run.id!))
         #expect(failed.status == .failed && failed.lastError == "“build” failed")
-        #expect(messages(setup, task).last { $0.kind == .note }?.text == "Lead chose fail on “build” failed — The API is gone")
+        #expect(messages(setup, task).last { $0.kind == .note }?.text == "Pilot chose fail on “build” failed — The API is gone")
         await #expect(throws: HandoffError.self) {
             try await setup.driver.receive(.resolveRunHold(runID: run.id!, action: .fail, note: nil), from: owner.id!)
         }
@@ -734,7 +734,7 @@ import Testing
         let (task, owner) = try await openChat(setup, chat)
         let run = try heldRun(setup, in: task, handledBy: .user)
 
-        await #expect(throws: HandoffError.notAllowed("Run \(run.id!) has no hold for the lead to resolve.")) {
+        await #expect(throws: HandoffError.notAllowed("Run \(run.id!) has no hold for the Pilot to resolve.")) {
             try await setup.driver.receive(.resolveRunHold(runID: run.id!, action: .fail, note: nil), from: owner.id!)
         }
     }
@@ -753,7 +753,7 @@ import Testing
         #expect(hold.handledBy == .user)
         let card = try #require(try setup.harness.database.chatRequests(runId: run.id!).first { $0.kind == .failure })
         #expect(card.id == hold.requestId && card.title == "“build” failed")
-        #expect(card.body == "boom Retry the step, or fail the run.\n\nThe lead asks: Should I drop the flaky test?\nDrop it?")
+        #expect(card.body == "boom Retry the step, or fail the run.\n\nThe Pilot asks: Should I drop the flaky test?\nDrop it?")
         #expect(try setup.harness.database.openChatRequests(projectId: setup.project.id!).contains { $0.kind == .question && $0.title == "Pilot asks" })
     }
 
@@ -770,7 +770,7 @@ import Testing
         #expect(brief.contains("Branch: crew/delivery-run-9") && brief.contains("Base: main"))
         #expect(brief.contains("CONFLICT (content): Merge conflict in alpha.txt"))
         #expect(brief.contains("tell the user it is ready to merge again"))
-        #expect(messages(setup, task).last { $0.kind == .note }?.text == "Merging “Add alpha” failed — Saturn sent the error to the lead.")
+        #expect(messages(setup, task).last { $0.kind == .note }?.text == "Merging “Add alpha” failed — Saturn sent the error to the Pilot.")
     }
 }
 

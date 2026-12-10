@@ -114,7 +114,7 @@ import Testing
         feed.receiveChatTurnEnd(messages: chat + [message(3, .user, minutes: 3)], runs: [])
         feed.receiveChatTurnEnd(messages: [message(9, .user, minutes: -2), message(10, .agent, minutes: -1)], runs: [])
 
-        #expect(notified().map(\.dedupeKey) == ["lead-message-2"])
+        #expect(notified().map(\.dedupeKey) == ["chat-message-2"])
     }
 
     @Test func aReplySkippedDuringARunDoesNotNotifyLater() throws {
@@ -152,7 +152,7 @@ import Testing
             runs: [run(1, .succeeded, endedMinutes: -1), run(2, .failed, endedMinutes: 2)]
         )
 
-        #expect(notified().map(\.dedupeKey) == ["lead-message-2", "run-2"])
+        #expect(notified().map(\.dedupeKey) == ["chat-message-2", "run-2"])
     }
 
     @Test func dedupesAcrossRepeatedReceives() throws {
@@ -166,7 +166,7 @@ import Testing
         feed.receive(messages: [first, message(2, .permission, minutes: 3)], runs: [finished])
         feed.receive(messages: [], runs: [run(1, .succeeded, endedMinutes: 2)])
 
-        #expect(notified().map(\.dedupeKey) == ["lead-message-1", "run-1", "lead-message-2"])
+        #expect(notified().map(\.dedupeKey) == ["chat-message-1", "run-1", "chat-message-2"])
     }
 
     @Test func messageAndRunWithTheSameIdBothNotify() throws {

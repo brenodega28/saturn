@@ -874,7 +874,7 @@ import Testing
         let card = try #require(try h.database.chatRequests(runId: id).last)
         #expect(card.kind == .failure && card.title == "“build” failed" && card.id == hold.requestId)
         #expect(card.body.hasPrefix("boom 3 Retry the step, or fail the run."))
-        #expect(card.body.contains("lead already tried to fix this step twice"))
+        #expect(card.body.contains("Pilot already tried to fix this step twice"))
         #expect(throws: RunEngineError.self) { try h.engine.resolvePilotHold(try h.run(id), action: .retry) }
     }
 
@@ -891,7 +891,7 @@ import Testing
         #expect(hold.handledBy == .user)
         let card = try #require(try h.database.chatRequests(runId: id).last)
         #expect(card.kind == .failure && card.title == "“build” failed" && card.id == hold.requestId)
-        #expect(card.body == "tests need a database Retry the step, or fail the run.\n\nThe lead asks: Can I start Postgres locally?")
+        #expect(card.body == "tests need a database Retry the step, or fail the run.\n\nThe Pilot asks: Can I start Postgres locally?")
         #expect(throws: RunEngineError.self) { try h.engine.escalateToUser(try h.run(id), note: nil) }
 
         try h.engine.resolveFailure(try h.run(id), retry: true)

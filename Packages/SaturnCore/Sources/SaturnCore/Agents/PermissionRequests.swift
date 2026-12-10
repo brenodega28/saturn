@@ -78,7 +78,7 @@ extension AgentRuntime {
 
     nonisolated static let waitingReason = "Still waiting for the user to answer. Carry on with other work or end your turn; Saturn messages you with the answer."
     nonisolated static let askedReason = "This needs the user’s OK, so Saturn asked them in the chat. Carry on with other work or end your turn; you’ll get a message with the answer."
-    nonisolated static let ownerChatReason = "This needs the user’s OK, so Saturn is asking them through the lead chat. Carry on with other work or end your turn; you’ll get a message with the answer."
+    nonisolated static let ownerChatReason = "This needs the user’s OK, so Saturn is asking them through the chat. Carry on with other work or end your turn; you’ll get a message with the answer."
     nonisolated static let alreadyAllowedReason = "The user already allowed this kind of command."
 
     nonisolated static let severity: [PermissionCapability] = [.gitPush, .riskyCommands, .installPackages, .network, .editFiles, .runShell]

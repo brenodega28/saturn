@@ -6,7 +6,7 @@ extension AgentWorkflowDriver {
     }
 
     func postRepoRating(_ draft: RepoRatingDraft, from agent: Agent, now: Date = .now) async throws -> String {
-        guard agent.ownsChat, let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a chat’s lead can post a repo rating.") }
+        guard agent.ownsChat, let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a chat’s Commander or Pilot can post a repo rating.") }
         let errors = draft.validate()
         guard errors.isEmpty else {
             throw HandoffError.notAllowed("The rating has problems, so the user didn’t see it. Fix these and call \(HandoffTool.postRepoRating.rawValue) again:\n" + errors.map { "- \($0)" }.joined(separator: "\n"))

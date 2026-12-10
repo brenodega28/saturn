@@ -141,7 +141,7 @@ import Testing
 
         let reply = try await setup.driver.receive(.question("Postgres on localhost:5432 is down, so I can’t run the tests."), from: setup.builders[0].id!)
 
-        #expect(reply == "Your question was sent to your lead, who will answer it or ask the user. End your turn now; the answer arrives as your next message.")
+        #expect(reply == "Your question was sent to your Pilot, who will answer it or ask the user. End your turn now; the answer arrives as your next message.")
         #expect(try setup.questionItems().isEmpty)
         try await waitUntil { setup.chatTranscript().contains("Questions from your run’s agents") }
         let transcript = setup.chatTranscript()

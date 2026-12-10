@@ -157,7 +157,7 @@ public final class TaskReport {
     static func chatOwnerPrompt(_ task: Chat, state: TaskReportState) -> String {
         """
         Saturn task update (not written by the user): task \(task.id ?? 0) “\(task.title)” \(state.phrase). Link: \(link(task.id ?? 0))
-        Its sub-lead handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)`, pass instructions with `\(HandoffTool.messageTask.qualifiedName)`, and tell the user briefly when it matters to them.
+        Its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)`, pass instructions with `\(HandoffTool.messageTask.qualifiedName)`, and tell the user briefly when it matters to them.
         """
     }
 }

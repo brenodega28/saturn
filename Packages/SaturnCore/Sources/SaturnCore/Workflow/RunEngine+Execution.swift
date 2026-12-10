@@ -314,7 +314,7 @@ extension RunEngine {
     ) throws {
         let handler = handler(for: reason, stepId: stepId, run: loaded)
         let body = handler == .user && pilotTriedTwice(reason, stepId: stepId, run: loaded)
-            ? body + "\n\nThe chat’s lead already tried to fix this step twice."
+            ? body + "\n\nThe task’s Pilot already tried to fix this step twice."
             : body
         let hold = RunHold(reason: reason, stepId: stepId, runStepId: runStepId, outcome: outcome, message: title, body: body, handledBy: handler)
         loaded.state.hold = hold

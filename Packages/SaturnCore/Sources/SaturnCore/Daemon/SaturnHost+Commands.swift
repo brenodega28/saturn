@@ -194,7 +194,7 @@ extension SaturnHost {
 
     private func reportMigration(_ notices: [MigrationNotice], in project: Project) {
         guard let id = project.id, !notices.isEmpty else { return }
-        let body = "Roles are now built-in Lead, Builder and Checker agents. Saturn updated this project:\n\n"
+        let body = "Roles are now built-in Commander, Pilot, Builder and Checker agents. Saturn updated this project:\n\n"
             + notices.map { "- \($0.file): \($0.message)" }.joined(separator: "\n")
         _ = try? database.createChatRequest(ChatRequest(
             projectId: id, kind: .notice, title: "\(project.name) moved from roles to agent kinds", body: body, createdAt: .now
@@ -345,7 +345,7 @@ extension SaturnHost {
         }
         router.register(ChatCommands.OpenOnboarding.self) { [unowned self] command in
             let project = try requireProject(command.projectID)
-            guard !project.isRemote else { throw CommandFailure(code: .failed, message: "Remote projects aren’t onboarded with the Lead.") }
+            guard !project.isRemote else { throw CommandFailure(code: .failed, message: "Remote projects aren’t onboarded with the Commander.") }
             let scan = ProjectScanner.scanFiles(repository: project.filesRoot)
             return try await chatSession.openOnboarding(in: project, scan: scan)
         }

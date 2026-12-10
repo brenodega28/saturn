@@ -118,7 +118,7 @@ import Testing
             "report can’t be empty",
             "fix “docs”: 1 points is more than the 0 that “instructions” is missing (21/20)",
             "fix “more-types”: 7 points is more than the 6 that “types” is missing (9/15)",
-            "fix “blank”: needs a prompt a fresh Lead chat can act on alone",
+            "fix “blank”: needs a prompt a fresh Commander chat can act on alone",
             "fix “blank”: 1 points is more than the 0 that “build” is missing (15/15)",
             "fix id “dup” is used more than once",
             "fix “fast”: category “speed” isn’t one of instructions, tests, build, types, structure, tooling",
@@ -279,7 +279,7 @@ import Testing
             Issue.record("an invalid rating was accepted")
         } catch {
             #expect(error.localizedDescription.contains("The rating has problems, so the user didn’t see it."))
-            #expect(error.localizedDescription.contains("- fix “env”: needs a prompt a fresh Lead chat can act on alone"))
+            #expect(error.localizedDescription.contains("- fix “env”: needs a prompt a fresh Commander chat can act on alone"))
         }
         #expect(cards(setup, chat).isEmpty)
         #expect(try setup.harness.database.repoRatings(projectId: setup.project.id!).isEmpty)
@@ -343,7 +343,7 @@ import Testing
             #expect(skill.contains("### \(category.id) · \(category.name) · \(category.max)"))
         }
         #expect(skill.contains("A fix's points never exceed the points its category is missing"))
-        #expect(skill.contains("`prompt`: the first message of a brand-new Lead chat"))
+        #expect(skill.contains("`prompt`: the first message of a brand-new Commander chat"))
         #expect(skill.contains("Call `mcp__saturn__post_repo_rating`"))
     }
 }

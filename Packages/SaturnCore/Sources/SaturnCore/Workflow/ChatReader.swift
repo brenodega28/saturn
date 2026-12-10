@@ -261,7 +261,7 @@ public struct ChatReader {
         if let runID = agent.runId {
             header += ", run \(runID)"
         } else if agent.taskId == taskID {
-            header += ", the request’s lead"
+            header += ", the chat’s owner"
         } else if agent.spawnedById != nil {
             header += Self.spawner(of: agent, among: requestAgents, config: config)
         }

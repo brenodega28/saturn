@@ -3,7 +3,7 @@ import Foundation
 extension AgentWorkflowDriver {
     func setChatStatus(_ status: ChatStatusTarget, reason: String?, from agent: Agent) throws -> String {
         guard agent.ownsChat, let taskId = agent.taskId else {
-            throw HandoffError.notAllowed("Only a request’s lead can set its chat status.")
+            throw HandoffError.notAllowed("Only a chat’s Commander or Pilot can set its chat status.")
         }
         let database = runtime.database
         if status != .open, try database.runs(taskId: taskId).contains(where: \.isActive) {
@@ -21,7 +21,7 @@ extension AgentWorkflowDriver {
             try database.setClosed(taskId: taskId, reason: status.closeReason, at: now)
             closingTasks.insert(taskId)
         }
-        let note = "Lead marked this chat \(status.title)" + (reason.map { " — \($0)" } ?? "")
+        let note = "\(AgentNaming.displayName(of: agent)) marked this chat \(status.title)" + (reason.map { " — \($0)" } ?? "")
         try database.insert(ChatMessage(projectId: agent.projectId, taskId: taskId, kind: .note, text: note, createdAt: now))
         switch status {
         case .open:

@@ -32,7 +32,7 @@ public struct ChatNotification: Sendable, Hashable {
 
     public init?(message: ChatMessage) {
         guard let id = message.id else { return nil }
-        let key = "lead-message-\(id)"
+        let key = "chat-message-\(id)"
         switch message.kind {
         case .permission:
             let agent = message.title.flatMap { $0.isEmpty ? nil : $0 } ?? "An agent"
@@ -49,7 +49,7 @@ public struct ChatNotification: Sendable, Hashable {
         case .agent:
             self.init(
                 event: .chatReply, projectId: message.projectId, taskId: message.taskId,
-                title: "The lead replied", body: Self.excerpt(message.text), dedupeKey: key
+                title: "New reply", body: Self.excerpt(message.text), dedupeKey: key
             )
         case .repoRating:
             guard let card = message.repoRating else { return nil }

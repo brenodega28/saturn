@@ -30,7 +30,7 @@ import Testing
         for step in ["Plan the work", "Build the plan", "AI review", "QA", "You approve"] { #expect(html.contains("<li>\(step) <span")) }
         #expect(html.contains("<td>builder</td><td><strong>Swift Dev 1</strong></td><td>Builds it</td><td><code>swift</code></td><td>opus</td>"))
         #expect(html.contains("<td>checker</td><td><strong>QA 1</strong></td><td>Tests it end to end</td><td><code>qa-engineer</code></td><td></td>"))
-        #expect(html.contains("<strong>3 agents total</strong> (the lead and 2 workers)"))
+        #expect(html.contains("<strong>3 agents total</strong> (the Pilot and 2 workers)"))
         #expect(!html.contains("{{"))
 
         let remaining = SpecPlanSection(document: document, workflow: workflow).remainingApprovals

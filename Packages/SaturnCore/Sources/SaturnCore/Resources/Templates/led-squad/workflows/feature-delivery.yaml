@@ -1,6 +1,6 @@
 name: Feature delivery
 version: 3
-description: The Lead plans and specs the work, builders build it, checks and gates verify it, a checker tests the merged work, you approve.
+description: The Pilot plans and specs the work, builders build it, checks and gates verify it, a checker tests the merged work, you approve.
 trigger:
   sources: [chat]
   labels: [feature]
@@ -8,7 +8,7 @@ steps:
   - id: plan
     type: agent
     title: Plan & spec the task
-    agent: lead
+    agent: pilot
     model: opus
     instructions: Deliver working, tested, reviewable work first; give each task distinct files and no dependency on another's output, merging any that would overlap; then split big work into as many independent parallel tasks as it truly supports and keep small work as one task. Name the files each task owns, choose the installed skills its builder should load, and write a short spec unless the request fits in one sentence. Submit the plan.
     next: build
@@ -33,7 +33,7 @@ steps:
   - id: review
     type: agent
     title: AI review
-    agent: lead
+    agent: pilot
     model: opus
     instructions: Read every branch against the plan and its acceptance criteria. Pin real findings with your confidence; approve unless something is actually wrong.
     routes:

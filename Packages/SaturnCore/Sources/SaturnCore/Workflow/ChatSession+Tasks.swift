@@ -3,7 +3,7 @@ import Foundation
 extension ChatSession: TaskHost {
     @discardableResult
     public func approveMainChatSpec(chatId: Int64, draftId: String?, in project: Project) async throws -> Chat {
-        guard let chat = try database.task(id: chatId), chat.isMainChat else { throw RunEngineError.invalidState("The Lead chat is gone.") }
+        guard let chat = try database.task(id: chatId), chat.isMainChat else { throw RunEngineError.invalidState("The Commander chat is gone.") }
         let store = SpecStore(paths: runtime.paths, database: database)
         guard let document = try store.draft(projectId: chat.projectId, taskId: chatId, draftId: draftId) else { throw SpecReviewError.noDraft }
         guard [.draft, .rejected, .approved].contains(document.status) else { throw SpecReviewError.committed }
@@ -20,7 +20,7 @@ extension ChatSession: TaskHost {
 
     public func createTask(fromDraft draftId: String?, inChat chatId: Int64) async throws -> Chat {
         guard let chat = try database.task(id: chatId), chat.isMainChat, let home = try database.project(id: chat.projectId) else {
-            throw HandoffError.notAllowed("Tasks are created from a project’s Lead chat.")
+            throw HandoffError.notAllowed("Tasks are created from a project’s Commander chat.")
         }
         let project = home.isGlobal ? try globalTarget(chatId: chatId, draftId: draftId) : home
         guard let projectId = project.id else { throw HandoffError.notAllowed("The task’s project is gone.") }
@@ -28,7 +28,7 @@ extension ChatSession: TaskHost {
         let source = store.draftURL(projectId: chat.projectId, taskId: chatId, draftId: draftId)
         let name = draftId.map { "“\($0)”" } ?? "without a draft_id"
         guard FileManager.default.fileExists(atPath: source.path), let document = try store.draft(projectId: chat.projectId, taskId: chatId, draftId: draftId) else {
-            throw HandoffError.notAllowed("This Lead chat has no spec draft \(name). Draft it with `\(HandoffTool.draftSpec.qualifiedName)` first.")
+            throw HandoffError.notAllowed("This Commander chat has no spec draft \(name). Draft it with `\(HandoffTool.draftSpec.qualifiedName)` first.")
         }
         guard document.status == .approved else {
             throw HandoffError.notAllowed("The user hasn’t approved the spec “\(document.title)” (draft \(name)) yet. Ask them to approve it on its review page or spec card; approving creates the task.")
@@ -58,7 +58,7 @@ extension ChatSession: TaskHost {
             try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: run.id)
         } catch {
             _ = try? database.insert(ChatMessage(projectId: projectId, taskId: taskId, kind: .note, text: "The run didn’t start: \(error.localizedDescription)", createdAt: .now))
-            throw HandoffError.notAllowed("Created task \(taskId) “\(task.title)”, but its run didn’t start: \(error.localizedDescription) Tell the user; its sub-lead can propose the run again.")
+            throw HandoffError.notAllowed("Created task \(taskId) “\(task.title)”, but its run didn’t start: \(error.localizedDescription) Tell the user; its Pilot can propose the run again.")
         }
         return try database.task(id: taskId) ?? task
     }

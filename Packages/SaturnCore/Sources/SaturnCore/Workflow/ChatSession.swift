@@ -15,9 +15,9 @@ public enum ChatSessionError: Error, LocalizedError, Equatable {
         case .setupClosed: "This setup was already applied or dismissed."
         case .runInProgress: "A run for this request is still going. Wait for it to end, or cancel it first."
         case .unknownWorkflow(let id): "The workflow “\(id)” no longer exists in .saturn/workflows."
-        case .remoteOnboarding: "Remote projects can’t be onboarded with the Lead."
+        case .remoteOnboarding: "Remote projects can’t be onboarded with the Commander."
         case .onboardingDuringRun: "Onboarding can’t restart while a run in this chat is going. Wait for it to end, or cancel it first."
-        case .archivedChat: "This Lead chat is in history and read-only. Talk with the Lead in the project’s current Lead chat."
+        case .archivedChat: "This Commander chat is in history and read-only. Talk with the Commander in the project’s current Commander chat."
         }
     }
 }
@@ -51,13 +51,13 @@ public final class ChatSession {
     }
 
     func handOff(_ hold: RunHold, of run: Run, brief: String) {
-        let note = "\(hold.message) — Saturn asked the lead to fix it before asking you."
+        let note = "\(hold.message) — Saturn asked the Pilot to fix it before asking you."
         tellOwner(brief, note: note, runId: run.id, taskId: run.taskId)
     }
 
     func handOffMergeFailure(of run: Run, error: String) {
         guard (try? database.chatOwner(taskId: run.taskId)) != nil else { return }
-        tellOwner(Self.mergeFailureBrief(run, error: error), note: "Merging “\(run.title)” failed — Saturn sent the error to the lead.", runId: run.id, taskId: run.taskId)
+        tellOwner(Self.mergeFailureBrief(run, error: error), note: "Merging “\(run.title)” failed — Saturn sent the error to the Pilot.", runId: run.id, taskId: run.taskId)
     }
 
     static func mergeFailureBrief(_ run: Run, error: String) -> String {

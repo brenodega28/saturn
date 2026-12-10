@@ -167,7 +167,7 @@ public enum RoleMigration {
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try skillMarkdown(for: role).write(to: file, atomically: true, encoding: .utf8)
-        notices.append(MigrationNotice(file: name, message: "made from role “\(role.id)” so the Lead can give its expertise to builders and checkers"))
+        notices.append(MigrationNotice(file: name, message: "made from role “\(role.id)” so the Commander and Pilots can give its expertise to builders and checkers"))
     }
 
     static func skillMarkdown(for role: RoleDefinition) -> String {
@@ -192,7 +192,7 @@ public enum RoleMigration {
             }
             try FileManager.default.removeItem(at: source)
         }
-        notices.append(MigrationNotice(file: "\(ProjectConfig.directoryName)/\(rolesFolderName)", message: "moved to \(target); agents are now Lead, Builder or Checker"))
+        notices.append(MigrationNotice(file: "\(ProjectConfig.directoryName)/\(rolesFolderName)", message: "moved to \(target); agents are now Commander, Pilot, Builder or Checker"))
     }
 
     private static func freeName(for name: String, in directory: URL) -> URL {

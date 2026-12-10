@@ -120,7 +120,7 @@ public struct RepoRatingDraft: Sendable, Hashable, Codable {
             if fix.id.isEmpty { errors.append("\(label): needs an id") }
             if !fix.id.isEmpty, !fixIDs.insert(fix.id).inserted { errors.append("fix id “\(fix.id)” is used more than once") }
             if fix.title.isEmpty { errors.append("\(label): needs a title") }
-            if fix.prompt.isEmpty { errors.append("\(label): needs a prompt a fresh Lead chat can act on alone") }
+            if fix.prompt.isEmpty { errors.append("\(label): needs a prompt a fresh Commander chat can act on alone") }
             guard let category = RepoRubric.category(fix.category) else {
                 errors.append("\(label): category “\(fix.category)” isn’t one of \(known)")
                 continue

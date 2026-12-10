@@ -257,7 +257,7 @@ public final class RunEngine {
     public func resolvePilotHold(_ run: Run, action: HoldAction) throws {
         let loaded = try load(run)
         guard let hold = loaded.state.hold, hold.isPilotFixing else {
-            throw RunEngineError.invalidState("Run \(try loaded.id) has no hold for the lead to resolve.")
+            throw RunEngineError.invalidState("Run \(try loaded.id) has no hold for the Pilot to resolve.")
         }
         let allowed = hold.reason.pilotActions
         guard allowed.contains(action) else {
@@ -274,11 +274,11 @@ public final class RunEngine {
     public func escalateToUser(_ run: Run, note: String?) throws {
         var loaded = try load(run)
         guard var hold = loaded.state.hold, hold.isPilotFixing else {
-            throw RunEngineError.invalidState("Run \(try loaded.id) has no hold the lead is handling.")
+            throw RunEngineError.invalidState("Run \(try loaded.id) has no hold the Pilot is handling.")
         }
         hold.handledBy = .user
         loaded.state.hold = hold
-        let body = [hold.body ?? hold.message, note.map { "The lead asks: \($0)" }].compactMap(\.self).joined(separator: "\n\n")
+        let body = [hold.body ?? hold.message, note.map { "The Pilot asks: \($0)" }].compactMap(\.self).joined(separator: "\n\n")
         let item = ChatRequest(projectId: loaded.run.projectId, runId: loaded.run.id, kind: hold.reason.requestKind, title: hold.message, body: body, createdAt: clock())
         try commit(loaded, request: item)
     }

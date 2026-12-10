@@ -42,7 +42,7 @@ public enum GlobalTargets {
         }
         let remote = try database.openProjects().first { $0.isRemote && ($0.name.caseInsensitiveCompare(reference) == .orderedSame || String($0.id ?? -1) == reference) }
         if let remote {
-            throw HandoffError.notAllowed("“\(remote.name)” is on \(remote.host ?? "another host"); the global Lead can’t create tasks there yet. " + openList(projects))
+            throw HandoffError.notAllowed("“\(remote.name)” is on \(remote.host ?? "another host"); the General can’t create tasks there yet. " + openList(projects))
         }
         throw HandoffError.notAllowed("There’s no open project “\(reference)” on this Mac. " + openList(projects))
     }
@@ -65,7 +65,7 @@ extension AgentWorkflowDriver {
     func specTarget(_ reference: String?, for agent: Agent) throws -> Project? {
         guard generalChat(of: agent) != nil else {
             guard reference == nil else {
-                throw HandoffError.notAllowed("`project` only works in the global Lead chat. This chat’s specs always run in its own project; leave `project` out.")
+                throw HandoffError.notAllowed("`project` only works in the General chat. This chat’s specs always run in its own project; leave `project` out.")
             }
             return nil
         }
@@ -73,7 +73,7 @@ extension AgentWorkflowDriver {
     }
 
     func listProjects(from agent: Agent) throws -> String {
-        guard generalChat(of: agent) != nil else { throw HandoffError.notAllowed("Only the global Lead lists projects.") }
+        guard generalChat(of: agent) != nil else { throw HandoffError.notAllowed("Only the General lists projects.") }
         let listing = try GlobalTargets.taskProjects(runtime.database).map(ProjectListing.init)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

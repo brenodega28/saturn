@@ -123,7 +123,7 @@ import Testing
         #expect(!policy.writeGuard.guardsSourceOnly)
         #expect(policy.shellNeeds("ls ~/Downloads", directory: global.path).isEmpty)
         let launch = try #require(setup.harness.launches().last)
-        #expect(launch.contains("The Lead for all projects"))
+        #expect(launch.contains("The General for all projects"))
         #expect(launch.contains("mcp__saturn__list_projects"))
         #expect(!launch.contains("mcp__saturn__open_worktree"))
         #expect(!launch.contains("You never edit code yourself"))
@@ -151,7 +151,7 @@ import Testing
 
         let (_, projectOwner) = try await helper.mainChat(setup, chat)
         #expect(!setup.driver.tools(for: projectOwner).contains(.listProjects))
-        #expect(await refusal(setup, .listProjects, from: projectOwner).contains("Only the global Lead"))
+        #expect(await refusal(setup, .listProjects, from: projectOwner).contains("Only the General"))
     }
 
     @Test func draftSpecInTheGlobalChatNeedsAKnownLocalProject() async throws {
@@ -183,7 +183,7 @@ import Testing
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let (main, owner) = try await helper.mainChat(setup, chat)
 
-        #expect(await refusal(setup, .draftSpec(spec("Alpha", draftId: "alpha", project: "x")), from: owner).contains("only works in the global Lead chat"))
+        #expect(await refusal(setup, .draftSpec(spec("Alpha", draftId: "alpha", project: "x")), from: owner).contains("only works in the General chat"))
         _ = try await setup.driver.receive(.draftSpec(spec("Alpha", draftId: "alpha", project: nil)), from: owner.id!)
         #expect(helper.messages(setup, main).compactMap(\.specDraft).map(\.projectId) == [nil])
     }
@@ -210,7 +210,7 @@ import Testing
 
         let listing = try await setup.driver.receive(.listTasks, from: owner.id!)
         #expect(listing.contains("task \(task.id!) “Alpha file”"))
-        #expect(try await setup.driver.receive(.messageTask(taskID: task.id!, message: "Use blue"), from: owner.id!).contains("Sent to the sub-lead"))
+        #expect(try await setup.driver.receive(.messageTask(taskID: task.id!, message: "Use blue"), from: owner.id!).contains("Sent to the Pilot"))
         try await setup.engine.cancel(try #require(try database.run(id: run.id!)))
     }
 

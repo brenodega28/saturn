@@ -19,7 +19,7 @@ public enum WorkflowDriverError: Error, LocalizedError, Equatable {
         case .notReady(let reason):
             reason
         case .missingAgent(let step):
-            "The step “\(step)” doesn’t say which agent runs it: lead, builder or checker."
+            "The step “\(step)” doesn’t say which agent runs it: pilot, builder or checker."
         case .agentFailed(let agent, let message):
             "\(agent) failed: \(message)"
         case .checksFailed(let rounds, let details):
@@ -186,7 +186,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
                 questionRelay.enqueue(RelayedQuestion(
                     projectId: agent.projectId, runId: runId, agentId: agentID, agentName: displayName(of: agent), body: question, questions: questions
                 ))
-                return "Your question was sent to your lead, who will answer it or ask the user. End your turn now; the answer arrives as your next message."
+                return "Your question was sent to your Pilot, who will answer it or ask the user. End your turn now; the answer arrives as your next message."
             }
             if agent.runId == nil, let spawner = try spawner(of: agent), let session = runtime.session(for: spawner) {
                 awaitingOwner.insert(agentID)
@@ -205,7 +205,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             #endif
             return "Your question was sent to the user. End your turn now; the answer arrives as your next message."
         case .proposal(let proposal):
-            guard let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a request’s lead can propose runs.") }
+            guard let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a chat’s Commander or Pilot can propose runs.") }
             let (project, config) = try projectAndConfig(for: agent)
             guard let workflow = config.workflow(proposal.workflow) else {
                 throw HandoffError.notAllowed("Unknown workflow “\(proposal.workflow)”. Use one of: \(config.workflows.map(\.id).joined(separator: ", ")).")
@@ -251,7 +251,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             session.send("Message from \(displayName(of: agent)), an agent you started:\n\n\(text)")
             return "Sent to \(spawnerName)."
         case .agentMessage(let name, let text):
-            guard let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a request’s lead can message run agents.") }
+            guard let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a chat’s Commander or Pilot can message run agents.") }
             let activeRuns = Set(try runtime.database.runs(taskId: taskId).filter(\.isActive).compactMap(\.id))
             guard !activeRuns.isEmpty else { throw HandoffError.notAllowed("No run is going for this request, so there’s no one to message.") }
             let candidates = try runtime.database.agents(inProject: agent.projectId)
@@ -340,7 +340,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
 
     func resolveRunHold(_ runID: Int64, action: HoldAction, note: String?, from agent: Agent) throws -> String {
         guard agent.ownsChat, let taskId = agent.taskId else {
-            throw HandoffError.notAllowed("Only a chat’s lead can resolve its run holds.")
+            throw HandoffError.notAllowed("Only a chat’s Pilot can resolve its run holds.")
         }
         guard let engine, let run = try runtime.database.run(id: runID), run.taskId == taskId else {
             throw HandoffError.notAllowed("Run \(runID) isn’t a run of your chat.")
@@ -352,7 +352,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             throw HandoffError.notAllowed(error.localizedDescription)
         }
         let step = hold.map { " on \($0.message)" } ?? ""
-        let text = "Lead chose \(action.rawValue)\(step)" + (note.map { " — \($0)" } ?? "")
+        let text = "\(AgentNaming.displayName(of: agent)) chose \(action.rawValue)\(step)" + (note.map { " — \($0)" } ?? "")
         try runtime.database.insert(ChatMessage(projectId: agent.projectId, taskId: taskId, kind: .note, text: text, runId: runID, createdAt: .now))
         switch action {
         case .retry: return "Saturn is running the step again. End your turn now; Saturn tells you if it fails again."
@@ -388,7 +388,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     func postSetupProposal(_ proposal: SetupProposal, from agent: Agent) throws -> String {
-        guard agent.ownsChat, let taskId = agent.taskId else { throw HandoffError.notAllowed("Only an onboarding chat’s lead can propose the setup.") }
+        guard agent.ownsChat, let taskId = agent.taskId else { throw HandoffError.notAllowed("Only an onboarding chat’s Commander can propose the setup.") }
         let errors = proposal.validate(against: try projectConfig(for: agent))
         guard errors.isEmpty else {
             throw HandoffError.notAllowed("The setup has problems, so the user didn’t see it. Fix these and call \(HandoffTool.proposeSetup.rawValue) again:\n" + errors.map { "- \($0)" }.joined(separator: "\n"))
@@ -475,7 +475,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     private func requireChatOwner(_ agent: Agent) throws {
-        guard try ownsChat(agent) else { throw HandoffError.notAllowed("Only the Lead can manage agents.") }
+        guard try ownsChat(agent) else { throw HandoffError.notAllowed("Only a Commander or Pilot can manage agents.") }
     }
 
     func displayName(of agent: Agent) -> String {

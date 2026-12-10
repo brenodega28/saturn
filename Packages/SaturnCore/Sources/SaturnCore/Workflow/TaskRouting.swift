@@ -21,7 +21,7 @@ extension AgentWorkflowDriver {
     }
 
     private func requireMainChat(_ agent: Agent) throws -> Chat {
-        guard let chat = mainChat(of: agent) else { throw HandoffError.notAllowed("Only the Lead of a project’s Lead chat manages tasks.") }
+        guard let chat = mainChat(of: agent) else { throw HandoffError.notAllowed("Only the Commander of a project’s Commander chat manages tasks.") }
         return chat
     }
 
@@ -36,14 +36,14 @@ extension AgentWorkflowDriver {
         } catch {
             throw HandoffError.notAllowed("Saturn couldn’t create the task: \(error.localizedDescription)")
         }
-        return "Created task \(task.id ?? 0) “\(task.title)”. Its sub-lead has the spec and brief, and its run started. It reports back here when it finishes, needs the user or fails. End your turn now."
+        return "Created task \(task.id ?? 0) “\(task.title)”. Its Pilot has the spec and brief, and its run started. It reports back here when it finishes, needs the user or fails. End your turn now."
     }
 
     func listTasks(from agent: Agent) throws -> String {
         let chat = try requireMainChat(agent)
         guard let chatId = chat.id else { return "" }
         let tasks = try runtime.database.tasks(parentChatId: chatId)
-        guard !tasks.isEmpty else { return "This Lead chat has no tasks yet. Draft a spec with `\(HandoffTool.draftSpec.qualifiedName)`; the user’s approval creates the task." }
+        guard !tasks.isEmpty else { return "This Commander chat has no tasks yet. Draft a spec with `\(HandoffTool.draftSpec.qualifiedName)`; the user’s approval creates the task." }
         let spend = (try? runtime.database.chatSpend()) ?? [:]
         return tasks.map { task in
             let summary = taskSummary(task)
@@ -57,11 +57,11 @@ extension AgentWorkflowDriver {
     func messageTask(_ taskID: Int64, message: String, from agent: Agent) async throws -> String {
         let chat = try requireMainChat(agent)
         guard let task = try runtime.database.task(id: taskID), task.isTask, task.parentChatId == chat.id, task.projectId == chat.projectId || isGlobal(chat) else {
-            throw HandoffError.notAllowed("Task \(taskID) isn’t a task of this Lead chat. Use list_tasks to see yours.")
+            throw HandoffError.notAllowed("Task \(taskID) isn’t a task of this Commander chat. Use list_tasks to see yours.")
         }
         guard let taskHost else { throw HandoffError.notAllowed("Saturn can’t message tasks here.") }
-        try await taskHost.deliverToTask(task, message: "Message from the Lead of “\(chat.title)”:\n\n\(message)")
-        return "Sent to the sub-lead of task \(taskID) “\(task.title)”."
+        try await taskHost.deliverToTask(task, message: "Message from the \(AgentNaming.displayName(of: agent)) of “\(chat.title)”:\n\n\(message)")
+        return "Sent to the Pilot of task \(taskID) “\(task.title)”."
     }
 
     struct TaskSummary {

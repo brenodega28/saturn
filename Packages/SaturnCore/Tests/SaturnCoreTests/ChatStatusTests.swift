@@ -71,7 +71,7 @@ import Testing
         #expect(try setup.harness.database.requestAgents(taskId: task.id!).map(\.id) == agentIDs)
         #expect(FileManager.default.fileExists(atPath: worktree.path))
         #expect(try await ChatSessionTests().branchExists(setup, try #require(builder.agent.branch)))
-        #expect(messages(setup, task).contains { $0.kind == .note && $0.text == "Lead marked this chat Finished — Tests pass" })
+        #expect(messages(setup, task).contains { $0.kind == .note && $0.text == "Pilot marked this chat Finished — Tests pass" })
         #expect(toolLog(setup).contains("marked Finished"))
     }
 
@@ -115,7 +115,7 @@ import Testing
             #expect(open.finishedAt == nil && open.closedAt == nil && open.closeReason == nil)
         }
         #expect(try owner(setup, task).id == ownerID)
-        #expect(messages(setup, task).filter { $0.kind == .note }.map(\.text) == Array(repeating: "Lead marked this chat Open", count: 3))
+        #expect(messages(setup, task).filter { $0.kind == .note }.map(\.text) == Array(repeating: "Pilot marked this chat Open", count: 3))
     }
 
     @Test func closingAFinishedChatClearsFinishedAt() async throws {

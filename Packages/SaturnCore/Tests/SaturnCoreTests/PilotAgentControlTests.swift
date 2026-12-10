@@ -23,7 +23,7 @@ import Testing
 
         #expect(setup.driver.tools(for: owner.agent) == HandoffTool.chatOwnerTools.union([.openWorktree, .readChat]))
         #expect(setup.driver.tools(for: builder.agent).isDisjoint(with: HandoffTool.chatOwnerTools.union([.openWorktree])))
-        await #expect(throws: HandoffError.notAllowed("Only the Lead can manage agents.")) {
+        await #expect(throws: HandoffError.notAllowed("Only a Commander or Pilot can manage agents.")) {
             try await setup.driver.receive(.listAgents, from: builder.id)
         }
     }
@@ -88,7 +88,7 @@ import Testing
         #expect(try setup.harness.database.agent(id: reviewer.id!)?.skills == ["qa-review"])
         let prompt = try setup.harness.runtime.turnSetup(for: reviewer).systemPrompt
         #expect(prompt.contains("# Role: Checker"))
-        #expect(prompt.contains("# Skills\n\nYour lead chose these skills"))
+        #expect(prompt.contains("# Skills\n\nYour Pilot chose these skills"))
         #expect(prompt.contains("- qa-review"))
         #expect(try setup.harness.runtime.turnSetup(for: owner.agent).systemPrompt.contains("- `qa-review` (project): Review like QA"))
 
@@ -214,7 +214,7 @@ import Testing
         #expect(runner.agent.taskId == nil)
         #expect(try setup.harness.database.chatOwner(taskId: taskId)?.id == owner.id)
         #expect(!setup.driver.tools(for: runner.agent).contains(.proposeRun))
-        await #expect(throws: HandoffError.notAllowed("Only a request’s lead can propose runs.")) {
+        await #expect(throws: HandoffError.notAllowed("Only a chat’s Commander or Pilot can propose runs.")) {
             try await setup.driver.receive(.proposal(RunProposal(workflow: "feature-delivery", title: "x", brief: "y")), from: runner.id)
         }
         try await waitUntil { userMessages(owner).contains { $0.hasPrefix("Report from Runner") } }

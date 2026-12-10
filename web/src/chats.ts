@@ -1,6 +1,6 @@
 import type { LiveState } from './protocol'
-import type { Agent, Chat, Project, Records, Run, RunHold, WorkflowStep } from './records'
-import { agentKind, isActiveRun, runHold, runWorkflow } from './records'
+import type { Agent, AgentKind, Chat, Project, Records, Run, RunHold, WorkflowStep } from './records'
+import { agentKind, isActiveRun, KIND_NAMES, ownsChat, runHold, runWorkflow } from './records'
 
 export type ChatStage = 'readyToMerge' | 'needsYou' | 'stuck' | 'building' | 'inReview' | 'finished' | 'done' | 'dropped' | 'idle'
 export type ChatGroup = 'readyToMerge' | 'needsYou' | 'inProgress' | 'notStarted' | 'finished'
@@ -29,7 +29,7 @@ export interface StageFacts {
   openRequests?: string[]
   pendingPermissions?: number
   hasOpenProposal?: boolean
-  leadIsWorking?: boolean
+  commanderIsWorking?: boolean
 }
 
 const STUCK_KINDS = new Set(['failure', 'loop_limit'])
@@ -49,7 +49,7 @@ export function chatStage(facts: StageFacts): ChatStage {
   if (run && isActiveRun(run)) {
     return facts.currentStep?.agent === 'checker' || facts.currentStep?.type === 'gates' ? 'inReview' : 'building'
   }
-  if (facts.leadIsWorking) return 'building'
+  if (facts.commanderIsWorking) return 'building'
   if (facts.isFinished) return 'finished'
   if (run && run.status === 'succeeded') return 'finished'
   return 'idle'
@@ -141,12 +141,12 @@ export function chatSpend(records: Records): Map<number, number> {
   return spend
 }
 
-export function leadAgent(records: Records, chatID: number): Agent | undefined {
-  let lead: Agent | undefined
+export function chatOwner(records: Records, chatID: number): Agent | undefined {
+  let owner: Agent | undefined
   for (const agent of records.agents) {
-    if (agent.taskId === chatID && (!lead || agent.id < lead.id)) lead = agent
+    if (agent.taskId === chatID && (!owner || agent.id < owner.id)) owner = agent
   }
-  return lead
+  return owner
 }
 
 export function chatOfAgent(records: Records, agent: Agent): number | null {
@@ -191,15 +191,15 @@ export function chatSummaries(records: Records, live: LiveState): { open: ChatSu
   }
   for (const run of records.runs) touch(run.taskId, run.endedAt ?? run.startedAt)
   const workersByChat = new Map<number, Agent[]>()
-  const leads = new Map<number, Agent>()
+  const owners = new Map<number, Agent>()
   for (const agent of records.agents) {
     if (agent.taskId !== null) {
-      const current = leads.get(agent.taskId)
-      if (!current || agent.id < current.id) leads.set(agent.taskId, agent)
+      const current = owners.get(agent.taskId)
+      if (!current || agent.id < current.id) owners.set(agent.taskId, agent)
     }
   }
   for (const agent of [...records.agents].sort((a, b) => a.id - b.id)) {
-    if (!projectIDs.has(agent.projectId) || agentKind(agent) === 'lead' || agent.archivedAt) continue
+    if (!projectIDs.has(agent.projectId) || ownsChat(agentKind(agent)) || agent.archivedAt) continue
     const chatID = agent.taskId ?? (agent.runId !== null ? chatOfRun.get(agent.runId) : undefined)
     if (chatID === undefined || chatID === null) continue
     workersByChat.set(chatID, [...(workersByChat.get(chatID) ?? []), agent])
@@ -209,18 +209,18 @@ export function chatSummaries(records: Records, live: LiveState): { open: ChatSu
   for (const chat of records.chats) {
     if (!projectIDs.has(chat.projectId)) continue
     const project = projects.find((candidate) => candidate.id === chat.projectId)!
-    const isGlobalChat = isGlobalProject(project) && chat.kind === 'chat' && !chat.closedAt
-    if (!isGlobalChat && !runsByChat.has(chat.id) && !hasMessages.has(chat.id) && !hasRequests.has(chat.id)) continue
+    const isGeneralChat = isGlobalProject(project) && chat.kind === 'chat' && !chat.closedAt
+    if (!isGeneralChat && !runsByChat.has(chat.id) && !hasMessages.has(chat.id) && !hasRequests.has(chat.id)) continue
     const latest = latestRun(runsByChat.get(chat.id) ?? [])
     const hold = latest ? runHold(latest) : null
-    const lead = leads.get(chat.id)
-    const liveLead = lead ? live.agents.get(lead.id) : undefined
+    const owner = owners.get(chat.id)
+    const liveOwner = owner ? live.agents.get(owner.id) : undefined
     const step = latest?.currentStep ? runWorkflow(latest)?.steps.find((candidate) => candidate.id === latest.currentStep) : undefined
     const stage = chatStage({
       closeReason: chat.closeReason, isClosed: chat.closedAt !== null, isFinished: chat.finishedAt !== null && chat.closedAt === null,
       latestRun: latest, currentStep: step, hold, openRequests: openRequests.get(chat.id) ?? [],
       pendingPermissions: permissions.get(chat.id) ?? 0, hasOpenProposal: proposals.has(chat.id),
-      leadIsWorking: liveLead ? liveLead.isRunning || liveLead.isQueued : false,
+      commanderIsWorking: liveOwner ? liveOwner.isRunning || liveOwner.isQueued : false,
     })
     const last = activity.get(chat.id)
     const summary: ChatSummary = {
@@ -248,7 +248,16 @@ export function withoutGlobal(summaries: ChatSummary[]): ChatSummary[] {
   return summaries.filter((summary) => !isGlobalProject(summary.project))
 }
 
-export function globalChat(records: Records): Chat | null {
+export function ownerKind({ chat, project }: { chat: Chat; project: Project }): AgentKind {
+  if (isGlobalProject(project)) return 'general'
+  return chat.kind === 'task' ? 'pilot' : 'commander'
+}
+
+export function ownerTitle(summary: { chat: Chat; project: Project }): string {
+  return KIND_NAMES[ownerKind(summary)]
+}
+
+export function generalChat(records: Records): Chat | null {
   const global = records.projects.find(isGlobalProject)
   if (!global) return null
   let current: Chat | null = null
@@ -259,9 +268,9 @@ export function globalChat(records: Records): Chat | null {
   return current
 }
 
-export type LeadBadge = 'none' | 'unread' | 'readyToMerge' | 'needsYou'
+export type CommanderBadge = 'none' | 'unread' | 'readyToMerge' | 'needsYou'
 
-export function leadBadge(records: Records, chat: Chat): LeadBadge {
+export function commanderBadge(records: Records, chat: Chat): CommanderBadge {
   const since = chat.viewedAt ?? chat.createdAt
   const unread = records.messages.filter((message) => message.taskId === chat.id && message.kind !== 'user' && message.createdAt > since)
   const states = unread.map((message) => (message.title?.startsWith('task-report:') ? message.title.split(':').at(-1) : null))

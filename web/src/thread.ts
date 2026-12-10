@@ -1,21 +1,21 @@
 import type { LiveState, SpecDraftInfo } from './protocol'
 import type { ChatStage, ChatSummary } from './chats'
-import { chatOfAgent, leadAgent, needsAttention } from './chats'
-import type { Agent, ChatRequest, LeadMessage, Records, Run, RunHold, RunStep, Workflow } from './records'
-import { agentKind, isActiveRun, runWorkflow } from './records'
+import { chatOfAgent, chatOwner, needsAttention, ownerKind, ownerTitle } from './chats'
+import type { Agent, ChatRequest, ChatMessage, Records, Run, RunHold, RunStep, Workflow } from './records'
+import { agentKind, isActiveRun, ownsChat, runWorkflow } from './records'
 
 export type Tone = 'need' | 'stuck' | 'build' | 'review' | 'done' | 'idle'
 
 export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText' | 'draftId' | 'projectName'>
 
 export type ThreadItem =
-  | { type: 'user'; id: string; at: Date; message: LeadMessage }
-  | { type: 'lead'; id: string; at: Date; message: LeadMessage }
+  | { type: 'user'; id: string; at: Date; message: ChatMessage }
+  | { type: 'agent'; id: string; at: Date; message: ChatMessage }
   | { type: 'note'; id: string; at: Date; text: string }
-  | { type: 'spec'; id: string; at: Date; message: LeadMessage; info: SpecInfo }
-  | { type: 'proposal'; id: string; at: Date; message: LeadMessage }
-  | { type: 'permission'; id: string; at: Date; message: LeadMessage }
-  | { type: 'repoRating'; id: string; at: Date; message: LeadMessage }
+  | { type: 'spec'; id: string; at: Date; message: ChatMessage; info: SpecInfo }
+  | { type: 'proposal'; id: string; at: Date; message: ChatMessage }
+  | { type: 'permission'; id: string; at: Date; message: ChatMessage }
+  | { type: 'repoRating'; id: string; at: Date; message: ChatMessage }
   | { type: 'question'; id: string; at: Date; request: ChatRequest }
   | { type: 'approval'; id: string; at: Date; request: ChatRequest }
   | { type: 'problem'; id: string; at: Date; request: ChatRequest }
@@ -104,7 +104,7 @@ export function stepSummary(step: RunStep): string | undefined {
   }
 }
 
-function specInfo(message: LeadMessage): SpecInfo {
+function specInfo(message: ChatMessage): SpecInfo {
   try {
     const info = JSON.parse(message.text) as Partial<SpecInfo>
     const criteriaText = Array.isArray(info.criteriaText) ? info.criteriaText.filter((text) => typeof text === 'string' && text.trim()) : []
@@ -139,7 +139,7 @@ export function runEvents(records: Records, run: Run): RunEvent[] {
     })
 }
 
-function byTimeThenID(a: LeadMessage, b: LeadMessage): number {
+function byTimeThenID(a: ChatMessage, b: ChatMessage): number {
   return a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id
 }
 
@@ -156,8 +156,8 @@ export function chatThread(records: Records, chatID: number): ThreadItem[] {
       awaitingReply.push(message.kind === 'specDraft' ? { type: 'spec', ...base, info: specInfo(message) } : { type: 'proposal', ...base })
       continue
     }
-    if (message.kind === 'lead') {
-      items.push({ type: 'lead', ...base })
+    if (message.kind === 'agent') {
+      items.push({ type: 'agent', ...base })
       placeAwaitingReply(message.createdAt)
       continue
     }
@@ -316,15 +316,16 @@ export interface Activity {
 }
 
 export function currentActivity(records: Records, summary: ChatSummary, live: LiveState): Activity | null {
-  const lead = leadAgent(records, summary.chat.id)
-  const liveLead = lead ? live.agents.get(lead.id) : undefined
-  if (lead && liveLead?.isRunning) return { agent: lead, kind: 'lead', text: 'Lead is thinking' }
+  const owner = chatOwner(records, summary.chat.id)
+  const liveOwner = owner ? live.agents.get(owner.id) : undefined
+  const title = ownerTitle(summary)
+  if (owner && liveOwner?.isRunning) return { agent: owner, kind: agentKind(owner), text: `${title} is thinking` }
   for (const worker of summary.workers) {
     if (!live.agents.get(worker.id)?.isRunning) continue
     const doing = firstLine(worker.task)
     return { agent: worker, kind: agentKind(worker), text: doing ? `${worker.name} is working on ${lowerFirst(doing)}` : `${worker.name} is working` }
   }
-  if (lead && liveLead?.isQueued) return { agent: lead, kind: 'lead', text: 'Lead is queued' }
+  if (owner && liveOwner?.isQueued) return { agent: owner, kind: agentKind(owner), text: `${title} is queued` }
   return null
 }
 
@@ -382,17 +383,19 @@ const REQUEST_TITLES: Record<string, string> = {
 
 export function chatLog(records: Records, summary: ChatSummary, live: LiveState): LogEntry[] {
   const chat = summary.chat
+  const who = ownerTitle(summary)
+  const kind = ownerKind(summary)
   const entries: LogEntry[] = [{
-    id: 'chat', at: chat.createdAt, who: 'Lead', kind: 'lead', busy: false, tag: 'Started', tone: 'idle', text: `Chat opened in ${summary.project.name}`,
+    id: 'chat', at: chat.createdAt, who, kind, busy: false, tag: 'Started', tone: 'idle', text: `Chat opened in ${summary.project.name}`,
   }]
   const agentsByID = new Map(records.agents.map((agent) => [agent.id, agent]))
   for (const run of records.runs.filter((candidate) => candidate.taskId === chat.id)) {
     const workflow = runWorkflow(run)
-    entries.push({ id: `run-${run.id}`, at: run.startedAt, who: 'Lead', kind: 'lead', busy: false, tag: 'Started', tone: 'build', text: `${run.title || 'Run'} started` })
+    entries.push({ id: `run-${run.id}`, at: run.startedAt, who, kind, busy: false, tag: 'Started', tone: 'build', text: `${run.title || 'Run'} started` })
     if (run.endedAt) {
       const [tag, tone]: [string, Tone] = run.status === 'succeeded' ? ['Finished', 'done'] : run.status === 'failed' ? ['Failed', 'stuck']
         : run.status === 'cancelled' || run.status === 'interrupted' ? ['Stopped', 'idle'] : ['Ended', 'idle']
-      entries.push({ id: `run-end-${run.id}`, at: run.endedAt, who: 'Lead', kind: 'lead', busy: false, tag, tone, text: run.outcome ? outcomeTitle(run.outcome) : run.title || 'Run' })
+      entries.push({ id: `run-end-${run.id}`, at: run.endedAt, who, kind, busy: false, tag, tone, text: run.outcome ? outcomeTitle(run.outcome) : run.title || 'Run' })
     }
     for (const step of records.steps.filter((candidate) => candidate.runId === run.id)) {
       const agent = records.agents.find((candidate) => candidate.runStepId === step.id)
@@ -412,7 +415,7 @@ export function chatLog(records: Records, summary: ChatSummary, live: LiveState)
     const agent = request.agentId !== null ? agentsByID.get(request.agentId) : undefined
     const open = request.status === 'open'
     entries.push({
-      id: `request-${request.id}`, at: request.createdAt, who: agent?.name ?? 'Lead', kind: agent ? agentKind(agent) : 'lead', busy: false,
+      id: `request-${request.id}`, at: request.createdAt, who: agent?.name ?? who, kind: agent ? agentKind(agent) : kind, busy: false,
       tag: REQUEST_TITLES[request.kind] ?? 'Request', tone: request.kind === 'failure' ? 'stuck' : open && request.kind !== 'notice' ? 'need' : 'idle',
       text: request.title,
     })
@@ -436,7 +439,7 @@ export interface ProjectStats {
 export function projectStats(summaries: { open: ChatSummary[]; closed: ChatSummary[] }, records: Records, live: LiveState, projectID: number): ProjectStats {
   const open = summaries.open.filter((summary) => summary.project.id === projectID)
   const closed = summaries.closed.filter((summary) => summary.project.id === projectID)
-  const workersRunning = records.agents.filter((agent) => agent.projectId === projectID && agentKind(agent) !== 'lead' && live.agents.get(agent.id)?.isRunning).length
+  const workersRunning = records.agents.filter((agent) => agent.projectId === projectID && !ownsChat(agentKind(agent)) && live.agents.get(agent.id)?.isRunning).length
   return {
     active: open.filter((summary) => summary.stage !== 'finished').length,
     workersRunning,
@@ -449,8 +452,8 @@ export function projectAgents(records: Records, projectID: number): Agent[] {
   return records.agents
     .filter((agent) => agent.projectId === projectID && !agent.archivedAt)
     .sort((a, b) => {
-      const lead = Number(agentKind(b) === 'lead') - Number(agentKind(a) === 'lead')
-      return lead || b.createdAt.getTime() - a.createdAt.getTime()
+      const owner = Number(ownsChat(agentKind(b))) - Number(ownsChat(agentKind(a)))
+      return owner || b.createdAt.getTime() - a.createdAt.getTime()
     })
 }
 

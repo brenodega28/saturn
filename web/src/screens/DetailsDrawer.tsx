@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ChatSummary } from '../chats'
 import { STAGE_TITLES, STAGE_TONE } from '../chats'
 import { clockTime, duration, elapsed, hostTitle, modelTitle, plural, shortTime } from '../format'
-import { agentKind } from '../records'
+import { agentKind, KIND_NAMES } from '../records'
 import type { DetailsTab } from '../store'
 import { selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import type { ChatChecks } from '../thread'
@@ -84,7 +84,7 @@ function TaskPane({ summary }: { summary: ChatSummary }) {
       </ol>
       <div className="list-card" aria-label="Branch and app">
         <div className="list-row">
-          <span className="lead-icon"><Icon name="branch" size={18} /></span>
+          <span className="row-icon"><Icon name="branch" size={18} /></span>
           <span className="body">
             <span className="main mono">{branch?.branch ?? 'No branch yet'}</span>
             <span className="sub">{branch ? `from ${branch.base ?? 'main'}` : 'Workers get a branch when they start'}</span>
@@ -98,7 +98,7 @@ function TaskPane({ summary }: { summary: ChatSummary }) {
           </span>
         </div>
         <div className="list-row">
-          <span className="lead-icon"><Icon name="terminal" size={18} /></span>
+          <span className="row-icon"><Icon name="terminal" size={18} /></span>
           <span className="body">
             <span className="main">Output</span>
             <span className="sub">Open the app on the Mac to see its output</span>
@@ -238,7 +238,7 @@ function ProjectPane({ summary }: { summary: ChatSummary }) {
               <Avatar kind={agentKind(agent)} name={agent.name} size={36} busy={worker === 'working'} />
               <span className="body">
                 <span className="name" style={{ fontWeight: 600 }}>{agent.name}</span>
-                <span className="sub">{modelTitle(agent.model)} · {agentKind(agent) === 'lead' ? 'Lead' : agentKind(agent) === 'checker' ? 'Checker' : 'Builder'}</span>
+                <span className="sub">{modelTitle(agent.model)} · {KIND_NAMES[agentKind(agent)]}</span>
               </span>
               <span className={`state tone-${tone}`}><span className={`fill-${tone}`} aria-hidden="true" />{WORKER_LABEL[worker]}</span>
             </div>

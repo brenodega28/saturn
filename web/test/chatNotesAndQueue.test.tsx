@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
-import { leadAgent } from '../src/chats'
+import { chatOwner } from '../src/chats'
 import { noteParts } from '../src/screens/Chat'
 import { selectRecords, useApp } from '../src/store'
 import type { FixtureServer } from './fixtureServer'
@@ -42,29 +42,29 @@ describe('Chat notes and queued messages', () => {
   it('opens the linked chat when a task link in a note is tapped', async () => {
     server = await startFixture()
     await renderApp(server)
-    server.pushChanges([upsert('leadMessage', 700, { projectId: 1, taskId: 3, kind: 'note', text: 'Created task “Rate-limit” — saturn://chat/1', createdAt: '2026-11-25 15:00:00.000' })])
-    const log = screen.getByRole('log', { name: 'Chat with the Lead' })
+    server.pushChanges([upsert('chatMessage', 700, { projectId: 1, taskId: 3, kind: 'note', text: 'Created task “Rate-limit” — saturn://chat/1', createdAt: '2026-11-25 15:00:00.000' })])
+    const log = screen.getByRole('log', { name: 'Chat with the Pilot' })
     const link = await within(log).findByRole('link', { name: 'saturn://chat/1' })
     expect(within(log).getByText(/Created task “Rate-limit” —/)).toBeInTheDocument()
     await userEvent.setup().click(link)
     expect(screen.getByRole('heading', { name: 'Rate-limit the public API before the launch' })).toBeInTheDocument()
   })
 
-  it('marks queued user bubbles until the Lead picks them up', async () => {
+  it('marks queued user bubbles until the Commander picks them up', async () => {
     server = await startFixture()
     await renderApp(server)
-    const lead = leadAgent(selectRecords(useApp.getState()), 3)!
+    const lead = chatOwner(selectRecords(useApp.getState()), 3)!
     const live = (ids: number[]) => ({
       drivingRunIDs: [], waitingForCapacity: [], usageRevision: 3,
       environment: { hostName: 'studio.local', homeDirectory: '/Users/dev', providerReady: true },
       agents: [lead.id, { canResume: false, isUpdatingMemory: false, setupFailed: false, isQueued: false, isSettingUp: false, isRunning: true, isStopping: false, queuedMessages: ids.map(String), queuedMessageIds: ids }],
     })
     server.pushChanges([
-      upsert('leadMessage', 610, { projectId: 1, taskId: 3, kind: 'user', text: 'First follow-up', createdAt: '2026-11-25 15:00:00.000' }),
-      upsert('leadMessage', 611, { projectId: 1, taskId: 3, kind: 'user', text: 'Second follow-up', createdAt: '2026-11-25 15:00:01.000' }),
+      upsert('chatMessage', 610, { projectId: 1, taskId: 3, kind: 'user', text: 'First follow-up', createdAt: '2026-11-25 15:00:00.000' }),
+      upsert('chatMessage', 611, { projectId: 1, taskId: 3, kind: 'user', text: 'Second follow-up', createdAt: '2026-11-25 15:00:01.000' }),
     ])
     server.pushLive(live([610, 611]))
-    const log = screen.getByRole('log', { name: 'Chat with the Lead' })
+    const log = screen.getByRole('log', { name: 'Chat with the Pilot' })
     await waitFor(() => expect(within(log).getAllByRole('img', { name: 'Queued, not read yet' })).toHaveLength(2))
     expect(within(log).getByText('In mobile, create a hamburger icon with animation that opens a menu').closest('.user-message')).toBeNull()
 

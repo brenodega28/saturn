@@ -142,6 +142,13 @@ public struct PermissionsConfig: Sendable, Hashable, Codable {
         return profile(id) ?? Self.builtIn.first { $0.id == id }!
     }
 
+    public func policy(for kind: AgentKind?, readOnly: Bool, repository: String?) -> PermissionPolicy {
+        PermissionPolicy(
+            profile: resolve(for: kind, readOnly: readOnly), readOnly: readOnly,
+            writeGuard: .for(kind, readOnly: readOnly, repository: repository)
+        )
+    }
+
     public var knownIDs: [String] { [Self.defaultProfileID] + profiles.map(\.id) }
 
     public static func file(in repository: URL) -> URL {
@@ -152,10 +159,12 @@ public struct PermissionsConfig: Sendable, Hashable, Codable {
 public struct PermissionPolicy: Sendable, Hashable {
     public var profile: PermissionProfileDefinition
     public var readOnly: Bool
+    public var writeGuard: WriteGuard
 
-    public init(profile: PermissionProfileDefinition, readOnly: Bool) {
+    public init(profile: PermissionProfileDefinition, readOnly: Bool, writeGuard: WriteGuard? = nil) {
         self.profile = profile
         self.readOnly = readOnly
+        self.writeGuard = writeGuard ?? (readOnly ? .allFiles : .worktree)
     }
 
     public func level(_ capability: PermissionCapability) -> PermissionLevel {
@@ -200,11 +209,16 @@ public struct PermissionPolicy: Sendable, Hashable {
     }
 
     public func shellNeeds(_ command: String, directory: String? = nil) -> [PermissionNeed] {
-        ShellRisk.needs(ofLine: command, readOnly: readOnly, directory: directory)
+        ShellRisk.needs(ofLine: command, guard: writeGuard, directory: directory)
             .filter { need in
                 !profile.extraCommands.contains { Self.matches(need.command, $0) }
                     && !(need.capability == .runShell && covers(need.command))
             }
+    }
+
+    public func allowsWithoutAsking(tool: String, input: JSONValue?, directory: String? = nil) -> Bool {
+        guard tool == "Bash", let assessment = assess(tool: tool, input: input, directory: directory) else { return false }
+        return assessment.needs.allSatisfy { $0.capability == .runShell && level(.runShell) == .allow }
     }
 
     public var hasBash: Bool { level(.runShell) != .never || !commands.isEmpty }

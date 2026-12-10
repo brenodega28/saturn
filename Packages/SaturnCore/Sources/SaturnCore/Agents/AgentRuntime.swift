@@ -318,12 +318,15 @@ public final class AgentRuntime {
 
         let tools = handoffTools(agent)
         let config = files.map { ProjectConfigLoader.load(repository: $0) }
-        let policy = PermissionPolicy(profile: (config?.permissions ?? PermissionsConfig()).resolve(for: agent.kind, readOnly: agent.readOnly), readOnly: agent.readOnly)
+        let policy = (config?.permissions ?? PermissionsConfig()).policy(for: agent.kind, readOnly: agent.readOnly, repository: directory.path)
         let name = AgentNaming.displayName(of: agent, config: config)
         let mode = mcpServer == nil ? .supervised : permissionMode(for: agent, config: config)
         let shellRules = ClaudeLaunch.shellRules(policy, mode: mode, guarded: mcpServer != nil)
         var prompt = agent.readOnly
-            ? ClaudeLaunch.readOnlySystemPrompt(agentName: name, directory: directory, canOpenWorktree: mcpServer != nil && tools.contains(.openWorktree), shellRules: shellRules)
+            ? ClaudeLaunch.readOnlySystemPrompt(
+                agentName: name, directory: directory, canOpenWorktree: mcpServer != nil && tools.contains(.openWorktree),
+                shellRules: shellRules, selfService: ClaudeLaunch.selfService(for: policy)
+            )
             : ClaudeLaunch.systemPrompt(agentName: name, worktree: directory, branch: agent.branch, shellRules: shellRules)
         if let guide = ClaudeLaunch.askGuide(policy, mode: mode), mcpServer != nil { prompt += "\n\n" + guide }
         let isLead = agent.kind == .lead

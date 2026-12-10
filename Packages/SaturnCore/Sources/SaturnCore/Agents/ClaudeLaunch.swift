@@ -226,7 +226,9 @@ public struct ClaudeLaunch: Sendable, Equatable {
         return AgentPermissions.tools + AgentPermissions.fileWritingTools.map { "\($0)(\(scope))" } + commands
     }
 
-    public static func readOnlySystemPrompt(agentName: String, directory: URL, canOpenWorktree: Bool = false, shellRules rules: String? = nil) -> String {
+    public static func readOnlySystemPrompt(
+        agentName: String, directory: URL, canOpenWorktree: Bool = false, shellRules rules: String? = nil, selfService: String = standardSelfService
+    ) -> String {
         let editing = canOpenWorktree
             ? "You start read-only and never edit, create or delete files here or commit. When you must change code yourself, "
                 + "call `\(HandoffTool.openWorktree.qualifiedName)` to get your own worktree and branch; your next turn runs there with write access."
@@ -235,13 +237,27 @@ public struct ClaudeLaunch: Sendable, Equatable {
         You are \(agentName), a read-only agent run by Saturn. You work from \(directory.path) and can read every file \
         and worktree you are given, run tests and inspect history. \(editing)
 
-        \(selfServiceRule)
+        \(selfService)
 
         \(rules ?? shellRules(PermissionPolicy(profile: PermissionsConfig().resolve(for: nil, readOnly: true), readOnly: true)))
         """
     }
 
-    public static let selfServiceRule = "Do everything you can yourself: run the commands, read the files, fix the environment. Hand a step to the user only as a last resort, when your tools or permissions can't do it. Whenever you need the user to do something, give the exact commands to run, each in its own code block, with the directory to run it from."
+    public static let selfServiceRule = "Do everything you can yourself: run the commands, read the files, fix the environment."
+
+    public static let handOffRule = "Hand a step to the user only as a last resort, when your tools or permissions can't do it. Whenever you need the user to do something, give the exact commands to run, each in its own code block, with the directory to run it from."
+
+    public static let leadHandOffRule = "Never give the user a command you could run yourself: run it, and let Saturn ask the user for the OK. Hand a step to the user only after a command is denied or your tools can't do it; then say what was denied and give the exact command, in its own code block, with the directory to run it from."
+
+    public static let standardSelfService = selfServiceRule + " " + handOffRule
+
+    public static func selfService(for policy: PermissionPolicy) -> String {
+        policy.writeGuard.guardsSourceOnly ? selfServiceRule + " " + leadHandOffRule : standardSelfService
+    }
+
+    static let readOnlyWritesRule = "Because you are read-only, commands that change files (mv, cp, mkdir, touch, sed -i, tee, > redirects, formatters that write, and git commands that change the repo) need the user’s OK too, except file changes inside temp folders (/tmp, /private/tmp, the scratchpad), which don’t need asking."
+
+    static let sourceWritesRule = "Writes to tracked or new source files in the repo (including through mv, cp, sed -i, tee and > redirects) and git commands that change the repo need the user’s OK, while builds, tests, generators and writes to git-ignored paths or temp folders don’t."
 
     static let askingTopics: [(PermissionCapability, String)] = [
         (.riskyCommands, "risky commands (deleting files with rm outside temp folders, git reset --hard or git clean; force-deleting branches; kill, sudo, chmod; publishing or changing things outside the repo such as gh pr create, npm publish, docker push, kubectl apply and cloud CLIs; writing outside your worktree)"),
@@ -280,7 +296,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
             lines.append("These need the user’s OK the first time: " + asking.joined(separator: "; ") + ".")
         }
         if policy.readOnly, policy.level(.riskyCommands) == .ask {
-            lines.append("Because you are read-only, commands that change files (mv, cp, mkdir, touch, sed -i, tee, > redirects, formatters that write, and git commands that change the repo) need the user’s OK too, except file changes inside temp folders (/tmp, /private/tmp, the scratchpad), which don’t need asking.")
+            lines.append(policy.writeGuard.guardsSourceOnly ? sourceWritesRule : readOnlyWritesRule)
         }
         let never = askingTopics.filter { policy.level($0.0) == .never }.map(\.1)
         if !never.isEmpty {
@@ -299,7 +315,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
         \(branch.map { " on branch \($0)" } ?? ""). Keep all changes inside this worktree. \
         Run the project's tests when you change behavior. Commit finished work to your branch with clear messages; never push.
 
-        \(selfServiceRule)
+        \(standardSelfService)
 
         \(rules ?? shellRules(PermissionPolicy(profile: PermissionsConfig().resolve(for: .builder), readOnly: false)))
         """

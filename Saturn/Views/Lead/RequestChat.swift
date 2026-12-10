@@ -451,6 +451,16 @@ private struct ProposalAgents: View {
     }
 }
 
+struct SpecTargetLabel: View {
+    let project: String
+
+    var body: some View {
+        Label("in \(project)", systemImage: "folder")
+            .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tokens.accent)
+            .accessibilityLabel("Runs in project \(project)")
+    }
+}
+
 struct SpecCard: View {
     @Environment(DaemonWorkspace.self) private var workspace
     let card: LeadMessage
@@ -477,11 +487,7 @@ struct SpecCard: View {
                 statusLabel
             }
             Text(card.title ?? "Spec").font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-            if let target = info?.projectName {
-                Label("in \(target)", systemImage: "folder")
-                    .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tokens.accent)
-                    .accessibilityLabel("Runs in project \(target)")
-            }
+            if let target = info?.projectName { SpecTargetLabel(project: target) }
             if let info {
                 Text("\(info.criteria) acceptance criteri\(info.criteria == 1 ? "on" : "a")")
                     .font(.system(size: 12.5)).foregroundStyle(Theme.secondaryText)

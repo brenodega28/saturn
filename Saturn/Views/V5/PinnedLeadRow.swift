@@ -18,31 +18,7 @@ struct PinnedLeadRow: View {
         let isSelected = main?.id.map { model.activePage?.kind.shows(chat: $0, on: workspace.id) == true } ?? false
         HStack(spacing: 2) {
             Button { workspace.openMainChat(in: project) } label: {
-                HStack(spacing: 9) {
-                    leadGlyph(badge)
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 6) {
-                            Text(title)
-                                .font(.system(size: 13.5, weight: badge == .none ? .semibold : .bold))
-                                .foregroundStyle(Tokens.text)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                            if badge == .needsYou {
-                                Text("Needs you").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.need).fixedSize()
-                            } else if badge == .readyToMerge {
-                                Text("Ready to merge").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.ready).fixedSize()
-                            }
-                        }
-                        Text(subtitle)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(Tokens.text2)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                    Spacer(minLength: 4)
-                }
-                .padding(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 4))
-                .contentShape(.rect)
+                LeadRowLabel(title: title, subtitle: subtitle, badge: badge)
             }
             .buttonStyle(.plain)
             HistoryMenu(project: project)
@@ -61,6 +37,40 @@ struct PinnedLeadRow: View {
 
     static func location(remoteHost: String?) -> String {
         remoteHost.map { "SSH · \($0)" } ?? "Local"
+    }
+}
+
+struct LeadRowLabel: View {
+    let title: String
+    let subtitle: String
+    let badge: LeadBadge
+
+    var body: some View {
+        HStack(spacing: 9) {
+            leadGlyph(badge)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 13.5, weight: badge == .none ? .semibold : .bold))
+                        .foregroundStyle(Tokens.text)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if badge == .needsYou {
+                        Text("Needs you").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.need).fixedSize()
+                    } else if badge == .readyToMerge {
+                        Text("Ready to merge").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.ready).fixedSize()
+                    }
+                }
+                Text(subtitle)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Tokens.text2)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: 4)
+        }
+        .padding(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 4))
+        .contentShape(.rect)
     }
 
     private func leadGlyph(_ badge: LeadBadge) -> some View {

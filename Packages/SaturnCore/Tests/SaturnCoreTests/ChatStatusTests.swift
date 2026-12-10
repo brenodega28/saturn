@@ -28,7 +28,7 @@ import Testing
     }
 
     func quietChat(_ setup: Setup, _ chat: LeadChat) async throws -> Chat {
-        let task = try await chat.createRequest("CHAT hi", in: setup.project)
+        let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
         let session = try #require(setup.harness.runtime.session(for: try lead(setup, task)))
         try await waitUntil { !session.isRunning }

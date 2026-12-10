@@ -21,7 +21,7 @@ import Testing
     func rollBackLatestMigration(replicaAt url: URL) throws {
         let stale = try DatabaseQueue(path: url.path)
         try stale.writeWithoutTransaction { db in
-            try db.execute(sql: "ALTER TABLE task DROP COLUMN isOnboarding")
+            try db.execute(sql: "ALTER TABLE task DROP COLUMN body")
             try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = ?", arguments: [AppDatabase.latestMigration])
         }
         try stale.close()

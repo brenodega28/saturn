@@ -2,6 +2,7 @@ import Foundation
 
 extension SaturnHost {
     func registerCommands() {
+        ensureMainChats()
         registerProjectCommands()
         registerChatCommands()
         registerRunCommands()
@@ -10,6 +11,13 @@ extension SaturnHost {
         registerSettingsCommands()
         registerCodeCommands()
         registerRemoteAccessCommands()
+    }
+
+    func ensureMainChats() {
+        for project in (try? database.openProjects()) ?? [] {
+            guard let id = project.id else { continue }
+            _ = try? database.ensureMainChat(projectId: id)
+        }
     }
 
     public func perform<C: DaemonCommand>(_ command: C) async throws -> C.Response {
@@ -74,6 +82,7 @@ extension SaturnHost {
                 throw CommandFailure(code: .failed, message: "\(command.path) isn’t inside a git repository. Saturn needs git to give each agent its own worktree.")
             }
             let project = try database.openProject(at: root)
+            if let id = project.id { try database.ensureMainChat(projectId: id) }
             _ = try? await refresh(project)
             return project
         }
@@ -82,6 +91,7 @@ extension SaturnHost {
             let root = try await host.repositoryRoot(containing: command.path)
             let project = try database.openRemoteProject(path: root, host: command.host)
             checkHostCapabilities(of: project)
+            if let id = project.id { try database.ensureMainChat(projectId: id) }
             return project
         }
         router.register(ProjectCommands.Clone.self) { [unowned self] command in
@@ -218,18 +228,25 @@ extension SaturnHost {
         }
         router.register(ChatCommands.ReviewSpec.self) { [unowned self] command in
             _ = try requireChat(command.chatID)
-            return await specReviews.status(taskId: command.chatID)
+            return await specReviews.status(taskId: command.chatID, draftId: command.draftID)
         }
         router.register(ChatCommands.ApproveSpec.self) { [unowned self] command in
             let chat = try requireChat(command.chatID)
             if chat.isClosed {
                 throw CommandFailure(code: .failed, message: "This request is closed. Send a message to reopen it first.")
             }
-            let project = try requireProject(chat.projectId)
-            guard let runID = try await leadChat.approveSpec(taskId: command.chatID, in: project).id else {
+            guard let runID = try await approveSpec(SpecKey(taskId: command.chatID, draftId: command.draftID)) else {
                 throw CommandFailure(code: .failed, message: "The run started without an id.")
             }
             return runID
+        }
+        router.register(ChatCommands.NewMainChat.self) { [unowned self] command in
+            _ = try requireProject(command.projectID)
+            return try database.startNewMainChat(projectId: command.projectID, reusingEmpty: true)
+        }
+        router.register(ChatCommands.MainChat.self) { [unowned self] command in
+            _ = try requireProject(command.projectID)
+            return try database.ensureMainChat(projectId: command.projectID)
         }
         router.register(ChatCommands.Read.self) { [unowned self] command in
             var request = command.request

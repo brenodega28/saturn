@@ -635,12 +635,20 @@ extension AppDatabase {
             return try Chat.fetchAll(db, sql: """
                 SELECT task.* FROM task
                 WHERE task.projectId = ? AND task.kind = 'chat' AND task.id <> ?
-                  AND (task.closeReason = 'archived'
-                       OR EXISTS (SELECT 1 FROM leadMessage WHERE leadMessage.taskId = task.id)
+                  AND (EXISTS (SELECT 1 FROM leadMessage WHERE leadMessage.taskId = task.id)
                        OR EXISTS (SELECT 1 FROM task AS child WHERE child.parentChatId = task.id))
                 ORDER BY task.updatedAt DESC, task.id DESC
                 """, arguments: [projectId, main])
         }
+    }
+
+    static func isEmpty(chatId: Int64, db: Database) throws -> Bool {
+        try !Bool.fetchOne(db, sql: """
+            SELECT EXISTS (SELECT 1 FROM leadMessage WHERE taskId = ?)
+                OR EXISTS (SELECT 1 FROM task WHERE parentChatId = ?)
+                OR EXISTS (SELECT 1 FROM agent WHERE taskId = ?)
+                OR EXISTS (SELECT 1 FROM run WHERE taskId = ?)
+            """, arguments: [chatId, chatId, chatId, chatId])!
     }
 
     @discardableResult
@@ -654,8 +662,11 @@ extension AppDatabase {
     }
 
     @discardableResult
-    public func startNewMainChat(projectId: Int64, now: Date = .now) throws -> Chat {
+    public func startNewMainChat(projectId: Int64, reusingEmpty: Bool = false, now: Date = .now) throws -> Chat {
         try writer.write { db in
+            if reusingEmpty, let main = try Self.mainChat(projectId: projectId, db: db), let id = main.id, try Self.isEmpty(chatId: id, db: db) {
+                return main
+            }
             try db.execute(sql: """
                 UPDATE task SET closedAt = ?, closeReason = ?, finishedAt = NULL, updatedAt = ?
                 WHERE projectId = ? AND kind = 'chat' AND closedAt IS NULL

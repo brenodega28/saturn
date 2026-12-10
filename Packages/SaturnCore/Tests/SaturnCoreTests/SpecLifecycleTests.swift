@@ -54,7 +54,7 @@ final class SpecGateDriver: WorkflowDriver {
     @Test func theRequestLeadDraftsAndReplacesTheSpecOutsideTheCheckout() async throws {
         let (setup, chat) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let task = try await chat.createRequest("CHAT hi", in: setup.project)
+        let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
         let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
         #expect(setup.driver.tools(for: leadAgent).contains(.draftSpec))
@@ -112,7 +112,7 @@ final class SpecGateDriver: WorkflowDriver {
     @Test func rejectingASpecTellsTheLeadAndTheNextDraftIsANewVersion() async throws {
         let (setup, chat) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let task = try await chat.createRequest("CHAT hi", in: setup.project)
+        let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
         let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
         _ = try await setup.driver.receive(.draftSpec(request), from: leadAgent.id!)
@@ -141,7 +141,7 @@ final class SpecGateDriver: WorkflowDriver {
     @Test func startingTheProposalCommitsTheSpecOnTheRunBranchAndSeedsThePlan() async throws {
         let (setup, chat) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project)
+        let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
         _ = try await setup.driver.receive(.draftSpec(request), from: leadAgent.id!)
@@ -234,7 +234,7 @@ final class SpecGateDriver: WorkflowDriver {
     @Test func theGateStepTurnsCriteriaIntoFindingsForSpecRunsOnly() async throws {
         let (setup, chat) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project)
+        let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
         _ = try await setup.driver.receive(.draftSpec(request), from: leadAgent.id!)
@@ -279,7 +279,7 @@ final class SpecGateDriver: WorkflowDriver {
     @Test func approvalTicksPassingCriteriaAndMarksTheSpecDone() async throws {
         let (setup, chat) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project)
+        let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
         _ = try await setup.driver.receive(.draftSpec(request), from: leadAgent.id!)
@@ -398,7 +398,7 @@ final class SpecGateDriver: WorkflowDriver {
     @Test func requestsWithoutASpecStartExactlyAsBefore() async throws {
         let (setup, chat) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project)
+        let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)

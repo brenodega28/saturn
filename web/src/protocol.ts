@@ -115,6 +115,60 @@ export interface RepoRatingDetail extends Omit<RepoRatingPayload, 'fixes'> {
   fixes: Array<RepoRatingFix & { prompt: string }>
 }
 
+export const FLEET_REGISTER = 'fleet.register'
+export const FLEET_UNREGISTER = 'fleet.unregister'
+export const FLEET_LIST = 'fleet.list'
+export const CREATE_TASK_FROM_SPEC = 'chat.createTaskFromSpec'
+export const TASK_SUMMARIES = 'chat.taskSummaries'
+export const MESSAGE_TASK = 'chat.messageTask'
+
+export const REMOTE_DEVICE_DENIED_COMMANDS = [CREATE_TASK_FROM_SPEC, MESSAGE_TASK, FLEET_REGISTER, FLEET_UNREGISTER, FLEET_LIST]
+
+export interface FleetDestinationArgs { destination: string }
+
+export interface FleetHostStatus {
+  destination: string
+  name?: string
+  daemon?: UUID
+  state: 'connecting' | 'connected' | 'disconnected'
+  error?: string
+}
+
+export interface TaskOriginRef { daemon: UUID; chatId: number; name?: string }
+
+export interface SpecWorkerArgs {
+  role: string
+  name: string
+  reason?: string
+  skills?: string[]
+  model?: string
+}
+
+export interface CreateTaskFromSpecArgs {
+  projectId: number
+  spec: string
+  workflow?: string
+  workers?: SpecWorkerArgs[]
+  origin: TaskOriginRef
+}
+
+export interface CreatedTask { taskId: number; title?: string }
+
+export interface TaskSummariesArgs { taskIds: number[] }
+
+export interface RemoteTaskSummary {
+  taskId: number
+  projectId: number
+  title: string
+  status: string
+  stage: string
+  step?: string
+  report?: 'ready-to-merge' | 'needs-you' | 'finished' | 'failed'
+  cost: number
+}
+
+export interface MessageTaskArgs { taskId: number; message: string }
+
 export const RECHECK_HOST_CAPABILITIES = 'project.recheckHostCapabilities'
 
 export interface RecheckHostCapabilitiesArgs { projectID: number }

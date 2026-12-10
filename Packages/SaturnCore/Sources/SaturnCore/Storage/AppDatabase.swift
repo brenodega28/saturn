@@ -461,6 +461,7 @@ public final class AppDatabase: Sendable {
             try db.create(index: "task_on_parentChatId", on: "task", columns: ["parentChatId"])
             try splitChatsIntoTasks(db)
         }
+        migrator.registerMigration("v34-fleet", migrate: createFleetTables)
 
         return migrator
     }

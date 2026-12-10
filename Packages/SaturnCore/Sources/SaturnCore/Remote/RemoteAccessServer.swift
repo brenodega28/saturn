@@ -89,8 +89,8 @@ public final class RemoteAccessServer {
 
     func beginPairing() -> RemotePairing {
         let (code, expiresAt) = gateway.pairing.begin()
-        let host = addresses.first(where: RemoteAccessAddresses.isTailscale) ?? RemoteAccessAddresses.loopback
-        return RemotePairing(code: code, url: "http://\(host):\(port ?? Self.defaultPort)/#pair", expiresAt: expiresAt)
+        let host = addresses.first(where: RemoteAccessAddresses.isLocalNetwork) ?? RemoteAccessAddresses.loopback
+        return RemotePairing(code: code, url: "http://\(host):\(port ?? Self.defaultPort)/#pair=\(code)", expiresAt: expiresAt)
     }
 
     func revoke(_ deviceID: UUID) throws -> Bool {

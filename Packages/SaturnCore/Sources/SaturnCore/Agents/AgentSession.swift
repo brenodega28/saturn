@@ -5,11 +5,13 @@ public struct AgentTurn: Sendable, Hashable {
     public var text: String
     public var images: [ChatAttachment]
     public var messageId: Int64?
+    public var isReplay: Bool
 
-    public init(_ text: String, images: [ChatAttachment] = [], messageId: Int64? = nil) {
+    public init(_ text: String, images: [ChatAttachment] = [], messageId: Int64? = nil, isReplay: Bool = false) {
         self.text = text
         self.images = images
         self.messageId = messageId
+        self.isReplay = isReplay
     }
 
     static func joining(_ turns: [AgentTurn]) -> AgentTurn {
@@ -51,6 +53,7 @@ public final class AgentSession: Identifiable {
     @ObservationIgnored private var restartAfterStop = false
     @ObservationIgnored private var pendingFailure: String?
     @ObservationIgnored private var launchedMode: ProviderMode?
+    @ObservationIgnored private var launchedProvider: AgentProvider = .claude
     @ObservationIgnored private var launchedPermissionMode: PermissionMode?
     @ObservationIgnored private var launchedFreshSession = false
     @ObservationIgnored private var permissionModeRefusal: String?
@@ -76,7 +79,7 @@ public final class AgentSession: Identifiable {
     public var isQueued: Bool { waitingTurn != nil }
 
     public var retryingAt: Date? {
-        isQueued && runtime.isCoolingDown ? runtime.apiCooldownUntil : nil
+        isQueued && runtime.isCoolingDown(for: ModelCatalog.agentProvider(for: agent.model)) ? runtime.apiCooldownUntil : nil
     }
 
     public var canResume: Bool {
@@ -154,6 +157,9 @@ public final class AgentSession: Identifiable {
 
     public func setModel(_ model: String) {
         guard agent.model != model else { return }
+        if ModelCatalog.agentProvider(for: agent.model) != ModelCatalog.agentProvider(for: model) {
+            agent.sessionId = nil
+        }
         agent.model = model
         persist()
     }
@@ -285,6 +291,12 @@ public final class AgentSession: Identifiable {
         stopTarget = target
         if turnCompletedInProcess {
             handle.closeInput()
+        } else if launchedProvider == .antigravity {
+            if handle.processIdentifier > 0 {
+                Darwin.kill(handle.processIdentifier, SIGINT)
+            } else {
+                handle.terminate()
+            }
         } else {
             try? handle.send(line: ClaudeEvent.interruptLine(requestID: UUID().uuidString))
         }
@@ -313,10 +325,28 @@ public final class AgentSession: Identifiable {
 
     private func launchTurn(with turn: AgentTurn, mayRestoreWorktree: Bool = true) {
         latestReply = nil
-        currentTurn = turn
-        guard let executable = runtime.claudeExecutable else {
-            fail("Claude Code isn’t available. Check Settings › Tools.")
-            return
+        var activeTurn = turn
+        let initialProvider = ModelCatalog.agentProvider(for: agent.model)
+        if runtime.isProviderLimited(initialProvider),
+           let fallback = runtime.fallbackModel(for: agent.model, failingProvider: initialProvider) {
+            activeTurn = switchProvider(from: initialProvider, to: fallback.provider, model: fallback.model, turn: turn)
+        }
+        currentTurn = activeTurn
+        let provider = ModelCatalog.agentProvider(for: agent.model)
+        let executable: URL
+        switch provider {
+        case .claude:
+            guard let claude = runtime.claudeExecutable else {
+                fail("Claude Code isn’t available. Check Settings › Tools.")
+                return
+            }
+            executable = claude
+        case .antigravity:
+            guard let agy = runtime.agyExecutable else {
+                fail("Antigravity isn’t available. Check Settings › Tools.")
+                return
+            }
+            executable = agy
         }
         let setup: TurnSetup
         do {
@@ -338,7 +368,7 @@ public final class AgentSession: Identifiable {
             session = .resume(sessionID)
         } else {
             let sessionID = agent.sessionId ?? UUID().uuidString.lowercased()
-            agent.sessionId = sessionID
+            agent.sessionId = provider == .claude ? sessionID : nil
             agent.startSessionTotals()
             session = .new(sessionID)
         }
@@ -358,6 +388,7 @@ public final class AgentSession: Identifiable {
             model: agent.model,
             systemPrompt: setup.systemPrompt,
             environment: environment,
+            provider: provider,
             readOnly: setup.readOnly,
             additionalDirectories: setup.additionalDirectories,
             extraArguments: setup.extraArguments,
@@ -365,14 +396,16 @@ public final class AgentSession: Identifiable {
             hooks: setup.hooks,
             permissions: setup.permissions,
             askTools: setup.askTools,
-            mode: setup.mode
+            mode: setup.mode,
+            agyConfigDirectory: setup.agyConfigDirectory
         )
 
         do {
             let (handle, output) = try runtime.launcher.launch(launch)
             self.handle = handle
-            launchedMode = runtime.providerMode
-            launchedPermissionMode = setup.mode
+            launchedProvider = provider
+            launchedMode = provider == .claude ? runtime.providerMode : nil
+            launchedPermissionMode = provider == .claude ? setup.mode : nil
             launchedFreshSession = if case .new = session { true } else { false }
             permissionModeRefusal = nil
             pendingFailure = nil
@@ -380,10 +413,17 @@ public final class AgentSession: Identifiable {
             apiErrorInProcess = nil
             sessionStartedInProcess = false
             apiRetry = nil
-            try handle.send(line: ClaudeEvent.userLine(turn.text, images: turn.images))
-            record(line: ClaudeEvent.userLine(turn.text, images: turn.images, includingImageData: false))
+            if provider == .antigravity {
+                let imagePaths = agent.id.map { AntigravityLaunch.storeAttachments(activeTurn.images, in: runtime.paths.agentDirectory($0)) } ?? []
+                try handle.send(line: AntigravityLaunch.userLine(activeTurn.text, imagePaths: imagePaths))
+            } else {
+                try handle.send(line: ClaudeEvent.userLine(activeTurn.text, images: activeTurn.images))
+            }
+            if !turn.isReplay {
+                record(line: ClaudeEvent.userLine(turn.text, images: turn.images, includingImageData: false))
+            }
             #if DEBUG
-            runtime.debugTrace?.launched(launch, turn: turn, agent: agent)
+            runtime.debugTrace?.launched(launch, turn: activeTurn, agent: agent)
             #endif
             agent.status = .working
             lastOutputAt = .now
@@ -418,6 +458,10 @@ public final class AgentSession: Identifiable {
             for event in events {
                 if case .sessionStarted(let info) = event {
                     sessionStartedInProcess = true
+                    if launchedProvider == .antigravity, !info.sessionID.isEmpty, agent.sessionId != info.sessionID {
+                        agent.sessionId = info.sessionID
+                        persist()
+                    }
                     if let mode = launchedMode, case let keySource = info.apiKeySource ?? "unreported", keySource != mode.expectedKeySource {
                         pendingFailure = ProviderError.wrongCredentials(expected: mode, actualSource: keySource).localizedDescription
                         source.kill()
@@ -464,12 +508,16 @@ public final class AgentSession: Identifiable {
         }
     }
 
+    private var engineDisplayName: String {
+        launchedProvider == .antigravity ? "Antigravity" : "Claude Code"
+    }
+
     private func killIfLingering(_ source: AgentProcessHandle) {
         let grace = runtime.lingerGrace
         Task { [weak self] in
             try? await Task.sleep(for: grace)
             guard let self, self.handle === source, self.stopTarget == nil, self.pendingFailure == nil, self.turnCompletedInProcess else { return }
-            self.record(notice: .stopped, detail: "Claude Code was still running background tasks after its turn ended, so Saturn ended them.")
+            self.record(notice: .stopped, detail: "\(self.engineDisplayName) was still running background tasks after its turn ended, so Saturn ended them.")
             source.kill()
         }
     }
@@ -555,10 +603,14 @@ public final class AgentSession: Identifiable {
         }
 
         let output = standardError.trimmingCharacters(in: .whitespacesAndNewlines)
-        let message = output.isEmpty ? "Claude Code exited with code \(code) before finishing the turn." : output
+        if code != 0, ProviderFailover.isLimitMessage(output) {
+            recover(from: ClaudeAPIError(kind: "rate_limit", status: 429, message: output))
+            return
+        }
+        let message = output.isEmpty ? "\(engineDisplayName) exited with code \(code) before finishing the turn." : output
         if sessionStartedInProcess, crashRestarts < runtime.crashRestartLimit {
             crashRestarts += 1
-            record(notice: .retrying, detail: "Claude Code stopped unexpectedly, so Saturn restarted the turn. \(message)")
+            record(notice: .retrying, detail: "\(engineDisplayName) stopped unexpectedly, so Saturn restarted the turn. \(message)")
             beginTurn(with: retryTurn())
             return
         }
@@ -583,6 +635,17 @@ public final class AgentSession: Identifiable {
     }
 
     private func recover(from error: ClaudeAPIError) {
+        if error.isRateLimit {
+            runtime.markProviderLimited(launchedProvider, reason: error.message)
+            if let fallback = runtime.fallbackModel(for: agent.model, failingProvider: launchedProvider) {
+                apiFailures = 0
+                let baseTurn = currentTurn ?? AgentTurn(Self.continuePrompt)
+                var handoff = switchProvider(from: launchedProvider, to: fallback.provider, model: fallback.model, turn: baseTurn)
+                handoff.isReplay = true
+                beginTurn(with: handoff)
+                return
+            }
+        }
         guard error.isTransient else {
             apiFailures = 0
             fail("\(error.summary). \(error.message)")
@@ -595,11 +658,35 @@ public final class AgentSession: Identifiable {
             fail("\(error.summary), and \(delays.count) retries didn’t get through. \(error.message)")
             return
         }
-        let until = runtime.coolDown(for: delays[apiFailures - 1])
+        let until = runtime.coolDown(for: delays[apiFailures - 1], provider: launchedProvider)
         let time = until.formatted(date: .omitted, time: .standard)
         record(notice: .retrying, detail: "\(error.summary). Trying again at \(time) (retry \(apiFailures) of \(delays.count)).")
         agent.lastError = error.message
         beginTurn(with: retryTurn())
+    }
+
+    private func switchProvider(
+        from source: AgentProvider,
+        to target: AgentProvider,
+        model: String,
+        turn: AgentTurn
+    ) -> AgentTurn {
+        let providers = ModelCatalog.providers(antigravityModels: runtime.availableAntigravityModels)
+        let title = ModelCatalog.title(for: model, in: providers)
+        let handoff = ProviderFailover.handoffTurn(
+            from: source,
+            to: target,
+            newModelTitle: title,
+            transcript: transcript,
+            currentTurn: turn
+        )
+        agent.sessionId = nil
+        agent.model = model
+        agent.lastError = nil
+        record(notice: .providerSwitched, detail: ProviderFailover.switchSummary(from: source, to: target, newModelTitle: title))
+        persist()
+        runtime.recordProviderFailover(for: agent, from: source, to: target, newModel: model)
+        return handoff
     }
 
     private func retryTurn() -> AgentTurn {

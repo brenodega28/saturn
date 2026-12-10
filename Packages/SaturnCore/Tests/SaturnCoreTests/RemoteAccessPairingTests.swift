@@ -97,32 +97,36 @@ final class TestClock: Sendable {
         #expect(!RemoteAccessPolicy.allows(file: .evidence))
     }
 
-    @Test func tailscaleRangeIsOneHundredSixtyFourSlashTen() {
-        #expect(RemoteAccessAddresses.isTailscale("100.64.0.1"))
-        #expect(RemoteAccessAddresses.isTailscale("100.127.255.254"))
-        #expect(!RemoteAccessAddresses.isTailscale("100.63.0.1"))
-        #expect(!RemoteAccessAddresses.isTailscale("100.128.0.1"))
-        #expect(!RemoteAccessAddresses.isTailscale("10.0.0.1"))
-        #expect(!RemoteAccessAddresses.isAllowed("0.0.0.0"))
-        #expect(RemoteAccessAddresses.tailscale().allSatisfy(RemoteAccessAddresses.isTailscale))
+    @Test func localNetworkMeansThePrivateIPv4Ranges() {
+        for address in ["10.0.0.1", "10.255.255.254", "172.16.0.1", "172.31.255.254", "192.168.0.1", "192.168.1.20"] {
+            #expect(RemoteAccessAddresses.isLocalNetwork(address), "\(address)")
+            #expect(RemoteAccessAddresses.isAllowed(address), "\(address)")
+        }
+        for address in ["172.15.0.1", "172.32.0.1", "192.169.0.1", "100.64.0.1", "169.254.1.1", "8.8.8.8", "0.0.0.0", "10.0.0", "10..0.1", "fe80::1", ""] {
+            #expect(!RemoteAccessAddresses.isLocalNetwork(address), "\(address)")
+            #expect(!RemoteAccessAddresses.isAllowed(address), "\(address)")
+        }
+        #expect(RemoteAccessAddresses.isAllowed("127.0.0.1"))
+        #expect(RemoteAccessAddresses.localNetwork().allSatisfy(RemoteAccessAddresses.isLocalNetwork))
     }
 
-    @Test func onlyTailscaleUtunInterfacesCount() {
+    @Test func onlyPrivateAddressesOnEthernetAndWiFiInterfacesCount() {
         typealias Entry = RemoteAccessAddresses.InterfaceAddress
         let interfaces = [
             Entry(interface: "lo0", address: "127.0.0.1"),
-            Entry(interface: "en0", address: "100.72.10.4"),
-            Entry(interface: "bridge100", address: "100.80.0.1"),
-            Entry(interface: "utun3", address: "10.8.0.2"),
+            Entry(interface: "en0", address: "192.168.1.20"),
+            Entry(interface: "en1", address: "192.168.1.20"),
+            Entry(interface: "en5", address: "10.0.0.7"),
+            Entry(interface: "en6", address: "169.254.10.2"),
+            Entry(interface: "bridge100", address: "192.168.64.1"),
             Entry(interface: "utun4", address: "100.101.102.103"),
-            Entry(interface: "utun5", address: "100.101.102.103"),
-            Entry(interface: "utun6", address: "100.64.0.9"),
+            Entry(interface: "utun3", address: "10.8.0.2"),
         ]
-        #expect(RemoteAccessAddresses.tailscale(in: interfaces) == ["100.101.102.103", "100.64.0.9"])
-        #expect(RemoteAccessAddresses.tailscale(in: []).isEmpty)
+        #expect(RemoteAccessAddresses.localNetwork(in: interfaces) == ["192.168.1.20", "10.0.0.7"])
+        #expect(RemoteAccessAddresses.localNetwork(in: []).isEmpty)
         let live = RemoteAccessAddresses.ipv4Interfaces()
-        let expected = live.filter { $0.interface.hasPrefix("utun") && RemoteAccessAddresses.isTailscale($0.address) }.map(\.address)
-        #expect(Set(RemoteAccessAddresses.tailscale()) == Set(expected))
+        let expected = live.filter { $0.interface.hasPrefix("en") && RemoteAccessAddresses.isLocalNetwork($0.address) }.map(\.address)
+        #expect(Set(RemoteAccessAddresses.localNetwork()) == Set(expected))
     }
 
     @Test func deviceNamesComeFromTheUserAgent() {

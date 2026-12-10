@@ -19,10 +19,9 @@ struct NewAgentSheet: View {
     @State private var errorMessage: String?
 
     @FocusState private var isTaskFocused: Bool
-    @FocusState private var isModelFocused: Bool
 
     var body: some View {
-        let role = kind.builtInRole
+        let role = workspace.config(for: project).role(for: kind)
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("New Agent").font(.system(size: 20, weight: .bold))
@@ -45,7 +44,10 @@ struct NewAgentSheet: View {
         }
         .padding(26)
         .frame(width: 720)
-        .onAppear { workspace.reloadConfig(for: project) }
+        .onAppear {
+            workspace.reloadConfig(for: project)
+            modelName = workspace.config(for: project).role(for: kind).model
+        }
         .task(id: project.path) { try? await workspace.loadSkillPlugins(for: project) }
     }
 
@@ -75,10 +77,15 @@ struct NewAgentSheet: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Model").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.secondaryText)
-                    ModelField(model: $modelName, roleModel: role.model, projectModels: projectModels)
-                        .focused($isModelFocused)
+                    ModelPicker(selection: trimmedModel.isEmpty ? role.model : trimmedModel) { modelName = $0 }
+                        .padding(.horizontal, 4)
+                        .frame(height: 36)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Tokens.fill, in: .rect(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline))
+                        .help("Choose any Claude or Antigravity model. The default is \(ModelCatalog.title(for: role.model, in: model.modelProviders)).")
                 }
-                .frame(width: 220)
+                .frame(width: 240)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("How many").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.secondaryText)
                     CountStepper(count: $count, range: 1...AgentRuntime.maxSpawnCount)
@@ -91,7 +98,7 @@ struct NewAgentSheet: View {
                 .padding(.bottom, 4)
             }
 
-            if !isModelValid && !isModelFocused {
+            if !isModelValid {
                 Text(AgentError.unknownModel(modelName).localizedDescription)
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.danger)
@@ -161,7 +168,7 @@ struct NewAgentSheet: View {
     private func pick(_ option: AgentKind) {
         kind = option
         name = ""
-        modelName = option.defaultModel
+        modelName = workspace.config(for: project).role(for: option).model
     }
 
     private var trimmedModel: String {
@@ -182,7 +189,7 @@ struct NewAgentSheet: View {
     }
 
     private func create() async {
-        let role = kind.builtInRole
+        let role = workspace.config(for: project).role(for: kind)
         isCreating = true
         errorMessage = nil
         defer { isCreating = false }
@@ -283,28 +290,6 @@ struct CountStepper: View {
         .overlay(Capsule().strokeBorder(Theme.hairline))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("How many")
-    }
-}
-
-private struct ModelField: View {
-    @Binding var model: String
-    let roleModel: String
-    let projectModels: [String]
-
-    var body: some View {
-        TextField("Model", text: $model, prompt: Text(roleModel))
-            .textFieldStyle(.roundedBorder)
-            .labelsHidden()
-            .autocorrectionDisabled()
-            .textInputSuggestions(ModelCatalog.suggestions(matching: model, including: projectModels), id: \.self) { suggestion in
-                HStack {
-                    Text(suggestion).lineLimit(1).fixedSize()
-                    Spacer(minLength: 12)
-                    Text(ModelCatalog.detail(for: suggestion)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
-                }
-                .textInputCompletion(suggestion)
-            }
-            .help("An alias like sonnet always uses the latest model; a full claude- name pins a version. The default is \(roleModel).")
     }
 }
 

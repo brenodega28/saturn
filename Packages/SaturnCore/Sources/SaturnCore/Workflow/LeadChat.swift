@@ -211,7 +211,7 @@ public final class LeadChat {
             try database.setClosed(taskId: taskId, reason: nil, at: now)
             driver.closingTasks.remove(taskId)
         }
-        try database.insert(LeadMessage(
+        let message = try database.insert(LeadMessage(
             projectId: task.projectId, taskId: taskId, kind: .user, text: body, createdAt: now,
             attachments: try ChatAttachmentStore(paths: runtime.paths).store(attachments)
         ))
@@ -225,7 +225,7 @@ public final class LeadChat {
             try workflowNote(taskId: taskId), try statusNote(taskId: taskId),
         ].compactMap(\.self)
         let status = notes.isEmpty ? "" : (prompt.isEmpty ? "" : "\n\n---\n") + notes.joined(separator: "\n\n---\n")
-        session.send(prompt + status, images: attachments.filter(\.isImage))
+        session.send(prompt + status, images: attachments.filter(\.isImage), messageId: message.id)
     }
 
     public func deliverSpecFeedback(_ message: String, taskId: Int64, now: Date = .now) async throws {
@@ -472,8 +472,7 @@ public final class LeadChat {
     func leadSession(for task: Chat, in project: Project) throws -> AgentSession {
         if let session = leadSession(for: task) { return session }
         guard let taskId = task.id else { throw AgentError.emptyTask }
-        let session = try runtime.createLeadAgent(in: project, taskId: taskId)
-        if let model = task.leadModel { session.setModel(model) }
+        let session = try runtime.createLeadAgent(in: project, taskId: taskId, model: task.leadModel)
         if let seed = seedPrompt(for: task) { session.send(seed) }
         return session
     }

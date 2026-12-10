@@ -70,6 +70,53 @@ export interface CommandEnvelope {
 
 export const RERUN_ONBOARDING = 'chat.rerunOnboarding'
 
+export const CHAT_ACTIVITY = 'chat.activity'
+
+export interface ChatActivityArgs { chatID: number }
+
+export type ActivityKind = 'edited' | 'ranTests' | 'ranE2ETests' | 'builtApp' | 'tookScreenshots' | 'checkedScreenshots'
+  | 'ranCommands' | 'read' | 'searched' | 'fetchedWeb' | 'other'
+
+export interface ActivityAction {
+  kind: ActivityKind
+  key: string
+  label: string
+  count: number
+  files?: string[]
+  name?: string
+}
+
+export interface ActivityToolCall {
+  id: string
+  name: string
+  target: string
+  isError: boolean
+  isFinished: boolean
+  actionKeys: string[]
+}
+
+export interface TaskActivityLineWire {
+  id: string
+  agentId: number
+  agentName: string
+  role: string
+  startedAt: ISODate
+  updatedAt: ISODate
+  isRunning: boolean
+  failureCount: number
+  actions: ActivityAction[]
+  tools: ActivityToolCall[]
+}
+
+export interface TaskActivityLine extends Omit<TaskActivityLineWire, 'startedAt' | 'updatedAt'> {
+  startedAt: Date
+  updatedAt: Date
+}
+
+export function decodeActivityLine(wire: TaskActivityLineWire): TaskActivityLine {
+  return { ...wire, startedAt: new Date(wire.startedAt), updatedAt: new Date(wire.updatedAt) }
+}
+
 export const RERATE_REPO = 'chat.rerateRepo'
 export const START_FIX_CHATS = 'chat.startFixChats'
 export const REPO_RATING = 'chat.repoRating'
@@ -117,6 +164,18 @@ export interface RepoRatingDetail extends Omit<RepoRatingPayload, 'fixes'> {
 
 export const RECHECK_HOST_CAPABILITIES = 'project.recheckHostCapabilities'
 
+export interface SpecDraftInfo {
+  version: number
+  criteria: number
+  url?: string
+  reason?: string
+  draftId?: string
+  brief?: string
+  criteriaText?: string[]
+  projectId?: number
+  projectName?: string
+}
+
 export interface RecheckHostCapabilitiesArgs { projectID: number }
 
 export type HostCapability = 'display' | 'headless_browser' | 'xcodebuild' | 'docker' | 'network_egress' | 'sudo'
@@ -155,6 +214,16 @@ export interface EffectiveExpectations {
   entries: EffectiveExpectationEntry[]
   capabilitiesCheckedAt?: ISODate
   note?: string
+}
+
+export const GLOBAL_CHAT = 'chat.globalChat'
+export const NEW_GLOBAL_CHAT = 'chat.newGlobalChat'
+
+export type ProjectKind = 'project' | 'global'
+
+export interface ApproveSpecArgs {
+  chatID: number
+  draftID?: string
 }
 
 export interface ChatReply {
@@ -213,15 +282,27 @@ export interface LiveAgent {
   setupFailed: boolean
   isUpdatingMemory: boolean
   queuedMessages: string[]
+  queuedMessageIds?: number[]
   lastOutputAt?: ISODate
   retryingAt?: ISODate
   apiRetry?: LiveRetry
+}
+
+export interface ModelOption {
+  id: string
+  title: string
+  detail: string
+  providerID: string
 }
 
 export interface DaemonEnvironment {
   hostName: string
   homeDirectory: string
   providerReady: boolean
+  autoFailover?: boolean
+  agyPath?: string
+  agyProblem?: string
+  agyModels?: ModelOption[]
   [key: string]: unknown
 }
 
@@ -230,6 +311,7 @@ export interface LiveStateWire {
   drivingRunIDs: number[]
   waitingForCapacity: number[]
   apiCooldownUntil?: ISODate
+  providerLimits?: Record<string, ISODate>
   usageRevision: number
   environment: DaemonEnvironment
   mcpReady: boolean
@@ -242,6 +324,9 @@ export interface LiveState {
   waitingForCapacity: Set<number>
   usageRevision: number
   hostName: string
+  agyModels: ModelOption[]
+  autoFailover: boolean
+  providerLimits: Record<string, ISODate>
 }
 
 export type DaemonEvent =
@@ -252,6 +337,7 @@ export type DaemonEvent =
   | { specReviewEnded: { taskId: number } }
   | { specFeedbackSent: { taskId: number } }
   | { readChat: Record<string, unknown> }
+  | { taskActivity: { taskId: number; lines: TaskActivityLineWire[] } }
   | { shuttingDown: Record<string, never> }
 
 type Payload<T> = { _0: T }
@@ -326,11 +412,23 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     waitingForCapacity: new Set(wire.waitingForCapacity ?? []),
     usageRevision: wire.usageRevision ?? 0,
     hostName: wire.environment?.hostName ?? '',
+    agyModels: wire.environment?.agyModels ?? [],
+    autoFailover: wire.environment?.autoFailover ?? true,
+    providerLimits: wire.providerLimits ?? {},
   }
 }
 
 export function emptyLive(): LiveState {
-  return { agents: new Map(), drivingRunIDs: new Set(), waitingForCapacity: new Set(), usageRevision: 0, hostName: '' }
+  return {
+    agents: new Map(),
+    drivingRunIDs: new Set(),
+    waitingForCapacity: new Set(),
+    usageRevision: 0,
+    hostName: '',
+    agyModels: [],
+    autoFailover: true,
+    providerLimits: {},
+  }
 }
 
 export function toBase64(bytes: Uint8Array): string {

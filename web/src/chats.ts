@@ -2,21 +2,21 @@ import type { LiveState } from './protocol'
 import type { Agent, Chat, Project, Records, Run, RunHold, WorkflowStep } from './records'
 import { agentKind, isActiveRun, runHold, runWorkflow } from './records'
 
-export type ChatStage = 'needsYou' | 'stuck' | 'building' | 'inReview' | 'finished' | 'done' | 'dropped' | 'idle'
-export type ChatGroup = 'needsYou' | 'inProgress' | 'notStarted' | 'finished'
+export type ChatStage = 'readyToMerge' | 'needsYou' | 'stuck' | 'building' | 'inReview' | 'finished' | 'done' | 'dropped' | 'idle'
+export type ChatGroup = 'readyToMerge' | 'needsYou' | 'inProgress' | 'notStarted' | 'finished'
 
-export const GROUPS: ChatGroup[] = ['needsYou', 'inProgress', 'notStarted', 'finished']
+export const GROUPS: ChatGroup[] = ['readyToMerge', 'needsYou', 'inProgress', 'notStarted', 'finished']
 export const GROUP_TITLES: Record<ChatGroup, string> = {
-  needsYou: 'Needs you', inProgress: 'In progress', notStarted: 'Not started', finished: 'Finished',
+  readyToMerge: 'Ready to merge', needsYou: 'Needs you', inProgress: 'In progress', notStarted: 'Not started', finished: 'Finished',
 }
 
 export const STAGE_TITLES: Record<ChatStage, string> = {
-  needsYou: 'Needs you', stuck: 'Stuck · needs you', building: 'Building', inReview: 'In review',
+  readyToMerge: 'Ready to merge', needsYou: 'Needs you', stuck: 'Stuck · needs you', building: 'Building', inReview: 'In review',
   finished: 'Finished', done: 'Resolved', dropped: 'Closed', idle: 'Open',
 }
 
 export const STAGE_TONE: Record<ChatStage, string> = {
-  needsYou: 'need', stuck: 'stuck', building: 'build', inReview: 'review', finished: 'done', done: 'done', idle: 'idle', dropped: 'text2',
+  readyToMerge: 'ready', needsYou: 'need', stuck: 'stuck', building: 'build', inReview: 'review', finished: 'done', done: 'done', idle: 'idle', dropped: 'text2',
 }
 
 export interface StageFacts {
@@ -34,6 +34,7 @@ export interface StageFacts {
 
 const STUCK_KINDS = new Set(['failure', 'loop_limit'])
 const STUCK_HOLDS = new Set(['step_failed', 'timed_out', 'loop_limit'])
+const READY_TO_MERGE_KINDS = new Set(['notice', 'pin_review', 'approval'])
 
 export function chatStage(facts: StageFacts): ChatStage {
   if (facts.isClosed) return facts.closeReason === 'dropped' ? 'dropped' : 'done'
@@ -42,6 +43,7 @@ export function chatStage(facts: StageFacts): ChatStage {
   if (requests.some((kind) => STUCK_KINDS.has(kind))) return 'stuck'
   const run = facts.latestRun
   if (run && (run.status === 'failed' || run.status === 'interrupted')) return 'stuck'
+  if (facts.hold?.reason === 'approval' && isOnlyAwaitingApproval(facts, requests)) return 'readyToMerge'
   if (facts.hold || (facts.pendingPermissions ?? 0) > 0 || facts.hasOpenProposal) return 'needsYou'
   if (requests.some((kind) => kind !== 'notice' && kind !== 'pin_review')) return 'needsYou'
   if (run && isActiveRun(run)) {
@@ -53,12 +55,18 @@ export function chatStage(facts: StageFacts): ChatStage {
   return 'idle'
 }
 
+function isOnlyAwaitingApproval(facts: StageFacts, requests: string[]): boolean {
+  return (facts.pendingPermissions ?? 0) === 0 && !facts.hasOpenProposal && requests.every((kind) => READY_TO_MERGE_KINDS.has(kind))
+}
+
 export function needsAttention(stage: ChatStage): boolean {
   return stage === 'needsYou' || stage === 'stuck'
 }
 
 export function groupOf(stage: ChatStage): ChatGroup | null {
   switch (stage) {
+    case 'readyToMerge':
+      return 'readyToMerge'
     case 'needsYou':
     case 'stuck':
       return 'needsYou'
@@ -74,7 +82,7 @@ export function groupOf(stage: ChatStage): ChatGroup | null {
   }
 }
 
-const GROUP_RANK: Record<ChatStage, number> = { needsYou: 0, stuck: 1, inReview: 2, building: 3, idle: 4, finished: 5, done: 6, dropped: 7 }
+const GROUP_RANK: Record<ChatStage, number> = { readyToMerge: 0, needsYou: 1, stuck: 2, inReview: 3, building: 4, idle: 5, finished: 6, done: 7, dropped: 8 }
 
 export function groupChats<T extends { stage: ChatStage; lastActivity: Date }>(items: T[]): Record<ChatGroup, T[]> {
   const sorted = items
@@ -86,7 +94,7 @@ export function groupChats<T extends { stage: ChatStage; lastActivity: Date }>(i
       if (time !== 0) return time
       return left.offset - right.offset
     })
-  const groups: Record<ChatGroup, T[]> = { needsYou: [], inProgress: [], notStarted: [], finished: [] }
+  const groups: Record<ChatGroup, T[]> = { readyToMerge: [], needsYou: [], inProgress: [], notStarted: [], finished: [] }
   for (const { item } of sorted) {
     const group = groupOf(item.stage)
     if (group) groups[group].push(item)
@@ -200,8 +208,9 @@ export function chatSummaries(records: Records, live: LiveState): { open: ChatSu
   const closed: ChatSummary[] = []
   for (const chat of records.chats) {
     if (!projectIDs.has(chat.projectId)) continue
-    if (!runsByChat.has(chat.id) && !hasMessages.has(chat.id) && !hasRequests.has(chat.id)) continue
     const project = projects.find((candidate) => candidate.id === chat.projectId)!
+    const isGlobalChat = isGlobalProject(project) && chat.kind === 'chat' && !chat.closedAt
+    if (!isGlobalChat && !runsByChat.has(chat.id) && !hasMessages.has(chat.id) && !hasRequests.has(chat.id)) continue
     const latest = latestRun(runsByChat.get(chat.id) ?? [])
     const hold = latest ? runHold(latest) : null
     const lead = leads.get(chat.id)
@@ -225,6 +234,44 @@ export function chatSummaries(records: Records, live: LiveState): { open: ChatSu
   open.sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime() || (byKey(b) > byKey(a) ? 1 : -1))
   closed.sort((a, b) => (b.chat.closedAt?.getTime() ?? 0) - (a.chat.closedAt?.getTime() ?? 0) || b.chat.id - a.chat.id)
   return { open, closed }
+}
+
+export function isGlobalProject(project: Pick<Project, 'kind'>): boolean {
+  return project.kind === 'global'
+}
+
+export function visibleProjects(records: Records): Project[] {
+  return records.projects.filter((project) => project.isOpen && !isGlobalProject(project))
+}
+
+export function withoutGlobal(summaries: ChatSummary[]): ChatSummary[] {
+  return summaries.filter((summary) => !isGlobalProject(summary.project))
+}
+
+export function globalChat(records: Records): Chat | null {
+  const global = records.projects.find(isGlobalProject)
+  if (!global) return null
+  let current: Chat | null = null
+  for (const chat of records.chats) {
+    if (chat.projectId !== global.id || chat.kind !== 'chat' || chat.closedAt) continue
+    if (!current || chat.id > current.id) current = chat
+  }
+  return current
+}
+
+export type LeadBadge = 'none' | 'unread' | 'readyToMerge' | 'needsYou'
+
+export function leadBadge(records: Records, chat: Chat): LeadBadge {
+  const since = chat.viewedAt ?? chat.createdAt
+  const unread = records.messages.filter((message) => message.taskId === chat.id && message.kind !== 'user' && message.createdAt > since)
+  const states = unread.map((message) => (message.title?.startsWith('task-report:') ? message.title.split(':').at(-1) : null))
+  if (states.some((state) => state === 'needs-you' || state === 'failed')) return 'needsYou'
+  if (states.includes('ready-to-merge')) return 'readyToMerge'
+  return unread.length > 0 ? 'unread' : 'none'
+}
+
+export function projectLabel(summary: Pick<ChatSummary, 'project'>): string {
+  return isGlobalProject(summary.project) ? 'All projects' : summary.project.name
 }
 
 export function filterChats(summaries: ChatSummary[], projectID: number | null, search: string): ChatSummary[] {

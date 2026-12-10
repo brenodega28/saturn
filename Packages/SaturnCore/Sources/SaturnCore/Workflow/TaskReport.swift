@@ -2,6 +2,7 @@ import Foundation
 import GRDB
 
 public enum TaskReportState: String, Sendable, Hashable, CaseIterable {
+    case readyToMerge = "ready-to-merge"
     case needsYou = "needs-you"
     case finished
     case failed
@@ -11,12 +12,14 @@ public enum TaskReportState: String, Sendable, Hashable, CaseIterable {
         case .finished, .done: .finished
         case .stuck: facts.latestRun?.status == .failed ? .failed : .needsYou
         case .needsYou: .needsYou
+        case .readyToMerge: .readyToMerge
         case .building, .inReview, .idle, .dropped: nil
         }
     }
 
     var phrase: String {
         switch self {
+        case .readyToMerge: "is ready to merge"
         case .needsYou: "needs you"
         case .finished: "finished"
         case .failed: "failed"
@@ -26,10 +29,48 @@ public enum TaskReportState: String, Sendable, Hashable, CaseIterable {
 
 @MainActor
 public final class TaskReport {
-    static let marker = "task-report"
+    public struct Title: Sendable, Hashable {
+        public var taskId: Int64
+        public var state: TaskReportState
+        public var runId: Int64?
+        public var stepId: Int64?
+
+        public init(taskId: Int64, state: TaskReportState, runId: Int64? = nil, stepId: Int64? = nil) {
+            self.taskId = taskId
+            self.state = state
+            self.runId = runId
+            self.stepId = stepId
+        }
+
+        public var approval: (runId: Int64, stepId: Int64)? {
+            guard state == .readyToMerge, let runId, let stepId else { return nil }
+            return (runId, stepId)
+        }
+
+        public var text: String {
+            let ids = approval.map { ":\($0.runId):\($0.stepId)" } ?? ""
+            return "\(TaskReport.marker):\(taskId):\(state.rawValue)\(ids)"
+        }
+
+        public static func parse(_ title: String) -> Title? {
+            let parts = title.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 3 || parts.count == 5, parts[0] == TaskReport.marker,
+                  let taskId = Int64(parts[1]), let state = TaskReportState(rawValue: parts[2]) else { return nil }
+            guard parts.count == 5 else { return Title(taskId: taskId, state: state) }
+            guard let runId = Int64(parts[3]), let stepId = Int64(parts[4]) else { return nil }
+            return Title(taskId: taskId, state: state, runId: runId, stepId: stepId)
+        }
+
+        func repeats(_ last: Title?) -> Bool {
+            guard let last, last.state == state else { return false }
+            return last.approval == nil || (last.runId == runId && last.stepId == stepId)
+        }
+    }
+
+    nonisolated static let marker = "task-report"
     private weak var chat: LeadChat?
     private let startedAt: Date
-    private var observed: [Int64: TaskReportState?] = [:]
+    private var observed: [Int64: Title?] = [:]
     private var observation: AnyDatabaseCancellable?
     private var pending: Task<Void, Never>?
     var debounce: Duration = .milliseconds(300)
@@ -66,34 +107,41 @@ public final class TaskReport {
 
     private func check(_ task: Chat, chat: LeadChat) {
         guard let taskId = task.id, let parentId = task.parentChatId else { return }
-        let state = TaskReportState.of(chat.driver.taskFacts(task))
+        let report = Self.report(taskId: taskId, facts: chat.driver.taskFacts(task))
         guard let previous = observed[taskId] else {
             let last = lastReported(taskId: taskId, parentId: parentId, database: chat.database)
-            observed[taskId] = .some(state)
+            observed[taskId] = .some(report)
             if last == nil, task.createdAt < startedAt { return }
-            if let state, state != last { post(state, for: task, parentId: parentId, chat: chat) }
+            if let report, !report.repeats(last) { post(report, for: task, parentId: parentId, chat: chat) }
             return
         }
-        guard state != previous else { return }
-        observed[taskId] = .some(state)
-        if let state { post(state, for: task, parentId: parentId, chat: chat) }
+        guard report != previous else { return }
+        observed[taskId] = .some(report)
+        if let report, !report.repeats(previous) { post(report, for: task, parentId: parentId, chat: chat) }
     }
 
-    private func lastReported(taskId: Int64, parentId: Int64, database: AppDatabase) -> TaskReportState? {
-        let prefix = "\(Self.marker):\(taskId):"
+    static func report(taskId: Int64, facts: ChatStage.Facts) -> Title? {
+        guard let state = TaskReportState.of(facts) else { return nil }
+        guard state == .readyToMerge, let runId = facts.latestRun?.id, let stepId = facts.hold?.runStepId else {
+            return Title(taskId: taskId, state: state)
+        }
+        return Title(taskId: taskId, state: state, runId: runId, stepId: stepId)
+    }
+
+    private func lastReported(taskId: Int64, parentId: Int64, database: AppDatabase) -> Title? {
         let notes = (try? database.leadMessages(taskId: parentId)) ?? []
-        return notes.last { $0.kind == .note && $0.title?.hasPrefix(prefix) == true }
-            .flatMap { $0.title.map { String($0.dropFirst(prefix.count)) } }
-            .flatMap(TaskReportState.init(rawValue:))
+        return notes.reversed().lazy
+            .filter { $0.kind == .note }
+            .compactMap { $0.title.flatMap(Title.parse) }
+            .first { $0.taskId == taskId }
     }
 
-    private func post(_ state: TaskReportState, for task: Chat, parentId: Int64, chat: LeadChat) {
-        guard let taskId = task.id, let parent = try? chat.database.task(id: parentId) else { return }
-        let text = Self.note(task, state: state)
+    private func post(_ report: Title, for task: Chat, parentId: Int64, chat: LeadChat) {
+        guard let parent = try? chat.database.task(id: parentId) else { return }
         _ = try? chat.database.insert(LeadMessage(
-            projectId: task.projectId, taskId: parentId, kind: .note, text: text, title: "\(Self.marker):\(taskId):\(state.rawValue)", createdAt: .now
+            projectId: parent.projectId, taskId: parentId, kind: .note, text: Self.note(task, state: report.state), title: report.text, createdAt: .now
         ))
-        chat.wakeMainLead(parent, with: Self.leadPrompt(task, state: state))
+        chat.wakeMainLead(parent, with: Self.leadPrompt(task, state: report.state))
     }
 
     static func link(_ taskId: Int64) -> String { "saturn://chat/\(taskId)" }

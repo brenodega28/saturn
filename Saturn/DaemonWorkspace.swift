@@ -22,6 +22,7 @@ final class DaemonWorkspace: Identifiable {
 
     private(set) var openProjects: [Project] = []
     private(set) var recentProjects: [Project] = []
+    private(set) var globalProject: Project?
     var projectStates: [Int64: ProjectState] = [:]
     var configs: [Int64: ProjectConfig] = [:]
     var runDetailIDs: [Int64: Int64] = [:]
@@ -190,7 +191,7 @@ final class DaemonWorkspace: Identifiable {
             closeSpecTabs(chatID: taskId)
         case .readChat(let relayID, let daemon, let request):
             Task { await relayChat(relayID, daemon: daemon, request: request) }
-        case .agentReplied, .shuttingDown:
+        case .agentReplied, .shuttingDown, .taskActivity:
             break
         }
     }
@@ -199,6 +200,7 @@ final class DaemonWorkspace: Identifiable {
         do {
             openProjects = try database.openProjects()
             recentProjects = try database.recentProjects()
+            globalProject = isRemote ? nil : try database.existingGlobalProject()
         } catch {
             alert = AppAlert(title: "Couldn’t load projects", message: error.localizedDescription)
         }
@@ -206,7 +208,12 @@ final class DaemonWorkspace: Identifiable {
     }
 
     func project(withID id: Int64) -> Project? {
-        openProjects.first { $0.id == id }
+        openProjects.first { $0.id == id } ?? globalProject.flatMap { $0.id == id ? $0 : nil }
+    }
+
+    func ensureGlobalChat() async {
+        guard !isRemote, globalProject == nil, await command("Couldn’t open the Lead for all projects", ChatCommands.GlobalChat()) != nil else { return }
+        reloadProjects()
     }
 
     func state(for project: Project) -> ProjectState {

@@ -45,15 +45,33 @@ public struct EnvironmentReport: Sendable, Hashable, Codable {
     public let claude: ToolCheck
     public let provider: ProviderStatus
     public var node: ToolCheck?
+    public var agy: ToolCheck?
+    public var agyModels: [ModelOption]?
+    public var agyProblem: String?
 
-    public init(git: ToolCheck, claude: ToolCheck, provider: ProviderStatus, node: ToolCheck? = nil) {
+    public init(
+        git: ToolCheck,
+        claude: ToolCheck,
+        provider: ProviderStatus,
+        node: ToolCheck? = nil,
+        agy: ToolCheck? = nil,
+        agyModels: [ModelOption]? = nil,
+        agyProblem: String? = nil
+    ) {
         self.git = git
         self.claude = claude
         self.provider = provider
         self.node = node
+        self.agy = agy
+        self.agyModels = agyModels
+        self.agyProblem = agyProblem
     }
 
-    public var isReady: Bool { git.isOK && claude.isOK && provider.isOK }
+    public var isClaudeReady: Bool { claude.isOK && provider.isOK }
+
+    public var isAntigravityReady: Bool { (agy?.isOK ?? false) && agyProblem == nil }
+
+    public var isReady: Bool { git.isOK && (isClaudeReady || isAntigravityReady) }
 
     public static let nodeCheckTitle = "Node for Lavish"
 
@@ -92,14 +110,44 @@ public struct EnvironmentChecker: Sendable {
     public func check() async -> EnvironmentReport {
         async let git = checkTool("git", versionArguments: ["--version"])
         async let claude = checkTool("claude", versionArguments: ["--version"])
+        async let agy = checkTool("agy", versionArguments: ["--version"])
         async let node = checkTool("node", versionArguments: ["--version"])
         let claudeCheck = await claude
+        let agyCheck = await agy
+        async let provider = providerStatus(claude: claudeCheck)
+        async let agyDiscovery = discoverAntigravityModels(agy: agyCheck)
+        let (models, problem) = await agyDiscovery
         return EnvironmentReport(
             git: await git,
             claude: claudeCheck,
-            provider: await providerStatus(claude: claudeCheck),
-            node: await node
+            provider: await provider,
+            node: await node,
+            agy: agyCheck,
+            agyModels: models,
+            agyProblem: problem
         )
+    }
+
+    func discoverAntigravityModels(agy: ToolCheck) async -> (models: [ModelOption]?, problem: String?) {
+        guard case .found(let path, _) = agy else { return (nil, nil) }
+        do {
+            let result = try await runner.run(path, ["models"])
+            let models = AntigravityModels.parse(result.standardOutput)
+            if result.succeeded, !models.isEmpty {
+                return (models, nil)
+            }
+            let combined = (result.standardError + "\n" + result.standardOutput).trimmed
+            let lower = combined.lowercased()
+            if lower.contains("authentication") || lower.contains("login") || lower.contains("sign in") {
+                return (nil, "Antigravity isn’t signed in. Run `agy login` in Terminal.")
+            }
+            if !result.succeeded {
+                return (nil, combined.isEmpty ? "Couldn’t list Antigravity models." : combined)
+            }
+            return (nil, nil)
+        } catch {
+            return (nil, error.localizedDescription)
+        }
     }
 
     func checkTool(_ name: String, versionArguments: [String]) async -> ToolCheck {

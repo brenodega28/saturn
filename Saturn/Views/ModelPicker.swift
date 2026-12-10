@@ -3,75 +3,102 @@ import SaturnUI
 import SwiftUI
 
 struct ModelPicker: View {
+    @Environment(AppModel.self) private var appModel: AppModel?
     let selection: String
     let onSelect: (String) -> Void
     var effort: Binding<LeadEffort>?
+    var customProviders: [ModelProvider]?
+    var defaultOptionTitle: String?
+    var popoverEdge: Edge
 
-    init(selection: String, onSelect: @escaping (String) -> Void, effort: Binding<LeadEffort>? = nil) {
+    @State private var isOpen = false
+    @State private var isHovered = false
+
+    init(
+        selection: String,
+        onSelect: @escaping (String) -> Void,
+        effort: Binding<LeadEffort>? = nil,
+        providers: [ModelProvider]? = nil,
+        defaultOptionTitle: String? = nil,
+        popoverEdge: Edge = .bottom
+    ) {
         self.selection = selection
         self.onSelect = onSelect
         self.effort = effort
+        self.customProviders = providers
+        self.defaultOptionTitle = defaultOptionTitle
+        self.popoverEdge = popoverEdge
+    }
+
+    private var providers: [ModelProvider] {
+        customProviders ?? appModel?.modelProviders ?? ModelCatalog.providers
+    }
+
+    private var activeProviderID: String? {
+        guard !selection.isEmpty else { return nil }
+        return ModelCatalog.provider(for: selection, in: providers)?.id
+            ?? ModelCatalog.agentProvider(for: selection).rawValue
+    }
+
+    private var titleText: String {
+        if selection.isEmpty, let defaultOptionTitle {
+            return defaultOptionTitle
+        }
+        return ModelCatalog.title(for: selection, in: providers)
+    }
+
+    private var effortSuffix: String? {
+        guard let effort, !selection.isEmpty, ModelCatalog.supportsEffort(selection) else { return nil }
+        return effort.wrappedValue.title
     }
 
     var body: some View {
-        Menu {
-            ForEach(ModelCatalog.providers) { provider in
-                Section(provider.title) {
-                    if let custom = customSelection(in: provider) {
-                        modelButton(custom, label: "\(custom.title) · \(custom.detail)")
-                    }
-                    ForEach(provider.models) { option in
-                        modelButton(option, label: "\(option.title) · \(option.detail)")
-                    }
-                    if !provider.pinned.isEmpty {
-                        Menu("Pinned versions") {
-                            ForEach(provider.pinned) { option in
-                                modelButton(option, label: option.title)
-                            }
-                        }
-                    }
-                }
-            }
-            if let effort {
-                Section("Effort") {
-                    ForEach(LeadEffort.allCases, id: \.self) { level in
-                        Button {
-                            effort.wrappedValue = level
-                        } label: {
-                            checkedLabel(level.title, isChecked: level == effort.wrappedValue)
-                        }
-                    }
-                }
-            }
+        Button {
+            isOpen.toggle()
         } label: {
-            Text(labelText).foregroundStyle(Tokens.text)
+            HStack(spacing: 5) {
+                if let activeProviderID {
+                    ProviderIcon(providerID: activeProviderID, size: 14)
+                }
+                Text(titleText)
+                    .foregroundStyle(Tokens.text)
+                    .lineLimit(1)
+                if let effortSuffix {
+                    Text(effortSuffix)
+                        .foregroundStyle(Tokens.text2)
+                        .lineLimit(1)
+                }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(Tokens.text3)
+                    .padding(.leading, 1)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(isOpen || isHovered ? Tokens.hover : .clear, in: .rect(cornerRadius: 6, style: .continuous))
+            .contentShape(.rect)
         }
-        .menuStyle(.button)
         .buttonStyle(.plain)
         .fixedSize()
-    }
-
-    private var labelText: String {
-        let title = ModelCatalog.option(for: selection)?.title ?? selection
-        guard let effort else { return title }
-        return "\(title) \(effort.wrappedValue.title)"
-    }
-
-    private func customSelection(in provider: ModelProvider) -> ModelOption? {
-        guard ModelCatalog.option(for: selection) == nil, ModelCatalog.provider(for: selection)?.id == provider.id else { return nil }
-        return ModelOption(id: selection, title: selection, detail: "From config", providerID: provider.id)
-    }
-
-    private func modelButton(_ option: ModelOption, label: String) -> some View {
-        Button {
-            onSelect(option.id)
-        } label: {
-            checkedLabel(label, isChecked: option.id == selection)
+        .onHover { isHovered = $0 }
+        .accessibilityLabel(accessibilityTitle)
+        .accessibilityIdentifier("model-picker-trigger")
+        .popover(isPresented: $isOpen, arrowEdge: popoverEdge) {
+            ModelPickerPopover(
+                selection: selection,
+                providers: providers,
+                onSelect: onSelect,
+                effort: effort,
+                defaultOptionTitle: defaultOptionTitle,
+                onDismiss: { isOpen = false }
+            )
         }
     }
 
-    @ViewBuilder
-    private func checkedLabel(_ title: String, isChecked: Bool) -> some View {
-        if isChecked { Label(title, systemImage: "checkmark") } else { Text(title) }
+    private var accessibilityTitle: String {
+        if let effortSuffix {
+            return "Model: \(titleText), effort \(effortSuffix)"
+        }
+        return "Model: \(titleText)"
     }
 }

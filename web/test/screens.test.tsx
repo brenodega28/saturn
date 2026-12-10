@@ -18,7 +18,7 @@ function lastCommand(name: string) {
 }
 
 describe('Chats drawer', () => {
-  it('groups chats into Needs you, In progress, Not started and Finished', async () => {
+  it('groups chats into Ready to merge, Needs you, In progress, Not started and Finished', async () => {
     server = await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
@@ -26,7 +26,10 @@ describe('Chats drawer', () => {
     const drawer = screen.getByRole('navigation', { name: 'Chats' })
     const group = (name: string) => within(drawer).getByRole('region', { name })
     const titles = (name: string) => within(group(name)).queryAllByRole('button', { name: /,/ }).map((row) => row.querySelector('.name')!.textContent)
-    expect(titles('Needs you')).toEqual(['Hamburger menu for mobile', 'Rate-limit the public API before the launch', 'Add a CHANGELOG entry for 2.4', 'Let’s work on phase 1'])
+    expect(within(drawer).getAllByRole('region').map((region) => region.getAttribute('aria-label')).slice(0, 2)).toEqual(['Ready to merge', 'Needs you'])
+    expect(titles('Ready to merge')).toEqual(['Hamburger menu for mobile'])
+    expect(within(group('Ready to merge')).getByRole('button', { name: /^Ready to merge/, expanded: true })).toHaveClass('ready')
+    expect(titles('Needs you')).toEqual(['Rate-limit the public API before the launch', 'Add a CHANGELOG entry for 2.4', 'Let’s work on phase 1'])
     expect(titles('In progress')).toEqual(['Check the deploy script on the build box'])
     expect(titles('Not started')).toEqual(['Document the environment variables', 'Rate the repo', 'Verify if there’s an e2e test for the complete flow', 'Analyze t3code and list what we could borrow'])
     const finished = within(group('Finished')).getByRole('button', { name: /Finished/ })
@@ -34,6 +37,12 @@ describe('Chats drawer', () => {
     await user.click(finished)
     expect(titles('Finished')).toEqual(['Given the new pricing table, update the checkout copy', 'Try a WebGL renderer'])
     expect(within(drawer).getByText('$4.15')).toBeInTheDocument()
+  })
+
+  it('opens the first chat in drawer order when none is chosen', async () => {
+    server = await startFixture()
+    await renderApp(server, null)
+    expect(await screen.findByRole('heading', { name: 'Hamburger menu for mobile', level: 1 })).toBeInTheDocument()
   })
 
   it('filters by search and by project chip, and opens a tapped chat', async () => {
@@ -62,10 +71,10 @@ describe('Chat screen', () => {
     await renderApp(server)
     const header = screen.getByRole('banner')
     expect(within(header).getByRole('heading', { name: 'Hamburger menu for mobile' })).toBeInTheDocument()
-    expect(within(header).getByRole('img', { name: 'Needs you' })).toBeInTheDocument()
+    expect(within(header).getByRole('img', { name: 'Ready to merge' })).toBeInTheDocument()
     expect(within(header).getByText(/monorepo · This Mac/)).toBeInTheDocument()
     expect(within(header).getByText('$4.15')).toBeInTheDocument()
-    expect(within(header).getByRole('img', { name: /4 chats need you/ })).toBeInTheDocument()
+    expect(within(header).getByRole('img', { name: /3 chats need you/ })).toBeInTheDocument()
 
     const log = screen.getByRole('log', { name: 'Chat with the Lead' })
     expect(within(log).getByText('In mobile, create a hamburger icon with animation that opens a menu')).toBeInTheDocument()
@@ -151,6 +160,31 @@ describe('Chat screen', () => {
     expect(await within(spec).findByText(/A read-only spec/)).toBeInTheDocument()
     await user.click(within(spec).getByRole('button', { name: 'Approve & start' }))
     await waitFor(() => expect(lastCommand('chat.approveSpec')?.args).toEqual({ chatID: 5 }))
+  })
+
+  it('opens and closes the spec quick view, and leaves it off older cards', async () => {
+    server = await startFixture()
+    await renderApp(server, 5)
+    const user = userEvent.setup()
+    const old = screen.getByRole('region', { name: /Spec E2E coverage check/ })
+    expect(within(old).queryByRole('button', { name: 'Quick view' })).not.toBeInTheDocument()
+    server.pushChanges([upsert('leadMessage', 700, {
+      projectId: 1, taskId: 5, kind: 'specDraft', title: 'Quick spec', status: 'open', createdAt: '2026-11-24 16:10:00.000',
+      text: '{"brief":"Adds an e2e test for the whole flow.","criteria":2,"criteriaText":["The test passes","It runs in CI"],"version":1}',
+    })])
+    const spec = await screen.findByRole('region', { name: /Spec Quick spec/ })
+    const toggle = within(spec).getByRole('button', { name: 'Quick view' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    const body = document.getElementById(toggle.getAttribute('aria-controls')!)!
+    expect(body).not.toBeVisible()
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(body).toBeVisible()
+    expect(within(body).getByText('Adds an e2e test for the whole flow.')).toBeInTheDocument()
+    expect(within(body).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['The test passes', 'It runs in CI'])
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(body).not.toBeVisible()
   })
 
   it('shows a command failure, including forbidden', async () => {
@@ -252,7 +286,7 @@ describe('Details drawer', () => {
     const drawer = screen.getByRole('complementary', { name: 'Chat details' })
     expect(within(drawer).getByRole('tab', { name: 'Task' })).toHaveAttribute('aria-selected', 'true')
     const stages = within(drawer).getByRole('list', { name: 'Stages' })
-    expect(within(stages).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Plan, done', 'Build, current', 'Review, not started', 'Merge, not started'])
+    expect(within(stages).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Plan, done', 'Build, done', 'Review, done', 'Merge, current'])
     expect(within(drawer).getByText('saturn/hamburger-menu')).toBeInTheDocument()
     expect(within(drawer).getByText('from main')).toBeInTheDocument()
     expect(within(drawer).getByText('App runs from the Mac')).toBeInTheDocument()
@@ -301,7 +335,7 @@ describe('Details drawer', () => {
     expect(within(drawer).getByRole('region', { name: 'Summary' })).toHaveTextContent('6 chats and 2 runs in this project, 1 merged.')
     const stat = (label: string) => within(drawer).getByText(label).previousSibling?.textContent
     expect(stat('Active chats')).toBe('5')
-    expect(stat('Needs you')).toBe('2')
+    expect(stat('Needs you')).toBe('1')
     expect(stat('Finished')).toBe('1')
     expect(stat('Workers running')).toBe('0')
     const agents = within(drawer).getByRole('region', { name: 'Agents' })
@@ -327,7 +361,7 @@ describe('Details drawer', () => {
   it('updates live when the run changes', async () => {
     server = await startFixture()
     await renderApp(server)
-    expect(screen.getByRole('img', { name: 'Needs you' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Ready to merge' })).toBeInTheDocument()
     server.pushChanges([upsert('run', 3, {
       projectId: 1, taskId: 3, workflow: 'feature-delivery', currentStep: 'review', status: 'running', startedAt: '2026-11-25 13:44:00.000',
       title: 'Hamburger menu for mobile', workflowSnapshot: 'name: Feature delivery\nsteps:\n  - id: review\n    type: agent\n    agent: checker\n', engineState: '{}',

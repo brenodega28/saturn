@@ -11,6 +11,8 @@ public struct RequestThread: Sendable, Hashable {
         case openQuestion(ChatRequest)
         case hold(Run)
         case notice(ChatRequest)
+        case activity(TaskActivityLine)
+        case taskApproval(taskId: Int64, runId: Int64, stepId: Int64)
 
         public var id: String {
             switch self {
@@ -23,6 +25,8 @@ public struct RequestThread: Sendable, Hashable {
             case .openQuestion(let item): "question-\(item.id ?? 0)"
             case .hold(let run): "hold-\(run.id ?? 0)"
             case .notice(let request): "notice-\(request.id ?? 0)"
+            case .activity(let line): line.id
+            case .taskApproval(_, let runId, let stepId): "task-approval-\(runId)-\(stepId)"
             }
         }
 
@@ -43,7 +47,8 @@ public struct RequestThread: Sendable, Hashable {
         runs: [Run],
         timelines: [Int64: RunTimeline],
         requests: [ChatRequest],
-        heldRunIDs: Set<Int64>
+        heldRunIDs: Set<Int64>,
+        activity: [TaskActivityLine] = []
     ) {
         let questions = requests.filter { $0.kind == .question }
         let holdRequestIDs = Set(timelines.values.compactMap { $0.holdItem?.id })
@@ -56,26 +61,27 @@ public struct RequestThread: Sendable, Hashable {
         if !task.isOnboarding, !task.isTask, !(task.isMainChat && task.body.isEmpty), !messages.contains(where: { $0.kind == .user }) {
             add(task.createdAt, .request(task))
         }
-        var proposalsAwaitingReply: [LeadMessage] = []
-        func addProposalsAwaitingReply(at date: Date? = nil) {
-            for proposal in proposalsAwaitingReply { add(date ?? proposal.createdAt, .message(proposal)) }
-            proposalsAwaitingReply = []
+        var cardsAwaitingReply: [LeadMessage] = []
+        func addCardsAwaitingReply(at date: Date? = nil) {
+            for card in cardsAwaitingReply { add(date ?? card.createdAt, .message(card)) }
+            cardsAwaitingReply = []
         }
         for message in messages {
             switch message.kind {
-            case .proposal:
-                proposalsAwaitingReply.append(message)
+            case .proposal, .specDraft:
+                cardsAwaitingReply.append(message)
             case .lead:
                 add(message.createdAt, .message(message))
-                addProposalsAwaitingReply(at: message.createdAt)
+                addCardsAwaitingReply(at: message.createdAt)
             case .permission:
                 continue
             default:
-                addProposalsAwaitingReply()
+                addCardsAwaitingReply()
                 add(message.createdAt, .message(message))
+                if task.isMainChat, let approval = Self.taskApproval(after: message) { add(message.createdAt, approval) }
             }
         }
-        addProposalsAwaitingReply()
+        addCardsAwaitingReply()
         for run in runs {
             add(run.startedAt, .runStarted(run))
             for entry in timelines[run.id ?? -1]?.entries ?? [] where entry.status != .running && entry.status != .waitingOnYou {
@@ -92,10 +98,19 @@ public struct RequestThread: Sendable, Hashable {
             add(notice.createdAt, .notice(notice))
         }
 
+        if task.isTask {
+            for line in activity { add(line.startedAt, .activity(line)) }
+        }
+
         var items = dated.sorted { ($0.date, $0.order) < ($1.date, $1.order) }.map(\.item)
         items += questions.filter { $0.status == .open }.sorted { $0.createdAt < $1.createdAt }.map(Item.openQuestion)
         items += runs.filter { run in run.isActive && run.id.map(heldRunIDs.contains) == true }.map(Item.hold)
         items += notices.filter { $0.status == .open }.sorted { $0.createdAt < $1.createdAt }.map(Item.notice)
         self.items = items
+    }
+
+    static func taskApproval(after message: LeadMessage) -> Item? {
+        guard message.kind == .note, let title = message.title.flatMap(TaskReport.Title.parse), let approval = title.approval else { return nil }
+        return .taskApproval(taskId: title.taskId, runId: approval.runId, stepId: approval.stepId)
     }
 }

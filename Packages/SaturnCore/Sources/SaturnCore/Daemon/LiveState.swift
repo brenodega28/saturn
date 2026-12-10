@@ -25,6 +25,7 @@ public struct LiveAgent: Codable, Sendable, Hashable {
     public var setupFailed = false
     public var isUpdatingMemory = false
     public var queuedMessages: [String] = []
+    public var queuedMessageIds: [Int64] = []
     public var lastOutputAt: Date?
     public var retryingAt: Date?
     public var apiRetry: LiveRetry?
@@ -36,10 +37,14 @@ public struct DaemonEnvironment: Codable, Sendable, Hashable {
     public var gitPath: String?
     public var claudePath: String?
     public var claudeProblem: String?
+    public var agyPath: String?
+    public var agyProblem: String?
+    public var agyModels: [ModelOption]?
     public var gitProblem: String?
     public var providerMode: ProviderMode?
     public var providerReady: Bool
     public var providerProblem: String?
+    public var autoFailover: Bool?
     public var hostName: String
     public var homeDirectory: String
     public var fileVaultOn: Bool?
@@ -49,16 +54,22 @@ public struct DaemonEnvironment: Codable, Sendable, Hashable {
 
     public init(
         gitPath: String? = nil, claudePath: String? = nil, claudeProblem: String? = nil, gitProblem: String? = nil,
+        agyPath: String? = nil, agyProblem: String? = nil, agyModels: [ModelOption]? = nil,
         providerMode: ProviderMode? = nil, providerReady: Bool = false, providerProblem: String? = nil,
+        autoFailover: Bool? = nil,
         hostName: String = ProcessInfo.processInfo.hostName, homeDirectory: String = NSHomeDirectory(), fileVaultOn: Bool? = nil
     ) {
         self.gitPath = gitPath
         self.claudePath = claudePath
         self.claudeProblem = claudeProblem
+        self.agyPath = agyPath
+        self.agyProblem = agyProblem
+        self.agyModels = agyModels
         self.gitProblem = gitProblem
         self.providerMode = providerMode
         self.providerReady = providerReady
         self.providerProblem = providerProblem
+        self.autoFailover = autoFailover
         self.hostName = hostName
         self.homeDirectory = homeDirectory
         self.fileVaultOn = fileVaultOn
@@ -70,6 +81,7 @@ public struct LiveState: Codable, Sendable, Hashable {
     public var drivingRunIDs: Set<Int64> = []
     public var waitingForCapacity: Set<Int64> = []
     public var apiCooldownUntil: Date?
+    public var providerLimits: [String: Date]?
     public var usageRevision = 0
     public var environment = DaemonEnvironment()
     public var mcpReady = false

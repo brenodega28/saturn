@@ -35,6 +35,7 @@ public final class LiveAgentSession: Identifiable {
     public var setupFailed: Bool { live.setupFailed }
     public var isUpdatingMemory: Bool { live.isUpdatingMemory }
     public var queuedMessages: [String] { live.queuedMessages }
+    public var queuedMessageIds: [Int64] { live.queuedMessageIds }
     public var lastOutputAt: Date? { live.lastOutputAt }
     public var retryingAt: Date? { live.retryingAt }
     public var apiRetry: LiveRetry? { live.apiRetry }

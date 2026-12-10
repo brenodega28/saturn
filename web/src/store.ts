@@ -1,12 +1,12 @@
 import { create } from 'zustand'
 import type { ChatGroup, ChatSummary } from './chats'
-import { chatSummaries, filterChats, groupChats } from './chats'
+import { chatSummaries, filterChats, groupChats, withoutGlobal } from './chats'
 import type { Commands, DiffInfo } from './commands'
 import { commands } from './commands'
 import type { ConnectionStatus } from './connection'
 import { Connection } from './connection'
-import type { LiveState } from './protocol'
-import { emptyLive } from './protocol'
+import type { DaemonEvent, LiveState, TaskActivityLine } from './protocol'
+import { decodeActivityLine, emptyLive } from './protocol'
 import type { Records } from './records'
 import { readRecords } from './records'
 import type { SnapshotReader } from './replica'
@@ -48,6 +48,7 @@ export interface AppState {
   reviewing: boolean
   composing: boolean
   diffs: Record<number, DiffState>
+  activity: Record<number, TaskActivityLine[]>
   notice: string | null
   session: Session | null
 
@@ -55,6 +56,7 @@ export interface AppState {
   connect: (options: SessionOptions) => void
   disconnect: () => void
   openChat: (chatID: number) => void
+  openGlobalChat: () => Promise<void>
   setDrawer: (drawer: Drawer) => void
   setDetailsTab: (tab: DetailsTab) => void
   setProjectFilter: (projectID: number | null) => void
@@ -62,6 +64,7 @@ export interface AppState {
   setReviewing: (reviewing: boolean) => void
   setComposing: (composing: boolean) => void
   loadDiff: (runID: number, force?: boolean) => void
+  loadActivity: (chatID: number) => void
   showNotice: (notice: string | null) => void
   run: <T>(work: (commands: Commands) => Promise<T>, failure: string) => Promise<T | undefined>
 }
@@ -81,6 +84,7 @@ export const useApp = create<AppState>((set, get) => ({
   reviewing: false,
   composing: false,
   diffs: {},
+  activity: {},
   notice: null,
   session: null,
 
@@ -104,9 +108,10 @@ export const useApp = create<AppState>((set, get) => ({
       },
       onReplica: () => set({ version: replica.version }),
       onLive: (live) => set({ live }),
-      onWelcome: (welcome) => set({ daemonName: welcome.daemon.name }),
+      onWelcome: (welcome) => set({ daemonName: welcome.daemon.name, activity: {} }),
+      onEvent: (event) => receiveEvent(event),
     })
-    set({ session: { connection, replica, commands: commands(connection) }, status: 'connecting', everOnline: false, diffs: {} })
+    set({ session: { connection, replica, commands: commands(connection) }, status: 'connecting', everOnline: false, diffs: {}, activity: {} })
     connection.start()
   },
 
@@ -118,6 +123,10 @@ export const useApp = create<AppState>((set, get) => ({
   openChat: (chatID) => {
     set({ chatID, drawer: 'none', reviewing: false, composing: false })
     void get().session?.commands.markViewed(chatID).catch(() => undefined)
+  },
+  openGlobalChat: async () => {
+    const chat = await get().run((commands) => commands.globalChat(), 'Couldn’t open the Lead for all projects')
+    if (chat) get().openChat(chat.id)
   },
   setDrawer: (drawer) => set({ drawer }),
   setDetailsTab: (detailsTab) => set({ detailsTab }),
@@ -138,6 +147,16 @@ export const useApp = create<AppState>((set, get) => ({
     )
   },
 
+  loadActivity: (chatID) => {
+    const session = get().session
+    if (!session || loadingActivity.has(chatID)) return
+    loadingActivity.add(chatID)
+    session.commands.activity(chatID).then(
+      (lines) => set((state) => ({ activity: { ...state.activity, [chatID]: (Array.isArray(lines) ? lines : []).map(decodeActivityLine) } })),
+      () => undefined,
+    ).finally(() => loadingActivity.delete(chatID))
+  },
+
   run: async (work, failure) => {
     const session = get().session
     if (!session) return undefined
@@ -149,6 +168,14 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 }))
+
+const loadingActivity = new Set<number>()
+
+function receiveEvent(event: DaemonEvent) {
+  if (!('taskActivity' in event)) return
+  const { taskId, lines } = event.taskActivity
+  useApp.setState((state) => ({ activity: { ...state.activity, [taskId]: lines.map(decodeActivityLine) } }))
+}
 
 let recordsCache: { replica: Replica | null; version: number; records: Records } | null = null
 
@@ -172,8 +199,8 @@ export function selectSummaries(state: AppState): { open: ChatSummary[]; closed:
 
 export function selectGroups(state: AppState): Record<ChatGroup, ChatSummary[]> {
   const summaries = selectSummaries(state)
-  const open = filterChats(summaries.open, state.projectFilter, state.search)
-  const closed = filterChats(summaries.closed, state.projectFilter, state.search)
+  const open = filterChats(withoutGlobal(summaries.open), state.projectFilter, state.search)
+  const closed = filterChats(withoutGlobal(summaries.closed), state.projectFilter, state.search)
   const groups = groupChats(open)
   groups.finished = [...groups.finished, ...closed]
   return groups
@@ -186,9 +213,11 @@ export function selectCurrent(state: AppState): ChatSummary | null {
     const found = all.find((summary) => summary.chat.id === state.chatID)
     if (found) return found
   }
-  return groupChats(summaries.open).needsYou[0] ?? summaries.open[0] ?? summaries.closed[0] ?? null
+  const open = withoutGlobal(summaries.open)
+  const groups = groupChats(open)
+  return groups.readyToMerge[0] ?? groups.needsYou[0] ?? open[0] ?? withoutGlobal(summaries.closed)[0] ?? null
 }
 
 export function selectAttentionCount(state: AppState): number {
-  return selectSummaries(state).open.filter((summary) => summary.stage === 'needsYou' || summary.stage === 'stuck').length
+  return withoutGlobal(selectSummaries(state).open).filter((summary) => summary.stage === 'needsYou' || summary.stage === 'stuck').length
 }

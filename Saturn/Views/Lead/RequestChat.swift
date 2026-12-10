@@ -86,6 +86,7 @@ struct RequestChat: View {
         }
         .onChange(of: model.leadChatRevision) { reload() }
         .onChange(of: workspace.connection.revision) { reload() }
+        .onChange(of: task.id.flatMap { workspace.connection.taskActivity[$0] }) { reload() }
     }
 
     private static let thinkingID = "thinking"
@@ -185,6 +186,10 @@ struct RequestChat: View {
             }
         case .notice(let request):
             ChatRequestCard(item: request)
+        case .activity(let line):
+            ActivityLineRow(line: line) { workspace.openAgentTranscript(agentId: line.agentId, in: project) }
+        case .taskApproval(let taskId, let runId, let stepId):
+            TaskApprovalCard(taskId: taskId, runId: runId, stepId: stepId)
         }
     }
 
@@ -192,7 +197,7 @@ struct RequestChat: View {
     private func messageRow(_ message: LeadMessage, data: RequestThreadData) -> some View {
         switch message.kind {
         case .user:
-            RequestBubble(text: message.text, date: message.createdAt, attachments: message.storedAttachments)
+            RequestBubble(text: message.text, date: message.createdAt, attachments: message.storedAttachments, isQueued: isQueued(message))
         case .lead:
             LeadBubble(role: data.leadRole, name: data.leadName, date: message.createdAt) {
                 ChatText(message.text)
@@ -219,6 +224,11 @@ struct RequestChat: View {
         case .repoRating:
             RepoRatingCard(card: message, task: task, project: project)
         }
+    }
+
+    private func isQueued(_ message: LeadMessage) -> Bool {
+        guard let id = message.id else { return false }
+        return workspace.leadSession(for: task)?.queuedMessageIds.contains(id) ?? false
     }
 
     private func activeRun(in data: RequestThreadData) -> Run? {
@@ -446,6 +456,16 @@ private struct ProposalAgents: View {
     }
 }
 
+struct SpecTargetLabel: View {
+    let project: String
+
+    var body: some View {
+        Label("in \(project)", systemImage: "folder")
+            .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tokens.accent)
+            .accessibilityLabel("Runs in project \(project)")
+    }
+}
+
 struct SpecCard: View {
     @Environment(DaemonWorkspace.self) private var workspace
     let card: LeadMessage
@@ -472,6 +492,7 @@ struct SpecCard: View {
                 statusLabel
             }
             Text(card.title ?? "Spec").font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            if let target = info?.projectName { SpecTargetLabel(project: target) }
             if let info {
                 Text("\(info.criteria) acceptance criteri\(info.criteria == 1 ? "on" : "a")")
                     .font(.system(size: 12.5)).foregroundStyle(Theme.secondaryText)
@@ -479,6 +500,9 @@ struct SpecCard: View {
                     Label(reason, systemImage: "exclamationmark.triangle")
                         .font(.system(size: 12.5)).foregroundStyle(Theme.warning)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if info.hasQuickView {
+                    SpecQuickView(brief: info.brief, criteria: info.criteriaText ?? [])
                 }
             }
             if let runID = card.runId, let expectations = workspace.effectiveExpectations(runID: runID) {
@@ -519,6 +543,53 @@ struct SpecCard: View {
         default:
             let status = spec?.status ?? .draft
             Text(status.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(status.color)
+        }
+    }
+}
+
+struct SpecQuickView: View {
+    let brief: String?
+    let criteria: [String]
+    @State private var isExpanded: Bool
+
+    init(brief: String?, criteria: [String], isExpanded: Bool = false) {
+        self.brief = brief
+        self.criteria = criteria
+        _isExpanded = State(initialValue: isExpanded)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.snappy(duration: 0.15)) { isExpanded.toggle() } } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    Text("Quick view").font(.system(size: 12.5, weight: .medium))
+                }
+                .foregroundStyle(Tokens.text2)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .help(isExpanded ? "Hide the brief and criteria" : "Show the brief and criteria")
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let brief {
+                        Text(brief).font(.system(size: 13)).foregroundStyle(Tokens.text)
+                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    }
+                    ForEach(Array(criteria.enumerated()), id: \.offset) { _, criterion in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("•").foregroundStyle(Tokens.text2)
+                            Text(criterion).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        }
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Tokens.text)
+                    }
+                }
+                .padding(.leading, 14)
+            }
         }
     }
 }
@@ -590,11 +661,13 @@ private struct AnsweredQuestion: View {
 struct RequestBubble: View {
     let text: String
     let date: Date
+    var isQueued = false
     private let attachments: [SentAttachment]
 
-    init(text: String, date: Date, attachments: [StoredChatAttachment] = []) {
+    init(text: String, date: Date, attachments: [StoredChatAttachment] = [], isQueued: Bool = false) {
         self.text = text
         self.date = date
+        self.isQueued = isQueued
         self.attachments = attachments.map(SentAttachment.init)
     }
 
@@ -620,6 +693,9 @@ struct RequestBubble: View {
                     .background(Tokens.bubble, in: .rect(cornerRadius: 14, style: .continuous))
                     .accessibilityLabel("You: \(text)")
             }
+            if isQueued {
+                QueuedMark()
+            }
         }
         .help(date.formatted(date: .abbreviated, time: .shortened))
         .frame(maxWidth: Tokens.Size.transcript * 0.8, alignment: .trailing)
@@ -627,13 +703,23 @@ struct RequestBubble: View {
         .accessibilityElement(children: attachments.isEmpty ? .combine : .contain)
     }
 
-    private static func linked(_ text: String) -> AttributedString {
+    static func linked(_ text: String) -> AttributedString {
         var linked = MarkdownText.linkingChatLinks(AttributedString(text))
         for run in linked.runs where run.link != nil {
             linked[run.range].foregroundColor = Tokens.link
             linked[run.range].underlineStyle = .single
         }
         return linked
+    }
+}
+
+private struct QueuedMark: View {
+    var body: some View {
+        Label("Queued", systemImage: "clock")
+            .font(.system(size: 11))
+            .foregroundStyle(Tokens.text3)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Queued, not read yet")
     }
 }
 
@@ -1055,7 +1141,7 @@ private struct ChatNote: View {
 
     var body: some View {
         Label {
-            Text(text)
+            Text(RequestBubble.linked(text))
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1066,5 +1152,121 @@ private struct ChatNote: View {
                 .foregroundStyle(Theme.tertiaryText)
         }
         .accessibilityLabel("Note: \(text)")
+    }
+}
+
+struct ActivityLineRow: View {
+    let line: TaskActivityLine
+    var openTranscript: () -> Void
+    @State private var isExpanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.snappy(duration: 0.2)) { isExpanded.toggle() }
+            } label: {
+                header.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(line.agentName): \(line.summary)\(line.failureCount > 0 ? ", \(line.failureCount) failed" : "")")
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityHint(isExpanded ? "Hides the tool calls" : "Shows the tool calls")
+            if isExpanded {
+                details
+                    .padding(.top, 8)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Tokens.hover, in: .rect(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline))
+    }
+
+    private var header: some View {
+        HStack(spacing: 7) {
+            status.frame(width: 14, height: 14)
+            (Text(line.agentName).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.primaryText)
+                + Text(line.summary.isEmpty ? "" : "  ·  " + line.summary).font(.system(size: 12.5)).foregroundStyle(Theme.secondaryText))
+                .lineLimit(isExpanded ? nil : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if line.failureCount > 0 {
+                FailureBadge(count: line.failureCount)
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Theme.tertiaryText)
+                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        if line.isRunning {
+            ProgressView().controlSize(.mini).accessibilityLabel("Working")
+        } else {
+            Image(systemName: "checkmark")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Theme.successText)
+                .accessibilityLabel("Done")
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(line.actions, id: \.key) { action in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(action.label)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Theme.secondaryText)
+                    ForEach(line.tools(for: action)) { tool in
+                        ActivityToolRow(tool: tool)
+                    }
+                }
+            }
+            Button("Open transcript", action: openTranscript)
+                .buttonStyle(.plain)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.link)
+        }
+        .padding(.leading, 21)
+    }
+}
+
+private struct ActivityToolRow: View {
+    let tool: ActivityToolCall
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: tool.isError ? "xmark" : "circle.fill")
+                .font(.system(size: tool.isError ? 9 : 4, weight: .bold))
+                .foregroundStyle(tool.isError ? Theme.danger : Theme.tertiaryText)
+                .frame(width: 10)
+                .accessibilityLabel(tool.isError ? "Failed" : "")
+            Text(tool.target.isEmpty ? tool.name : tool.target)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(Theme.primaryText)
+                .lineLimit(3)
+                .truncationMode(.tail)
+                .textSelection(.enabled)
+        }
+    }
+}
+
+private struct FailureBadge: View {
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "xmark").font(.system(size: 8.5, weight: .heavy))
+            Text("\(count)").font(.system(size: 11, weight: .semibold)).monospacedDigit()
+        }
+        .foregroundStyle(Theme.danger)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(Tokens.stuckBackground, in: Capsule())
+        .overlay(Capsule().strokeBorder(Tokens.stuckLine))
+        .accessibilityLabel("\(count) failed")
     }
 }

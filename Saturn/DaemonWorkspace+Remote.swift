@@ -101,6 +101,13 @@ extension DaemonWorkspace {
         return (try? database.effectiveExpectations(runId: runID)) ?? nil
     }
 
+    func specExpectations(atPath path: String) -> EffectiveExpectations? {
+        _ = connection.revision
+        guard let chatID = specChatID(atPath: path),
+              let runID = ((try? database.runs(taskId: chatID)) ?? []).last?.id else { return nil }
+        return effectiveExpectations(runID: runID)
+    }
+
     func remoteStatus(for project: Project) -> RemoteProjectStatus {
         project.id.flatMap { remoteStatuses[$0] } ?? RemoteProjectStatus()
     }

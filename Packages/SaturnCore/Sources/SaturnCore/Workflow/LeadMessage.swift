@@ -124,9 +124,13 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
     public var url: String?
     public var reason: String?
     public var draftId: String?
+    public var projectId: Int64?
+    public var projectName: String?
 
-    public init(version: Int, criteria: Int, review: SpecReviewStatus, draftId: String? = nil) {
+    public init(version: Int, criteria: Int, review: SpecReviewStatus, draftId: String? = nil, target: Project? = nil) {
         self.draftId = draftId
+        self.projectId = target?.id
+        self.projectName = target?.name
         self.version = version
         self.criteria = criteria
         self.url = review.url

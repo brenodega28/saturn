@@ -461,6 +461,11 @@ public final class AppDatabase: Sendable {
             try db.create(index: "task_on_parentChatId", on: "task", columns: ["parentChatId"])
             try splitChatsIntoTasks(db)
         }
+        migrator.registerMigration("v34-global-project") { db in
+            try db.alter(table: "project") { t in
+                t.add(column: "kind", .text).notNull().defaults(to: ProjectKind.project.rawValue)
+            }
+        }
 
         return migrator
     }
@@ -600,6 +605,49 @@ public final class AppDatabase: Sendable {
 }
 
 extension AppDatabase {
+    public static let globalProjectName = "All projects"
+
+    @discardableResult
+    public func globalProject(home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true), now: Date = .now) throws -> Project {
+        try writer.write { db in
+            if let global = try Self.globalProject(db: db) { return global }
+            let path = home.standardizedFileURL.path
+            if var existing = try Project.filter(Project.Columns.path == path && Project.Columns.host == nil).fetchOne(db) {
+                existing.kind = .global
+                existing.name = Self.globalProjectName
+                existing.isOpen = true
+                try existing.update(db)
+                return existing
+            }
+            var project = Project(name: Self.globalProjectName, path: path, isOpen: true, createdAt: now, lastOpenedAt: now, kind: .global)
+            try project.insert(db)
+            return project
+        }
+    }
+
+    public func existingGlobalProject() throws -> Project? {
+        try writer.read { db in try Self.globalProject(db: db) }
+    }
+
+    static func globalProject(db: Database) throws -> Project? {
+        try Project.filter(Project.Columns.kind == ProjectKind.global.rawValue).order(Column("id")).fetchOne(db)
+    }
+
+    @discardableResult
+    public func globalChat() throws -> Chat {
+        try ensureMainChat(projectId: try globalProject().id ?? -1)
+    }
+
+    public func specDraftTarget(chatId: Int64, draftId: String?) throws -> Int64? {
+        try writer.read { db in
+            try Int64.fetchOne(db, sql: """
+                SELECT json_extract(text, '$.projectId') FROM leadMessage
+                WHERE taskId = ? AND kind = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?
+                ORDER BY id DESC LIMIT 1
+                """, arguments: [chatId, LeadMessageKind.specDraft.rawValue, draftId ?? ""])
+        }
+    }
+
     public func mainChat(projectId: Int64) throws -> Chat? {
         try writer.read { db in try Self.mainChat(projectId: projectId, db: db) }
     }

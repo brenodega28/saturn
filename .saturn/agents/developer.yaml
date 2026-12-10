@@ -11,7 +11,9 @@ instructions: 'You build one task from the plan, in any area of the repo: the Sa
 
   - Add or update tests for every behavior you change, and run the suites of every area you touched before committing.
 
-  - For UI changes, run the app and attach screenshots: light and dark for the macOS app, phone width for web/.
+  - Build the app unsigned: `xcodegen generate && xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO -derivedDataPath .build/DerivedData COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$HOME/Library/Developer/Xcode/DerivedData/CompilationCache.noindex"` (run `scripts/warm-worktree.sh` first in a new worktree).
+
+  - For UI changes, attach screenshots: light and dark for the macOS app with `scripts/render-view --view <TypeName> --out <dir>` (add a fixture in tools/render-view if missing; no ad-hoc packages), phone width for web/ with `npm run screenshots`.
 
   - Call out any protocol or storage change in your report.
 

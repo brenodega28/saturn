@@ -15,6 +15,7 @@ public final class PlanUsagePoller {
     public private(set) var needsSignIn = false
     public private(set) var backoffUntil: Date?
     public private(set) var lastError: String?
+    @ObservationIgnored public var onUsageChange: (@MainActor (PlanUsage?) -> Void)?
 
     @ObservationIgnored private let credentials: any PlanUsageCredentialSource
     @ObservationIgnored private let fetch: Fetch
@@ -125,6 +126,7 @@ public final class PlanUsagePoller {
         lastError = nil
         consecutiveFailures = 0
         backoffUntil = nil
+        onUsageChange?(fetched)
     }
 
     private func handle(_ error: Error) {

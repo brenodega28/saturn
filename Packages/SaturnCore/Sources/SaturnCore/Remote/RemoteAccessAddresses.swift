@@ -4,14 +4,18 @@ import Foundation
 public enum RemoteAccessAddresses {
     public static let loopback = "127.0.0.1"
 
-    public static func isTailscale(_ address: String) -> Bool {
-        let parts = address.split(separator: ".").compactMap { UInt8($0) }
+    public static func isLocalNetwork(_ address: String) -> Bool {
+        let parts = address.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
         guard parts.count == 4 else { return false }
-        return parts[0] == 100 && (64...127).contains(parts[1])
+        switch (parts[0], parts[1]) {
+        case (10, _), (192, 168): return true
+        case (172, 16...31): return true
+        default: return false
+        }
     }
 
     public static func isAllowed(_ address: String) -> Bool {
-        address == loopback || isTailscale(address)
+        address == loopback || isLocalNetwork(address)
     }
 
     struct InterfaceAddress: Equatable {
@@ -19,16 +23,16 @@ public enum RemoteAccessAddresses {
         var address: String
     }
 
-    static func tailscale(in interfaces: [InterfaceAddress]) -> [String] {
+    static func localNetwork(in interfaces: [InterfaceAddress]) -> [String] {
         var found: [String] = []
-        for entry in interfaces where entry.interface.hasPrefix("utun") && isTailscale(entry.address) && !found.contains(entry.address) {
+        for entry in interfaces where entry.interface.hasPrefix("en") && isLocalNetwork(entry.address) && !found.contains(entry.address) {
             found.append(entry.address)
         }
         return found
     }
 
-    public static func tailscale() -> [String] {
-        tailscale(in: ipv4Interfaces())
+    public static func localNetwork() -> [String] {
+        localNetwork(in: ipv4Interfaces())
     }
 
     static func ipv4Interfaces() -> [InterfaceAddress] {
@@ -47,6 +51,6 @@ public enum RemoteAccessAddresses {
     }
 
     public static func current() -> [String] {
-        [loopback] + tailscale()
+        [loopback] + localNetwork()
     }
 }

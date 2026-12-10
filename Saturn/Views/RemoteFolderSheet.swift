@@ -170,6 +170,7 @@ private struct HostSummary: View {
             Spacer(minLength: 8)
             tool("git", found: info.gitPath != nil)
             tool("claude", found: info.claudePath != nil)
+            tool("agy", found: info.agyPath != nil)
         }
         .font(.system(size: 12))
         .padding(.horizontal, 12)

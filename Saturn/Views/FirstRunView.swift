@@ -13,7 +13,7 @@ struct FirstRunView: View {
                     SaturnMark().frame(width: 56, height: 56)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Set up Saturn").font(.system(size: 22, weight: .bold))
-                        Text("Saturn drives the Claude Code CLI and git on this Mac. Everything below must pass before you open a project.")
+                        Text("Saturn drives Claude Code or Antigravity, plus git, on this Mac. Git and at least one engine must pass before you open a project.")
                             .foregroundStyle(Theme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -29,6 +29,12 @@ struct FirstRunView: View {
                     }
                     Divider().overlay(Theme.hairline)
                     ProviderRow(status: report.provider)
+                    if let agy = report.agy {
+                        Divider().overlay(Theme.hairline)
+                        ToolRow(name: "Antigravity", check: agy) {
+                            Text("Install the \(Text("agy").font(Theme.monospaced)) CLI and run \(Text("agy login").font(Theme.monospaced)), then check again.")
+                        }
+                    }
                     if let node = report.node {
                         Divider().overlay(Theme.hairline)
                         NodeRow(check: node, warning: report.nodeWarning)

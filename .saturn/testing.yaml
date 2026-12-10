@@ -2,4 +2,8 @@ expectations:
 - screenshots
 - e2e
 - use_app
-notes: 'Build with xcodegen generate and xcodebuild -scheme Saturn build. Engine tests: swift test --package-path Packages/SaturnCore. Web client: npm test and npm run screenshots in web/. Screenshots in light and dark for the macOS app, phone width for web.'
+notes: |-
+  Run scripts/warm-worktree.sh first in a new worktree. Agent build (unsigned, never the user's signed build): xcodegen generate && xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO -derivedDataPath .build/DerivedData COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$HOME/Library/Developer/Xcode/DerivedData/CompilationCache.noindex".
+  Tests: only the suites for the areas the diff touches, each under timeout: SaturnCore folder -> timeout 900 swift test --package-path Packages/SaturnCore --filter '<suites>' (map in .claude/skills/qa-engineer/SKILL.md); SaturnUI -> timeout 600 swift test --package-path Packages/SaturnUI; web/ -> timeout 600 npm test, then npm run screenshots against npm run demo; Saturn/ -> the agent build plus scripts/render-view. Run the full SaturnCore suite only when the tree differs from what the builder tested (several branches merged, or main moved since the builder's commit).
+  Screenshots: macOS views in light and dark with scripts/render-view --view <TypeName> --out <dir>; web at phone width with npm run screenshots.
+  No display: don't launch the app, use osascript, find / or a broad pkill -f; never build ad-hoc screenshot packages.

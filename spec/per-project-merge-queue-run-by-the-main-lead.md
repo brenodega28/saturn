@@ -1,6 +1,6 @@
 ---
 title: Per-project merge queue run by the main Lead
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -47,17 +47,17 @@ Today, approving a task's final step runs Finish, and Finish merges straight awa
 
 ## Acceptance criteria
 
-- [ ] Approving a task's final step adds it to its project's merge queue; the task shows 'Queued to merge' and its parent chat gets a 'Queued … (#n)' note
-- [ ] Approving three tasks within seconds merges them one at a time in approval order; the main checkout is never left mid-merge, and each merge posts 'Merged … into main · <sha>'
-- [ ] When a queued task conflicts with main, the queue moves on to the next item, the item shows 'conflict' with its files, and the main Lead is woken
-- [ ] Given a conflict, the main Lead takes it, resolves it in its own worktree, runs the touched suites (with timeouts) and builds, commits, requeues, and the task then merges, without asking the user
-- [ ] The Lead asks the user only when the conflict needs a product decision or the main checkout is blocked (dirty tree); a test covers a dirty checkout raising one ask_human
-- [ ] The Lead can reorder the queue and hold a task until another merges; a held task merges right after the one it waits for
-- [ ] The Merge queue card shows the items in order with their states and the current conflict's files, in the main Lead chat on macOS and in Saturn Remote at phone width, and disappears when the queue is empty
-- [ ] Tasks reporting to the global Lead are queued in their own project, and their conflicts are resolved by the global Lead
-- [ ] If the daemon restarts mid-queue, the queue resumes from its stored state with no duplicate merges
-- [ ] SaturnCore tests cover enqueue order, serial processing, the integration-worktree merge with ff-only into a clean checkout, conflict handoff, requeue, reorder/hold, the dirty-checkout block and restart recovery, using real git repos; Vitest covers the web card
-- [ ] `swift test --package-path Packages/SaturnCore` (filtered to touched suites under timeout, per AGENTS.md), `xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO`, and in web/ `npm test` and `npm run build` pass
+- [x] Approving a task's final step adds it to its project's merge queue; the task shows 'Queued to merge' and its parent chat gets a 'Queued … (#n)' note
+- [x] Approving three tasks within seconds merges them one at a time in approval order; the main checkout is never left mid-merge, and each merge posts 'Merged … into main · <sha>'
+- [x] When a queued task conflicts with main, the queue moves on to the next item, the item shows 'conflict' with its files, and the main Lead is woken
+- [x] Given a conflict, the main Lead takes it, resolves it in its own worktree, runs the touched suites (with timeouts) and builds, commits, requeues, and the task then merges, without asking the user
+- [x] The Lead asks the user only when the conflict needs a product decision or the main checkout is blocked (dirty tree); a test covers a dirty checkout raising one ask_human
+- [x] The Lead can reorder the queue and hold a task until another merges; a held task merges right after the one it waits for
+- [x] The Merge queue card shows the items in order with their states and the current conflict's files, in the main Lead chat on macOS and in Saturn Remote at phone width, and disappears when the queue is empty
+- [x] Tasks reporting to the global Lead are queued in their own project, and their conflicts are resolved by the global Lead
+- [x] If the daemon restarts mid-queue, the queue resumes from its stored state with no duplicate merges
+- [x] SaturnCore tests cover enqueue order, serial processing, the integration-worktree merge with ff-only into a clean checkout, conflict handoff, requeue, reorder/hold, the dirty-checkout block and restart recovery, using real git repos; Vitest covers the web card
+- [x] `swift test --package-path Packages/SaturnCore` (filtered to touched suites under timeout, per AGENTS.md), `xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO`, and in web/ `npm test` and `npm run build` pass
 
 ## Verification
 

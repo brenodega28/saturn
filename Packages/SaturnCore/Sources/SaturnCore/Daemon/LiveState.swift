@@ -25,6 +25,7 @@ public struct LiveAgent: Codable, Sendable, Hashable {
     public var setupFailed = false
     public var isUpdatingMemory = false
     public var queuedMessages: [String] = []
+    public var queuedMessageIds: [Int64] = []
     public var lastOutputAt: Date?
     public var retryingAt: Date?
     public var apiRetry: LiveRetry?

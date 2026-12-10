@@ -211,7 +211,7 @@ public final class LeadChat {
             try database.setClosed(taskId: taskId, reason: nil, at: now)
             driver.closingTasks.remove(taskId)
         }
-        try database.insert(LeadMessage(
+        let message = try database.insert(LeadMessage(
             projectId: task.projectId, taskId: taskId, kind: .user, text: body, createdAt: now,
             attachments: try ChatAttachmentStore(paths: runtime.paths).store(attachments)
         ))
@@ -225,7 +225,7 @@ public final class LeadChat {
             try workflowNote(taskId: taskId), try statusNote(taskId: taskId),
         ].compactMap(\.self)
         let status = notes.isEmpty ? "" : (prompt.isEmpty ? "" : "\n\n---\n") + notes.joined(separator: "\n\n---\n")
-        session.send(prompt + status, images: attachments.filter(\.isImage))
+        session.send(prompt + status, images: attachments.filter(\.isImage), messageId: message.id)
     }
 
     public func deliverSpecFeedback(_ message: String, taskId: Int64, now: Date = .now) async throws {

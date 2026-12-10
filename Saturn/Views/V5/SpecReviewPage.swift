@@ -50,11 +50,11 @@ struct SpecReviewPage: View {
     }
 
     private func load() async {
-        guard let chatID = workspace.specChatID(atPath: path) else {
+        guard let key = workspace.specKey(atPath: path) else {
             review = SpecReviewStatus(reason: "This spec isn’t linked to a chat, so it opens read-only.")
             return
         }
-        review = await workspace.specReview(chatID: chatID, in: project)
+        review = await workspace.specReview(chatID: key.taskId, draftID: key.draftId, in: project)
     }
 }
 

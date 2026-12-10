@@ -16,6 +16,14 @@ public enum ChatGroup: String, CaseIterable, Sendable {
         }
     }
 
+    public static func groupedTasks<Item>(_ items: [Item], chat: (Item) -> Chat, stage: (Item) -> ChatStage, lastActivity: (Item) -> Date) -> [ChatGroup: [Item]] {
+        grouped(sidebarRows(items, chat: chat), stage: stage, lastActivity: lastActivity)
+    }
+
+    public static func sidebarRows<Item>(_ items: [Item], chat: (Item) -> Chat) -> [Item] {
+        items.filter { chat($0).isTask }
+    }
+
     public static func grouped<Item>(_ items: [Item], stage: (Item) -> ChatStage, lastActivity: (Item) -> Date) -> [ChatGroup: [Item]] {
         let sorted = items.enumerated().sorted { lhs, rhs in
             let (left, right) = (stage(lhs.element), stage(rhs.element))

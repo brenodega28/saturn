@@ -24,16 +24,53 @@ public struct RunSpecLink: Sendable, Hashable, Codable {
     }
 }
 
+public struct SpecKey: Sendable, Hashable, Codable {
+    public var taskId: Int64
+    public var draftId: String?
+
+    public init(taskId: Int64, draftId: String? = nil) {
+        self.taskId = taskId
+        self.draftId = Self.normalized(draftId)
+    }
+
+    public static func normalized(_ draftId: String?) -> String? {
+        draftId.flatMap { Slug.make($0).nilIfEmpty }
+    }
+
+    static let separator = "--"
+
+    public var stem: String { draftId.map { "\(taskId)\(Self.separator)\($0)" } ?? "\(taskId)" }
+
+    public init?(stem: String) {
+        let parts = stem.components(separatedBy: Self.separator)
+        guard let taskId = Int64(parts[0]) else { return nil }
+        self.init(taskId: taskId, draftId: parts.count > 1 ? parts.dropFirst().joined(separator: Self.separator) : nil)
+    }
+
+    public init(from decoder: Decoder) throws {
+        if let taskId = try? decoder.singleValueContainer().decode(Int64.self) {
+            self.init(taskId: taskId)
+            return
+        }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(taskId: try container.decode(Int64.self, forKey: .taskId), draftId: try container.decodeIfPresent(String.self, forKey: .draftId))
+    }
+
+    enum CodingKeys: String, CodingKey { case taskId, draftId }
+}
+
 public struct SpecFile: Sendable, Hashable, Identifiable {
     public var url: URL
     public var relativePath: String?
     public var document: SpecDocument?
     public var taskId: Int64?
+    public var draftId: String?
 
     public var id: String { url.path }
     public var isDraft: Bool { taskId != nil }
 
-    public init(url: URL, relativePath: String? = nil, document: SpecDocument?, taskId: Int64? = nil) {
+    public init(url: URL, relativePath: String? = nil, document: SpecDocument?, taskId: Int64? = nil, draftId: String? = nil) {
+        self.draftId = draftId
         self.url = url
         self.relativePath = relativePath
         self.document = document
@@ -50,12 +87,14 @@ public struct SpecStore: Sendable {
         self.database = database
     }
 
-    public func draftURL(projectId: Int64, taskId: Int64) -> URL {
-        paths.specDraft(projectId: projectId, taskId: taskId)
+    public func draftURL(projectId: Int64, taskId: Int64, draftId: String? = nil) -> URL {
+        let key = SpecKey(taskId: taskId, draftId: draftId)
+        guard key.draftId != nil else { return paths.specDraft(projectId: projectId, taskId: taskId) }
+        return paths.specDraftsDirectory(projectId: projectId).appending(path: "\(key.stem).md")
     }
 
-    public func draft(projectId: Int64, taskId: Int64) throws -> SpecDocument? {
-        let url = draftURL(projectId: projectId, taskId: taskId)
+    public func draft(projectId: Int64, taskId: Int64, draftId: String? = nil) throws -> SpecDocument? {
+        let url = draftURL(projectId: projectId, taskId: taskId, draftId: draftId)
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         return try SpecDocument(markdown: text)
     }
@@ -68,7 +107,7 @@ public struct SpecStore: Sendable {
 
     public func writePage(_ document: SpecDocument, for draft: URL) throws {
         let page = SpecPageRenderer.pageURL(for: draft)
-        let taskId = Int64(draft.deletingPathExtension().lastPathComponent)
+        let taskId = SpecKey(stem: draft.deletingPathExtension().lastPathComponent)?.taskId
         let html = SpecPageRenderer().render(document, workflow: taskId.flatMap { workflow(for: document, taskId: $0) })
         guard (try? String(contentsOf: page, encoding: .utf8)) != html else { return }
         try html.write(to: page, atomically: false, encoding: .utf8)
@@ -81,14 +120,14 @@ public struct SpecStore: Sendable {
         return ProjectConfigLoader.load(repository: project.filesRoot).workflow(id)
     }
 
-    public func pageURL(projectId: Int64, taskId: Int64) -> URL {
-        SpecPageRenderer.pageURL(for: draftURL(projectId: projectId, taskId: taskId))
+    public func pageURL(projectId: Int64, taskId: Int64, draftId: String? = nil) -> URL {
+        SpecPageRenderer.pageURL(for: draftURL(projectId: projectId, taskId: taskId, draftId: draftId))
     }
 
-    public func ensurePage(projectId: Int64, taskId: Int64) -> URL? {
-        let page = pageURL(projectId: projectId, taskId: taskId)
-        if let document = try? draft(projectId: projectId, taskId: taskId) {
-            try? writePage(document, for: draftURL(projectId: projectId, taskId: taskId))
+    public func ensurePage(projectId: Int64, taskId: Int64, draftId: String? = nil) -> URL? {
+        let page = pageURL(projectId: projectId, taskId: taskId, draftId: draftId)
+        if let document = try? draft(projectId: projectId, taskId: taskId, draftId: draftId) {
+            try? writePage(document, for: draftURL(projectId: projectId, taskId: taskId, draftId: draftId))
         }
         return FileManager.default.fileExists(atPath: page.path) ? page : nil
     }
@@ -119,11 +158,12 @@ public struct SpecStore: Sendable {
         return files
             .filter { $0.pathExtension == "md" }
             .compactMap { url -> SpecFile? in
-                guard let taskId = Int64(url.deletingPathExtension().lastPathComponent) else { return nil }
+                guard let key = SpecKey(stem: url.deletingPathExtension().lastPathComponent) else { return nil }
                 let document = (try? String(contentsOf: url, encoding: .utf8)).flatMap { try? SpecDocument(markdown: $0) }
-                return SpecFile(url: url, relativePath: committedPath(projectId: projectId, taskId: taskId), document: document, taskId: taskId)
+                let committed = key.draftId == nil ? committedPath(projectId: projectId, taskId: key.taskId) : nil
+                return SpecFile(url: url, relativePath: committed, document: document, taskId: key.taskId, draftId: key.draftId)
             }
-            .sorted { ($0.taskId ?? 0) > ($1.taskId ?? 0) }
+            .sorted { ($0.taskId ?? 0, $0.draftId ?? "") > ($1.taskId ?? 0, $1.draftId ?? "") }
     }
 
     public func committedPath(projectId: Int64, taskId: Int64) -> String? {
@@ -164,5 +204,34 @@ public struct SpecStore: Sendable {
 
     public func pathsInUse(projectId: Int64, excludingTask taskId: Int64) -> Set<String> {
         Set(links().filter { $0.link.projectId == projectId && $0.link.taskId != taskId }.map(\.link.path))
+    }
+}
+
+extension SpecStore {
+    public func adoptMigratedTaskSpecs() {
+        guard let database, let tasks = try? database.childTasks() else { return }
+        var latestLinked: [Int64: Int64] = [:]
+        for (runId, link) in links() where latestLinked[link.taskId].map({ runId > $0 }) ?? true {
+            latestLinked[link.taskId] = runId
+        }
+        for task in tasks {
+            guard let taskId = task.id, let parentId = task.parentChatId else { continue }
+            for run in (try? database.runs(taskId: taskId)) ?? [] {
+                guard let runId = run.id, var link = link(runId: runId), link.taskId == parentId else { continue }
+                adoptSpec(of: link, runId: runId, into: taskId, isLatest: latestLinked[parentId] == runId)
+                link.taskId = taskId
+                try? save(link, runId: runId)
+            }
+        }
+    }
+
+    private func adoptSpec(of link: RunSpecLink, runId: Int64, into taskId: Int64, isLatest: Bool) {
+        let target = draftURL(projectId: link.projectId, taskId: taskId)
+        guard !FileManager.default.fileExists(atPath: target.path) else { return }
+        let project = (try? database?.project(id: link.projectId)).flatMap { $0 }
+        let committed = project.flatMap { try? String(contentsOf: $0.filesRoot.appending(path: link.path), encoding: .utf8) }
+        let parentDraft = isLatest ? try? String(contentsOf: draftURL(projectId: link.projectId, taskId: link.taskId), encoding: .utf8) : nil
+        guard let text = parentDraft ?? committed, let document = try? SpecDocument(markdown: text) else { return }
+        try? write(document, to: target)
     }
 }

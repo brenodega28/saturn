@@ -213,9 +213,12 @@ final class DebugTrace: @unchecked Sendable {
         case .draftSpec(let request): (HandoffTool.draftSpec.rawValue, JSONValue(encoding: request) ?? .null)
         case .setupProposal(let proposal): (HandoffTool.proposeSetup.rawValue, JSONValue(encoding: proposal) ?? .null)
         case .repoRating(let draft): (HandoffTool.postRepoRating.rawValue, JSONValue(encoding: draft) ?? .null)
-        case .replySpec(let text): (HandoffTool.replySpec.rawValue, .object(["text": JSONValue(text)]))
+        case .replySpec(let text, let draftId): (HandoffTool.replySpec.rawValue, .object(["text": JSONValue(text), "draftId": JSONValue(draftId)]))
         case .setChatStatus(let status, let reason): (HandoffTool.setChatStatus.rawValue, .object(["status": JSONValue(status.rawValue), "reason": JSONValue(reason)]))
         case .resolveRunHold(let runID, let action, let note): (HandoffTool.resolveRunHold.rawValue, .object(["runId": JSONValue(runID), "action": JSONValue(action.rawValue), "note": JSONValue(note)]))
+        case .createTask(let draftId): (HandoffTool.createTask.rawValue, .object(["draftId": JSONValue(draftId)]))
+        case .listTasks: (HandoffTool.listTasks.rawValue, .null)
+        case .messageTask(let taskID, let message): (HandoffTool.messageTask.rawValue, .object(["taskId": JSONValue(taskID), "message": JSONValue(message)]))
         }
     }
 

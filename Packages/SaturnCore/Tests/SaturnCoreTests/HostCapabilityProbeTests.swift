@@ -273,7 +273,7 @@ struct FakeCapabilityHost {
     }
 
     func startProposal(_ setup: Setup, _ chat: LeadChat) async throws -> (Chat, Run) {
-        let task = try await chat.createRequest("CHAT-PROPOSE build alpha and beta", in: setup.project)
+        let task = try await chat.createRequest("CHAT-PROPOSE build alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { ((try? setup.harness.database.leadMessages(taskId: task.id!)) ?? []).contains { $0.kind == .proposal } }
         let proposal = try #require(try setup.harness.database.leadMessages(taskId: task.id!).first { $0.kind == .proposal })
         return (task, try await chat.start(proposal, in: setup.project))

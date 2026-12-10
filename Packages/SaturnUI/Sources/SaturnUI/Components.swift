@@ -152,10 +152,10 @@ public struct PillButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(.system(size: 13, weight: kind == .primary ? .semibold : .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(kind == .primary ? Color.white : Tokens.text)
                 .padding(.horizontal, 16)
                 .frame(minHeight: height)
-                .background(kind == .primary ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color.white.opacity(0.1)), in: Capsule())
+                .background(kind == .primary ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Tokens.fill2), in: Capsule())
                 .overlay(alignment: .top) {
                     if kind == .primary {
                         Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.25), .clear], startPoint: .top, endPoint: .center))

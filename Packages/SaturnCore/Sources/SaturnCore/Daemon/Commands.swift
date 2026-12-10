@@ -246,14 +246,36 @@ public enum ChatCommands {
         public static let name = "chat.reviewSpec"
         public typealias Response = SpecReviewStatus
         public var chatID: Int64
-        public init(chatID: Int64) { self.chatID = chatID }
+        public var draftID: String?
+        public init(chatID: Int64, draftID: String? = nil) {
+            self.chatID = chatID
+            self.draftID = draftID
+        }
     }
 
     public struct ApproveSpec: DaemonCommand {
         public static let name = "chat.approveSpec"
         public typealias Response = Int64
         public var chatID: Int64
-        public init(chatID: Int64) { self.chatID = chatID }
+        public var draftID: String?
+        public init(chatID: Int64, draftID: String? = nil) {
+            self.chatID = chatID
+            self.draftID = draftID
+        }
+    }
+
+    public struct NewMainChat: DaemonCommand {
+        public static let name = "chat.newMainChat"
+        public typealias Response = Chat
+        public var projectID: Int64
+        public init(projectID: Int64) { self.projectID = projectID }
+    }
+
+    public struct MainChat: DaemonCommand {
+        public static let name = "chat.mainChat"
+        public typealias Response = Chat
+        public var projectID: Int64
+        public init(projectID: Int64) { self.projectID = projectID }
     }
 
     public struct Read: DaemonCommand {

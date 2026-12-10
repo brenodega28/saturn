@@ -358,9 +358,9 @@ extension SaturnHost {
             guard !request.id.contains("/"), !request.id.contains("..") else { return nil }
             return paths.attachmentsDirectory.appending(path: request.id)
         case .specDraft:
-            let parts = request.id.split(separator: "/").compactMap { Int64($0) }
-            guard parts.count == 2 else { return nil }
-            return paths.specDraft(projectId: parts[0], taskId: parts[1])
+            let parts = request.id.split(separator: "/").map(String.init)
+            guard parts.count == 2, let projectId = Int64(parts[0]), let key = SpecKey(stem: parts[1]) else { return nil }
+            return SpecStore(paths: paths).draftURL(projectId: projectId, taskId: key.taskId, draftId: key.draftId)
         case .evidence:
             guard let id = Int64(request.id), let evidence = try? database.writer.read({ db in try Evidence.fetchOne(db, id: id) }) else { return nil }
             if evidence.file.hasPrefix("/") { return URL(fileURLWithPath: evidence.file) }

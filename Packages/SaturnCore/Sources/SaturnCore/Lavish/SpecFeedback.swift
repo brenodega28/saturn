@@ -21,10 +21,10 @@ public enum SpecFeedback {
         (prompts.filter(isApproval), prompts.filter { !isApproval($0) })
     }
 
-    public static func message(for prompts: [LavishPrompt], document: SpecDocument?) -> String? {
+    public static func message(for prompts: [LavishPrompt], document: SpecDocument?, draftId: String? = nil) -> String? {
         let notes = prompts.filter { !$0.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !$0.attachments.isEmpty }
         guard !notes.isEmpty else { return nil }
-        let version = document.map { " on v\($0.version) “\($0.title)”" } ?? ""
+        let version = (document.map { " on v\($0.version) “\($0.title)”" } ?? "") + (draftId.map { " (draft_id \($0))" } ?? "")
         let lines = notes.enumerated().map { index, prompt in
             var line = "\(index + 1). \(describe(target(of: prompt, in: document))): \(prompt.prompt.trimmingCharacters(in: .whitespacesAndNewlines))"
             let paths = prompt.attachments.compactMap { $0.path ?? $0.name }

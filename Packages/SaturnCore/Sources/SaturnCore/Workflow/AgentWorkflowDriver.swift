@@ -75,6 +75,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     var ratingStarts: [Int64: Date] = [:]
     public weak var specReviews: (any SpecReviewHost)?
     public weak var chatRouting: (any ChatRouting)?
+    public weak var taskHost: (any TaskHost)?
     public weak var engine: RunEngine?
     public var daemonID: DaemonID?
     private(set) lazy var questionRelay = QuestionRelay { [weak self] runId, batch in self?.deliverQuestions(batch, runId: runId) }
@@ -116,6 +117,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
 
     func tools(for agent: Agent) -> Set<HandoffTool> {
         let isLead = agent.kind == .lead
+        if isLead, let request = mainChat(of: agent) { return mainLeadTools(agent, chat: request) }
         var leadTools: Set<HandoffTool> = isLead ? HandoffTool.leadTools : []
         if isLead, agent.readOnly, agent.worktreePath == nil { leadTools.insert(.openWorktree) }
         var chatTools: Set<HandoffTool> = agent.taskId == nil ? [] : [.proposeRun, .draftSpec, .messageAgent, .askHuman]
@@ -309,20 +311,27 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             return "Worktree ready at \(path)\(branch). End your turn now; your next turn runs there with write access."
         case .readChat(let request):
             return try await readChat(request)
-        case .draftSpec(let request):
-            return try await postSpecDraft(try draftSpec(request, from: agent), from: agent)
+        case .draftSpec(var request):
+            if mainChat(of: agent) == nil { request.draftId = nil }
+            return try await postSpecDraft(try draftSpec(request, from: agent), draftId: request.draftId, from: agent)
         case .setupProposal(let proposal):
             return try postSetupProposal(proposal, from: agent)
         case .repoRating(let draft):
             return try await postRepoRating(draft, from: agent)
-        case .replySpec(let text):
-            return try await replySpec(text, from: agent)
+        case .replySpec(let text, let draftId):
+            return try await replySpec(text, draftId: draftId, from: agent)
         case .setChatStatus(let status, let reason):
             let reply = try setChatStatus(status, reason: reason, from: agent)
             if status.closeReason != nil, let taskId = agent.taskId { await specReviews?.endSpecReview(taskId: taskId) }
             return reply
         case .resolveRunHold(let runID, let action, let note):
             return try resolveRunHold(runID, action: action, note: note, from: agent)
+        case .createTask(let draftId):
+            return try await createTask(fromDraft: draftId, from: agent)
+        case .listTasks:
+            return try listTasks(from: agent)
+        case .messageTask(let taskID, let message):
+            return try await messageTask(taskID, message: message, from: agent)
         }
     }
 

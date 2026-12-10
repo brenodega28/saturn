@@ -6,7 +6,7 @@ extension AgentWorkflowDriver {
     func draftSpec(_ request: SpecDraftRequest, from agent: Agent) throws -> SpecDocument {
         guard let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a request’s lead can draft its spec.") }
         let store = specStore
-        let url = store.draftURL(projectId: agent.projectId, taskId: taskId)
+        let url = store.draftURL(projectId: agent.projectId, taskId: taskId, draftId: request.draftId)
         var document = SpecDocument(title: request.title, owner: request.owner ?? "")
         if let text = try? String(contentsOf: url, encoding: .utf8) {
             if let existing = try? SpecDocument(markdown: text) {
@@ -36,11 +36,11 @@ extension AgentWorkflowDriver {
         return document
     }
 
-    func postSpecDraft(_ document: SpecDocument, from agent: Agent) async throws -> String {
+    func postSpecDraft(_ document: SpecDocument, draftId: String? = nil, from agent: Agent) async throws -> String {
         guard let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a request’s lead can draft its spec.") }
-        let review = await specReviews?.specDrafted(projectId: agent.projectId, taskId: taskId)
+        let review = await specReviews?.specDrafted(projectId: agent.projectId, key: SpecKey(taskId: taskId, draftId: draftId))
             ?? SpecReviewStatus(reason: "Live review in Lavish isn’t set up in this Saturn, so the spec opens read-only.")
-        let info = SpecDraftInfo(version: document.version, criteria: document.acceptanceCriteria.count, review: review)
+        let info = SpecDraftInfo(version: document.version, criteria: document.acceptanceCriteria.count, review: review, draftId: draftId)
         try runtime.database.insertSpecDraft(projectId: agent.projectId, taskId: taskId, title: document.title, info: info)
         return specDraftReply(document, review: review, agent: agent)
     }
@@ -52,16 +52,18 @@ extension AgentWorkflowDriver {
         let page = review.url != nil
             ? "The review page is ready in Lavish, and the user opens it from the spec card. The user annotates it; their notes arrive as chat messages tagged as spec feedback. Revise with this tool and answer on the page with `\(HandoffTool.replySpec.qualifiedName)`."
             : "The Lavish review page did not open: \(review.reason ?? "unknown reason") The user can only read the spec, so ask for feedback in the chat and revise with this tool."
-        let start = "When the user approves the spec or starts a run you propose, Saturn commits it as \(folder)/\(Slug.make(document.title).nilIfEmpty ?? "spec").md on the run branch."
+        let start = mainChat(of: agent) != nil
+            ? "When the user approves it, Saturn creates a task from it with its own sub-lead and starts the task’s run. Saturn commits it as \(folder)/\(Slug.make(document.title).nilIfEmpty ?? "spec").md on the run branch, and the task reports back here."
+            : "When the user approves the spec or starts a run you propose, Saturn commits it as \(folder)/\(Slug.make(document.title).nilIfEmpty ?? "spec").md on the run branch."
         return [saved, page, start].joined(separator: " ")
     }
 
-    func replySpec(_ text: String, from agent: Agent) async throws -> String {
+    func replySpec(_ text: String, draftId: String? = nil, from agent: Agent) async throws -> String {
         guard agent.kind == .lead, let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a request’s lead can reply on its spec review page.") }
         guard let reviews = specReviews else {
             throw HandoffError.notAllowed("No Lavish review is open for this request’s spec, so there’s nothing to reply on. Answer in the chat instead.")
         }
-        try await reviews.replySpec(taskId: taskId, text: text)
+        try await reviews.replySpec(key: draftId.map { SpecKey(taskId: taskId, draftId: $0) }, taskId: taskId, text: text)
         return "Your reply shows on the spec review page and the notes you received are marked done."
     }
 

@@ -149,7 +149,7 @@ final class ApprovalLog {
 
     func drafted() async throws -> (Setup, LeadChat, SpecReviews, FakeLavish, Chat) {
         let (setup, chat, reviews, fake) = try await SpecReviewTests().make()
-        let task = try await chat.createRequest("CHAT hi", in: setup.project)
+        let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
         try await waitUntil { SpecReviewTests().messages(setup, task).contains { $0.kind == .lead } }
         let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
         _ = try await setup.driver.receive(.draftSpec(SpecReviewTests().request), from: lead.id!)
@@ -161,7 +161,7 @@ final class ApprovalLog {
         let (setup, _, reviews, fake, task) = try await drafted()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let log = ApprovalLog()
-        reviews.approve = { log.approved.append($0) }
+        reviews.approve = { log.approved.append($0.taskId) }
         reviews.deliver = { _, message in log.delivered.append(message) }
 
         fake.queuePoll(approvePoll(note: "Shorter please"))
@@ -178,7 +178,7 @@ final class ApprovalLog {
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let log = ApprovalLog()
         let sent = DraftLog()
-        reviews.approve = { log.approved.append($0) }
+        reviews.approve = { log.approved.append($0.taskId) }
         reviews.deliver = { _, message in log.delivered.append(message) }
         reviews.feedbackSent = { sent.ids.append($0) }
 
@@ -220,7 +220,7 @@ final class ApprovalLog {
     @Test func approvingFromThePageStartsTheRunAndRepliesBeforeTheSessionEnds() async throws {
         let (setup, chat, reviews, fake, task) = try await drafted()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        reviews.approve = { taskId in _ = try await chat.approveSpec(taskId: taskId, in: setup.project) }
+        reviews.approve = { key in _ = try await chat.approveSpec(taskId: key.taskId, in: setup.project) }
 
         fake.queuePoll(approvePoll())
         try await waitUntil { fake.commands("end").count == 1 }
@@ -229,7 +229,7 @@ final class ApprovalLog {
         #expect(reply < (commands.firstIndex(of: "end") ?? -1))
         #expect(fake.commands("reply").last?.last == "Approved, run started.")
         #expect(try setup.harness.database.runs(taskId: task.id!).contains(where: \.isActive))
-        #expect(reviews.sessions[task.id!] == nil)
+        #expect(reviews.session(taskId: task.id!) == nil)
 
         let run = try #require(try setup.harness.database.runs(taskId: task.id!).first)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
@@ -241,7 +241,7 @@ final class ApprovalLog {
     @Test func aRealRunFromAnApprovedSpecSkipsThePlanHoldWhenThePlanFits() async throws {
         let (setup, chat, reviews, _) = try await SpecReviewTests().make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let task = try await chat.createRequest("CHAT hi", in: setup.project)
+        let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
         try await waitUntil { SpecReviewTests().messages(setup, task).contains { $0.kind == .lead } }
         let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
         var request = SpecReviewTests().request

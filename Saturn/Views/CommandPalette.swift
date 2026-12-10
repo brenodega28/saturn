@@ -278,11 +278,14 @@ struct CommandPalette: View {
         let summaries = model.chatSummaries()
         return (summaries.open + summaries.closed).compactMap { summary in
             guard let workspace = model.workspace(for: summary.daemon) else { return nil }
+            let chat = summary.chat
+            let state = chat.isTask ? "Task · \(summary.stage.title)" : chat.isArchived ? "Lead chat · history" : "Lead chat"
             return PaletteCommand(
-                id: "chat-\(summary.id)", title: summary.chat.title,
-                meta: "\(place(summary.project, on: workspace)) · \(ChatTime.label(summary.lastActivity)) · \(summary.stage.title)",
-                keywords: summary.chat.body + " " + workspace.displayName, glyph: .symbol("bubble.left"), tint: Tokens.fill2
-            ) { workspace.openChat(summary.chat) }
+                id: "chat-\(summary.id)", title: chat.title,
+                meta: "\(place(summary.project, on: workspace)) · \(ChatTime.label(summary.lastActivity)) · \(state)",
+                keywords: chat.body + " " + workspace.displayName + (chat.isTask ? " task" : " lead"),
+                glyph: .symbol(chat.isTask ? "checklist" : "sparkles"), tint: Tokens.fill2
+            ) { workspace.openChat(chat) }
         }
     }
 

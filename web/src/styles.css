@@ -452,3 +452,15 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .merge-queue-detail { font-size: 11.5px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .merge-queue-row .pill { flex: none; }
 .merge-queue-files { margin: 0; font-size: 12px; color: var(--text2); overflow-wrap: anywhere; }
+
+.plan-workers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.plan-worker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--hair); }
+.plan-worker-text { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.plan-worker-title { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
+.plan-worker-kind { font-size: 11px; font-weight: 700; color: var(--text2); text-transform: uppercase; letter-spacing: .04em; margin-right: 4px; }
+.plan-worker-reason { font-size: 12.5px; color: var(--text2); overflow-wrap: anywhere; }
+.plan-model-switch { display: flex; flex: 1 1 100%; padding: 2px; border-radius: 12px; background: var(--fill); border: 1px solid var(--hair); }
+.plan-model { flex: 1; min-height: 44px; min-width: 44px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--text2); font-size: 13px; font-weight: 600; }
+.plan-model.selected { background: var(--raised); color: var(--text); box-shadow: 0 0 0 1px var(--hair2); }
+span.plan-model { display: inline-flex; align-items: center; flex: none; }
+.plan-model:disabled { opacity: .6; }

@@ -160,6 +160,21 @@ public enum ModelCatalog {
         return nil
     }
 
+    public static func midModel(for provider: AgentProvider) -> String {
+        crewModels(for: provider)[0]
+    }
+
+    public static func crewModels(for provider: AgentProvider) -> [String] {
+        switch provider {
+        case .claude: [AgentModel.opus.rawValue, AgentModel.sonnet.rawValue]
+        case .antigravity: [AntigravityModels.idPrefix + "gemini-4-neon-medium", AntigravityModels.idPrefix + "gemini-4-carbon-medium"]
+        }
+    }
+
+    public static func crewModelList(for provider: AgentProvider) -> String {
+        crewModels(for: provider).joined(separator: " or ")
+    }
+
     public static func agentProvider(for model: String) -> AgentProvider {
         if model.hasPrefix(AntigravityModels.idPrefix) || model.hasPrefix("gemini-") {
             return .antigravity

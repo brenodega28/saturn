@@ -12,6 +12,7 @@ import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
 import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
 import { MergeQueueCard, shownMergeQueue } from '../components/MergeQueueCard'
+import { PlanApprovalCard } from '../components/PlanApprovalCard'
 import { Avatar, Dots, Icon, IconButton, ProjectTile, StatusDot } from '../ui'
 
 export function ChatScreen({ composing, onComposed }: { composing: boolean; onComposed: () => void }) {
@@ -208,6 +209,7 @@ function ThreadRow({ item, queued }: { item: ThreadItem; queued: Set<number> }) 
     case 'repoRating': return <RepoRatingMessage message={item.message} />
     case 'question': return <QuestionCard request={item.request} />
     case 'approval': return <ApprovalCard request={item.request} />
+    case 'planApproval': return <PlanApprovalCard request={item.request} />
     case 'problem': return <ProblemCard request={item.request} />
     case 'events': return <EventRows events={item.events} />
     case 'taskApproval': return <TaskApprovalCard approval={item.approval} />

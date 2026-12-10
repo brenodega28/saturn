@@ -150,11 +150,15 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             if let cap = spawnCap(runId: agent.runId), plan.tasks.count > cap {
                 throw HandoffError.notAllowed(WorkflowDriverError.tooManyTasks(tasks: plan.tasks.count, maxAgents: cap).localizedDescription)
             }
-            let (project, _) = try projectAndConfig(for: agent)
+            let (project, config) = try projectAndConfig(for: agent)
             try runtime.checkSkills(plan.tasks.flatMap(\.skills), in: project)
+            let chat = taskChat(of: agent)
+            if let chat, chat.kind == .task {
+                try validateModels(plan, chat: chat, agent: agent, config: config)
+            }
             let merged = mergedPlan(plan, runId: agent.runId)
             plans[agentID] = merged
-            return Self.planReceipt(count: plan.tasks.count, check: planCheck(merged, runId: agent.runId, project: project))
+            return Self.planReceipt(count: plan.tasks.count, check: planCheck(merged, runId: agent.runId, project: project, chat: chat), models: PlanModels.needsApproval(merged, chat: chat))
         case .verdict(let verdict):
             verdicts[agentID] = verdict
             return "Verdict “\(verdict.outcome)” recorded. End your turn now."
@@ -276,9 +280,10 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             try requireLead(agent)
             let (project, config) = try projectAndConfig(for: agent)
             let resolved = try resolve(request, config: config)
+            let model = try crewModel(resolved.model, for: agent)
             let spawned = try await runtime.spawn(
                 in: project, kind: resolved.kind, count: request.count, git: try requireGit(for: project),
-                name: resolved.name, model: resolved.model, task: resolved.instructions, skills: resolved.skills, spawnedBy: agent,
+                name: resolved.name, model: model, task: resolved.instructions, skills: resolved.skills, spawnedBy: agent,
                 permissionMode: resolved.permissionMode
             )
             let skills = resolved.skills.isEmpty ? "" : " with \(resolved.skills.joined(separator: ", "))"
@@ -624,7 +629,8 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
                 continue
             }
             if context.step.step.reusePinned, let projectID = project.id,
-               let pinned = try runtime.pinnedAgentToReuse(kind: .builder, inProject: projectID, excluding: Set(builders.map(\.session.id)), activeRunIDs: activeRunIDs(projectID: projectID, except: runId)) {
+               let pinned = try runtime.pinnedAgentToReuse(kind: .builder, inProject: projectID, excluding: Set(builders.map(\.session.id)), activeRunIDs: activeRunIDs(projectID: projectID, except: runId)),
+               task.model == nil || pinned.agent.model == task.model {
                 try await reportingSetupFailure(runId: runId, projectId: project.id) {
                     try await runtime.reassign(pinned, toRun: runId, runStepId: context.step.runStepID, planTaskId: key, task: task.title, skills: task.skills, in: project, git: git)
                 }
@@ -633,7 +639,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             }
             let session = try await reportingSetupFailure(runId: runId, projectId: project.id) {
                 try await runtime.createRunAgent(
-                    in: project, kind: .builder, model: context.step.step.model, skills: task.skills, runId: runId, runStepId: context.step.runStepID,
+                    in: project, kind: .builder, model: task.model ?? context.step.step.model, skills: task.skills, runId: runId, runStepId: context.step.runStepID,
                     planTaskId: key, task: task.title, permissionMode: config.agentProfile(context.step.step.profile)?.permissionMode, git: git
                 )
             }
@@ -857,7 +863,8 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         permissionMode: PermissionMode? = nil
     ) async throws -> AgentSession {
         let sessions = try runtime.runSessions(runId: runId, projectId: context.project.id ?? -1)
-        let model = context.step.model
+        let approved = kind == .checker ? context.inputs.plan?.checkerModel(forStep: context.step.id) : nil
+        let model = approved ?? context.step.model
         if let worktree {
             if let qa = sessions.first(where: { $0.agent.kind == kind && $0.agent.planTaskId == nil && $0.agent.worktreeURL.map(realPath(of:)) == realPath(of: worktree.path) }) {
                 return qa
@@ -937,6 +944,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             if let guide = specGuide(for: context.run) { parts.append(guide) }
             parts.append(Self.planGuide)
             parts.append("Read the codebase, then call `\(HandoffTool.submitPlan.qualifiedName)` with tasks that don’t touch the same files. Each task gets its own builder; give it the installed skills it should load, if any. Then end your turn.")
+            if let models = crewModelGuide(for: context) { parts.append(models) }
         case .verdict:
             if let plan = context.inputs.plan {
                 parts.append("## Plan\n\(plan.summary)\n" + plan.tasks.enumerated().map { "\($0.offset + 1). \($0.element.title) (\($0.element.label))" }.joined(separator: "\n"))
@@ -1008,6 +1016,18 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         Pin each finding worth a person’s time with `\(HandoffTool.createPin.qualifiedName)`, with your confidence that it’s a real problem (0 to 1) and a category. Skip style and nits; findings below the project’s confidence bar are hidden. No pins is a good result when the work is right.
         Then call `\(HandoffTool.submitVerdict.qualifiedName)`: `approved`, or `changes_requested` only for real defects, with concrete issues naming the agent and file. The authors get one round to fix them; after that the work goes to the user with your remaining comments. Then end your turn.
         """
+
+    func crewModelGuide(for context: StepContext) -> String? {
+        guard context.task.kind == .task else { return nil }
+        let provider = PlanModels.provider(of: context.task)
+        let config = ProjectConfigLoader.load(repository: context.project.filesRoot)
+        let steps = workflowSnapshot(context.run).map { PlanModels.checkerSteps(in: $0, config: config) } ?? []
+        let checkers = steps.isEmpty ? "" : " Also list each checker step in `checkers` with its model and reason: \(steps.joined(separator: ", "))."
+        return """
+        ## Crew models
+        This task runs on \(provider.title). Give every task a `model` (\(ModelCatalog.crewModelList(for: provider))) and a one-line `model_reason`.\(checkers) \(PlanModels.rule) The user approves the models before anyone starts.
+        """
+    }
 
     static let planGuide = """
         ## How to plan
@@ -1096,21 +1116,51 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         try projectAndConfig(for: agent).1
     }
 
-    private func planCheck(_ plan: Plan, runId: Int64?, project: Project) -> PlanCheck {
+    private func planCheck(_ plan: Plan, runId: Int64?, project: Project, chat: Chat?) -> PlanCheck {
         let workers = runId.flatMap { SpecApproval.workers(runId: $0, paths: runtime.paths) }
-        return SpecApproval.check(plan, workers: workers, approvesPlans: ProjectPreferences.load(repository: project.filesRoot).approvePlans)
+        return SpecApproval.check(
+            plan, workers: workers, approvesPlans: ProjectPreferences.load(repository: project.filesRoot).approvePlans,
+            approvesModels: PlanModels.needsApproval(plan, chat: chat)
+        )
     }
 
-    static func planReceipt(count: Int, check: PlanCheck) -> String {
+    static func planReceipt(count: Int, check: PlanCheck, models: Bool = false) -> String {
         let received = "Plan received with \(count) tasks."
+        let wait = models ? "it waits for the user’s OK on each worker’s model before anyone builds; they may switch a model" : "it waits for the user’s approval before anyone builds"
         switch check {
         case .proceed:
             return "\(received) The build starts now. End your turn; don’t ask the user to approve the plan."
         case .hold(let excess?):
-            return "\(received) \(excess), so it waits for the user’s approval before anyone builds. End your turn now."
+            return "\(received) \(excess), so \(wait). End your turn now."
+        case .hold(nil) where models:
+            return "\(received) The plan, with each worker’s model, \(wait). End your turn now."
         case .hold(nil):
             return "\(received) End your turn now; the user reviews it before anyone builds."
         }
+    }
+
+    func taskChat(of agent: Agent) -> Chat? {
+        let taskId = agent.taskId ?? agent.runId.flatMap { try? runtime.database.run(id: $0) }?.taskId
+        return taskId.flatMap { try? runtime.database.task(id: $0) }
+    }
+
+    private func validateModels(_ plan: Plan, chat: Chat, agent: Agent, config: ProjectConfig) throws {
+        let workflow = agent.runId.flatMap { try? runtime.database.run(id: $0) }.flatMap(workflowSnapshot)
+        let steps = workflow.map { PlanModels.checkerSteps(in: $0, config: config) } ?? []
+        let problems = PlanModels.problems(in: plan, provider: PlanModels.provider(of: chat, fallback: agent.model), checkerSteps: steps)
+        guard problems.isEmpty else {
+            throw HandoffError.notAllowed((problems + ["Fix the plan and call `\(HandoffTool.submitPlan.qualifiedName)` again."]).joined(separator: "\n"))
+        }
+    }
+
+    private func crewModel(_ model: String?, for agent: Agent) throws -> String? {
+        guard agent.kind == .lead, let chat = taskChat(of: agent), chat.kind == .task else { return model }
+        let provider = PlanModels.provider(of: chat, fallback: agent.model)
+        guard let model else { return ModelCatalog.midModel(for: provider) }
+        guard ModelCatalog.crewModels(for: provider).contains(model) else {
+            throw HandoffError.notAllowed("“\(model)” isn’t a crew model for this task. Use \(ModelCatalog.crewModelList(for: provider)) (this task runs on \(provider.title)). \(PlanModels.rule)")
+        }
+        return model
     }
 
     func projectAndConfig(for agent: Agent) throws -> (Project, ProjectConfig) {

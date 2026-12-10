@@ -1,4 +1,4 @@
-import type { ApproveSpecArgs, ChatReply, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs } from './protocol'
+import type { ApprovePlanArgs, ApproveSpecArgs, ChatReply, Plan, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs } from './protocol'
 import { GLOBAL_CHAT, NEW_GLOBAL_CHAT, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
 
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
@@ -57,6 +57,10 @@ export function commands(sender: Sender) {
       sender.send<Record<string, never>>('run.resolveApproval', {
         runID, approved, ...(note ? { note } : {}), ...(requestID !== undefined ? { requestID } : {}),
       }),
+    approvePlan: (runID: number, plan: Plan, requestID?: number, models?: Record<string, string>) =>
+      sender.send<Record<string, never>>('run.approvePlan', {
+        runID, plan, ...(requestID !== undefined ? { requestID } : {}), ...(models ? { models } : {}),
+      } satisfies ApprovePlanArgs),
     merge: (runID: number, method: MergeMethod = 'mergeCommit') => sender.send<Record<string, never>>('run.merge', { runID, method }),
     push: (runID: number) => sender.send<string>('run.push', { runID }),
     diffSummary: (runID: number) => sender.send<DiffInfo>('run.diffSummary', { runID }),

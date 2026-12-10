@@ -232,7 +232,13 @@ public final class DaemonClient {
     private func receive(from channel: LineChannel) async {
         let inbox = SnapshotInbox(directory: replicasDirectory)
         for await line in channel.lines {
-            guard let message = try? ProtocolMessage.decode(line) else { continue }
+            let message: ProtocolMessage
+            do {
+                message = try ProtocolMessage.decode(line)
+            } catch {
+                lastError = "The daemon sent a message this app can’t read: \(error)"
+                continue
+            }
             do {
                 try await handle(message, inbox: inbox, channel: channel)
             } catch {

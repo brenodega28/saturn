@@ -135,15 +135,8 @@ enum Launch {
 
 struct ConnectingView: View {
     var body: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-            Text("Connecting to the Saturn daemon…").font(.title3)
-            Text("Saturn runs your agents in a background service so they keep working when this window is closed.")
-                .foregroundStyle(Theme.secondaryText)
-                .multilineTextAlignment(.center)
-        }
-        .padding(40)
-        .frame(minWidth: 520, minHeight: 300)
+        LaunchSplash(status: "Connecting to the Saturn daemon…")
+            .frame(minWidth: 520, minHeight: 300)
     }
 }
 

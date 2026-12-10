@@ -157,6 +157,33 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .event-row .title { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .event-row .sub { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .event-row .icon { color: var(--text3); }
+.activity-line { border-radius: 12px; border: 1px solid var(--hair); background: var(--hover); min-width: 0; }
+.activity-toggle {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; background: transparent;
+  color: var(--text); text-align: left; font: inherit; font-size: 13px; border-radius: 12px; cursor: pointer;
+}
+.activity-status { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+.activity-status.done { color: var(--done); }
+.activity-status.running { border-radius: 50%; border: 2px solid var(--hair2); border-top-color: var(--build); animation: activity-spin 0.9s linear infinite; }
+@keyframes activity-spin { to { transform: rotate(360deg); } }
+.activity-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-line.expanded .activity-text { white-space: normal; overflow-wrap: anywhere; }
+.activity-summary { color: var(--text2); }
+.activity-failures {
+  flex: none; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--stuck);
+  background: var(--stuckBg); border: 1px solid var(--stuckLine); font-variant-numeric: tabular-nums;
+}
+.activity-chevron { flex: none; color: var(--text3); font-size: 16px; line-height: 1; transition: transform 0.15s; }
+.activity-line.expanded .activity-chevron { transform: rotate(90deg); }
+.activity-details { display: flex; flex-direction: column; gap: 10px; padding: 0 12px 12px 34px; min-width: 0; }
+.activity-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.activity-group-title { font-size: 12px; font-weight: 600; color: var(--text2); }
+.activity-group ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.activity-group li { display: flex; gap: 6px; min-width: 0; font-size: 12px; }
+.activity-group li::before { content: '•'; flex: none; color: var(--text3); }
+.activity-group li.failed::before { content: '✕'; color: var(--stuck); }
+.activity-group code { font-family: var(--mono); color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.activity-transcript { align-self: flex-start; color: var(--link); font-size: 13px; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center; }
 .review-card { padding: 14px; border-radius: 16px; background: var(--reviewBg); border: 1px solid var(--reviewLine); display: flex; flex-direction: column; gap: 12px; }
 .review-card .eyebrow { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--review); }
 .review-card .eyebrow span { width: 7px; height: 7px; border-radius: 50%; background: var(--review); }

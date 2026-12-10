@@ -252,6 +252,7 @@ public enum DaemonEvent: Codable, Sendable, Hashable {
     case specReviewEnded(taskId: Int64)
     case specFeedbackSent(taskId: Int64)
     case readChat(relayID: UUID, daemon: DaemonID, request: ChatReadRequest)
+    case taskActivity(taskId: Int64, lines: [TaskActivityLine])
     case shuttingDown
 }
 

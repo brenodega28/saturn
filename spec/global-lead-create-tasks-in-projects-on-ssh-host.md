@@ -1,6 +1,6 @@
 ---
 title: "Global Lead: create tasks in projects on SSH hosts"
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -41,14 +41,14 @@ This is the follow-up to the global-lead spec: start it after that spec merges. 
 
 ## Acceptance criteria
 
-- [ ] With an SSH host connected, list_projects in the global chat lists its open projects with the host name
-- [ ] A spec drafted for a remote project shows 'in <project> · SSH · <host>' on its card; approving it creates and starts a task on that host, visible in that host's project sidebar groups
-- [ ] That task's finished, needs-you, ready-to-merge and failed reports land in the global chat and wake the global Lead, with links that open the remote task chat
-- [ ] message_task and read_chat work on the remote task from the global Lead
-- [ ] Approving while the host is unreachable fails with a readable error and leaves the card open; reports missed while disconnected are posted once it reconnects, without duplicates
-- [ ] Saturn Remote web devices can't call chat.createTaskFromSpec
-- [ ] SaturnCore tests cover Fleet.Register persistence, createTaskFromSpec, report mirroring with reconnects and the web-device refusal (two DaemonHarness instances)
-- [ ] `swift test --package-path Packages/SaturnCore`, `xcodebuild -scheme Saturn build`, and in web/ `npm test` and `npm run build` pass
+- [x] With an SSH host connected, list_projects in the global chat lists its open projects with the host name
+- [x] A spec drafted for a remote project shows 'in <project> · SSH · <host>' on its card; approving it creates and starts a task on that host, visible in that host's project sidebar groups
+- [x] That task's finished, needs-you, ready-to-merge and failed reports land in the global chat and wake the global Lead, with links that open the remote task chat
+- [x] message_task and read_chat work on the remote task from the global Lead
+- [x] Approving while the host is unreachable fails with a readable error and leaves the card open; reports missed while disconnected are posted once it reconnects, without duplicates
+- [x] Saturn Remote web devices can't call chat.createTaskFromSpec
+- [x] SaturnCore tests cover Fleet.Register persistence, createTaskFromSpec, report mirroring with reconnects and the web-device refusal (two DaemonHarness instances)
+- [x] `swift test --package-path Packages/SaturnCore`, `xcodebuild -scheme Saturn build`, and in web/ `npm test` and `npm run build` pass
 
 ## Verification
 

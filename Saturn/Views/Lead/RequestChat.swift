@@ -192,7 +192,7 @@ struct RequestChat: View {
     private func messageRow(_ message: LeadMessage, data: RequestThreadData) -> some View {
         switch message.kind {
         case .user:
-            RequestBubble(text: message.text, date: message.createdAt, attachments: message.storedAttachments)
+            RequestBubble(text: message.text, date: message.createdAt, attachments: message.storedAttachments, isQueued: isQueued(message))
         case .lead:
             LeadBubble(role: data.leadRole, name: data.leadName, date: message.createdAt) {
                 ChatText(message.text)
@@ -219,6 +219,11 @@ struct RequestChat: View {
         case .repoRating:
             RepoRatingCard(card: message, task: task, project: project)
         }
+    }
+
+    private func isQueued(_ message: LeadMessage) -> Bool {
+        guard let id = message.id else { return false }
+        return workspace.leadSession(for: task)?.queuedMessageIds.contains(id) ?? false
     }
 
     private func activeRun(in data: RequestThreadData) -> Run? {
@@ -590,11 +595,13 @@ private struct AnsweredQuestion: View {
 struct RequestBubble: View {
     let text: String
     let date: Date
+    var isQueued = false
     private let attachments: [SentAttachment]
 
-    init(text: String, date: Date, attachments: [StoredChatAttachment] = []) {
+    init(text: String, date: Date, attachments: [StoredChatAttachment] = [], isQueued: Bool = false) {
         self.text = text
         self.date = date
+        self.isQueued = isQueued
         self.attachments = attachments.map(SentAttachment.init)
     }
 
@@ -620,6 +627,9 @@ struct RequestBubble: View {
                     .background(Tokens.bubble, in: .rect(cornerRadius: 14, style: .continuous))
                     .accessibilityLabel("You: \(text)")
             }
+            if isQueued {
+                QueuedMark()
+            }
         }
         .help(date.formatted(date: .abbreviated, time: .shortened))
         .frame(maxWidth: Tokens.Size.transcript * 0.8, alignment: .trailing)
@@ -627,13 +637,23 @@ struct RequestBubble: View {
         .accessibilityElement(children: attachments.isEmpty ? .combine : .contain)
     }
 
-    private static func linked(_ text: String) -> AttributedString {
+    static func linked(_ text: String) -> AttributedString {
         var linked = MarkdownText.linkingChatLinks(AttributedString(text))
         for run in linked.runs where run.link != nil {
             linked[run.range].foregroundColor = Tokens.link
             linked[run.range].underlineStyle = .single
         }
         return linked
+    }
+}
+
+private struct QueuedMark: View {
+    var body: some View {
+        Label("Queued", systemImage: "clock")
+            .font(.system(size: 11))
+            .foregroundStyle(Tokens.text3)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Queued, not read yet")
     }
 }
 
@@ -1055,7 +1075,7 @@ private struct ChatNote: View {
 
     var body: some View {
         Label {
-            Text(text)
+            Text(RequestBubble.linked(text))
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)

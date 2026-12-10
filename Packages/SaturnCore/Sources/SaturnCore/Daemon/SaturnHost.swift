@@ -362,6 +362,7 @@ public final class SaturnHost {
                 agent.setupFailed = runtime.setupFailed(session)
                 agent.isUpdatingMemory = updating.contains(session.id)
                 agent.queuedMessages = session.queuedMessages
+                agent.queuedMessageIds = session.queuedMessageIds
                 agent.lastOutputAt = session.lastOutputAt
                 agent.retryingAt = session.retryingAt
                 agent.apiRetry = session.apiRetry.map(LiveRetry.init)

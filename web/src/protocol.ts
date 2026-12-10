@@ -213,6 +213,7 @@ export interface LiveAgent {
   setupFailed: boolean
   isUpdatingMemory: boolean
   queuedMessages: string[]
+  queuedMessageIds?: number[]
   lastOutputAt?: ISODate
   retryingAt?: ISODate
   apiRetry?: LiveRetry

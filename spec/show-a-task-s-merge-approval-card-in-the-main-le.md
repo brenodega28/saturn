@@ -1,6 +1,6 @@
 ---
 title: "Show a task's merge approval card in the main Lead chat"
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -40,16 +40,16 @@ When a task reaches its final approval (the "You approve" / "You approve the pin
 
 ## Acceptance criteria
 
-- [ ] When a task reaches its final approval step, the main Lead chat shows the live approval card directly below the "ready to merge" note, with the same title, details and buttons as the task chat
-- [ ] Approving from the Lead chat merges and pushes exactly as approving from the task chat does, and the task moves to Finished
-- [ ] Requesting changes from the Lead chat routes back as it does from the task chat
-- [ ] After the approval is resolved in either chat, both cards update without a reload, and the Lead chat card stays in place showing "Approved · merged", "Merge failed: …" or "Changes requested"
-- [ ] A task that reaches approval twice shows two cards in the Lead chat; the first keeps its outcome and the second is live
-- [ ] Archived Lead chats show the card for their tasks too
-- [ ] Old ready-to-merge notes without run and step ids still render as plain notes with no error
-- [ ] Saturn Remote shows the same card and outcome states at phone width, and its buttons work
-- [ ] SaturnCore unit tests cover the note format round trip, the `.taskApproval` thread item and TaskApprovalState for waiting, approved, merge failed and changes requested; Vitest tests cover the web card states
-- [ ] `swift test --package-path Packages/SaturnCore`, `xcodebuild -scheme Saturn build`, and in web/ `npm test` and `npm run build` pass
+- [x] When a task reaches its final approval step, the main Lead chat shows the live approval card directly below the "ready to merge" note, with the same title, details and buttons as the task chat
+- [x] Approving from the Lead chat merges and pushes exactly as approving from the task chat does, and the task moves to Finished
+- [x] Requesting changes from the Lead chat routes back as it does from the task chat
+- [x] After the approval is resolved in either chat, both cards update without a reload, and the Lead chat card stays in place showing "Approved · merged", "Merge failed: …" or "Changes requested"
+- [x] A task that reaches approval twice shows two cards in the Lead chat; the first keeps its outcome and the second is live
+- [x] Archived Lead chats show the card for their tasks too
+- [x] Old ready-to-merge notes without run and step ids still render as plain notes with no error
+- [x] Saturn Remote shows the same card and outcome states at phone width, and its buttons work
+- [x] SaturnCore unit tests cover the note format round trip, the `.taskApproval` thread item and TaskApprovalState for waiting, approved, merge failed and changes requested; Vitest tests cover the web card states
+- [x] `swift test --package-path Packages/SaturnCore`, `xcodebuild -scheme Saturn build`, and in web/ `npm test` and `npm run build` pass
 
 ## Verification
 

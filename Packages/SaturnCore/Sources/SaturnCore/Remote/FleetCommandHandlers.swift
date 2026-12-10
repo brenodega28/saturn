@@ -65,7 +65,7 @@ extension SaturnHost {
             guard let task = try database.task(id: command.taskId), task.isTask, let origin = try database.taskOrigin(taskId: command.taskId) else {
                 throw CommandFailure(code: .notFound, message: "Task \(command.taskId) wasn’t created by another daemon’s Lead.")
             }
-            guard CommandCaller.clientID?.uuidString.lowercased() == origin.daemonId else {
+            guard let caller = CommandCaller.clientID, caller == origin.daemon else {
                 throw CommandFailure(code: .forbidden, message: "Only the daemon that created task \(command.taskId) can message it.")
             }
             try await leadChat.deliverToTask(task, message: command.message)

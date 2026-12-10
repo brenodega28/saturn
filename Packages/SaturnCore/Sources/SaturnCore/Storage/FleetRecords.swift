@@ -79,8 +79,10 @@ public struct TaskOrigin: Codable, Sendable, Hashable, FetchableRecord, MutableP
         self.chatId = chatId
     }
 
+    public var daemon: DaemonID? { DaemonID(uuidString: daemonId) }
+
     public var link: String {
-        ChatLink(requestID: chatId, daemon: DaemonID(uuidString: daemonId)).url.absoluteString
+        ChatLink(requestID: chatId, daemon: daemon).url.absoluteString
     }
 
     public mutating func didInsert(_ inserted: InsertionSuccess) { id = inserted.rowID }
@@ -163,7 +165,9 @@ extension AppDatabase {
 
     public func remoteTask(daemonId: DaemonID, taskId: Int64) throws -> RemoteTaskRef? {
         try writer.read { db in
-            try RemoteTaskRef.filter(Column("daemonId") == daemonId.uuidString.lowercased() && Column("remoteTaskId") == taskId).fetchOne(db)
+            try RemoteTaskRef.fetchOne(
+                db, sql: "SELECT * FROM remoteTask WHERE lower(daemonId) = ? AND remoteTaskId = ?", arguments: [daemonId.uuidString.lowercased(), taskId]
+            )
         }
     }
 

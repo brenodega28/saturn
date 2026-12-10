@@ -90,7 +90,7 @@ public final class FleetBridge {
 
     func link(daemon: DaemonID) -> FleetLink? {
         if let live = links.values.first(where: { $0.client.identity?.id == daemon }) { return live }
-        let known = ((try? database.fleetHosts()) ?? []).first { $0.daemonId == daemon.uuidString.lowercased() }
+        let known = ((try? database.fleetHosts()) ?? []).first { $0.daemonId.flatMap(DaemonID.init(uuidString:)) == daemon }
         return known.flatMap { links[$0.destination] }
     }
 

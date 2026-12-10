@@ -259,6 +259,8 @@ extension DaemonHarness {
     @Test func listReadAndMessageReachRemoteTasksThroughTheBridge() async throws {
         let pair = try await FleetPair.make()
         let task = try pair.remoteTask("Bridge me")
+        try await pair.remote.host.database.writer.write { db in try db.execute(sql: "UPDATE taskOrigin SET daemonId = upper(daemonId)") }
+        try await pair.local.host.database.writer.write { db in try db.execute(sql: "UPDATE remoteTask SET daemonId = upper(daemonId)") }
         try await pair.register()
         let lead = try pair.local.host.leadChat.leadSession(for: pair.originChat, in: pair.localProject).agent
         let driver = pair.local.host.driver

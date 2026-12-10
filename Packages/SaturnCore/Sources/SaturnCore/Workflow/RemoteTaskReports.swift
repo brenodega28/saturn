@@ -77,7 +77,7 @@ public final class RemoteTaskReports {
         ref.title = title
         _ = try? database.insert(LeadMessage(
             projectId: chat.projectId, taskId: ref.originChatId, kind: .note, text: Self.note(ref, state: state),
-            title: "\(Self.marker):\(ref.daemonId):\(ref.remoteTaskId):\(state.rawValue)", createdAt: .now
+            title: "\(Self.marker):\(ref.daemonId.lowercased()):\(ref.remoteTaskId):\(state.rawValue)", createdAt: .now
         ))
         leadChat?.wakeMainLead(chat, with: Self.leadPrompt(ref, state: state))
     }
@@ -97,7 +97,7 @@ public final class RemoteTaskReports {
     static func leadPrompt(_ ref: RemoteTaskRef, state: TaskReportState) -> String {
         """
         Saturn task update (not written by the user): task \(ref.remoteTaskId) “\(ref.title)” \(label(ref)) \(state.phrase). Link: \(ref.link)
-        It runs on \(ref.hostName)’s daemon (daemon \(ref.daemonId)) and its sub-lead handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)` (pass that daemon), pass instructions with `\(HandoffTool.messageTask.qualifiedName)` (pass that daemon), and tell the user briefly when it matters to them.
+        It runs on \(ref.hostName)’s daemon (daemon \(ref.daemonId.lowercased())) and its sub-lead handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)` (pass that daemon), pass instructions with `\(HandoffTool.messageTask.qualifiedName)` (pass that daemon), and tell the user briefly when it matters to them.
         """
     }
 }
@@ -110,7 +110,7 @@ extension RemoteTaskReports: RemoteTaskRouting {
             let hosted = refs.filter { $0.destination == destination }
             let summaries = try? await fleet.send(ChatCommands.TaskSummaries(taskIds: hosted.map(\.remoteTaskId)), to: destination)
             for ref in hosted {
-                let head = "- task \(ref.remoteTaskId) “\(ref.title)” \(Self.label(ref)), daemon \(ref.daemonId): "
+                let head = "- task \(ref.remoteTaskId) “\(ref.title)” \(Self.label(ref)), daemon \(ref.daemonId.lowercased()): "
                 guard let summaries else {
                     lines.append(head + "\(ref.hostName) is unreachable; last report \(ref.lastState ?? "none")")
                     continue
@@ -152,7 +152,7 @@ extension RemoteTaskReports: ChatRouting {
 
 extension TaskSeed {
     static func originTitle(_ origin: TaskOrigin) -> String {
-        origin.daemonName ?? "a Lead on daemon \(origin.daemonId)"
+        origin.daemonName ?? "a Lead on daemon \(origin.daemonId.lowercased())"
     }
 
     static func note(origin: TaskOrigin, brief: String) -> String {

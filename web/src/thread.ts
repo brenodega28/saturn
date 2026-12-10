@@ -1,4 +1,4 @@
-import type { LiveState } from './protocol'
+import type { LiveState, SpecDraftInfo } from './protocol'
 import type { ChatStage, ChatSummary } from './chats'
 import { chatOfAgent, leadAgent, needsAttention } from './chats'
 import type { Agent, ChatRequest, LeadMessage, Records, Run, RunHold, RunStep, Workflow } from './records'
@@ -6,11 +6,7 @@ import { agentKind, isActiveRun, runWorkflow } from './records'
 
 export type Tone = 'need' | 'stuck' | 'build' | 'review' | 'done' | 'idle'
 
-export interface SpecInfo {
-  version: number
-  criteria: number
-  url?: string
-}
+export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText'>
 
 export type ThreadItem =
   | { type: 'user'; id: string; at: Date; message: LeadMessage }
@@ -79,7 +75,12 @@ export function stepSummary(step: RunStep): string | undefined {
 function specInfo(message: LeadMessage): SpecInfo {
   try {
     const info = JSON.parse(message.text) as Partial<SpecInfo>
-    return { version: info.version ?? 1, criteria: info.criteria ?? 0, url: info.url }
+    const criteriaText = Array.isArray(info.criteriaText) ? info.criteriaText.filter((text) => typeof text === 'string' && text.trim()) : []
+    return {
+      version: info.version ?? 1, criteria: info.criteria ?? 0, url: info.url,
+      brief: typeof info.brief === 'string' && info.brief.trim() ? info.brief : undefined,
+      criteriaText: criteriaText.length > 0 ? criteriaText : undefined,
+    }
   } catch {
     return { version: 1, criteria: 0 }
   }
@@ -105,16 +106,31 @@ export function runEvents(records: Records, run: Run): RunEvent[] {
     })
 }
 
+function byTimeThenID(a: LeadMessage, b: LeadMessage): number {
+  return a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id
+}
+
 export function chatThread(records: Records, chatID: number): ThreadItem[] {
   const items: ThreadItem[] = []
-  for (const message of records.messages) {
-    if (message.taskId !== chatID) continue
+  let awaitingReply: ThreadItem[] = []
+  const placeAwaitingReply = (at?: Date) => {
+    for (const card of awaitingReply) items.push(at ? { ...card, at } : card)
+    awaitingReply = []
+  }
+  for (const message of records.messages.filter((candidate) => candidate.taskId === chatID).sort(byTimeThenID)) {
     const base = { id: `m-${message.id}`, at: message.createdAt, message }
+    if (message.kind === 'specDraft' || message.kind === 'proposal') {
+      awaitingReply.push(message.kind === 'specDraft' ? { type: 'spec', ...base, info: specInfo(message) } : { type: 'proposal', ...base })
+      continue
+    }
+    if (message.kind === 'lead') {
+      items.push({ type: 'lead', ...base })
+      placeAwaitingReply(message.createdAt)
+      continue
+    }
+    if (message.kind !== 'permission') placeAwaitingReply()
     switch (message.kind) {
       case 'user': items.push({ type: 'user', ...base }); break
-      case 'lead': items.push({ type: 'lead', ...base }); break
-      case 'specDraft': items.push({ type: 'spec', ...base, info: specInfo(message) }); break
-      case 'proposal': items.push({ type: 'proposal', ...base }); break
       case 'permission': items.push({ type: 'permission', ...base }); break
       case 'repoRating': items.push({ type: 'repoRating', ...base }); break
       case 'note':
@@ -124,6 +140,7 @@ export function chatThread(records: Records, chatID: number): ThreadItem[] {
       default: break
     }
   }
+  placeAwaitingReply()
   for (const request of records.requests) {
     if (request.taskId !== chatID) continue
     const base = { id: `r-${request.id}`, at: request.createdAt, request }
@@ -137,7 +154,8 @@ export function chatThread(records: Records, chatID: number): ThreadItem[] {
     const events = runEvents(records, run)
     if (events.length > 0) items.push({ type: 'events', id: `run-${run.id}`, at: run.startedAt, run, events })
   }
-  return items.sort((a, b) => a.at.getTime() - b.at.getTime() || a.id.localeCompare(b.id))
+  const order = new Map(items.map((item, index) => [item, index]))
+  return items.sort((a, b) => a.at.getTime() - b.at.getTime() || order.get(a)! - order.get(b)!)
 }
 
 export interface CheckRow {

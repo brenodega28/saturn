@@ -59,6 +59,38 @@ import Testing
         #expect(SpecStatus(lenient: "rejected") == .rejected)
     }
 
+    @Test func theBriefRoundTripsThroughTheFrontMatter() throws {
+        var document = sample()
+        document.brief = "Support can refund part of an order: never more than captured."
+        let markdown = document.markdown
+        #expect(markdown.contains("created: 2026-10-28\nbrief: \"Support can refund part of an order: never more than captured.\"\n---\n"))
+        let parsed = try SpecDocument(markdown: markdown)
+        #expect(parsed.brief == document.brief)
+        #expect(parsed.extraFrontMatter.isEmpty)
+        #expect(parsed == document)
+        #expect(!sample().markdown.contains("brief:"))
+    }
+
+    @Test func aDraftRequestCarriesItsBrief() throws {
+        let json = #"{"title": "CSV", "summary": "s", "brief": " Export orders as CSV. ", "acceptance_criteria": ["a"], "workers": []}"#
+        #expect(try JSONDecoder().decode(SpecDraftRequest.self, from: Data(json.utf8)).brief == "Export orders as CSV.")
+        let old = #"{"title": "CSV", "summary": "s", "acceptance_criteria": ["a"], "workers": []}"#
+        #expect(try JSONDecoder().decode(SpecDraftRequest.self, from: Data(old.utf8)).brief == "")
+    }
+
+    @Test func specDraftInfoCarriesTheBriefAndCriteriaAndReadsOldCards() throws {
+        var document = sample()
+        document.brief = "Partial refunds."
+        let info = SpecDraftInfo(document: document, review: SpecReviewStatus(url: "http://127.0.0.1:1/s"), draftId: "refunds")
+        #expect(info.json == #"{"brief":"Partial refunds.","criteria":2,"criteriaText":["A refund over the captured total is rejected","Partial refunds show in the order history"],"draftId":"refunds","url":"http:\/\/127.0.0.1:1\/s","version":1}"#)
+        let decoded = try JSONDecoder().decode(SpecDraftInfo.self, from: Data(info.json.utf8))
+        #expect(decoded == info && decoded.hasQuickView)
+
+        let old = try JSONDecoder().decode(SpecDraftInfo.self, from: Data(#"{"criteria":3,"version":2,"url":"http://x"}"#.utf8))
+        #expect(old.brief == nil && old.criteriaText == nil && !old.hasQuickView)
+        #expect(old.json == #"{"criteria":3,"url":"http:\/\/x","version":2}"#)
+    }
+
     @Test func aDraftRequestCarriesItsWorkers() throws {
         let json = #"{"title": "CSV", "summary": "s", "acceptance_criteria": ["a"], "workers": [{"role": "frontend", "name": " React Dev "}, {"role": "x", "name": ""}]}"#
         let request = try JSONDecoder().decode(SpecDraftRequest.self, from: Data(json.utf8))

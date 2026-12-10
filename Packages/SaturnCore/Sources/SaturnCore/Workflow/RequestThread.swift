@@ -56,26 +56,26 @@ public struct RequestThread: Sendable, Hashable {
         if !task.isOnboarding, !task.isTask, !(task.isMainChat && task.body.isEmpty), !messages.contains(where: { $0.kind == .user }) {
             add(task.createdAt, .request(task))
         }
-        var proposalsAwaitingReply: [LeadMessage] = []
-        func addProposalsAwaitingReply(at date: Date? = nil) {
-            for proposal in proposalsAwaitingReply { add(date ?? proposal.createdAt, .message(proposal)) }
-            proposalsAwaitingReply = []
+        var cardsAwaitingReply: [LeadMessage] = []
+        func addCardsAwaitingReply(at date: Date? = nil) {
+            for card in cardsAwaitingReply { add(date ?? card.createdAt, .message(card)) }
+            cardsAwaitingReply = []
         }
         for message in messages {
             switch message.kind {
-            case .proposal:
-                proposalsAwaitingReply.append(message)
+            case .proposal, .specDraft:
+                cardsAwaitingReply.append(message)
             case .lead:
                 add(message.createdAt, .message(message))
-                addProposalsAwaitingReply(at: message.createdAt)
+                addCardsAwaitingReply(at: message.createdAt)
             case .permission:
                 continue
             default:
-                addProposalsAwaitingReply()
+                addCardsAwaitingReply()
                 add(message.createdAt, .message(message))
             }
         }
-        addProposalsAwaitingReply()
+        addCardsAwaitingReply()
         for run in runs {
             add(run.startedAt, .runStarted(run))
             for entry in timelines[run.id ?? -1]?.entries ?? [] where entry.status != .running && entry.status != .waitingOnYou {

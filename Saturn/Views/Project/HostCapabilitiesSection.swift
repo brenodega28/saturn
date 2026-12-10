@@ -110,7 +110,7 @@ struct ExpectationDowngradeNotice: View {
             VStack(alignment: .leading, spacing: 6) {
                 Label("Testing adapted to this host", systemImage: "exclamationmark.triangle")
                     .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Tokens.need)
+                    .foregroundStyle(Tokens.caution)
                 ForEach(expectations.downgrades, id: \.expectation) { entry in
                     Text(entry.summary)
                         .font(.system(size: 12.5))
@@ -127,8 +127,8 @@ struct ExpectationDowngradeNotice: View {
             .textSelection(.enabled)
             .padding(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Tokens.needBackground, in: .rect(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tokens.needLine))
+            .background(Tokens.cautionBackground, in: .rect(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tokens.cautionLine))
             .accessibilityElement(children: .combine)
         }
     }

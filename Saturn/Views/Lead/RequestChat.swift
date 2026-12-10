@@ -185,6 +185,8 @@ struct RequestChat: View {
             }
         case .notice(let request):
             ChatRequestCard(item: request)
+        case .taskApproval(let taskId, let runId, let stepId):
+            TaskApprovalCard(taskId: taskId, runId: runId, stepId: stepId)
         }
     }
 
@@ -451,6 +453,16 @@ private struct ProposalAgents: View {
     }
 }
 
+struct SpecTargetLabel: View {
+    let project: String
+
+    var body: some View {
+        Label("in \(project)", systemImage: "folder")
+            .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tokens.accent)
+            .accessibilityLabel("Runs in project \(project)")
+    }
+}
+
 struct SpecCard: View {
     @Environment(DaemonWorkspace.self) private var workspace
     let card: LeadMessage
@@ -477,6 +489,7 @@ struct SpecCard: View {
                 statusLabel
             }
             Text(card.title ?? "Spec").font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            if let target = info?.projectName { SpecTargetLabel(project: target) }
             if let info {
                 Text("\(info.criteria) acceptance criteri\(info.criteria == 1 ? "on" : "a")")
                     .font(.system(size: 12.5)).foregroundStyle(Theme.secondaryText)
@@ -484,6 +497,9 @@ struct SpecCard: View {
                     Label(reason, systemImage: "exclamationmark.triangle")
                         .font(.system(size: 12.5)).foregroundStyle(Theme.warning)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if info.hasQuickView {
+                    SpecQuickView(brief: info.brief, criteria: info.criteriaText ?? [])
                 }
             }
             if let runID = card.runId, let expectations = workspace.effectiveExpectations(runID: runID) {
@@ -524,6 +540,53 @@ struct SpecCard: View {
         default:
             let status = spec?.status ?? .draft
             Text(status.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(status.color)
+        }
+    }
+}
+
+struct SpecQuickView: View {
+    let brief: String?
+    let criteria: [String]
+    @State private var isExpanded: Bool
+
+    init(brief: String?, criteria: [String], isExpanded: Bool = false) {
+        self.brief = brief
+        self.criteria = criteria
+        _isExpanded = State(initialValue: isExpanded)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.snappy(duration: 0.15)) { isExpanded.toggle() } } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    Text("Quick view").font(.system(size: 12.5, weight: .medium))
+                }
+                .foregroundStyle(Tokens.text2)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .help(isExpanded ? "Hide the brief and criteria" : "Show the brief and criteria")
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let brief {
+                        Text(brief).font(.system(size: 13)).foregroundStyle(Tokens.text)
+                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    }
+                    ForEach(Array(criteria.enumerated()), id: \.offset) { _, criterion in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("•").foregroundStyle(Tokens.text2)
+                            Text(criterion).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        }
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Tokens.text)
+                    }
+                }
+                .padding(.leading, 14)
+            }
         }
     }
 }

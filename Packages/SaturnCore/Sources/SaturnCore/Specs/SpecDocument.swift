@@ -99,6 +99,7 @@ public struct SpecDocument: Sendable, Hashable {
     public var linkedRuns: [Int64]
     public var created: Date
     public var summary: String
+    public var brief: String
     public var interfaces: [String]
     public var outOfScope: [String]
     public var acceptanceCriteria: [SpecCriterion]
@@ -109,7 +110,7 @@ public struct SpecDocument: Sendable, Hashable {
 
     public init(
         title: String, status: SpecStatus = .draft, version: Int = 1, workers: [SpecWorker] = [], workflow: String? = nil, owner: String = "", linkedRuns: [Int64] = [], created: Date = .now,
-        summary: String = "", interfaces: [String] = [], outOfScope: [String] = [], acceptanceCriteria: [SpecCriterion] = [],
+        summary: String = "", brief: String = "", interfaces: [String] = [], outOfScope: [String] = [], acceptanceCriteria: [SpecCriterion] = [],
         verification: String = "", preamble: String = "", extraSections: [SpecSection] = [], extraFrontMatter: String = ""
     ) {
         self.title = title
@@ -121,6 +122,7 @@ public struct SpecDocument: Sendable, Hashable {
         self.linkedRuns = linkedRuns
         self.created = Self.day(of: created)
         self.summary = summary
+        self.brief = brief.trimmingCharacters(in: .whitespacesAndNewlines)
         self.interfaces = interfaces
         self.outOfScope = outOfScope
         self.acceptanceCriteria = acceptanceCriteria
@@ -144,7 +146,7 @@ public struct SpecDocument: Sendable, Hashable {
         }
     }
 
-    static let knownKeys: Set<String> = ["title", "status", "version", "workers", "workflow", "owner", "linked_runs", "created"]
+    static let knownKeys: Set<String> = ["title", "status", "version", "workers", "workflow", "owner", "linked_runs", "created", "brief"]
 
     public init(markdown: String) throws {
         let (frontMatter, body) = Self.splitFrontMatter(markdown)
@@ -185,6 +187,7 @@ public struct SpecDocument: Sendable, Hashable {
             linkedRuns: Self.runIDs(fields["linked_runs"]),
             created: Self.date(fields["created"]) ?? Self.day(of: .now),
             summary: Self.paragraph(known[.summary]),
+            brief: Self.string(fields["brief"]) ?? "",
             interfaces: Self.listItems(known[.interfaces]),
             outOfScope: Self.listItems(known[.outOfScope]),
             acceptanceCriteria: Self.checklist(known[.acceptanceCriteria]),
@@ -214,6 +217,7 @@ public struct SpecDocument: Sendable, Hashable {
             front.insert(contentsOf: lines, at: 3)
         }
         if let workflow { front.insert("workflow: \(Self.yamlScalar(workflow))", at: 3) }
+        if !brief.isEmpty { front.append("brief: \(Self.yamlScalar(brief))") }
         let extraFront = extraFrontMatter.trimmingCharacters(in: .newlines)
         if !extraFront.isEmpty { front.append(extraFront) }
 

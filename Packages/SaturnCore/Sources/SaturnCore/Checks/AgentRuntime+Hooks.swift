@@ -73,11 +73,11 @@ extension AgentRuntime {
     func handleHook(_ input: JSONValue, agentID: Int64) async -> JSONValue {
         guard let agent = try? database.agent(id: agentID), let project = try? database.project(id: agent.projectId) else { return .object([:]) }
         let config = ProjectConfigLoader.load(repository: project.filesRoot)
-        let mode = permissionMode(for: agent, config: config)
+        let mode = permissionMode(for: agent, config: config, global: project.isGlobal)
         let directory = (agent.worktreeURL ?? project.url).path
         switch input["hook_event_name"]?.string {
         case "PreToolUse":
-            let policy = config.permissions.policy(for: agent.kind, readOnly: agent.readOnly, repository: directory)
+            let policy = permissionPolicy(for: agent, global: project.isGlobal, config: config, directory: directory)
             if let denial = Self.gitPushDenial(input) {
                 guard mode.isSupervised, Self.policyBlocksPush(input, policy: policy, directory: directory) else { return denial }
             }

@@ -26,6 +26,7 @@ extension AgentWorkflowDriver {
         if let workflow = request.workflow { document.workflow = workflow }
         if let owner = request.owner { document.owner = owner }
         document.summary = request.summary
+        document.brief = request.brief
         document.interfaces = request.interfaces
         document.outOfScope = request.outOfScope
         document.acceptanceCriteria = request.acceptanceCriteria.map { text in
@@ -36,11 +37,11 @@ extension AgentWorkflowDriver {
         return document
     }
 
-    func postSpecDraft(_ document: SpecDocument, draftId: String? = nil, from agent: Agent) async throws -> String {
+    func postSpecDraft(_ document: SpecDocument, draftId: String? = nil, target: Project? = nil, from agent: Agent) async throws -> String {
         guard let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a request’s lead can draft its spec.") }
         let review = await specReviews?.specDrafted(projectId: agent.projectId, key: SpecKey(taskId: taskId, draftId: draftId))
             ?? SpecReviewStatus(reason: "Live review in Lavish isn’t set up in this Saturn, so the spec opens read-only.")
-        let info = SpecDraftInfo(version: document.version, criteria: document.acceptanceCriteria.count, review: review, draftId: draftId)
+        let info = SpecDraftInfo(document: document, review: review, draftId: draftId, target: target)
         try runtime.database.insertSpecDraft(projectId: agent.projectId, taskId: taskId, title: document.title, info: info)
         return specDraftReply(document, review: review, agent: agent)
     }

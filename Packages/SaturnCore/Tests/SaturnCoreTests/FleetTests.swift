@@ -279,6 +279,16 @@ extension DaemonHarness {
         await #expect(throws: HandoffError.self) {
             _ = try await driver.receive(.messageTask(taskID: 999, message: "x", daemon: pair.remoteID), from: lead.id!)
         }
+
+        let stranger = try await pair.remote.connectedClient("stranger")
+        do {
+            _ = try await stranger.send(ChatCommands.MessageTask(taskId: task.id!, message: "Use red"))
+            Issue.record("Expected another client to be refused")
+        } catch let failure as CommandFailure {
+            #expect(failure.code == .forbidden)
+        }
+        stranger.stop()
+        #expect(try pair.remote.host.database.leadMessages(taskId: task.id!).allSatisfy { !$0.text.contains("Use red") })
         await pair.cleanUp()
     }
 }

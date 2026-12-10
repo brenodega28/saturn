@@ -118,6 +118,26 @@ import Testing
         try await setup.engine.cancel(try #require(try database.run(id: run.id!)))
     }
 
+    @Test func thePilotsFirstLaunchAlreadyHasThePlanTools() async throws {
+        let (setup, chat, reviews, _) = try await make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let (main, owner) = try await mainChat(setup, chat)
+        _ = try await setup.driver.receive(.draftSpec(spec("Alpha and beta", draftId: "alpha")), from: owner.id!)
+
+        let task = try await chat.approveMainChatSpec(chatId: main.id!, draftId: "alpha", in: setup.project)
+
+        let database = setup.harness.database
+        let run = try #require(try database.runs(taskId: task.id!).first)
+        let subLead = try #require(try database.chatOwner(taskId: task.id!))
+        try await waitUntil(timeout: .seconds(30)) { (try? database.runSteps(runId: run.id!))?.contains { $0.stepId == "build" } == true }
+        let launches = setup.harness.launches().filter { $0.contains("/mcp-agent-\(subLead.id!).json") }
+        #expect(!launches.isEmpty)
+        #expect(launches.allSatisfy { $0.contains(HandoffTool.submitPlan.qualifiedName) })
+        #expect(sent(setup, to: subLead).first?.contains("you are the Pilot") == true)
+        #expect(try !database.chatMessages(taskId: task.id!).contains { $0.text.contains("ended its turn twice") })
+        try await setup.engine.cancel(try #require(try database.run(id: run.id!)))
+    }
+
     @Test func createTaskWorksForAnApprovedDraft() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }

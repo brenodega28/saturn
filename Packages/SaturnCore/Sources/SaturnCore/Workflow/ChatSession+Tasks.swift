@@ -52,7 +52,8 @@ extension ChatSession: TaskHost {
         try database.insert(ChatMessage(projectId: chat.projectId, taskId: chatId, kind: .note, text: TaskReport.createdNote(task), createdAt: now))
 
         try await driver.ensureServer()
-        _ = try ownerSession(for: task, in: project)
+        let owner = try ownerSession(for: task, in: project, seeding: false)
+        defer { seed(owner, for: task) }
         do {
             let run = try await start(RunLaunch(taskId: taskId, workflow: workflowId, title: document.title, brief: brief), in: project) {}
             try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: run.id)

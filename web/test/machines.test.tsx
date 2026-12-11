@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
-import { hourMinute, machineName, machineRow } from '../src/health'
+import { healthSummary, hourMinute, machineName, machineRow } from '../src/health'
 import type { HostHealth, LiveStateWire } from '../src/protocol'
 import { decodeLive, emptyLive } from '../src/protocol'
 import { useApp } from '../src/store'
@@ -36,11 +36,19 @@ describe('machine health', () => {
   it('builds the row from the daemon’s verdict', () => {
     const live = decodeLive({ ...BASE, hostHealth: HEALTH })
     expect(machineRow(live, 'online', null)).toEqual({
-      name: 'studio', level: 'red', summary: 'CPU 34% · RAM 71% · Disk 92%', problems: HEALTH.problems,
+      name: 'studio', level: 'red', summary: 'CPU 34% · Load 31/10 · RAM 71% (pressure) · Disk 92%', problems: HEALTH.problems,
     })
     const healthy = decodeLive({ ...BASE, hostHealth: { ...HEALTH, level: 'green', problems: [] } })
     expect(machineRow(healthy, 'online', null).problems).toEqual(['Healthy'])
     expect(machineRow(decodeLive(BASE), 'online', null).level).toBeNull()
+  })
+
+  it('shows load over cores and marks RAM under memory pressure', () => {
+    const server = { ...HEALTH, cpuPercent: 77, load1: 14, memoryPercent: 21, memoryPressure: 'normal' as const, diskPercent: 54 }
+    expect(healthSummary(server)).toBe('CPU 77% · Load 14/10 · RAM 21% · Disk 54%')
+    expect(healthSummary({ ...server, memoryPressure: 'warn', memoryPercent: 60 })).toBe('CPU 77% · Load 14/10 · RAM 60% (pressure) · Disk 54%')
+    expect(healthSummary({ ...server, memoryPressure: 'critical' })).toBe('CPU 77% · Load 14/10 · RAM 21% (pressure) · Disk 54%')
+    expect(healthSummary({ ...server, load1: 3.24, cores: 8 })).toBe('CPU 77% · Load 3.2/8 · RAM 21% · Disk 54%')
   })
 
   it('turns red with the time the socket went down', () => {
@@ -62,7 +70,7 @@ describe('machine health', () => {
     const drawer = screen.getByRole('navigation', { name: 'Chats' })
     const general = within(drawer).getByRole('button', { name: /^General, all projects/ })
     expect(machines.compareDocumentPosition(general) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    const row = await within(machines).findByRole('button', { name: 'studio, CPU 34% · RAM 71% · Disk 92%, unhealthy' })
+    const row = await within(machines).findByRole('button', { name: 'studio, CPU 34% · Load 31/10 · RAM 71% (pressure) · Disk 92%, unhealthy' })
     expect(row).toHaveAttribute('aria-expanded', 'true')
     expect(within(machines).getByText('Disk 92% used (34 GB free)')).toBeInTheDocument()
     await user.click(row)

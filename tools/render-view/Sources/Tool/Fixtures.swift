@@ -44,7 +44,7 @@ enum FixtureCatalog {
             ])
             .padding(16)
         },
-        ViewFixture(view: "MachinesSection", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 230)) {
+        ViewFixture(view: "MachinesSection", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 370)) {
             MachinesSection(machines: MachineFixtures.all)
                 .padding(10)
                 .frame(maxHeight: .infinity, alignment: .top)
@@ -176,8 +176,10 @@ enum MachineFixtures {
 
     static let all = [
         MachineHealthEntry(id: "mac", name: "dev-mbp", systemImage: "laptopcomputer", health: health(cpu: 34, load: 3.2, memory: 71, disk: 66, free: 310_000_000_000)),
-        MachineHealthEntry(id: "mini", name: "build-mini", systemImage: "server.rack", health: health(cpu: 88, load: 9.4, cores: 8, memory: 64, disk: 84, free: 81_000_000_000)),
-        MachineHealthEntry(id: "studio", name: "studio", systemImage: "server.rack", health: health(cpu: 97, load: 31, memory: 93, pressure: .critical, disk: 92, free: 34_000_000_000, heldFor: 6)),
+        MachineHealthEntry(id: "server", name: "build-server", systemImage: "server.rack", health: health(cpu: 77, load: 14, memory: 21, disk: 54, free: 420_000_000_000, heldFor: 6)),
+        MachineHealthEntry(id: "air", name: "travel-air", systemImage: "laptopcomputer", health: health(cpu: 13, load: 2.1, cores: 8, memory: 60, pressure: .warn, disk: 48, free: 250_000_000_000)),
+        MachineHealthEntry(id: "studio", name: "studio", systemImage: "server.rack", health: health(cpu: 41, load: 6.3, memory: 93, pressure: .critical, disk: 70, free: 300_000_000_000)),
+        MachineHealthEntry(id: "mini", name: "build-mini", systemImage: "server.rack", health: health(cpu: 22, load: 1.8, cores: 8, memory: 44, disk: 96, free: 9_000_000_000)),
         MachineHealthEntry(id: "old", name: "old-imac", systemImage: "server.rack", health: .offline(since: now.addingTimeInterval(-600))),
     ]
 }

@@ -1,4 +1,6 @@
 import Foundation
+import Synchronization
+import Security
 
 public struct PlanLimits: Codable, Sendable, Hashable {
     public struct Window: Codable, Sendable, Hashable {
@@ -19,11 +21,13 @@ public struct PlanLimits: Codable, Sendable, Hashable {
         public var session: Window?
         public var week: Window?
         public var needsSignIn: Bool
+        public var needsKeychainAccess: Bool
 
-        public init(session: Window? = nil, week: Window? = nil, needsSignIn: Bool = false) {
+        public init(session: Window? = nil, week: Window? = nil, needsSignIn: Bool = false, needsKeychainAccess: Bool = false) {
             self.session = session
             self.week = week
             self.needsSignIn = needsSignIn
+            self.needsKeychainAccess = needsKeychainAccess
         }
 
         public init(_ usage: PlanUsage) {
@@ -35,9 +39,11 @@ public struct PlanLimits: Codable, Sendable, Hashable {
             session = try container.decodeIfPresent(Window.self, forKey: .session)
             week = try container.decodeIfPresent(Window.self, forKey: .week)
             needsSignIn = try container.decode(.needsSignIn, or: false)
+            needsKeychainAccess = try container.decode(.needsKeychainAccess, or: false)
         }
 
         public static let signedOut = Claude(needsSignIn: true)
+        public static let keychainLocked = Claude(needsKeychainAccess: true)
     }
 
     public var claude: Claude?
@@ -59,16 +65,75 @@ public struct PlanLimits: Codable, Sendable, Hashable {
 }
 
 extension PlanLimits.Claude {
+    public typealias TokenReader = @Sendable () async throws -> String?
+
     public static func fetch(
-        credentials: any PlanUsageCredentialSource = ClaudeCodeKeychainCredentials(),
+        readToken: TokenReader = { try await KeychainTokenReader.shared.token() },
         fetch: @escaping PlanUsagePoller.Fetch = { try await PlanUsageClient(token: $0).fetch() }
     ) async throws -> PlanLimits.Claude {
-        let token = try? await Task.detached { try credentials.accessToken() }.value
-        guard let token = token ?? nil else { return .signedOut }
+        let token: String?
+        do {
+            token = try await readToken()
+        } catch {
+            return .keychainLocked
+        }
+        guard let token else { return .signedOut }
         do {
             return PlanLimits.Claude(try await fetch(token))
         } catch PlanUsageError.unauthorized {
             return .signedOut
+        }
+    }
+}
+
+public struct KeychainTimeoutError: Error, Sendable, Equatable {}
+
+public final class KeychainTokenReader: Sendable {
+    public static let shared = KeychainTokenReader()
+    public static let timeout: Duration = .seconds(5)
+
+    private struct State {
+        var isReading = false
+        var result: Result<String?, Error>?
+    }
+
+    private let credentials: any PlanUsageCredentialSource
+    private let queue = DispatchQueue(label: "saturn.keychain-token")
+    private let state = Mutex(State())
+
+    public init(credentials: any PlanUsageCredentialSource = ClaudeCodeKeychainCredentials(allowsInteraction: false)) {
+        self.credentials = credentials
+    }
+
+    public func token(timeout: Duration = KeychainTokenReader.timeout) async throws -> String? {
+        startUnlessReading()
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if let result = takeResult() { return try result.get() }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        if let result = takeResult() { return try result.get() }
+        throw KeychainTimeoutError()
+    }
+
+    private func startUnlessReading() {
+        let starts = state.withLock { state in
+            guard !state.isReading else { return false }
+            state = State(isReading: true)
+            return true
+        }
+        guard starts else { return }
+        let credentials = credentials
+        queue.async { [self] in
+            let result = Result { try credentials.accessToken() }
+            state.withLock { $0 = State(result: result) }
+        }
+    }
+
+    private func takeResult() -> Result<String?, Error>? {
+        state.withLock { state in
+            defer { state.result = nil }
+            return state.result
         }
     }
 }

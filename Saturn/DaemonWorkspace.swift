@@ -200,6 +200,13 @@ final class DaemonWorkspace: Identifiable {
     }
 
     func reloadProjects() {
+        guard !connection.needsDaemonUpgrade else {
+            openProjects = []
+            recentProjects = []
+            globalProject = nil
+            app.projectsChanged(in: self)
+            return
+        }
         do {
             openProjects = try database.openProjects()
             recentProjects = try database.recentProjects()

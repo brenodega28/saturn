@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 
 public protocol PlanUsageCredentialSource: Sendable {
@@ -8,15 +9,24 @@ public protocol PlanUsageCredentialSource: Sendable {
 public struct ClaudeCodeKeychainCredentials: PlanUsageCredentialSource {
     public static let service = "Claude Code-credentials"
 
-    public init() {}
+    private let allowsInteraction: Bool
+
+    public init(allowsInteraction: Bool = true) {
+        self.allowsInteraction = allowsInteraction
+    }
 
     public func accessToken() throws -> String? {
-        let query: [String: Any] = [
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Self.service,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
+        if !allowsInteraction {
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            query[kSecUseAuthenticationContext as String] = context
+        }
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         switch status {

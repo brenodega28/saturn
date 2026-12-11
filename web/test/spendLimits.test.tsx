@@ -90,6 +90,12 @@ describe('Spend & limits panel', () => {
     expect(screen.getByRole('region', { name: 'Antigravity' }).textContent).toContain('Not installed')
   })
 
+  it('says Needs keychain access when the daemon cannot read the Claude login', () => {
+    render(<SpendLimitsPanel name="mac" weekUSD={0} monthUSD={0}
+      limits={{ claude: { needsSignIn: false, needsKeychainAccess: true }, updatedAt: '2026-12-10T12:00:00Z' }} onClose={() => {}} />)
+    expect(screen.getByRole('region', { name: 'Claude' }).textContent).toContain('Needs keychain access')
+  })
+
   it('opens from the drawer footer with the daemon’s spend and limits', async () => {
     server = await startFixture()
     await renderApp(server)

@@ -102,6 +102,7 @@ function ClaudeSection({ claude }: { claude: ClaudeLimits | undefined }) {
     <section aria-label="Claude">
       <h3>Claude</h3>
       {!claude ? <p className="limit-note">Checking…</p>
+        : claude.needsKeychainAccess ? <p className="limit-note">Needs keychain access</p>
         : claude.needsSignIn ? <p className="limit-note">Not signed in</p>
         : !claude.session && !claude.week ? <p className="limit-note">No plan usage reported</p>
         : (

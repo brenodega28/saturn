@@ -11,6 +11,7 @@ extension SaturnHost {
         registerSettingsCommands()
         registerCodeCommands()
         registerRemoteAccessCommands()
+        registerFleetCommands()
         registerUsageCommands()
     }
 

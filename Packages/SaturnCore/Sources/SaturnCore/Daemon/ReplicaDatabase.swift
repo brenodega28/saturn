@@ -46,6 +46,8 @@ public final class ReplicaDatabase: Sendable {
         }
     }
 
+    public var isBehindApp: Bool { AppDatabase.isOlderThanApp(schema: schema) }
+
     private func save(seq: Int64) throws {
         let data = try JSONEncoder().encode(ReplicaState(daemonID: daemonID, seq: seq))
         try data.write(to: stateURL, options: .atomic)

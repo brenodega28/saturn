@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import Synchronization
 import Testing
 @testable import SaturnCore
@@ -64,26 +65,71 @@ import Testing
     }
 
     @Test func claudeWithoutATokenNeedsSignIn() async throws {
-        let limits = try await PlanLimits.Claude.fetch(credentials: StubCredentials(token: nil)) { _ in
+        let limits = try await PlanLimits.Claude.fetch(readToken: { nil }) { _ in
             Issue.record("Should not fetch without a token")
             return PlanUsage()
         }
         #expect(limits == .signedOut)
-        let rejected = try await PlanLimits.Claude.fetch(credentials: StubCredentials(token: "t")) { _ in throw PlanUsageError.unauthorized }
+        let rejected = try await PlanLimits.Claude.fetch(readToken: { "t" }) { _ in throw PlanUsageError.unauthorized }
         #expect(rejected == .signedOut)
-        let fetched = try await PlanLimits.Claude.fetch(credentials: StubCredentials(token: "t")) { _ in
+        let fetched = try await PlanLimits.Claude.fetch(readToken: { "t" }) { _ in
             PlanUsage(session: PlanUsageWindow(utilization: 12), week: nil)
         }
         #expect(fetched == PlanLimits.Claude(session: PlanLimits.Window(utilization: 12)))
         await #expect(throws: PlanUsageError.self) {
-            try await PlanLimits.Claude.fetch(credentials: StubCredentials(token: "t")) { _ in throw PlanUsageError.failed("down") }
+            try await PlanLimits.Claude.fetch(readToken: { "t" }) { _ in throw PlanUsageError.failed("down") }
         }
+    }
+
+    @Test func aKeychainErrorNeedsKeychainAccessNotSignIn() async throws {
+        let limits = try await PlanLimits.Claude.fetch(readToken: { throw KeychainError(status: errSecInteractionNotAllowed) }) { _ in
+            Issue.record("Should not fetch without a token")
+            return PlanUsage()
+        }
+        #expect(limits == .keychainLocked)
+        #expect(!limits.needsSignIn)
+    }
+
+    @Test func aBlockedKeychainReadTimesOutAndIsNotRestarted() async throws {
+        let credentials = BlockingCredentials()
+        let reader = KeychainTokenReader(credentials: credentials)
+        await #expect(throws: KeychainTimeoutError.self) { try await reader.token(timeout: .milliseconds(100)) }
+        await #expect(throws: KeychainTimeoutError.self) { try await reader.token(timeout: .milliseconds(100)) }
+        #expect(credentials.calls == 1)
+        credentials.release(token: "late")
+        #expect(try await reader.token(timeout: .seconds(2)) == "late")
+        #expect(try await reader.token(timeout: .seconds(2)) == "late")
+        #expect(credentials.calls == 2)
     }
 }
 
 struct StubCredentials: PlanUsageCredentialSource {
     var token: String?
     func accessToken() throws -> String? { token }
+}
+
+final class BlockingCredentials: PlanUsageCredentialSource {
+    private let gate = DispatchSemaphore(value: 0)
+    private let state = Mutex((calls: 0, token: String?.none, released: false))
+
+    var calls: Int { state.withLock { $0.calls } }
+
+    func accessToken() throws -> String? {
+        let released = state.withLock { state in
+            state.calls += 1
+            return state.released
+        }
+        if !released { gate.wait() }
+        return state.withLock { $0.token }
+    }
+
+    func release(token: String) {
+        state.withLock {
+            $0.token = token
+            $0.released = true
+        }
+        gate.signal()
+    }
 }
 
 @MainActor
@@ -114,7 +160,7 @@ struct StubCredentials: PlanUsageCredentialSource {
         #expect(poller.nextDelay == .seconds(600))
         _ = await poller.refresh()
         #expect(poller.nextDelay == .seconds(1200))
-        #expect(published.count == 3)
+        #expect(published.count == 6)
 
         failClaude.withLock { $0 = false }
         _ = await poller.refresh()
@@ -138,6 +184,26 @@ struct StubCredentials: PlanUsageCredentialSource {
         let limits = await poller.refresh()
         #expect(limits.claude?.week?.utilization == 5)
         #expect(limits.antigravity == nil)
+        #expect(poller.consecutiveFailures == 1)
+    }
+
+    @Test func aHungClaudeDoesNotHoldBackAntigravity() async throws {
+        var published: [PlanLimits] = []
+        let poller = PlanLimitsPoller(
+            claude: {
+                try await Task.sleep(for: .seconds(30))
+                return PlanLimits.Claude()
+            },
+            antigravity: { AntigravityLimits(quotas: AntigravityUsage.parse(AntigravityUsageTests.realOutput)) },
+            providerTimeout: .milliseconds(300)
+        )
+        poller.onChange = { published.append($0) }
+        let started = ContinuousClock.now
+        let limits = await poller.refresh()
+        #expect(ContinuousClock.now - started < .seconds(5))
+        #expect(published.first?.antigravity?.quotas.count == 4)
+        #expect(published.first?.claude == nil)
+        #expect(limits.antigravity?.quotas.count == 4)
         #expect(poller.consecutiveFailures == 1)
     }
 }

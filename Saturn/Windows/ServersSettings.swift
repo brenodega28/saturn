@@ -85,6 +85,11 @@ private struct ServerRow: View {
                 .foregroundStyle(Theme.warning)
                 .fixedSize(horizontal: false, vertical: true)
             }
+            if connection.needsDaemonUpgrade, problem == nil {
+                Text("This server runs an older Saturn daemon, so its projects are hidden until you upgrade it.")
+                    .font(.system(size: 11.5)).foregroundStyle(Theme.warning).fixedSize(horizontal: false, vertical: true)
+                Button("Upgrade Daemon") { Task { await model.upgradeServer(workspace) } }
+            }
             if let problem {
                 Text(problem.message).font(.system(size: 11.5)).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true)
                 if problem.runsActive != nil {

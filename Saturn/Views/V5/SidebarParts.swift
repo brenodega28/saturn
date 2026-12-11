@@ -217,7 +217,9 @@ struct SpendLimitsCard: View {
         VStack(alignment: .leading, spacing: 6) {
             sectionTitle("Claude")
             if let claude = limits?.claude {
-                if claude.needsSignIn {
+                if claude.needsKeychainAccess {
+                    note("Needs keychain access")
+                } else if claude.needsSignIn {
                     note("Not signed in")
                 } else if claude.session == nil && claude.week == nil {
                     note("No plan usage reported")

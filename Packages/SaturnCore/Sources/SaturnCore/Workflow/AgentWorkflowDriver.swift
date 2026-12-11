@@ -76,6 +76,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     public weak var specReviews: (any SpecReviewHost)?
     public weak var chatRouting: (any ChatRouting)?
     public weak var taskHost: (any TaskHost)?
+    public weak var remoteTasks: (any RemoteTaskRouting)?
     public weak var engine: RunEngine?
     public weak var mergeQueue: MergeQueue?
     public var daemonID: DaemonID?
@@ -331,9 +332,9 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         case .createTask(let draftId):
             return try await createTask(fromDraft: draftId, from: agent)
         case .listTasks:
-            return try listTasks(from: agent)
-        case .messageTask(let taskID, let message):
-            return try await messageTask(taskID, message: message, from: agent)
+            return try await listTasks(from: agent)
+        case .messageTask(let taskID, let message, let daemon):
+            return try await messageTask(taskID, message: message, daemon: daemon, from: agent)
         case .listProjects:
             return try listProjects(from: agent)
         case .mergeQueue, .takeMergeConflict, .requeueMerge, .reorderMergeQueue, .holdMerge:

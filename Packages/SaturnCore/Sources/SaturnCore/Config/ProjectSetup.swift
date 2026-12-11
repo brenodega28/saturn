@@ -145,7 +145,6 @@ public struct ProjectSetupPlan: Sendable, Hashable {
     public var workflows: [WorkflowDefinition]
     public var defaultWorkflow: String
     public var endAction: EndAction
-    public var approvePlans: Bool
     public var checks: ChecksConfig?
     public var maxConcurrentAgents: Int
     public var testsWithoutAsking: Bool
@@ -156,7 +155,7 @@ public struct ProjectSetupPlan: Sendable, Hashable {
     public init(
         baseBranch: String = "main", branchPrefix: String = ProjectPreferences.defaultBranchPrefix,
         skills: [String] = [], workflows: [WorkflowDefinition] = [], defaultWorkflow: String = "feature-delivery",
-        endAction: EndAction = .merge, approvePlans: Bool = true, checks: ChecksConfig? = nil,
+        endAction: EndAction = .merge, checks: ChecksConfig? = nil,
         maxConcurrentAgents: Int = 4,
         testsWithoutAsking: Bool = true, networkWithoutAsking: Bool = false, installsWithoutAsking: Bool = false, docs: [String] = []
     ) {
@@ -166,7 +165,6 @@ public struct ProjectSetupPlan: Sendable, Hashable {
         self.workflows = workflows
         self.defaultWorkflow = defaultWorkflow
         self.endAction = endAction
-        self.approvePlans = approvePlans
         self.checks = checks
         self.maxConcurrentAgents = maxConcurrentAgents
         self.testsWithoutAsking = testsWithoutAsking
@@ -198,7 +196,7 @@ public struct ProjectSetupPlan: Sendable, Hashable {
     public var preferences: ProjectPreferences {
         ProjectPreferences(
             baseBranch: baseBranch.nilIfBlank, branchPrefix: ProjectPreferences.cleanPrefix(branchPrefix),
-            defaultWorkflow: defaultWorkflow, approvePlans: approvePlans
+            defaultWorkflow: defaultWorkflow
         )
     }
 

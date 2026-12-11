@@ -15,7 +15,7 @@ struct GeneralRow: View {
                 CommanderRow(project: project, title: Self.title, subtitle: Self.subtitle)
             }
         }
-        .environment(workspace)
+        .environment(workspace).actionTracker(workspace)
         .task(id: workspace.isConnected) { await workspace.ensureGeneralChat() }
     }
 }

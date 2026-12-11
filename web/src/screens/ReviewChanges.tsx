@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { plural } from '../format'
 import { selectCurrent, selectRecords, useApp } from '../store'
 import { chatChecks, checksLabel, reviewReady } from '../thread'
-import { IconButton } from '../ui'
+import { IconButton, usePendingAction } from '../ui'
 import { DiffCounts } from './Chat'
 
 export function ReviewChanges() {
@@ -13,7 +13,7 @@ export function ReviewChanges() {
   const review = summary ? reviewReady(records, summary) : null
   const [feedback, setFeedback] = useState('')
   const [asking, setAsking] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [runPending, busy] = usePendingAction()
   useEffect(() => {
     if (run) state.loadDiff(run.id, true)
   }, [run?.id])
@@ -24,22 +24,18 @@ export function ReviewChanges() {
   const close = () => state.setReviewing(false)
 
   const approve = async () => {
-    setBusy(true)
-    const done = review?.needsApproval
-      ? await state.run(async (commands) => { await commands.resolveApproval(run.id, true, undefined, review.requestID ?? undefined); return true }, 'Couldn’t approve the changes')
-      : await state.run(async (commands) => { await commands.merge(run.id, 'mergeCommit'); return true }, 'Couldn’t merge the changes')
-    setBusy(false)
+    const done = await runPending(() => review?.needsApproval
+      ? state.run(async (commands) => { await commands.resolveApproval(run.id, true, undefined, review.requestID ?? undefined); return true }, 'Couldn’t approve the changes')
+      : state.run(async (commands) => { await commands.merge(run.id, 'mergeCommit'); return true }, 'Couldn’t merge the changes'), Boolean)
     if (done) close()
   }
 
   const requestChanges = async () => {
     const note = feedback.trim()
     if (!note) return
-    setBusy(true)
-    const done = review?.needsApproval
-      ? await state.run(async (commands) => { await commands.resolveApproval(run.id, false, note, review.requestID ?? undefined); return true }, 'Couldn’t send your feedback')
-      : await state.run(async (commands) => { await commands.sendChat(summary.chat.id, note); return true }, 'Couldn’t send your feedback')
-    setBusy(false)
+    const done = await runPending(() => review?.needsApproval
+      ? state.run(async (commands) => { await commands.resolveApproval(run.id, false, note, review.requestID ?? undefined); return true }, 'Couldn’t send your feedback')
+      : state.run(async (commands) => { await commands.sendChat(summary.chat.id, note); return true }, 'Couldn’t send your feedback'), Boolean)
     if (done) {
       setFeedback('')
       close()
@@ -89,13 +85,13 @@ export function ReviewChanges() {
           <form className="answer-field" onSubmit={(event) => { event.preventDefault(); void requestChanges() }}>
             <label className="sr-only" htmlFor="review-feedback">What should change?</label>
             <textarea id="review-feedback" rows={2} placeholder="What should change?" value={feedback} onChange={(event) => setFeedback(event.target.value)} autoFocus />
-            <button type="submit" className="button primary" disabled={busy || !feedback.trim()}>Send</button>
+            <button type="submit" className="button primary" disabled={busy || !feedback.trim()} aria-busy={busy}>Send</button>
           </form>
         ) : null}
         {!merged && (
           <div className="row">
             <button type="button" className="button grow" aria-pressed={asking} disabled={busy} onClick={() => setAsking(!asking)}>Request changes</button>
-            <button type="button" className="button primary grow" disabled={busy} onClick={approve}>{review?.needsApproval ? 'Approve' : 'Approve & merge'}</button>
+            <button type="button" className="button primary grow" disabled={busy} aria-busy={busy} onClick={approve}>{review?.needsApproval ? 'Approve' : 'Approve & merge'}</button>
           </div>
         )}
       </div>

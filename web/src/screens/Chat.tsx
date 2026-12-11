@@ -4,7 +4,7 @@ import { chatOwner, ownerKind, ownerTitle, projectLabel, STAGE_TITLES, STAGE_TON
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
 import { slashCommand, slashSuggestions } from '../commands'
 import { clockTime, effortTitle, formatCost, hostTitle, modelSupportsEffort, modelTitle, plural, workflowTitle } from '../format'
-import type { ActivityAction, FinishProgress, TaskActivityLine } from '../protocol'
+import type { ActivityAction, FinishProgress, SpecWorkerArgs, TaskActivityLine } from '../protocol'
 import { newUUID, toBase64 } from '../protocol'
 import type { LiveState } from '../protocol'
 import type { AgentKind, ChatRequest, ChatMessage, Records } from '../records'
@@ -14,8 +14,7 @@ import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
 import { chatChecks, chatThread, checksLabel, currentActivity, finishProgressLabel, reviewReady, shownFinishProgress, specTargetLabel, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
 import { MergeQueueCard, shownMergeQueue } from '../components/MergeQueueCard'
-import { PlanApprovalCard } from '../components/PlanApprovalCard'
-import { Avatar, Dots, Icon, IconButton, ProjectTile, StatusDot } from '../ui'
+import { Avatar, Dots, Icon, IconButton, ProjectTile, StatusDot, usePendingAction } from '../ui'
 
 export function ChatScreen({ composing, onComposed }: { composing: boolean; onComposed: () => void }) {
   const state = useApp()
@@ -58,13 +57,19 @@ function MergeQueueDock({ summary }: { summary: ChatSummary }) {
   return <div className="merge-queue-dock"><MergeQueueCard entries={shown} /></div>
 }
 
+const RECONNECT_COOLDOWN_MS = 2000
+
 export function OfflineBanner() {
   const status = useApp((state) => state.status)
-  const reconnect = () => useApp.getState().session?.connection.reconnectNow()
+  const [runPending, retrying] = usePendingAction()
+  const reconnect = () => runPending(async () => {
+    useApp.getState().session?.connection.reconnectNow()
+    await new Promise((resolve) => setTimeout(resolve, RECONNECT_COOLDOWN_MS))
+  })
   return (
     <div className="offline-banner" role="status">
       {status === 'syncing' ? 'Catching up with Saturn…' : 'Offline · reconnecting to Saturn'}
-      {status === 'offline' && <button type="button" className="button small" onClick={reconnect}>Retry</button>}
+      {status === 'offline' && <button type="button" className="button small" disabled={retrying} aria-busy={retrying} onClick={reconnect}>Retry</button>}
     </div>
   )
 }
@@ -217,7 +222,6 @@ function ThreadRow({ item, queued, owner }: { item: ThreadItem; queued: Set<numb
     case 'repoRating': return <RepoRatingMessage message={item.message} />
     case 'question': return <QuestionCard request={item.request} />
     case 'approval': return <ApprovalCard request={item.request} />
-    case 'planApproval': return <PlanApprovalCard request={item.request} />
     case 'problem': return <ProblemCard request={item.request} />
     case 'events': return <EventRows events={item.events} />
     case 'activity': return <ActivityLine line={item.line} />
@@ -287,7 +291,7 @@ function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
   const run = useApp((state) => state.run)
   const session = useApp((state) => state.session)
   const [text, setText] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [runPending, busy] = usePendingAction()
   const [label, tone] = SPEC_STATUS[message.status ?? 'open'] ?? SPEC_STATUS.open
   const toggle = async () => {
     if (text !== null) {
@@ -302,9 +306,7 @@ function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
     }
   }
   const approve = async () => {
-    setBusy(true)
-    await run((commands) => commands.approveSpec(message.taskId, info.draftId), 'Couldn’t approve the spec')
-    setBusy(false)
+    await runPending(() => run((commands) => commands.approveSpec(message.taskId, info.draftId), 'Couldn’t approve the spec'), (result) => result !== undefined)
   }
   return (
     <section className="card" aria-label={`Spec ${message.title ?? ''}`}>
@@ -315,16 +317,34 @@ function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
       {info.projectName && <div className="kv"><span>Project</span><span>in {specTargetLabel(info)}</span></div>}
       <div className="kv"><span>Version</span><span>v{version}</span></div>
       <div className="kv"><span>Done when</span><span>{criteria} acceptance criteri{criteria === 1 ? 'on' : 'a'}</span></div>
+      {info.workers && <SpecWorkers workers={info.workers} />}
       <SpecQuickView brief={info.brief} criteria={info.criteriaText ?? []} />
       {text !== null && <pre className="spec-text">{text}</pre>}
       <div className="card-actions">
         {message.status === 'open' && (
-          <button type="button" className="button primary" disabled={busy} onClick={approve}>Approve & start</button>
+          <button type="button" className="button primary" disabled={busy} aria-busy={busy} onClick={approve}>Approve & start</button>
         )}
         <button type="button" className="button" aria-expanded={text !== null} onClick={toggle}>{text !== null ? 'Hide spec' : 'Read spec'}</button>
       </div>
       {message.status === 'open' && <p className="muted-text">To change it, say what to change below.</p>}
     </section>
+  )
+}
+
+function SpecWorkers({ workers }: { workers: SpecWorkerArgs[] }) {
+  return (
+    <ul className="spec-workers" aria-label="Crew and models">
+      {workers.map((worker, index) => (
+        <li key={index} className="spec-worker">
+          <span className="spec-worker-head">
+            <span className="spec-worker-name">{worker.name}</span>
+            <span className="spec-worker-role">{worker.role}</span>
+            {worker.model && <span className="spec-worker-model">{worker.model}</span>}
+          </span>
+          {worker.model_reason && <span className="spec-worker-reason">{worker.model_reason}</span>}
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -363,14 +383,15 @@ const PERMISSION_STATUS: Record<string, [string, string]> = {
 
 function PermissionCard({ message }: { message: ChatMessage }) {
   const run = useApp((state) => state.run)
-  const [busy, setBusy] = useState(false)
+  const [runPending, busy] = usePendingAction()
   const status = message.permissionStatus ?? 'pending'
   const [label, tone] = PERMISSION_STATUS[status] ?? PERMISSION_STATUS.pending
   const answer = async (decision: 'allow' | 'deny') => {
     if (message.permissionRequestId === null) return
-    setBusy(true)
-    await run((commands) => commands.answerPermission(decision, { permissionRequestID: message.permissionRequestId! }), 'Couldn’t answer the permission request')
-    setBusy(false)
+    await runPending(
+      () => run((commands) => commands.answerPermission(decision, { permissionRequestID: message.permissionRequestId! }), 'Couldn’t answer the permission request'),
+      (result) => result !== undefined,
+    )
   }
   return (
     <section className="card" aria-label="Permission request">
@@ -378,7 +399,7 @@ function PermissionCard({ message }: { message: ChatMessage }) {
       <p className="agent-text">{message.text}</p>
       {status === 'pending' && (
         <div className="card-actions">
-          <button type="button" className="button primary" disabled={busy} onClick={() => answer('allow')}>Allow</button>
+          <button type="button" className="button primary" disabled={busy} aria-busy={busy} onClick={() => answer('allow')}>Allow</button>
           <button type="button" className="button" disabled={busy} onClick={() => answer('deny')}>Deny</button>
         </div>
       )}
@@ -389,17 +410,15 @@ function PermissionCard({ message }: { message: ChatMessage }) {
 function QuestionCard({ request }: { request: ChatRequest }) {
   const run = useApp((state) => state.run)
   const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [runPending, busy] = usePendingAction()
   const open = request.status === 'open'
   const answer = async (value: string) => {
     if (!value.trim()) return
-    setBusy(true)
-    const done = await run(async (commands) => {
+    const done = await runPending(() => run(async (commands) => {
       await commands.answerQuestion(request.id, value.trim())
       return true
-    }, 'Couldn’t send the answer')
+    }, 'Couldn’t send the answer'), Boolean)
     if (done) setText('')
-    setBusy(false)
   }
   const questions = request.questions.length > 0 ? request.questions : [{ question: request.body || request.title, options: [] }]
   return (
@@ -411,7 +430,7 @@ function QuestionCard({ request }: { request: ChatRequest }) {
           {open && question.options.length > 0 && (
             <div className="options">
               {question.options.map((option) => (
-                <button key={option} type="button" className="button small" disabled={busy}
+                <button key={option} type="button" className="button small" disabled={busy} aria-busy={busy}
                   onClick={() => answer(questions.length > 1 ? `${question.question}\n${option}` : option)}>{option}</button>
               ))}
             </div>
@@ -433,7 +452,7 @@ function QuestionCard({ request }: { request: ChatRequest }) {
 
 function ApprovalCard({ request }: { request: ChatRequest }) {
   const state = useApp()
-  const [busy, setBusy] = useState(false)
+  const [runPending, busy] = usePendingAction()
   const target = selectRecords(state).runs.find((candidate) => candidate.id === request.runId)
   const [approvedState, setApprovedState] = useState<string | null>(null)
   const approving = approvedState !== null && approvedState === (target?.engineState ?? '')
@@ -441,13 +460,15 @@ function ApprovalCard({ request }: { request: ChatRequest }) {
   const failed = finishing?.phase === 'failed'
   const open = (request.status === 'open' && request.runId !== null && !approving) || failed
   const resolve = async (approved: boolean) => {
-    setBusy(true)
     const before = target?.engineState ?? ''
-    const done = await state.run(async (commands) => { await commands.resolveApproval(request.runId!, approved, undefined, request.id); return true }, 'Couldn’t answer the approval')
-    setApprovedState(done && approved ? before : null)
-    setBusy(false)
+    const done = await runPending(
+      () => state.run(async (commands) => { await commands.resolveApproval(request.runId!, approved, undefined, request.id); return true }, 'Couldn’t answer the approval'),
+      Boolean,
+    )
+    if (done !== undefined) setApprovedState(done && approved ? before : null)
   }
-  const [tone, pill] = failed ? ['stuck', 'Couldn’t merge'] : open ? ['need', 'Needs you'] : ['idle', 'Answered']
+  const waiting = request.kind === 'approval' ? ['ready', 'Ready to merge'] : ['need', 'Needs you']
+  const [tone, pill] = failed ? ['stuck', 'Couldn’t merge'] : open ? waiting : ['idle', 'Answered']
   return (
     <section className={`card ${open ? `bg-${tone}` : ''}`} aria-label="Approval">
       <span className="card-title"><span>{request.title}</span><span className={`pill bg-${tone} tone-${tone}`}>{pill}</span></span>
@@ -455,7 +476,7 @@ function ApprovalCard({ request }: { request: ChatRequest }) {
       {finishing && <FinishProgressLine progress={finishing} />}
       {open && (
         <div className="card-actions">
-          <button type="button" className="button primary" disabled={busy} onClick={() => resolve(true)}>Approve</button>
+          <button type="button" className="button primary" disabled={busy} aria-busy={busy} onClick={() => resolve(true)}>Approve</button>
           <button type="button" className="button" disabled={busy} onClick={() => resolve(false)}>Reject</button>
         </div>
       )}
@@ -475,7 +496,7 @@ function FinishProgressLine({ progress }: { progress: FinishProgress }) {
 export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
   const state = useApp()
   const records = selectRecords(state)
-  const [busy, setBusy] = useState(false)
+  const [runPending, busy] = usePendingAction()
   const [note, setNote] = useState<string | null>(null)
   const [approvedState, setApprovedState] = useState<string | null>(null)
   const run = records.runs.find((candidate) => candidate.id === approval.runId)
@@ -503,18 +524,17 @@ export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
     )
   }
   const resolve = async (approved: boolean) => {
-    setBusy(true)
     const before = run.engineState
     const trimmed = note?.trim() || undefined
-    const done = await state.run(async (commands) => {
+    const done = await runPending(() => state.run(async (commands) => {
       await commands.resolveApproval(run.id, approved, approved ? undefined : trimmed, request?.id)
       return true
-    }, 'Couldn’t answer the approval')
+    }, 'Couldn’t answer the approval'), Boolean)
+    if (done === undefined) return
     if (done) setNote(null)
     setApprovedState(done && approved ? before : null)
-    setBusy(false)
   }
-  const tone = failed ? 'stuck' : 'need'
+  const tone = failed ? 'stuck' : 'ready'
   return (
     <section className={`card bg-${tone}`} aria-label={`Approval for ${title}`}>
       <span className="card-title"><span>{request?.title ?? runHoldTitle(run)}</span><span className={`pill bg-${tone} tone-${tone}`}>{failed ? 'Couldn’t merge' : 'Ready to merge'}</span></span>
@@ -523,7 +543,7 @@ export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
       {finishing && <FinishProgressLine progress={finishing} />}
       {approving ? null : note === null ? (
         <div className="card-actions">
-          <button type="button" className="button primary" disabled={busy} onClick={() => resolve(true)}>Approve & merge into {run.baseBranch ?? 'main'}</button>
+          <button type="button" className="button primary" disabled={busy} aria-busy={busy} onClick={() => resolve(true)}>Approve & merge into {run.baseBranch ?? 'main'}</button>
           <button type="button" className="button" disabled={busy} onClick={() => setNote('')}>Request changes</button>
         </div>
       ) : (
@@ -531,7 +551,7 @@ export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
           <label className="sr-only" htmlFor={`changes-${approval.stepId}`}>What should change?</label>
           <textarea id={`changes-${approval.stepId}`} rows={2} placeholder="What should change?" value={note} onChange={(event) => setNote(event.target.value)} />
           <div className="card-actions">
-            <button type="submit" className="button primary" disabled={busy}>Request changes</button>
+            <button type="submit" className="button primary" disabled={busy} aria-busy={busy}>Request changes</button>
             <button type="button" className="button" disabled={busy} onClick={() => setNote(null)}>Cancel</button>
           </div>
         </form>
@@ -625,7 +645,7 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
   const textarea = useRef<HTMLTextAreaElement>(null)
   const suggestions = slashSuggestions(text)
   const records = selectRecords(state)
-  const projectID = summary?.project.id ?? state.projectFilter ?? visibleProjects(records)[0]?.id ?? null
+  const projectID = summary?.project.id ?? state.composingProjectID ?? state.projectFilter ?? visibleProjects(records)[0]?.id ?? null
   const canSend = (text.trim().length > 0 || attachments.length > 0) && !busy && projectID !== null
 
   const send = async () => {

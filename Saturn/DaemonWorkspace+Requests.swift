@@ -64,18 +64,18 @@ extension DaemonWorkspace {
 
     func answerPermission(_ item: ChatRequest, allow: Bool) {
         guard let id = item.id else { return }
-        dispatch("Couldn’t answer “\(item.title)”", ApprovalCommands.AnswerPermission(chatRequestID: id, decision: allow ? .allow : .deny))
+        dispatch("Couldn’t answer “\(item.title)”", key: ActionKey.permission(item, allow: allow), ApprovalCommands.AnswerPermission(chatRequestID: id, decision: allow ? .allow : .deny))
     }
 
     func answerPermission(_ card: ChatMessage, decision: PermissionDecision) {
         guard let requestID = card.permissionRequestId else { return }
-        dispatch("Couldn’t answer the permission request", ApprovalCommands.AnswerPermission(permissionRequestID: requestID, decision: decision))
+        dispatch("Couldn’t answer the permission request", key: ActionKey.permission(card, decision), ApprovalCommands.AnswerPermission(permissionRequestID: requestID, decision: decision))
         chatRevision += 1
     }
 
     func dismissRequest(_ item: ChatRequest) {
         guard let id = item.id else { return }
-        dispatch("Couldn’t dismiss “\(item.title)”", ApprovalCommands.Dismiss(requestID: id))
+        dispatch("Couldn’t dismiss “\(item.title)”", key: ActionKey.dismissRequest(item), ApprovalCommands.Dismiss(requestID: id))
     }
 
     func openRequest(_ item: ChatRequest) {
@@ -86,7 +86,7 @@ extension DaemonWorkspace {
         }
     }
 
-    static let needsYouKinds: Set<ChatRequestKind> = [.question, .planApproval, .approval, .permission]
+    static let needsYouKinds: Set<ChatRequestKind> = [.question, .approval, .permission]
 
     var needsYouItems: [ChatRequest] {
         requests.items.filter { Self.needsYouKinds.contains($0.kind) }
@@ -232,7 +232,6 @@ final class RequestNotifier: NSObject, UNUserNotificationCenterDelegate {
     static func kindTitle(_ kind: ChatRequestKind) -> String {
         switch kind {
         case .question: "Question"
-        case .planApproval: "Plan approval"
         case .pinReview: "Pin review"
         case .approval: "Approval"
         case .failure: "Failure"

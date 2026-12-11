@@ -39,11 +39,13 @@ struct DaemonHarness {
             claudeExecutable: bin.appending(path: "claude"),
             processEnvironment: environment,
             changeRetention: retention,
-            stopGracePeriod: .seconds(2),
+            stopGracePeriod: .milliseconds(150),
             pollInterval: .milliseconds(20),
             livePublishInterval: .milliseconds(50),
             runsBackgroundLoops: false,
-            providerMode: .claudeSignIn
+            providerMode: .claudeSignIn,
+            skipsInitialEnvironmentCheck: true,
+            remoteAccessShutdownGrace: .milliseconds(100)
         )
         let host = try await SaturnHost.start(paths: AppPaths(root: data), secrets: InMemorySecretStore(), options: options)
         return DaemonHarness(repo: repo, bin: bin, data: data, clientRoot: DaemonTestPaths.shortDirectory("ec"), host: host)

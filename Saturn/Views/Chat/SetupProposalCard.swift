@@ -39,10 +39,10 @@ struct SetupProposalCard: View {
                 HStack(spacing: 8) {
                     Text("Files land uncommitted in your working tree.").font(.system(size: 12)).foregroundStyle(Theme.tertiaryText)
                     Spacer(minLength: 0)
-                    Button("Dismiss") { workspace.dismissSetupProposal(card) }
+                    ActionButton("Dismiss", key: ActionKey.dismissProposal(card), blockedBy: [ActionKey.proposalGroup(card)]) { workspace.dismissSetupProposal(card) }
                         .buttonStyle(SecondaryPillStyle())
                         .help("Don’t write these files; keep talking to the Commander")
-                    Button("Apply") {
+                    ActionButton("Apply", key: ActionKey.applySetup(card), blockedBy: [ActionKey.proposalGroup(card)]) {
                         isApplying = true
                         Task {
                             await workspace.applySetupProposal(card, in: project)

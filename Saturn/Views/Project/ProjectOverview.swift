@@ -50,7 +50,7 @@ private struct NeedsYouBanner: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if workspace.hasOpenProposal(chat) {
-                Button("Approve spec") { workspace.approveSpec(for: chat) }
+                ActionButton("Approve spec", key: ActionKey.approveSpec(chat)) { workspace.approveSpec(for: chat) }
                     .buttonStyle(SmallPillStyle(isPrimary: true))
             }
             Button("Open chat") { workspace.openChat(chat) }

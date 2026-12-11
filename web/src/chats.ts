@@ -330,3 +330,57 @@ export function filterChats(summaries: ChatSummary[], projectID: number | null, 
     return summary.chat.title.toLowerCase().includes(query) || summary.project.name.toLowerCase().includes(query)
   })
 }
+
+export interface SidebarItem {
+  chat: Chat
+  stage: ChatStage
+  lastActivity: Date
+}
+
+export interface ProjectEntry<T extends SidebarItem = ChatSummary> {
+  project: Project
+  projectId: number
+  commander: T | null
+  needsYouCount: number
+  runningCount: number
+  rank: 0 | 1 | 2
+  lastActivity: Date
+  chats: T[]
+}
+
+export interface ProjectSidebar<T extends SidebarItem = ChatSummary> {
+  projects: ProjectEntry<T>[]
+  needsYouTotal: number
+}
+
+const TASK_STAGE_ORDER: ChatStage[] = ['needsYou', 'stuck', 'building', 'inReview', 'queuedToMerge', 'idle']
+
+export function projectSections<T extends SidebarItem>(projects: Project[], chats: T[], needsYouOnly: boolean): ProjectSidebar<T> {
+  const entries = projects.filter((project) => !isGlobalProject(project)).map((project) => projectEntry(project, chats.filter((item) => item.chat.projectId === project.id)))
+  entries.sort((left, right) => {
+    if (left.rank !== right.rank) return left.rank - right.rank
+    const activity = right.lastActivity.getTime() - left.lastActivity.getTime()
+    if (activity !== 0) return activity
+    return left.project.name.toLowerCase().localeCompare(right.project.name.toLowerCase())
+  })
+  const needsYouTotal = entries.reduce((total, entry) => total + entry.needsYouCount, 0)
+  if (!needsYouOnly) return { projects: entries, needsYouTotal }
+  const shown = entries.filter((entry) => entry.needsYouCount > 0).map((entry) => ({ ...entry, chats: entry.chats.filter((item) => needsAttention(item.stage)) }))
+  return { projects: shown, needsYouTotal }
+}
+
+function projectEntry<T extends SidebarItem>(project: Project, items: T[]): ProjectEntry<T> {
+  const commander = items.filter((item) => item.chat.kind === 'chat' && !item.chat.closedAt).reduce<T | null>((best, item) => (!best || item.chat.id > best.chat.id ? item : best), null)
+  const active = items.filter((item) => item.chat.kind === 'task' && TASK_STAGE_ORDER.includes(item.stage))
+  active.sort((left, right) => TASK_STAGE_ORDER.indexOf(left.stage) - TASK_STAGE_ORDER.indexOf(right.stage) || right.lastActivity.getTime() - left.lastActivity.getTime())
+  const needsYouCount = active.filter((item) => needsAttention(item.stage)).length + (commander && needsAttention(commander.stage) ? 1 : 0)
+  const runningCount = active.filter((item) => item.stage === 'building' || item.stage === 'inReview').length + (commander?.stage === 'building' ? 1 : 0)
+  const lastActivity = items.reduce((latest, item) => (item.lastActivity > latest ? item.lastActivity : latest), new Date(0))
+  const rank = needsYouCount > 0 ? 0 : runningCount > 0 ? 1 : 2
+  return { project, projectId: project.id, commander, needsYouCount, runningCount, rank, lastActivity, chats: active }
+}
+
+export function historyCounts(summaries: Pick<ChatSummary, 'stage' | 'project'>[]): { finished: number; closed: number } {
+  const own = summaries.filter((summary) => !isGlobalProject(summary.project))
+  return { finished: own.filter((summary) => summary.stage === 'finished').length, closed: own.filter((summary) => summary.stage === 'done' || summary.stage === 'dropped').length }
+}

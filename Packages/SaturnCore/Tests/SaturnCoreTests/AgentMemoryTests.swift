@@ -166,14 +166,9 @@ import Testing
         let setup = try await makeSetup()
         defer { setup.harness.cleanUp() }
         let run = try startRun(setup)
-        try await waitUntil(timeout: .seconds(30)) { setup.engine.holds[run.id!]?.reason == .planApproval }
+        try await waitUntil(timeout: .seconds(60)) { setup.engine.holds[run.id!]?.reason == .approval }
         let owner = try session(setup) { $0.role == "pilot" }
         owner.setPinned(true)
-
-        let planStep = try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }
-        let plan = try #require(planStep?.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
-        try setup.engine.approvePlan(run, plan: plan)
-        try await waitUntil(timeout: .seconds(60)) { setup.engine.holds[run.id!]?.reason == .approval }
         let builder = try session(setup) { $0.planTaskId != nil && $0.task == "Add alpha" }
         builder.setPinned(true)
         let unpinnedBuilder = try session(setup) { $0.planTaskId != nil && $0.task == "Add beta" }
@@ -207,15 +202,18 @@ import Testing
     @Test func pinnedAgentsUpdateTheirMemoryWhenARunFails() async throws {
         let setup = try await makeSetup()
         defer { setup.harness.cleanUp() }
+        let git = setup.harness.repo.git
+        let database = setup.harness.database
+        var runID: Int64?
+        setup.driver.gitProvider = {
+            let building = runID.flatMap { try? database.runSteps(runId: $0) }?.contains { $0.stepId == "build" } == true
+            return building ? nil : git
+        }
         let run = try startRun(setup)
-        try await waitUntil(timeout: .seconds(30)) { setup.engine.holds[run.id!]?.reason == .planApproval }
+        runID = run.id
+        try await waitUntil(timeout: .seconds(30)) { (try? database.agents(inProject: setup.project.id!))?.contains { $0.role == "pilot" } == true }
         let owner = try session(setup) { $0.role == "pilot" }
         owner.setPinned(true)
-
-        setup.driver.gitProvider = { nil }
-        let planStep = try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }
-        let plan = try #require(planStep?.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
-        try setup.engine.approvePlan(run, plan: plan)
         try await waitUntil(timeout: .seconds(30)) {
             setup.engine.holds[run.id!]?.reason == .stepFailed || (try? setup.harness.database.run(id: run.id!))??.status == .failed
         }

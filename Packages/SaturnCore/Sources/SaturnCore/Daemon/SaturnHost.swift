@@ -17,6 +17,8 @@ public struct HostOptions: Sendable {
     public var antigravityLimits: PlanLimitsPoller.AntigravityFetch?
     public var fleetTransport: FleetBridge.Transport?
     public var fleetBackoff: [Duration]?
+    public var skipsInitialEnvironmentCheck: Bool
+    public var remoteAccessShutdownGrace: Duration
 
     public init(
         claudeExecutable: URL? = nil,
@@ -34,7 +36,9 @@ public struct HostOptions: Sendable {
         fleetTransport: FleetBridge.Transport? = nil,
         fleetBackoff: [Duration]? = nil,
         claudeLimits: PlanLimitsPoller.ClaudeFetch? = nil,
-        antigravityLimits: PlanLimitsPoller.AntigravityFetch? = nil
+        antigravityLimits: PlanLimitsPoller.AntigravityFetch? = nil,
+        skipsInitialEnvironmentCheck: Bool = false,
+        remoteAccessShutdownGrace: Duration = .seconds(2)
     ) {
         self.claudeLimits = claudeLimits
         self.antigravityLimits = antigravityLimits
@@ -52,6 +56,8 @@ public struct HostOptions: Sendable {
         self.livePublishInterval = livePublishInterval
         self.runsBackgroundLoops = runsBackgroundLoops
         self.providerMode = providerMode
+        self.skipsInitialEnvironmentCheck = skipsInitialEnvironmentCheck
+        self.remoteAccessShutdownGrace = remoteAccessShutdownGrace
     }
 }
 
@@ -200,7 +206,11 @@ public final class SaturnHost {
 
     private func launch() async throws {
         wire()
-        await checkEnvironment()
+        if options.skipsInitialEnvironmentCheck {
+            applyFastEnvironment()
+        } else {
+            await checkEnvironment()
+        }
         do {
             try runtime.recoverAfterLaunch()
         } catch {
@@ -308,7 +318,7 @@ public final class SaturnHost {
         specReviews.stopListening()
         engine.stopOrphanWatchdog()
         fleet.stop()
-        runtime.terminateAll()
+        await runtime.terminateAllAsync(gracePeriod: options.stopGracePeriod)
         changeLog.waitUntilFlushed()
         lock?.release()
         lock = nil
@@ -353,6 +363,26 @@ public final class SaturnHost {
         runtime.providerMode = settings.providerMode
         runtime.autoFailover = settings.isAutoFailoverEnabled
         environment.autoFailover = settings.isAutoFailoverEnabled
+    }
+
+    private func applyFastEnvironment() {
+        let baseEnvironment = options.processEnvironment ?? locator.environment()
+        let checkLocator = options.processEnvironment.map { ToolLocator(environment: $0) } ?? locator
+        gitExecutable = checkLocator.locate("git")
+        runtime.isClaudeAccountReady = options.claudeExecutable != nil || settings.providerMode != nil
+        runtime.isAntigravityAccountReady = options.agyExecutable != nil
+        runtime.processEnvironment = baseEnvironment
+        var environment = DaemonEnvironment(
+            gitPath: gitExecutable?.path,
+            claudePath: options.claudeExecutable?.path,
+            agyPath: options.agyExecutable?.path,
+            providerMode: settings.providerMode,
+            providerReady: runtime.isClaudeAccountReady,
+            autoFailover: settings.isAutoFailoverEnabled
+        )
+        environment.dataDirectory = paths.root.path
+        environment.processEnvironment = ["PATH": baseEnvironment["PATH"] ?? "", "HOME": baseEnvironment["HOME"] ?? NSHomeDirectory()]
+        self.environment = environment
     }
 
     @discardableResult

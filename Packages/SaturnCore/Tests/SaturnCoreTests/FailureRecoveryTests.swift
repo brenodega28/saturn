@@ -170,10 +170,6 @@ import Testing
         setup.harness.runtime.worktreePrepared = { [runtime = setup.harness.runtime] in try await runtime.runSetupScript($0) }
 
         let run = try workflow.startRun(setup)
-        try await workflow.waitForHold(setup, run: run, .planApproval)
-        let planStep = try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }
-        let plan = try #require(planStep?.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
-        try setup.engine.approvePlan(run, plan: plan)
 
         try await workflow.waitForHold(setup, run: run, .stepFailed)
         let item = try #require(try setup.harness.database.openChatRequests(projectId: projectID).last)

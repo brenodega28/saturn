@@ -175,7 +175,7 @@ struct RunDetailControls: View {
         let canRetry = run.status == .failed || snapshot.hold?.reason.allowsRetry == true
         FlowLayout(spacing: 8) {
             if run.status == .running || run.status == .pending {
-                Button {
+                ActionButton(key: ActionKey.pause(run)) {
                     Task {
                         workspace.pauseRun(run)
                         reload()
@@ -183,21 +183,21 @@ struct RunDetailControls: View {
                 } label: { Label("Pause", systemImage: "pause.fill") }
                     .help("Interrupt the current step and hold the run; resume later")
             } else if run.status == .paused || run.status == .interrupted {
-                Button {
+                ActionButton(key: ActionKey.resume(run)) {
                     workspace.resumeRun(run)
                     reload()
                 } label: { Label("Resume", systemImage: "play.fill") }
                     .help("Continue the run from where it stopped")
             }
             if canRetry {
-                Button {
+                ActionButton(key: ActionKey.retryStep(run)) {
                     workspace.retryStep(run)
                     reload()
                 } label: { Label("Retry Step", systemImage: "arrow.clockwise") }
                     .help("Run the failed step again")
             }
             if run.isActive {
-                Button(role: .destructive) {
+                ActionButton(key: ActionKey.cancel(run), role: .destructive) {
                     isConfirmingCancel = true
                 } label: { Label("Cancel", systemImage: "xmark") }
                     .help("Stop the run and dismiss what it’s waiting on")

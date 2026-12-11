@@ -161,13 +161,9 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             }
             let (project, config) = try projectAndConfig(for: agent)
             try runtime.checkSkills(plan.tasks.flatMap(\.skills), in: project)
-            let chat = taskChat(of: agent)
-            if let chat, chat.kind == .task {
-                try validateModels(plan, chat: chat, agent: agent, config: config)
-            }
-            let merged = mergedPlan(plan, runId: agent.runId)
-            plans[agentID] = merged
-            return Self.planReceipt(count: plan.tasks.count, check: planCheck(merged, runId: agent.runId, project: project, chat: chat), models: PlanModels.needsApproval(merged, chat: chat))
+            let crewed = try crewModels(for: plan, agent: agent, config: config)
+            plans[agentID] = mergedPlan(crewed, runId: agent.runId)
+            return Self.planReceipt(count: plan.tasks.count)
         case .verdict(let verdict):
             verdicts[agentID] = verdict
             return "Verdict “\(verdict.outcome)” recorded. End your turn now."
@@ -573,12 +569,17 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         let startCost = session.agent.costUSD
         clearHandoffs(session.id)
         let resuming = context.isResuming && session.transcript.session != nil
-        if expected == .verdict, !resuming {
+        let isFreshRework = expected == .result && context.isLoopBack && !resuming && session.shouldResetForRework
+        let earlierSummary = isFreshRework ? (results[session.id] ?? lastAssistantText(session)) : ""
+        if expected == .verdict || isFreshRework, !resuming {
             session.startNewSession()
         }
         let message = resuming
             ? resumeMessage(expected: expected)
-            : stepMessage(context: context, expected: expected, config: config)
+            : stepMessage(
+                context: context, expected: expected, config: config,
+                freshRework: isFreshRework, branch: session.agent.branch, baseBranch: session.agent.baseBranch, earlierSummary: earlierSummary
+            )
         #if DEBUG
         runtime.debugTrace?.assign(session.agent, toStep: context.step.id, runStepId: context.runStepID, runTitle: context.run.title, message: message)
         #endif
@@ -666,13 +667,20 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         var active: [(AgentSession, String)] = []
         for (session, task) in builders {
             if let conflictMessage = conflictMessages[session.id] {
+                if !context.step.isResuming && session.shouldResetForRework { session.startNewSession() }
                 clearHandoffs(session.id)
                 active.append((session, conflictMessage))
             } else if context.step.isLoopBack, let feedback {
                 let issues = relevantIssues(feedback.issues, for: session, task: task)
                 guard !issues.isEmpty || feedback.issues.allSatisfy({ $0.agent == nil && $0.file == nil }) else { continue }
+                let fresh = !context.step.isResuming && session.shouldResetForRework
+                let earlierSummary = fresh ? (results[session.id] ?? lastAssistantText(session)) : ""
+                if fresh { session.startNewSession() }
                 clearHandoffs(session.id)
-                active.append((session, feedbackMessage(feedback, issues: issues, task: task)))
+                active.append((session, feedbackMessage(
+                    feedback, issues: issues, task: task,
+                    freshRework: fresh, branch: session.agent.branch, baseBranch: session.agent.baseBranch, earlierSummary: earlierSummary
+                )))
             } else if context.step.isResuming, results[session.id] != nil {
                 continue
             } else {
@@ -956,7 +964,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         }
         let reusable = sessions.first { session in
             let agent = session.agent
-            guard agent.kind == kind, agent.planTaskId == nil, expected != .verdict || agent.taskId == nil else { return false }
+            guard agent.kind == kind, agent.planTaskId == nil, expected != .verdict || agent.taskId == nil, approved == nil || agent.model == approved else { return false }
             switch kind {
             case .general, .commander, .pilot: return !agent.readOnly || agent.worktreePath == nil
             case .builder: return !agent.readOnly
@@ -1011,7 +1019,15 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         return workflow.steps.filter { $0.type == .spawn }.compactMap(\.maxAgents).filter { $0 > 0 }.min()
     }
 
-    private func stepMessage(context: StepContext, expected: ExpectedHandoff, config: ProjectConfig) -> String {
+    private func stepMessage(
+        context: StepContext,
+        expected: ExpectedHandoff,
+        config: ProjectConfig,
+        freshRework: Bool = false,
+        branch: String? = nil,
+        baseBranch: String? = nil,
+        earlierSummary: String = ""
+    ) -> String {
         var parts = ["# \(context.step.displayTitle)"]
         if !context.step.instructions.isEmpty { parts.append(context.step.instructions) }
         parts.append("## Request\n\(context.inputs.taskTitle)" + (context.inputs.taskBody.isEmpty ? "" : "\n\n\(context.inputs.taskBody)"))
@@ -1044,17 +1060,23 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
                 parts.append(isTestingStep(context.step) ? testing.qaGuide : testing.promptBlock)
             }
             if isTestingStep(context.step) {
+                parts.append(Self.compactToolsGuide)
                 parts.append("When you’re done, call `\(HandoffTool.submitVerdict.qualifiedName)` with outcome `passed` or `failed`, a summary, and concrete issues naming the agent and file. Pin anything a human must read with `\(HandoffTool.createPin.qualifiedName)`. Then end your turn.")
             } else {
+                parts.append(Self.compactToolsGuide)
                 parts.append(Self.reviewerGuide)
             }
         case .result:
+            if freshRework {
+                parts.append(freshReworkLead(branch: branch, baseBranch: baseBranch, earlierSummary: earlierSummary))
+            }
             if let feedback = context.inputs.feedback {
                 parts.append("## Feedback to address\n\(feedback.summary)\n" + feedback.issues.map { "- \($0.description)" }.joined(separator: "\n"))
             } else if let guide = testFirstGuide(for: context.run) {
                 parts.append(guide)
             }
             if let testing = effectiveTesting(for: context.run, config: config), context.kind == .builder { parts.append(testing.promptBlock) }
+            parts.append(Self.compactToolsGuide)
             parts.append("When you’re done and tests pass, commit, then call `\(HandoffTool.submitResult.qualifiedName)` with what you changed and how you verified it. Then end your turn. \(Self.stopBackgroundTasksGuide)")
         }
         return parts.joined(separator: "\n\n")
@@ -1099,6 +1121,9 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         """
 
     func crewModelGuide(for context: StepContext) -> String? {
+        if let runId = context.run.id, SpecApproval.workers(runId: runId, paths: runtime.paths) != nil {
+            return "## Crew models\n\(Self.specModelsGuide)"
+        }
         guard context.task.kind == .task else { return nil }
         let provider = PlanModels.provider(of: context.task)
         let config = ProjectConfigLoader.load(repository: context.project.filesRoot)
@@ -1106,14 +1131,22 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         let checkers = steps.isEmpty ? "" : " Also list each checker step in `checkers` with its model and reason: \(steps.joined(separator: ", "))."
         return """
         ## Crew models
-        This task runs on \(provider.title). Give every task a `model` (\(ModelCatalog.crewModelList(for: provider))) and a one-line `model_reason`.\(checkers) \(PlanModels.rule) The user approves the models before anyone starts.
+        This task has no approved spec and runs on \(provider.title): give every task a `model` (\(ModelCatalog.crewModelList(for: provider))) and a one-line `model_reason`.\(checkers) \(PlanModels.rule)
         """
     }
+
+    static let specModelsGuide = "Use the models approved in the spec: leave `model` out of your tasks and checkers, and Saturn fills in each builder's and checker step's approved model. A plan that names a model the spec didn't approve is rejected."
 
     static let planGuide = """
         ## How to plan
         Keep each task one reviewable unit: small enough that a person can read its diff in one sitting. Name the files each task owns.
+        When the change spans more than 2 distinct areas or more than 15 files with non-overlapping ownership, split it into parallel builder tasks (typically 2–3 builders) so each builder stays focused and avoids context bloat.
         Unless the request fits in one sentence, add a short spec: the interfaces it adds or changes, acceptance criteria someone can check, what is out of scope, and how to verify the whole change end to end. Keep it short; this is not a design document.
+        """
+
+    nonisolated static let compactToolsGuide = """
+        ## Keep context lean
+        Use the native `Read`, `Grep`, and `Glob` tools instead of shell `cat`, `rg`, `grep`, `sed`, or `find`. When running verbose builds or tests (`xcodebuild`, `swift test`, `npm test`), use quiet flags or pipe through `tail -n 60` so long logs don’t bloat your context.
         """
 
     func testFirstGuide(for run: Run) -> String? {
@@ -1140,20 +1173,55 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         if !context.step.step.instructions.isEmpty { parts.append(context.step.step.instructions) }
         if let guide = testFirstGuide(for: context.step.run) { parts.append(guide) }
         if let testing { parts.append(testing.promptBlock) }
+        parts.append(Self.compactToolsGuide)
         parts.append("Build it in your worktree, run the tests, commit, then call `\(HandoffTool.submitResult.qualifiedName)` with what you changed and how you verified it. Then end your turn. \(Self.stopBackgroundTasksGuide)")
         return parts.joined(separator: "\n\n")
     }
 
     nonisolated static let stopBackgroundTasksGuide = "Before you call `\(HandoffTool.submitResult.qualifiedName)`, stop any servers or background commands you started."
 
-    private func feedbackMessage(_ feedback: Feedback, issues: [ReviewIssue], task: PlanTask) -> String {
-        var parts = ["# Changes requested (\(feedback.fromStep))", feedback.summary]
+    private func feedbackMessage(
+        _ feedback: Feedback,
+        issues: [ReviewIssue],
+        task: PlanTask,
+        freshRework: Bool = false,
+        branch: String? = nil,
+        baseBranch: String? = nil,
+        earlierSummary: String = ""
+    ) -> String {
+        var parts = ["# Changes requested (\(feedback.fromStep))"]
+        if freshRework {
+            parts.append(freshReworkLead(branch: branch, baseBranch: baseBranch, earlierSummary: earlierSummary, ownedFiles: task.files))
+        }
+        parts.append(feedback.summary)
         let list = issues.isEmpty ? feedback.issues : issues
         if !list.isEmpty {
             parts.append(list.map { "- \($0.description)\($0.file.map { " (\($0))" } ?? "")" }.joined(separator: "\n"))
         }
+        parts.append(Self.compactToolsGuide)
         parts.append("Fix this in your worktree for “\(task.title)”, run the tests, commit, then call `\(HandoffTool.submitResult.qualifiedName)` and end your turn. \(Self.stopBackgroundTasksGuide)")
         return parts.joined(separator: "\n\n")
+    }
+
+    private func freshReworkLead(branch: String?, baseBranch: String?, earlierSummary: String, ownedFiles: [String] = []) -> String {
+        let base = baseBranch ?? "main"
+        let branchText = branch.map { "Your branch `\($0)` already has your earlier commits; inspect what you changed with `git log \(base)..HEAD` and `git diff \(base)...HEAD` instead of re-reading unrelated files." }
+            ?? "Your worktree already has your earlier commits; inspect them with `git log` and `git diff`."
+        var lines = ["This is a fresh session to keep context small. \(branchText)"]
+        if !ownedFiles.isEmpty {
+            lines.append("You own: \(ownedFiles.joined(separator: ", ")).")
+        }
+        let summary = Self.truncatedSummary(earlierSummary)
+        if !summary.isEmpty {
+            lines.append("## What you reported before\n\(summary)")
+        }
+        return lines.joined(separator: "\n\n")
+    }
+
+    private static func truncatedSummary(_ text: String, limit: Int = 2_000) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count > limit else { return trimmed }
+        return String(trimmed.prefix(limit)) + "…"
     }
 
     private func relevantIssues(_ issues: [ReviewIssue], for session: AgentSession, task: PlanTask) -> [ReviewIssue] {
@@ -1197,27 +1265,30 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         try projectAndConfig(for: agent).1
     }
 
-    private func planCheck(_ plan: Plan, runId: Int64?, project: Project, chat: Chat?) -> PlanCheck {
-        let workers = runId.flatMap { SpecApproval.workers(runId: $0, paths: runtime.paths) }
-        return SpecApproval.check(
-            plan, workers: workers, approvesPlans: ProjectPreferences.load(repository: project.filesRoot).approvePlans,
-            approvesModels: PlanModels.needsApproval(plan, chat: chat)
-        )
+    static func planReceipt(count: Int) -> String {
+        "Plan received with \(count) tasks. The build starts now. End your turn; don’t ask the user to approve the plan."
     }
 
-    static func planReceipt(count: Int, check: PlanCheck, models: Bool = false) -> String {
-        let received = "Plan received with \(count) tasks."
-        let wait = models ? "it waits for the user’s OK on each worker’s model before anyone builds; they may switch a model" : "it waits for the user’s approval before anyone builds"
-        switch check {
-        case .proceed:
-            return "\(received) The build starts now. End your turn; don’t ask the user to approve the plan."
-        case .hold(let excess?):
-            return "\(received) \(excess), so \(wait). End your turn now."
-        case .hold(nil) where models:
-            return "\(received) The plan, with each worker’s model, \(wait). End your turn now."
-        case .hold(nil):
-            return "\(received) End your turn now; the user reviews it before anyone builds."
+    private func crewModels(for plan: Plan, agent: Agent, config: ProjectConfig) throws -> Plan {
+        let steps = checkerSteps(runId: agent.runId, config: config)
+        guard let workers = agent.runId.flatMap({ SpecApproval.workers(runId: $0, paths: runtime.paths) }) else {
+            if let chat = taskChat(of: agent), chat.kind == .task { try validateModels(plan, chat: chat, agent: agent, checkerSteps: steps) }
+            return plan
         }
+        if let excess = SpecApproval.excess(plan: plan, workers: workers) {
+            throw HandoffError.notAllowed("\(excess). Plan within the approved workers, or ask the user with `\(HandoffTool.askHuman.qualifiedName)` whether to go back to the Commander to revise the spec.")
+        }
+        let crew = SpecCrew(workers: workers, checkerSteps: steps)
+        let problems = crew.offSpecProblems(in: plan)
+        guard problems.isEmpty else {
+            throw HandoffError.notAllowed((problems + ["Fix the plan and call `\(HandoffTool.submitPlan.qualifiedName)` again."]).joined(separator: "\n"))
+        }
+        return crew.filling(plan)
+    }
+
+    private func checkerSteps(runId: Int64?, config: ProjectConfig) -> [String] {
+        let workflow = runId.flatMap { try? runtime.database.run(id: $0) }.flatMap(workflowSnapshot)
+        return workflow.map { PlanModels.checkerSteps(in: $0, config: config) } ?? []
     }
 
     func taskChat(of agent: Agent) -> Chat? {
@@ -1225,9 +1296,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         return taskId.flatMap { try? runtime.database.task(id: $0) }
     }
 
-    private func validateModels(_ plan: Plan, chat: Chat, agent: Agent, config: ProjectConfig) throws {
-        let workflow = agent.runId.flatMap { try? runtime.database.run(id: $0) }.flatMap(workflowSnapshot)
-        let steps = workflow.map { PlanModels.checkerSteps(in: $0, config: config) } ?? []
+    private func validateModels(_ plan: Plan, chat: Chat, agent: Agent, checkerSteps steps: [String]) throws {
         let problems = PlanModels.problems(in: plan, provider: PlanModels.provider(of: chat, fallback: agent.model), checkerSteps: steps)
         guard problems.isEmpty else {
             throw HandoffError.notAllowed((problems + ["Fix the plan and call `\(HandoffTool.submitPlan.qualifiedName)` again."]).joined(separator: "\n"))

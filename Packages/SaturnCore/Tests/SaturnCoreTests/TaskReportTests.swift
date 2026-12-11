@@ -17,8 +17,14 @@ import Testing
         ))
     }
 
+    func make() async throws -> (Setup, ChatSession, SpecReviews, FakeLavish) {
+        let result = try await helper.make()
+        result.1.taskReport.debounce = .milliseconds(30)
+        return result
+    }
+
     @Test func aTaskThatNeedsTheUserPostsOneLinkedUpdateAndWakesTheCommander() async throws {
-        let (setup, chat, reviews, _) = try await helper.make()
+        let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let (main, owner) = try await helper.mainChat(setup, chat)
         let task = try helper.task(setup, parent: main, title: "Colours")
@@ -27,7 +33,7 @@ import Testing
         try await waitUntil { !reports(setup, in: main).isEmpty }
         try question(setup, task: task)
         chat.taskReport.check()
-        try await Task.sleep(for: .milliseconds(600))
+        try await Task.sleep(for: .milliseconds(100))
 
         let posted = reports(setup, in: main)
         #expect(posted.map(\.text) == ["Task “Colours” needs you — saturn://chat/\(task.id!)"])
@@ -37,7 +43,7 @@ import Testing
     }
 
     @Test func aPendingPermissionPromptReportsNeedsYou() async throws {
-        let (setup, chat, reviews, _) = try await helper.make()
+        let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let (main, _) = try await helper.mainChat(setup, chat)
         let task = try helper.task(setup, parent: main, title: "Needs a curl")
@@ -53,7 +59,7 @@ import Testing
     }
 
     @Test func finishedAndFailedTasksReportBack() async throws {
-        let (setup, chat, reviews, _) = try await helper.make()
+        let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let (main, _) = try await helper.mainChat(setup, chat)
         let finished = try helper.task(setup, parent: main, title: "Done")
@@ -73,7 +79,7 @@ import Testing
     }
 
     @Test func aTaskHeldAtTheFinalApprovalReportsReadyToMerge() async throws {
-        let (setup, chat, reviews, _) = try await helper.make()
+        let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let (main, owner) = try await helper.mainChat(setup, chat)
         let task = try helper.task(setup, parent: main, title: "Ship it")
@@ -92,11 +98,16 @@ import Testing
         try await waitUntil { !reports(setup, in: main).isEmpty }
         #expect(reports(setup, in: main).map(\.text) == ["Task “Ship it” is ready to merge — saturn://chat/\(task.id!)"])
         #expect(reports(setup, in: main).first?.title == "task-report:\(task.id!):ready-to-merge")
-        try await waitUntil { helper.sent(setup, to: owner).contains { $0.contains("Saturn task update") && $0.contains("is ready to merge") } }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!helper.sent(setup, to: owner).contains { $0.contains("is ready to merge") })
+
+        // Silent ready-to-merge update is batched onto the next user message.
+        try await chat.send("Any updates?", to: main, in: setup.project)
+        try await waitUntil { helper.sent(setup, to: owner).contains { $0.contains("Saturn task updates since your last turn") && $0.contains("Ship it") } }
     }
 
     @Test func eachFinalApprovalStepPostsItsOwnNoteWithRunAndStepIds() async throws {
-        let (setup, chat, reviews, _) = try await helper.make()
+        let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let (main, _) = try await helper.mainChat(setup, chat)
         let task = try helper.task(setup, parent: main, title: "Twice")
@@ -120,27 +131,30 @@ import Testing
         #expect(thread.items.filter { if case .taskApproval = $0 { true } else { false } }.map(\.id) == ["task-approval-\(runId)-30", "task-approval-\(runId)-44"])
 
         chat.taskReport.check()
-        try await Task.sleep(for: .milliseconds(600))
+        try await Task.sleep(for: .milliseconds(100))
         #expect(reports(setup, in: main).count == 2)
     }
 
-    @Test func anArchivedParentStillGetsTheUpdateAndItsExistingPilotWakes() async throws {
-        let (setup, chat, reviews, _) = try await helper.make()
+    @Test func anArchivedParentStillGetsTheUpdateAndItsExistingPilotWakesOnFailure() async throws {
+        let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let (main, owner) = try await helper.mainChat(setup, chat)
         let task = try helper.task(setup, parent: main, title: "Keeps running")
         let fresh = try setup.harness.database.startNewMainChat(projectId: main.projectId, reusingEmpty: true)
 
-        try setup.harness.database.setFinished(taskId: task.id!, at: .now)
+        try await setup.harness.database.writer.write { db in
+            var run = Run(projectId: main.projectId, taskId: task.id!, workflow: "small-task", status: .failed, startedAt: .now, endedAt: .now)
+            try run.insert(db)
+        }
 
         try await waitUntil { reports(setup, in: main).count == 1 }
         #expect(reports(setup, in: fresh).isEmpty)
-        try await waitUntil { helper.sent(setup, to: owner).contains { $0.contains("Keeps running") } }
+        try await waitUntil { helper.sent(setup, to: owner).contains { $0.contains("Keeps running") && $0.contains("failed") } }
         #expect(try setup.harness.database.chatOwner(taskId: fresh.id!) == nil)
     }
 
     @Test func anArchivedParentWithoutAPilotOnlyStoresTheUpdate() async throws {
-        let (setup, chat, reviews, _) = try await helper.make()
+        let (setup, _, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let database = setup.harness.database
         let old = try database.insert(Chat(projectId: setup.project.id!, title: "Old", body: "", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now))
@@ -154,7 +168,7 @@ import Testing
     }
 
     @Test func aTaskReportsAgainOnlyAfterLeavingThatState() async throws {
-        let (setup, chat, reviews, _) = try await helper.make()
+        let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let (main, _) = try await helper.mainChat(setup, chat)
         let task = try helper.task(setup, parent: main, title: "Loop")
@@ -163,11 +177,11 @@ import Testing
         try database.setFinished(taskId: task.id!, at: .now)
         try await waitUntil { reports(setup, in: main).count == 1 }
         try database.setFinished(taskId: task.id!, at: .now)
-        try await Task.sleep(for: .milliseconds(600))
+        try await Task.sleep(for: .milliseconds(100))
         #expect(reports(setup, in: main).count == 1)
 
         try database.setClosed(taskId: task.id!, reason: nil, at: .now)
-        try await Task.sleep(for: .milliseconds(600))
+        chat.taskReport.check()
         try database.setFinished(taskId: task.id!, at: .now)
         try await waitUntil { reports(setup, in: main).count == 2 }
     }
@@ -180,6 +194,10 @@ import Testing
         #expect(TaskReportState.of(ChatStage.Facts(hold: RunHold(reason: .approval, stepId: "approve", message: "x"), openRequests: [.approval])) == .readyToMerge)
         #expect(TaskReportState.readyToMerge.rawValue == "ready-to-merge")
         #expect(TaskReportState.readyToMerge.phrase == "is ready to merge")
+        #expect(!TaskReportState.readyToMerge.wakesCommander)
+        #expect(!TaskReportState.finished.wakesCommander)
+        #expect(TaskReportState.needsYou.wakesCommander)
+        #expect(TaskReportState.failed.wakesCommander)
         #expect(TaskReportState.of(ChatStage.Facts(hold: RunHold(reason: .stepFailed, stepId: "build", message: "x", handledBy: .pilot))) == nil)
     }
 }

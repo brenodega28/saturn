@@ -2,6 +2,7 @@ import AppKit
 import SaturnCore
 import Foundation
 import Observation
+import SaturnUI
 
 struct ProjectRef: Hashable, Codable, Sendable {
     var daemon: DaemonID
@@ -10,7 +11,7 @@ struct ProjectRef: Hashable, Codable, Sendable {
 
 @MainActor
 @Observable
-final class DaemonWorkspace: Identifiable {
+final class DaemonWorkspace: Identifiable, ActionTracker {
     let connection: DaemonConnection
     @ObservationIgnored unowned let app: AppModel
     var requests: ChatRequestFeed
@@ -165,18 +166,33 @@ final class DaemonWorkspace: Identifiable {
         try await connection.send(command)
     }
 
-    func dispatch<C: DaemonCommand>(_ failureTitle: String, _ command: C) {
-        connection.perform(failureTitle, command)
+    func dispatch<C: DaemonCommand>(_ failureTitle: String, key: String? = nil, _ command: C) {
+        connection.perform(failureTitle, key: key, command)
+    }
+
+    var pendingActions: Set<String> { connection.pendingActions }
+
+    func isPending(_ key: String) -> Bool {
+        connection.isPending(key)
     }
 
     @discardableResult
-    func command<C: DaemonCommand>(_ failureTitle: String, _ command: C) async -> C.Response? {
+    func command<C: DaemonCommand>(_ failureTitle: String, key: String? = nil, _ command: C) async -> C.Response? {
+        guard connection.beginAction(key) else { return nil }
         do {
-            return try await connection.send(command)
+            let response = try await connection.send(command)
+            connection.endAction(key, succeeded: true)
+            return response
         } catch {
+            connection.endAction(key, succeeded: false)
             alert = AppAlert(title: failureTitle, message: error.localizedDescription)
             return nil
         }
+    }
+
+    func tracking(_ key: String, _ action: () async -> Bool) async {
+        guard connection.beginAction(key) else { return }
+        connection.endAction(key, succeeded: await action())
     }
 
     func receive(_ event: DaemonEvent) {
@@ -257,7 +273,7 @@ final class DaemonWorkspace: Identifiable {
 
     func pauseAllAgents(in project: Project) {
         guard let id = project.id else { return }
-        dispatch("Couldn’t pause the agents", AgentCommands.PauseAll(projectID: id))
+        dispatch("Couldn’t pause the agents", key: ActionKey.pauseAll(project), AgentCommands.PauseAll(projectID: id))
     }
 
     private func observeSpend() {
@@ -420,7 +436,7 @@ final class DaemonWorkspace: Identifiable {
         remoteStatuses[id] = nil
         if let runner = appRunners[id] { Task { await runner.stop() } }
         Task {
-            await command("Couldn’t close \(project.name)", ProjectCommands.Close(projectID: id))
+            await command("Couldn’t close \(project.name)", key: ActionKey.close(project), ProjectCommands.Close(projectID: id))
             reloadProjects()
             app.dropStalePages()
         }

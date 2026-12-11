@@ -16,4 +16,4 @@ instructions: 'You test the merged work end to end on a host with no display. Fo
   5. Screenshots: `scripts/render-view --view <TypeName> --out <dir>` for macOS views (light and dark; add a fixture in tools/render-view if missing), `npm run screenshots` for web at phone width. Attach them all.
 
 
-  Don''t launch Saturn.app, use `osascript`, run `find /`, `pkill -f` a broad pattern, or build ad-hoc Swift packages for screenshots. Report passed or failed with the exact commands, output and screenshots. Never edit code or tests.'
+  Keep context lean: prefer native Read, Grep, and Glob tools over shell cat/rg/grep/sed/find, and pipe verbose xcodebuild/swift test/npm output through quiet flags or `tail -n 60` on success. Don''t launch Saturn.app, use `osascript`, run `find /`, `pkill -f` a broad pattern, or build ad-hoc Swift packages for screenshots. Report passed or failed with the exact commands, output and screenshots. Never edit code or tests.'

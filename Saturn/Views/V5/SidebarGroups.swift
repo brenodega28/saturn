@@ -2,75 +2,6 @@ import SaturnCore
 import SaturnUI
 import SwiftUI
 
-struct ProjectFilterBar: View {
-    @Environment(AppModel.self) private var model
-    @Binding var filter: String
-
-    var body: some View {
-        let projects = model.allOpenProjects.map { (key: Self.key($0.workspace, $0.project), workspace: $0.workspace, project: $0.project) }
-        HStack(spacing: 6) {
-            Menu {
-                Button("All projects") { filter = ProjectFilterKey.all }
-                Divider()
-                ForEach(projects, id: \.key) { key, workspace, project in
-                    Button(workspace.isRemote ? "\(project.name) · \(workspace.displayName)" : project.name) { filter = key }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "line.3.horizontal.decrease").font(.system(size: 11, weight: .semibold))
-                    Text(title(projects)).lineLimit(1)
-                    Text("▾").font(.system(size: 9)).foregroundStyle(Tokens.text2)
-                }
-                .font(.system(size: 12.5))
-                .foregroundStyle(Tokens.text)
-                .padding(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 10))
-                .frame(height: 28)
-                .overlay(Capsule().strokeBorder(Tokens.hair2))
-                .contentShape(Capsule())
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Filter by project")
-            .accessibilityValue(title(projects))
-            ScrollView(.horizontal) {
-                HStack(spacing: 6) {
-                    ForEach(projects, id: \.key) { key, workspace, project in
-                        chip(key, workspace, project)
-                    }
-                }
-            }
-            .scrollIndicators(.never)
-        }
-        .padding(.horizontal, 2)
-    }
-
-    static func key(_ workspace: DaemonWorkspace, _ project: Project) -> String {
-        ProjectFilterKey.make(daemon: workspace.id, projectID: project.id)
-    }
-
-    private func title(_ projects: [(key: String, workspace: DaemonWorkspace, project: Project)]) -> String {
-        projects.first { $0.key == filter }?.project.name ?? "All projects"
-    }
-
-    private func chip(_ key: String, _ workspace: DaemonWorkspace, _ project: Project) -> some View {
-        let isOn = filter == key
-        let name = workspace.isRemote ? "\(project.name) on \(workspace.displayName)" : project.name
-        return Button { filter = isOn ? ProjectFilterKey.all : key } label: {
-            ProjectTile(project: project, size: 18)
-                .frame(width: 28, height: 28)
-                .background(isOn ? Tokens.selection : .clear, in: Circle())
-                .overlay(Circle().strokeBorder(isOn ? Tokens.text2 : Tokens.hair))
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .help(name)
-        .accessibilityLabel("Only \(name)")
-        .accessibilityAddTraits(isOn ? [.isSelected, .isButton] : .isButton)
-    }
-}
-
 extension ChatGroup {
     static let sidebarGroups: [ChatGroup] = [.mergeQueue, .readyToMerge, .needsYou, .inProgress, .notStarted]
 
@@ -138,23 +69,20 @@ struct GroupHeader: View {
 struct StatusGroup: View {
     let group: ChatGroup
     let summaries: [ChatSummary]
-    let drafts: [DraftSummary]
     @AppStorage private var isCollapsed: Bool
 
-    init(group: ChatGroup, summaries: [ChatSummary], drafts: [DraftSummary]) {
+    init(group: ChatGroup, summaries: [ChatSummary]) {
         self.group = group
         self.summaries = summaries
-        self.drafts = drafts
         _isCollapsed = AppStorage(wrappedValue: false, group.collapsedKey, store: AppDefaults.store)
     }
 
     var body: some View {
-        if !summaries.isEmpty || !drafts.isEmpty {
+        if !summaries.isEmpty {
             VStack(alignment: .leading, spacing: 1) {
-                GroupHeader(title: group.title, color: group.titleColor, count: summaries.count + drafts.count, isOpen: !isCollapsed) { isCollapsed.toggle() }
+                GroupHeader(title: group.title, color: group.titleColor, count: summaries.count, isOpen: !isCollapsed) { isCollapsed.toggle() }
                 if !isCollapsed {
-                    ForEach(drafts) { draft in DraftRow(summary: draft).inWorkspace(draft.daemon) }
-                    ForEach(summaries) { summary in ChatRow(summary: summary).inWorkspace(summary.daemon) }
+                    ForEach(summaries) { summary in TaskChatRow(summary: summary).inWorkspace(summary.daemon) }
                 }
             }
             .accessibilityElement(children: .contain)
@@ -163,97 +91,66 @@ struct StatusGroup: View {
     }
 }
 
-struct FinishedPanel: View {
-    static let closedLimit = 24
-    static let maxHeight: CGFloat = 250
-    static let background = Color.adaptive(dark: 0x08080A, light: 0xEDEDF0)
-
+struct FinishedHistory: View {
     let finished: [ChatSummary]
     let closed: [ChatSummary]
-    @AppStorage(ChatGroup.finished.collapsedKey, store: AppDefaults.store) private var isCollapsed = false
-    @State private var showsClosed = false
-    @State private var contentHeight: CGFloat = 0
+    @State private var isOpen = false
 
     var body: some View {
         if !finished.isEmpty || !closed.isEmpty {
-            VStack(alignment: .leading, spacing: 1) {
-                header
-                if showsClosed {
-                    scrolling { closedList }
-                } else if !isCollapsed && !finished.isEmpty {
-                    scrolling {
-                        ForEach(finished) { summary in ChatRow(summary: summary).inWorkspace(summary.daemon) }
-                    }
+            FinishedRow(finished: finished.count, closed: closed.count) { isOpen.toggle() }
+                .popover(isPresented: $isOpen, arrowEdge: .trailing) {
+                    FinishedHistoryPanel(finished: finished, closed: closed)
                 }
-            }
-            .padding(EdgeInsets(top: 6, leading: 10, bottom: 2, trailing: 10))
-            .background(Self.background)
-            .overlay(alignment: .top) { Rectangle().fill(Tokens.hair).frame(height: 1) }
-            .padding(.horizontal, -10)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(showsClosed ? "Closed" : "Finished")
-            .onChange(of: closed.isEmpty) { _, isEmpty in if isEmpty { showsClosed = false } }
         }
     }
+}
 
-    @ViewBuilder
-    private var header: some View {
-        HStack(spacing: 0) {
-            if showsClosed {
-                Button { showsClosed = false } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "chevron.left").font(.system(size: 8, weight: .heavy))
-                        Text("Closed")
-                        Text("\(closed.count)").font(Tokens.mono(12))
-                    }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Tokens.text2)
-                    .padding(.horizontal, 8)
-                    .frame(height: 28)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .help("Back to Finished")
-                .accessibilityLabel("Back to Finished")
-            } else {
-                GroupHeader(title: ChatGroup.finished.title, count: finished.count, isOpen: !isCollapsed) { isCollapsed.toggle() }
-            }
-            Spacer()
-            if !showsClosed && !closed.isEmpty {
-                Button { showsClosed = true } label: {
-                    Text("Closed \(closed.count) ›")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Tokens.text2)
-                        .padding(.horizontal, 8)
-                        .frame(height: 24)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Show \(closed.count) closed chats")
-            }
-        }
-    }
+private struct FinishedHistoryPanel: View {
+    static let closedLimit = 24
 
-    @ViewBuilder
-    private var closedList: some View {
-        ForEach(closed.prefix(Self.closedLimit)) { summary in ClosedChatRow(summary: summary).inWorkspace(summary.daemon) }
-        if closed.count > Self.closedLimit {
-            Text("Older closed chats are in ⌘K search.")
-                .font(.system(size: 11.5))
-                .foregroundStyle(Tokens.text3)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-        }
-    }
+    let finished: [ChatSummary]
+    let closed: [ChatSummary]
+    @State private var contentHeight: CGFloat = 200
 
-    private func scrolling(@ViewBuilder _ content: () -> some View) -> some View {
+    var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 1) { content() }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            LazyVStack(alignment: .leading, spacing: 1) {
+                if !finished.isEmpty {
+                    title("Finished", count: finished.count)
+                    ForEach(finished) { summary in TaskChatRow(summary: summary).inWorkspace(summary.daemon) }
+                }
+                if !closed.isEmpty {
+                    title("Closed", count: closed.count).padding(.top, finished.isEmpty ? 0 : 8)
+                    ForEach(closed.prefix(Self.closedLimit)) { summary in ClosedChatRow(summary: summary).inWorkspace(summary.daemon) }
+                    if closed.count > Self.closedLimit {
+                        Text("Older closed chats are in ⌘K search.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Tokens.text3)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                    }
+                }
+            }
+            .padding(8)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .scrollIndicators(.never)
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(contentHeight, Self.maxHeight))
+        .frame(width: 320, height: min(contentHeight, 480))
+        .accessibilityLabel("History")
+    }
+
+    private func title(_ text: String, count: Int) -> some View {
+        HStack(spacing: 6) {
+            Text(text)
+            Text("\(count)").font(Tokens.mono(12)).foregroundStyle(Tokens.text3)
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(Tokens.text2)
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

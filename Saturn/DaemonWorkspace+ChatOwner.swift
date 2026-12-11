@@ -246,33 +246,33 @@ extension DaemonWorkspace {
             return
         }
         guard let messageID = proposal.id else { return }
-        dispatch("Couldn’t start the run", ChatCommands.StartProposal(messageID: messageID))
+        dispatch("Couldn’t start the run", key: ActionKey.startProposal(proposal), ChatCommands.StartProposal(messageID: messageID))
         chatRevision += 1
     }
 
     func rejectProposal(_ proposal: ChatMessage) {
         guard let messageID = proposal.id else { return }
-        dispatch("Couldn’t reject the spec", ChatCommands.RejectProposal(messageID: messageID))
+        dispatch("Couldn’t reject the spec", key: ActionKey.rejectProposal(proposal), ChatCommands.RejectProposal(messageID: messageID))
         chatRevision += 1
         composerFocusToken += 1
     }
 
     func dismissProposal(_ proposal: ChatMessage) {
         guard let messageID = proposal.id else { return }
-        dispatch("Couldn’t dismiss the proposal", ChatCommands.DismissProposal(messageID: messageID))
+        dispatch("Couldn’t dismiss the proposal", key: ActionKey.dismissProposal(proposal), ChatCommands.DismissProposal(messageID: messageID))
         chatRevision += 1
     }
 
     func applySetupProposal(_ card: ChatMessage, in project: Project) async {
         guard let messageID = card.id else { return }
-        guard await command("Couldn’t apply the setup", ChatCommands.ApplySetupProposal(messageID: messageID)) != nil else { return }
+        guard await command("Couldn’t apply the setup", key: ActionKey.applySetup(card), ChatCommands.ApplySetupProposal(messageID: messageID)) != nil else { return }
         reloadConfig(for: project)
         chatRevision += 1
     }
 
     func dismissSetupProposal(_ card: ChatMessage) {
         guard let messageID = card.id else { return }
-        dispatch("Couldn’t dismiss the setup", ChatCommands.DismissSetupProposal(messageID: messageID))
+        dispatch("Couldn’t dismiss the setup", key: ActionKey.dismissProposal(card), ChatCommands.DismissSetupProposal(messageID: messageID))
         chatRevision += 1
     }
 
@@ -358,7 +358,7 @@ extension DaemonWorkspace {
     func answerQuestion(item: ChatRequest, text: String) {
         let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let itemID = item.id, !answer.isEmpty else { return }
-        dispatch("Couldn’t send the answer", ApprovalCommands.AnswerQuestion(requestID: itemID, text: answer))
+        dispatch("Couldn’t send the answer", key: ActionKey.answer(item, text: text), ApprovalCommands.AnswerQuestion(requestID: itemID, text: answer))
     }
 
     func performRunAction(_ failureTitle: String, _ action: () throws -> Void) {

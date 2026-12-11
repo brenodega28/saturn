@@ -120,8 +120,11 @@ extension DaemonWorkspace {
         let approving = holdsForApproval(run)
         let requestID = connection.hold(runID: id)?.requestId
         Task {
-            guard await command("Couldn’t approve the pins", CodeCommands.ApproveOpenPins(runID: id)) != nil, approving else { return }
-            await command("Couldn’t approve the run", RunCommands.ResolveApproval(runID: id, approved: true, requestID: requestID))
+            await tracking(ActionKey.approval(run, approved: true)) {
+                guard await command("Couldn’t approve the pins", CodeCommands.ApproveOpenPins(runID: id)) != nil else { return false }
+                guard approving else { return true }
+                return await command("Couldn’t approve the run", RunCommands.ResolveApproval(runID: id, approved: true, requestID: requestID)) != nil
+            }
         }
     }
 
@@ -130,7 +133,7 @@ extension DaemonWorkspace {
         let summary = Pin.changeRequestSummary(pins, agentNames: names)
         guard !summary.isEmpty else { return }
         guard let id = run.id else { return }
-        dispatch("Couldn’t send the changes back", RunCommands.ResolveApproval(runID: id, approved: false, note: summary, requestID: connection.hold(runID: id)?.requestId))
+        dispatch("Couldn’t send the changes back", key: ActionKey.approval(run, approved: false), RunCommands.ResolveApproval(runID: id, approved: false, note: summary, requestID: connection.hold(runID: id)?.requestId))
     }
 
     func displayName(of diff: BranchFileDiff) -> String {

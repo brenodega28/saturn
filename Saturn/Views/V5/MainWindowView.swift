@@ -23,7 +23,7 @@ struct MainWindowView: View {
         .insetsWindowButtons(leading: 22, centerFromTop: 32)
         .sheet(isPresented: $model.isNewAgentPresented) {
             if let project = model.currentProject {
-                NewAgentSheet(project: project).environment(model.currentWorkspace)
+                NewAgentSheet(project: project).environment(model.currentWorkspace).actionTracker(model.currentWorkspace)
             }
         }
         .sheet(item: $model.pinPrompt) { prompt in PinPromptSheet(prompt: prompt).inWorkspace(prompt.daemon) }

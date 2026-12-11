@@ -14,15 +14,6 @@ struct HoldCard: View {
         switch hold.reason {
         case _ where RunEngine.isFailedFinish(hold) && timeline.approvedEntry != nil:
             ApprovalCard(run: run, title: timeline.approvedEntry?.title ?? hold.message, detail: nil, reload: reload)
-        case .planApproval:
-            if let plan = timeline.pendingPlan {
-                PlanCard(run: run, project: project, plan: plan, reload: reload)
-                    .id(hold.runStepId)
-            } else {
-                DecisionCard(title: hold.message, detail: timeline.holdItem?.body) {
-                    Text("The plan couldn’t be read. Ask for a new one.").font(.system(size: 12.5)).foregroundStyle(Theme.secondaryText)
-                }
-            }
         case .approval:
             ApprovalCard(run: run, title: hold.message, detail: timeline.holdItem?.body, reload: reload)
         case .loopLimit:
@@ -31,6 +22,7 @@ struct HoldCard: View {
                     primary: ("Allow another round", "Allow one more loop back, then ask again"),
                     secondary: ("Stop here", "Stop the run here"),
                     failureTitle: "Couldn’t resolve the loop limit",
+                    keys: (ActionKey.loopLimit(run, continueOnce: true), ActionKey.loopLimit(run, continueOnce: false)),
                     reload: reload
                 ) { model, continueOnce in workspace.resolveLoopLimit(run, continueOnce: continueOnce) }
             }
@@ -40,6 +32,7 @@ struct HoldCard: View {
                     primary: ("Allow and continue", "Accept these findings, including any new dependencies, and carry on"),
                     secondary: ("Ask for an alternative", "Send the findings back to the authors to fix"),
                     failureTitle: "Couldn’t resolve the gate findings",
+                    keys: (ActionKey.gates(run, proceed: true), ActionKey.gates(run, proceed: false)),
                     reload: reload
                 ) { model, proceed in workspace.resolveGates(run, proceed: proceed) }
             }
@@ -51,6 +44,7 @@ struct HoldCard: View {
                     primary: ("Retry", "Run the step again"),
                     secondary: ("Stop here", "Stop the run here"),
                     failureTitle: "Couldn’t resolve the failure",
+                    keys: (ActionKey.failure(run, retry: true), ActionKey.failure(run, retry: false)),
                     reload: reload
                 ) { model, retry in workspace.resolveFailure(run, retry: retry) }
             }
@@ -62,6 +56,7 @@ struct DecisionCard<Actions: View>: View {
     let title: String
     let detail: String?
     var isStuck = false
+    var isReady = false
     @ViewBuilder let actions: Actions
 
     var body: some View {
@@ -78,8 +73,16 @@ struct DecisionCard<Actions: View>: View {
         }
         .padding(EdgeInsets(top: 14, leading: 18, bottom: 14, trailing: 18))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isStuck ? Tokens.stuckBackground : Tokens.needBackground, in: .rect(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(isStuck ? Tokens.stuckLine : Tokens.needLine))
+        .background(background, in: .rect(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(line))
+    }
+
+    private var background: Color {
+        isStuck ? Tokens.stuckBackground : isReady ? Tokens.readyBackground : Tokens.needBackground
+    }
+
+    private var line: Color {
+        isStuck ? Tokens.stuckLine : isReady ? Tokens.readyLine : Tokens.needLine
     }
 }
 
@@ -88,15 +91,17 @@ private struct DecisionButtons: View {
     let primary: (title: String, help: String)
     let secondary: (title: String, help: String)
     let failureTitle: String
+    let keys: (primary: String, secondary: String)
     let reload: () -> Void
     let resolve: (AppModel, Bool) -> Void
 
     var body: some View {
+        let both = [keys.primary, keys.secondary]
         HStack(spacing: 8) {
-            Button(primary.title) { decide(true) }
+            ActionButton(primary.title, key: keys.primary, blockedBy: both) { decide(true) }
                 .buttonStyle(PrimaryPillStyle())
                 .help(primary.help)
-            Button(secondary.title) { decide(false) }
+            ActionButton(secondary.title, key: keys.secondary, blockedBy: both) { decide(false) }
                 .buttonStyle(SecondaryPillStyle())
                 .help(secondary.help)
         }
@@ -119,7 +124,7 @@ struct ApprovalCard: View {
     var body: some View {
         ApprovalCardContent(
             title: title, detail: detail, baseBranch: run.baseBranch ?? "main", progress: progress,
-            resolve: resolve, openChanges: { workspace.openChanges(for: run) }, openMergeQueue: openMergeQueue
+            keyGroup: ActionKey.approvalGroup(run), resolve: resolve, openChanges: { workspace.openChanges(for: run) }, openMergeQueue: openMergeQueue
         )
         .task(id: pendingHold) {
             guard pendingHold != nil else { return }
@@ -158,6 +163,7 @@ struct ApprovalCardContent: View {
     let detail: String?
     let baseBranch: String
     let progress: FinishProgress?
+    let keyGroup: String
     let resolve: (_ approved: Bool, _ note: String?) -> Void
     let openChanges: () -> Void
     let openMergeQueue: () -> Void
@@ -165,7 +171,7 @@ struct ApprovalCardContent: View {
     @State private var note = ""
 
     var body: some View {
-        DecisionCard(title: title, detail: detail, isStuck: progress?.isFailed == true) {
+        DecisionCard(title: title, detail: detail, isStuck: progress?.isFailed == true, isReady: true) {
             if let progress, !progress.isFailed {
                 FinishProgressRow(progress: progress, openMergeQueue: openMergeQueue)
             } else {
@@ -184,16 +190,16 @@ struct ApprovalCardContent: View {
 
     @ViewBuilder private var decision: some View {
         if isRequestingChanges {
-            NoteField(prompt: "What should change?", note: $note, sendTitle: "Request Changes", cancel: { isRequestingChanges = false }) {
+            NoteField(prompt: "What should change?", note: $note, sendTitle: "Request Changes", sendKey: keyGroup + "changes", cancel: { isRequestingChanges = false }) {
                 let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
                 resolve(false, trimmed.isEmpty ? nil : trimmed)
             }
         } else {
             HStack(spacing: 8) {
-                Button("Approve & merge into \(baseBranch)") { resolve(true, nil) }
+                ActionButton("Approve & merge into \(baseBranch)", key: keyGroup + "approve", blockedBy: [keyGroup]) { resolve(true, nil) }
                     .buttonStyle(PrimaryPillStyle())
                     .help("Approve the work; the run then merges it on this Mac")
-                Button("Request changes") { isRequestingChanges = true }
+                ActionButton("Request changes", key: keyGroup + "changes", blockedBy: [keyGroup]) { isRequestingChanges = true }
                     .buttonStyle(SecondaryPillStyle())
                     .help("Send the work back with a note")
                 Button("Open in Changes →", action: openChanges)
@@ -232,6 +238,7 @@ struct NoteField: View {
     let prompt: String
     @Binding var note: String
     let sendTitle: String
+    var sendKey: String?
     let cancel: () -> Void
     let send: () -> Void
     @FocusState private var isFocused: Bool
@@ -248,7 +255,7 @@ struct NoteField: View {
                 .accessibilityLabel(prompt)
                 .onAppear { isFocused = true }
             HStack(spacing: 8) {
-                Button(sendTitle, action: send)
+                ActionButton(sendTitle, key: sendKey ?? "note:\(sendTitle)", action: send)
                     .buttonStyle(PillButtonStyle(.primary, height: 30))
                     .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button("Cancel", action: cancel)

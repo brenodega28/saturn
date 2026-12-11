@@ -268,6 +268,14 @@ import Testing
         #expect(merges[0].contains("add-gamma") && merges[1].contains("add-alpha") && merges[2].contains("add-beta"))
         _ = beta
     }
+}
+
+@MainActor
+@Suite(.serialized) struct MergeQueueRecoveryTests {
+    typealias Fixture = MergeQueueTests.Fixture
+
+    func makeFixture() async throws -> Fixture { try await MergeQueueTests().makeFixture() }
+    func mergedTitles(_ log: [String]) -> [String] { MergeQueueTests().mergedTitles(log) }
 
     @Test func aHeldTaskMergesRightAfterTheTaskItWaitsFor() async throws {
         let fixture = try await makeFixture()

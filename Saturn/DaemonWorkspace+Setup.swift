@@ -38,6 +38,14 @@ extension DaemonWorkspace {
         await openOnboarding(project)
     }
 
+    func retrySetup(_ session: LiveAgentSession) {
+        dispatch(
+            "Couldn’t retry the setup of \(AgentNaming.displayName(of: session.agent))",
+            key: ActionKey.retrySetup(agentID: session.id),
+            AgentCommands.Perform(agentID: session.id, action: .retrySetup)
+        )
+    }
+
     func openOnboardingIfNeeded(_ project: Project) async {
         guard let id = project.id, !project.isRemote, hasConfig(project), !onboardingChecks.contains(id) else { return }
         onboardingChecks.insert(id)

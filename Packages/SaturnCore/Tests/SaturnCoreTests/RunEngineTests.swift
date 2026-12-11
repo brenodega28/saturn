@@ -22,15 +22,10 @@ import Testing
 
         #expect(try h.run(id).status == .waitingOnYou)
         #expect(try h.task(of: id).status == .waitingOnYou)
-        #expect(try h.hold(id)?.reason == .planApproval)
-        #expect(h.engine.waitingReason(runID: id)?.reason == .planApproval)
-        #expect(h.engine.activeRuns(projectID: try #require(h.project.id)).map(\.id) == [id])
-        #expect(try h.database.openChatRequests(projectId: try #require(h.project.id)).map(\.kind) == [.planApproval])
-
-        try h.engine.approvePlan(try h.run(id), plan: H.plan)
-        await h.settle(id)
-
         #expect(try h.hold(id)?.reason == .approval)
+        #expect(h.engine.waitingReason(runID: id)?.reason == .approval)
+        #expect(h.engine.activeRuns(projectID: try #require(h.project.id)).map(\.id) == [id])
+        #expect(try h.database.openChatRequests(projectId: try #require(h.project.id)).map(\.kind) == [.approval])
         #expect(try h.run(id).currentStep == "approve")
         try h.engine.resolveApproval(try h.run(id), approved: true, note: "Ship it")
         await h.settle(id)
@@ -72,36 +67,6 @@ import Testing
         let state = try h.database.engineState(runId: id)
         #expect(state.loopCounts["review->changes_requested"] == 1)
         #expect(try h.database.openChatRequests(projectId: try #require(h.project.id)).isEmpty)
-    }
-
-    @Test func planApprovalUsesTheEditedPlanAndRejectionReplans() async throws {
-        let h = try H.make()
-        defer { h.cleanUp() }
-        let edited = Plan(summary: "Only the API for now.", tasks: [PlanTask(id: "api", title: "Refund API (cents)")])
-        h.driver.script("plan", .result(.plan(H.plan)), .result(.plan(H.plan)))
-        h.driver.script("build", .hang)
-
-        let id = try await h.start(try h.workflow("feature-delivery"))
-        try h.engine.rejectPlan(try h.run(id), note: "Split the UI out")
-        await h.settle(id)
-
-        #expect(h.driver.agentCalls.map(\.iteration) == [1, 2])
-        #expect(h.driver.agentCalls.last?.inputs.feedback == Feedback(fromStep: "plan", outcome: "rejected", summary: "Split the UI out"))
-        #expect(try h.steps(id).map(\.status) == [.failed, .waitingOnYou])
-
-        try h.engine.approvePlan(try h.run(id), plan: edited)
-        try await waitUntil { h.driver.spawnCalls.count == 1 }
-
-        let spawn = try #require(h.driver.spawnCalls.first)
-        #expect(spawn.plan == edited)
-        #expect(spawn.step.inputs.plan == edited)
-        let planRow = try #require(try h.steps(id).last { $0.stepId == "plan" })
-        #expect(planRow.status == .succeeded)
-        #expect(planRow.output?.contains("Refund API (cents)") == true)
-        let inbox = try h.database.chatRequests(runId: id)
-        #expect(inbox.map(\.status) == [.answered, .answered])
-        #expect(inbox.map(\.response) == ["Split the UI out", "approved"])
-        try await h.engine.cancel(try h.run(id))
     }
 
     @Test func loopLimitAsksThenContinuesOnceMore() async throws {
@@ -427,13 +392,12 @@ import Testing
     @Test func recoveryResumesInterruptedStepsAndLeavesWaitingRunsWaiting() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
-        h.driver.script("plan", .result(.plan(H.plan)), .result(.plan(H.plan)))
+        h.driver.script("plan", .result(.plan(H.plan)))
         h.driver.script("build", .hang)
 
-        let building = try await h.start(try h.workflow("feature-delivery"))
-        try h.engine.approvePlan(try h.run(building), plan: H.plan)
+        let building = try h.launch(try h.workflow("feature-delivery"))
         try await waitUntil { h.driver.spawnCalls.count == 1 }
-        let waiting = try await h.start(try h.workflow("feature-delivery"))
+        let waiting = try await h.start(Self.approveOnly)
         #expect(try h.run(building).status == .running)
         #expect(try h.run(waiting).status == .waitingOnYou)
 
@@ -454,11 +418,8 @@ import Testing
         #expect(try h.steps(building).filter { $0.stepId == "build" }.map(\.status) == [.interrupted, .succeeded])
         #expect(driver.agentCalls.first?.step.id == "review")
         #expect(try h.run(waiting).status == .waitingOnYou)
-        #expect(engine.waitingReason(runID: waiting)?.reason == .planApproval)
+        #expect(engine.waitingReason(runID: waiting)?.reason == .approval)
         #expect(Set(engine.activeRuns(projectID: try #require(h.project.id)).compactMap(\.id)) == [building, waiting])
-
-        try engine.approvePlan(try h.run(waiting), plan: H.plan)
-        try await waitUntil { try h.run(waiting).currentStep == "build" }
         try await engine.cancel(try h.run(building))
         try await engine.cancel(try h.run(waiting))
     }
@@ -468,7 +429,7 @@ import Testing
         defer { h.cleanUp() }
         var workflow = try h.workflow("small-task")
         h.driver.script("build", .hang)
-        let id = try await startWithoutWaiting(h, workflow)
+        let id = try h.launch(workflow)
         try await waitUntil { h.driver.agentCalls.count == 1 }
 
         workflow.version = 2
@@ -500,7 +461,7 @@ import Testing
         defer { h.cleanUp() }
         let workflow = WorkflowDefinition(id: "one", name: "One", steps: [WorkflowStep(id: "build", type: .agent, agent: .builder)])
         h.driver.script("build", .hang, H.done())
-        let id = try await startWithoutWaiting(h, workflow)
+        let id = try h.launch(workflow)
         try await waitUntil { h.driver.agentCalls.count == 1 }
 
         try await h.engine.pause(try h.run(id))
@@ -520,8 +481,7 @@ import Testing
         defer { h.cleanUp() }
         h.driver.script("plan", .result(.plan(H.plan)))
         h.driver.script("build", .hang)
-        let id = try await h.start(try h.workflow("feature-delivery"))
-        try h.engine.approvePlan(try h.run(id), plan: H.plan)
+        let id = try h.launch(try h.workflow("feature-delivery"))
         try await waitUntil { h.driver.spawnCalls.count == 1 }
         try h.database.createChatRequest(ChatRequest(projectId: try #require(h.project.id), runId: id, kind: .question, title: "Which currency?", createdAt: .now))
 
@@ -696,16 +656,14 @@ import Testing
         let h = try H.make()
         defer { h.cleanUp() }
         h.driver.script("plan", .result(.plan(H.plan)))
-        let id = try await h.start(try h.workflow("feature-delivery"))
+        h.driver.script("build", .hang)
+        let id = try h.launch(try h.workflow("feature-delivery"))
+        try await waitUntil { h.driver.spawnCalls.count == 1 }
 
         #expect(throws: RunEngineError.notWaiting(.approval)) { try h.engine.resolveApproval(try h.run(id), approved: true) }
         #expect(throws: RunEngineError.notWaiting(.loopLimit)) { try h.engine.resolveLoopLimit(try h.run(id), continueOnce: true) }
         #expect(throws: RunEngineError.self) { try h.engine.retryStep(try h.run(id)) }
-    }
-
-    private func startWithoutWaiting(_ h: H, _ workflow: WorkflowDefinition) async throws -> Int64 {
-        let run = try h.engine.start(task: try h.makeTask(), workflow: workflow, project: h.project)
-        return try #require(run.id)
+        try await h.engine.cancel(try h.run(id))
     }
 
     private func waitUntil(timeout: Duration = .seconds(5), _ condition: () throws -> Bool) async throws {
@@ -728,6 +686,9 @@ import Testing
     ])
 
     static let oneBuild = WorkflowDefinition(id: "one", name: "One", steps: [WorkflowStep(id: "build", type: .agent, agent: .builder)])
+    static let approveOnly = WorkflowDefinition(id: "approve-only", name: "Approve only", steps: [
+        WorkflowStep(id: "approve", type: .approval, routes: [StepOutcome.approved: WorkflowRoute(to: "end")]),
+    ])
 
     @Test func aQAFailurePastItsLoopLimitGoesToThePilotWithoutACard() async throws {
         let h = try H.make()
@@ -918,12 +879,11 @@ import Testing
         let h = try H.make()
         defer { h.cleanUp() }
         let owner = PilotInbox(h)
-        h.driver.script("plan", .result(.plan(H.plan)))
-        let id = try await owner.start(try h.workflow("feature-delivery"))
+        let id = try await owner.start(Self.approveOnly)
 
-        #expect(try h.hold(id)?.reason == .planApproval)
+        #expect(try h.hold(id)?.reason == .approval)
         #expect(try h.hold(id)?.handledBy == .user)
-        #expect(try h.database.chatRequests(runId: id).map(\.kind) == [.planApproval])
+        #expect(try h.database.chatRequests(runId: id).map(\.kind) == [.approval])
         #expect(owner.briefs.isEmpty)
     }
 

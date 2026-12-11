@@ -36,7 +36,6 @@ describe('chatStage mirrors ChatStage.of', () => {
     expect(chatStage({ ...held, hasOpenProposal: true })).toBe('needsYou')
     expect(chatStage({ ...held, openRequests: ['approval', 'failure'] })).toBe('stuck')
     expect(chatStage({ ...held, latestRun: { status: 'failed' } })).toBe('stuck')
-    expect(chatStage({ hold: { reason: 'plan_approval' }, openRequests: ['plan_approval'] })).toBe('needsYou')
     expect(chatStage({ hold: { reason: 'gates' }, openRequests: ['gate'] })).toBe('needsYou')
     expect(needsAttention('readyToMerge')).toBe(false)
   })

@@ -31,19 +31,22 @@ public struct SpecWorker: Sendable, Hashable, Codable {
     public var reason: String?
     public var skills: [String]
     public var model: String?
+    public var modelReason: String?
 
-    public init(role: String, name: String, reason: String? = nil, skills: [String] = [], model: String? = nil) {
+    public init(role: String, name: String, reason: String? = nil, skills: [String] = [], model: String? = nil, modelReason: String? = nil) {
         self.role = role
         self.name = name
         self.reason = reason?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.skills = skills.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         self.model = model?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        self.modelReason = modelReason?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
     }
 
     public var kind: AgentKind { AgentKind.guessing(roleID: role) }
 
     enum CodingKeys: String, CodingKey {
         case role, name, reason, skills, model
+        case modelReason = "model_reason"
     }
 
     public init(from decoder: Decoder) throws {
@@ -54,6 +57,7 @@ public struct SpecWorker: Sendable, Hashable, Codable {
         self.skills = (try container.decodeIfPresent([String].self, forKey: .skills) ?? [])
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         self.model = try container.decodeIfPresent(String.self, forKey: .model)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        self.modelReason = try container.decodeIfPresent(String.self, forKey: .modelReason)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
     }
 }
 
@@ -212,7 +216,8 @@ public struct SpecDocument: Sendable, Hashable {
                 let reason = worker.reason.map { ", reason: \(Self.yamlScalar($0))" } ?? ""
                 let skills = worker.skills.isEmpty ? "" : ", skills: [\(worker.skills.map(Self.yamlScalar).joined(separator: ", "))]"
                 let model = worker.model.map { ", model: \(Self.yamlScalar($0))" } ?? ""
-                return "  - {role: \(Self.yamlScalar(worker.role)), name: \(Self.yamlScalar(worker.name))\(reason)\(skills)\(model)}"
+                let modelReason = worker.modelReason.map { ", model_reason: \(Self.yamlScalar($0))" } ?? ""
+                return "  - {role: \(Self.yamlScalar(worker.role)), name: \(Self.yamlScalar(worker.name))\(reason)\(skills)\(model)\(modelReason)}"
             }
             front.insert(contentsOf: lines, at: 3)
         }
@@ -355,7 +360,7 @@ public struct SpecDocument: Sendable, Hashable {
             if let map = item as? [String: Any], let name = string(map["name"])?.nilIfEmpty {
                 return SpecWorker(
                     role: string(map["role"]) ?? "", name: name, reason: string(map["reason"]),
-                    skills: strings(map["skills"]), model: string(map["model"])
+                    skills: strings(map["skills"]), model: string(map["model"]), modelReason: string(map["model_reason"])
                 )
             }
             return string(item)?.nilIfEmpty.map { SpecWorker(role: "", name: $0) }

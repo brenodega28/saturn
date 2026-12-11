@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { ownsChat, type AgentKind } from './records'
 
 export type Face = 'commander' | 'back' | 'front' | 'cli' | 'review'
@@ -93,6 +93,10 @@ export const ICONS = {
   check: 'M5 12.5l4.5 4.5L19 7.5',
   cross: 'M7 7l10 10M17 7L7 17',
   external: 'M14 4h6v6M20 4l-9 9M18 14v5H5V6h5',
+  laptop: 'M4 6h16v10H4zM2 19h20',
+  server: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01',
+  alert: 'M12 8v5M12 16h.01M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18',
+  usage: 'M4 20V10M10 20V4M16 20v-7',
   sparkles: 'M10 3l1.8 4.7L16.5 9.5l-4.7 1.8L10 16l-1.8-4.7L3.5 9.5l4.7-1.8zM18 14l.9 2.1 2.1.9-2.1.9L18 20l-.9-2.1-2.1-.9 2.1-.9z',
 }
 
@@ -113,6 +117,30 @@ export function IconButton({ label, icon, onClick, children, expanded, className
       {children}
     </button>
   )
+}
+
+type PendingRun = <T>(task: () => Promise<T>, holdOnSuccess?: (result: T) => boolean) => Promise<T | undefined>
+
+export function usePendingAction(): [PendingRun, boolean] {
+  const [pending, setPending] = useState(false)
+  const inFlight = useRef(false)
+  const run = useCallback<PendingRun>(async (task, holdOnSuccess) => {
+    if (inFlight.current) return undefined
+    inFlight.current = true
+    setPending(true)
+    let held = false
+    try {
+      const result = await task()
+      held = holdOnSuccess?.(result) ?? false
+      return result
+    } finally {
+      if (!held) {
+        inFlight.current = false
+        setPending(false)
+      }
+    }
+  }, [])
+  return [run, pending]
 }
 
 export function Dots() {

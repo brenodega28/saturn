@@ -66,6 +66,7 @@ const rows = {
     { id: 1, name: 'monorepo', path: '/Users/dev/code/monorepo', host: null, isOpen: 1, createdAt: at('09:00:00', '2026-11-01'), lastOpenedAt: at('09:00:00'), settings: '{"runCommand":"make dev"}' },
     { id: 2, name: 'ensemble', path: '/home/dev/ensemble', host: 'dev@buildbox', isOpen: 1, createdAt: at('09:00:00', '2026-11-01'), lastOpenedAt: at('09:00:00'), settings: '{}' },
     { id: 3, name: 'perigee', path: '/Users/dev/code/perigee', host: null, isOpen: 1, createdAt: at('09:00:00', '2026-11-01'), lastOpenedAt: at('09:00:00'), settings: '{}' },
+    { id: 4, name: 'atlas', path: '/Users/dev/code/atlas', host: null, isOpen: 1, createdAt: at('09:00:00', '2026-11-01'), lastOpenedAt: at('09:00:00'), settings: '{}' },
   ],
   task: [
     { id: 1, projectId: 1, title: 'Rate-limit the public API before the launch', source: 'chat', status: 'waitingOnYou', createdAt: at('13:30:00'), updatedAt: at('13:40:00'), viewedAt: at('13:31:00'), chatModel: 'opus', chatEffort: 'high' },

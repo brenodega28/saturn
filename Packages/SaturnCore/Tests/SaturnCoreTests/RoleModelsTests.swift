@@ -72,7 +72,7 @@ import Yams
     @Test func roleModelEditKeepsOtherPreferences() throws {
         let text = "base_branch: develop\nbranch_prefix: team\napprove_plans: false\n"
         let updated = ProjectPreferences.parse(try ModelChoiceEdit.settingRoleModel("opus", for: .builder, inPreferences: text))
-        #expect(updated == ProjectPreferences(baseBranch: "develop", branchPrefix: "team", approvePlans: false, roleModels: ["builder": "opus"]))
+        #expect(updated == ProjectPreferences(baseBranch: "develop", branchPrefix: "team", roleModels: ["builder": "opus"]))
         #expect(ProjectPreferences.parse(try ModelChoiceEdit.settingRoleModel("haiku", for: .pilot, inPreferences: nil)).roleModels == ["pilot": "haiku"])
         #expect(throws: (any Error).self) { try ModelChoiceEdit.settingRoleModel("opus", for: .builder, inPreferences: "approve_plans: [") }
     }

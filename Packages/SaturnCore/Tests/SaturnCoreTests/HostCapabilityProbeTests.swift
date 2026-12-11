@@ -295,10 +295,6 @@ struct FakeCapabilityHost {
         ])
         #expect(try setup.harness.database.hostCapabilities(host: nil)?.available == Self.headless.available)
 
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
-        let planStep = try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }
-        let plan = try #require(planStep?.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
-        try setup.engine.approvePlan(run, plan: plan)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
         let agents = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id }
@@ -330,7 +326,7 @@ struct FakeCapabilityHost {
         let note = try #require(try setup.harness.database.chatMessages(taskId: task.id!).last { $0.kind == .note && $0.runId == run.id })
         #expect(note.text == "The host capability check failed (The capability check didn’t finish within 30 seconds.) and there’s no earlier result, so this run uses testing.yaml as written.")
         #expect(effective.note == note.text)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 
@@ -347,14 +343,14 @@ struct FakeCapabilityHost {
         let effective = try #require(try setup.harness.database.effectiveExpectations(runId: run.id!))
         #expect(effective.resolution(of: .screenshots) == .fallback("headless-browser screenshots"))
         #expect(try setup.harness.database.chatMessages(taskId: task.id!).contains { $0.kind == .note && $0.text.contains("uses the result from") })
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
 
         try setup.harness.database.saveHostCapabilities(HostCapabilities(available: [.display], checkedAt: .now))
         let (_, second) = try await startProposal(setup, chat)
         #expect(probes == 1)
         #expect(try setup.harness.database.effectiveExpectations(runId: second.id!)?.isDowngraded == false)
-        try await WorkflowDriverTests().waitForHold(setup, run: second, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: second, "build")
         try await setup.engine.cancel(try #require(setup.engine.runs[second.id!]))
     }
 }

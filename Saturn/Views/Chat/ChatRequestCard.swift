@@ -58,7 +58,7 @@ struct ChatRequestCard: View {
                     .buttonStyle(PillButtonStyle(height: 28))
                     .help("Review the pins in Changes")
             }
-            Button("Dismiss") { workspace.dismissRequest(item) }
+            ActionButton("Dismiss", key: ActionKey.dismissRequest(item), blockedBy: [ActionKey.permissionGroup(item)]) { workspace.dismissRequest(item) }
                 .buttonStyle(PillButtonStyle(height: 28))
                 .help("Mark this as handled")
         }
@@ -69,7 +69,6 @@ extension ChatRequestKind {
     var symbol: String {
         switch self {
         case .question: "questionmark.bubble"
-        case .planApproval: "list.bullet.clipboard"
         case .pinReview: "pin"
         case .approval: "checkmark.seal"
         case .failure: "exclamationmark.triangle"
@@ -83,7 +82,7 @@ extension ChatRequestKind {
 
     var tint: Color {
         switch self {
-        case .question, .planApproval, .approval, .permission: Theme.warning
+        case .question, .approval, .permission: Theme.warning
         case .pinReview: Theme.info
         case .failure, .budget, .loopLimit, .gate: Theme.danger
         case .notice: Theme.neutral

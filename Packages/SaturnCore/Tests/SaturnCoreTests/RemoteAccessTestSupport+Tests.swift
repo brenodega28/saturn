@@ -58,7 +58,13 @@ final class RemoteTestSocket {
 
     func closeCode(timeout: Duration = .seconds(10)) async throws -> WebSocketErrorCode? {
         let connection = connection
-        return try await withTimeout(timeout, "close") { try await connection.value?.closeCode }
+        return try await withTimeout(timeout, "close") {
+            try await withTaskCancellationHandler {
+                try await connection.value?.closeCode
+            } onCancel: {
+                connection.cancel()
+            }
+        }
     }
 
     func next(timeout: Duration = .seconds(15)) async throws -> ProtocolMessage {

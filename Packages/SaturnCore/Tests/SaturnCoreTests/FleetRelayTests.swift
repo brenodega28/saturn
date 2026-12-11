@@ -35,6 +35,71 @@ import Testing
         await pair.cleanUp()
     }
 
+    @Test func pairedDeviceListsFleetHostsWithDaemonIDs() async throws {
+        let pair = try await FleetPair.make()
+        try await pair.register()
+        let port = try await pair.local.enableRemoteAccess()
+        let (token, _) = try pair.local.pairedToken()
+
+        let socket = pair.local.remoteSocket(port: port, token: token)
+        try await socket.handshake()
+        let result = try await socket.perform(FleetCommands.List())
+        #expect(result.error == nil)
+        let hosts = try CommandCoding.decoder.decode([FleetHostStatus].self, from: try #require(result.ok))
+        #expect(hosts.map(\.destination) == [FleetPair.destination])
+        #expect(hosts.map(\.daemon) == [pair.remoteID])
+        #expect(hosts.map(\.state) == [.connected])
+        socket.close()
+        _ = try await socket.closeCode()
+        await pair.cleanUp()
+    }
+
+    @Test func relayRefusesWhatRemoteAccessPolicyForbids() async throws {
+        let pair = try await FleetPair.make()
+        try await pair.register()
+        let chat = try pair.remote.host.database.ensureMainChat(projectId: pair.remoteProject.id!)
+        let marker = pair.remote.repo.root.appending(path: "relay-exec-marker")
+        let port = try await pair.local.enableRemoteAccess()
+        let (token, _) = try pair.local.pairedToken()
+        let socket = pair.local.fleetSocket(port: port, daemonID: pair.remoteID.uuidString.lowercased(), token: token)
+        try await socket.handshake()
+
+        let exec = try await socket.perform(CodeCommands.Exec(projectID: pair.remoteProject.id!, arguments: ["touch", marker.path], directory: nil))
+        #expect(exec.error?.code == .forbidden)
+        #expect(exec.error?.message.contains("code.exec") == true)
+        let delete = try await socket.perform(ChatCommands.Delete(chatID: chat.id!))
+        #expect(delete.error?.code == .forbidden)
+
+        let request = FileRequest(kind: .evidence, id: "1")
+        try socket.send(.file(request))
+        var chunk: FileChunk?
+        while chunk == nil {
+            if case .fileChunk(let next) = try await socket.next(), next.requestID == request.requestID { chunk = next }
+        }
+        #expect(chunk?.end == true)
+        #expect(chunk?.error == "A remote device can’t read this file.")
+
+        #expect(try await socket.perform(SettingsCommands.Status()).error == nil)
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
+        #expect(try pair.remote.host.database.task(id: chat.id!) != nil)
+        socket.close()
+        _ = try await socket.closeCode()
+        await pair.cleanUp()
+    }
+
+    @Test func screeningForwardsAllowedMessagesAndDropsUnreadableOnes() throws {
+        func screen(_ message: ProtocolMessage) throws -> RelayScreening {
+            RemoteAccessGateway.screen(String(decoding: try ProtocolMessage.encode(message), as: UTF8.self))
+        }
+        let allowed = try CommandCoding.envelope(ChatCommands.Send(chatID: 1, text: "hi"))
+        guard case .forward = try screen(.command(allowed)) else { Issue.record("Expected forward"); return }
+        guard case .forward = try screen(.file(FileRequest(kind: .transcript, id: "1"))) else { Issue.record("Expected forward"); return }
+        guard case .drop = RemoteAccessGateway.screen("not json") else { Issue.record("Expected drop"); return }
+        let register = try CommandCoding.envelope(FleetCommands.Register(destination: "elsewhere"))
+        guard case .answer(.result(let result)) = try screen(.command(register)) else { Issue.record("Expected refusal"); return }
+        #expect(result.error?.code == .forbidden)
+    }
+
     @Test func badOrMissingTokenClosesWithUnauthorized() async throws {
         let pair = try await FleetPair.make()
         try await pair.register()

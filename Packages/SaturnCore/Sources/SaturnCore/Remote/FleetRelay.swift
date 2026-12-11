@@ -57,11 +57,40 @@ extension RemoteAccessGateway {
         do {
             for try await message in inbound.messages(maxSize: Self.maximumMessageSize) {
                 guard case .text(let text) = message else { continue }
-                try channel.sendRaw(Self.line(text))
+                switch Self.screen(text) {
+                case .forward:
+                    try channel.sendRaw(Self.line(text))
+                case .answer(let refusal):
+                    try await outbound.write(.text(String(decoding: try ProtocolMessage.encode(refusal), as: UTF8.self)))
+                case .drop:
+                    continue
+                }
             }
         } catch {}
         if !channel.isClosed { link.end(.browserLeft) }
         channel.close()
         await pump.value
+    }
+}
+
+enum RelayScreening {
+    case forward
+    case answer(ProtocolMessage)
+    case drop
+}
+
+extension RemoteAccessGateway {
+    static func screen(_ text: String) -> RelayScreening {
+        guard let message = try? ProtocolMessage.decode(Data(text.utf8)) else { return .drop }
+        switch message {
+        case .command(let envelope) where !RemoteAccessPolicy.allows(command: envelope.name):
+            return .answer(.result(ResultEnvelope(id: envelope.id, ok: nil, error: RemoteAccessPolicy.forbidden(envelope.name))))
+        case .file(let request) where !RemoteAccessPolicy.allows(file: request.kind):
+            return .answer(.fileChunk(FileChunk(requestID: request.requestID, offset: request.offset, data: Data(), end: true, error: "A remote device can’t read this file.")))
+        case .hello, .command, .file, .fileCancel, .bye:
+            return .forward
+        default:
+            return .drop
+        }
     }
 }

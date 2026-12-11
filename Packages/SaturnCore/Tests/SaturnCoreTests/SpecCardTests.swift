@@ -91,7 +91,7 @@ import Testing
         #expect(SpecReviewStatus(reason: "No Node").lavishPort == nil)
     }
 
-    @Test func approvingWithoutAProposalStartsAFeatureDeliveryRunWithTheSpec() async throws {
+    @Test func approvingWithoutAProposalStartsADeliveryRunWithTheSpec() async throws {
         let (setup, chat, reviews, fake) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let (task, owner) = try await chatSession(setup, chat)
@@ -99,7 +99,7 @@ import Testing
         _ = try await setup.driver.receive(.draftSpec(request), from: owner.id!)
 
         let run = try await chat.approveSpec(taskId: task.id!, in: setup.project)
-        #expect(run.workflow == "feature-delivery" && run.title == "Alpha and beta files")
+        #expect(run.workflow == Pipeline.workflowID && run.title == "Alpha and beta files")
         #expect(run.brief?.contains("Add two text files.") == true && run.brief?.contains("- beta.txt exists") == true)
         let link = try #require(SpecStore(paths: setup.harness.runtime.paths).runSpec(runId: run.id!))
         #expect(link.link.branch == RunSpecLink.branch(runId: run.id!))
@@ -239,7 +239,7 @@ final class FakeChatRouting: ChatRouting {
 
     @Test func approveSpecCommandStartsTheRunAndRefusesClosedChats() async throws {
         let h = try await DaemonHarness.make()
-        try await h.installWorkflows()
+        try await h.installLegacyWorkflows()
         let client = try await h.connectedClient()
         defer { client.stop() }
         let project = try await client.send(ProjectCommands.Open(path: h.repo.root.path))

@@ -82,7 +82,7 @@ extension DaemonWorkspace {
         if let detail = summary.detail { return detail }
         if summary.stage.needsAttention, hasOpenProposal(summary.chat) { return "The spec is ready for your approval" }
         if let run = latestRun(of: summary.chat) {
-            if run.isActive, let step = run.currentStep.flatMap({ runWorkflow(run)?.step($0) }) { return step.displayTitle }
+            if run.isActive, let step = run.currentStep.flatMap({ runPipeline(run).step($0) }) { return step.displayTitle }
             if run.mergedAt != nil { return "Merged into \(run.baseBranch ?? "the base branch")" }
             if let error = run.lastError, summary.stage == .stuck { return error }
         }

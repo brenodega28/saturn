@@ -15,13 +15,12 @@ afterEach(async () => {
   server = undefined
 })
 
-const WORKFLOW = 'name: Small task\nsteps:\n  - id: build\n    type: agent\n    agent: builder\n  - id: approve\n    type: approval\n'
 const HOLD = JSON.stringify({ hold: { reason: 'approval', stepId: 'approve', runStepId: 900, requestId: 950, message: 'You approve', handledBy: 'user' } })
 
 function run(status: string, extra: Record<string, unknown> = {}) {
   return upsert('run', 77, {
-    projectId: 1, taskId: 70, workflow: 'small-task', currentStep: 'approve', status, startedAt: '2026-11-25 15:00:00.000', title: 'Tidy the footer',
-    workflowSnapshot: WORKFLOW, engineState: status === 'waitingOnYou' ? HOLD : '{}', baseBranch: 'main', costUSD: 0, ...extra,
+    projectId: 1, taskId: 70, workflow: 'delivery', currentStep: 'approve', status, startedAt: '2026-11-25 15:00:00.000', title: 'Tidy the footer',
+    workflowSnapshot: '', engineState: status === 'waitingOnYou' ? HOLD : '{}', baseBranch: 'main', costUSD: 0, ...extra,
   })
 }
 

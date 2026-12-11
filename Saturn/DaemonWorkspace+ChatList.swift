@@ -108,7 +108,7 @@ extension DaemonWorkspace {
                 let owner = ownerSession(for: chat)
                 let facts = ChatStage.facts(
                     for: chat, latestRun: latest,
-                    currentStep: latest.flatMap { run in run.currentStep.flatMap { runWorkflow(run)?.step($0) } },
+                    currentStep: latest.flatMap { run in run.currentStep.flatMap { runPipeline(run).step($0) } },
                     hold: hold, openRequests: openRequests[chatID]?.map(\.kind) ?? [],
                     pendingPermissions: pendingPermissions.count(taskId: chatID), hasOpenProposal: proposals.contains(chatID),
                     commanderIsWorking: owner.map { $0.isRunning || $0.isQueued } ?? false

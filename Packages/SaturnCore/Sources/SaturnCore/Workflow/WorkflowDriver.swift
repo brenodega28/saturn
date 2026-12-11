@@ -4,10 +4,8 @@ import Foundation
 public protocol WorkflowDriver: AnyObject, Sendable {
     func runAgentStep(_ context: StepContext) async throws -> StepResult
     func runSpawnStep(_ context: SpawnContext) async throws -> StepResult
-    func runCheckStep(_ context: StepContext) async throws -> StepResult
-    func runGateStep(_ context: StepContext) async throws -> StepResult
     func diffInfo(_ run: Run) async -> DiffInfo
-    func finish(_ run: Run, end: WorkflowEnd) async throws -> FinishResult
+    func finish(_ run: Run) async throws -> FinishResult
     func cancel(_ run: Run) async
     func mergeDelivery(_ run: Run, method: MergeMethod) async throws -> String
     func pushBase(_ run: Run) async throws -> String
@@ -151,7 +149,7 @@ public struct StepContext: Sendable, Hashable {
     public var run: Run
     public var task: Chat
     public var project: Project
-    public var step: WorkflowStep
+    public var step: PipelineStep
     public var kind: AgentKind?
     public var iteration: Int
     public var attempt: Int
@@ -160,7 +158,7 @@ public struct StepContext: Sendable, Hashable {
     public var inputs: StepInputs
 
     public init(
-        run: Run, task: Chat, project: Project, step: WorkflowStep, kind: AgentKind?, iteration: Int, attempt: Int,
+        run: Run, task: Chat, project: Project, step: PipelineStep, kind: AgentKind?, iteration: Int, attempt: Int,
         runStepID: Int64, start: StepStart, inputs: StepInputs
     ) {
         self.run = run
@@ -185,12 +183,10 @@ public struct StepContext: Sendable, Hashable {
 public struct SpawnContext: Sendable, Hashable {
     public var step: StepContext
     public var plan: Plan
-    public var maxAgents: Int?
 
-    public init(step: StepContext, plan: Plan, maxAgents: Int?) {
+    public init(step: StepContext, plan: Plan) {
         self.step = step
         self.plan = plan
-        self.maxAgents = maxAgents
     }
 
     public var feedback: Feedback? { step.inputs.feedback }

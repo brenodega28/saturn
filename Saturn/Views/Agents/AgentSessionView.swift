@@ -15,9 +15,6 @@ struct AgentSessionView: View {
             header
             HStack(alignment: .top, spacing: 16) {
                 VStack(spacing: 12) {
-                    if let run = workspace.exhaustedChecksRun(for: session), let hold = run.id.flatMap({ workspace.connection.holds[$0] }) {
-                        ChecksExhaustedCard(run: run, project: project, rounds: run.checkRounds(at: hold.stepId, in: project))
-                    }
                     StatusBanner(session: session)
                     TranscriptView(session: session)
                     ReadOnlyNote(session: session, project: project)

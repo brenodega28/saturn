@@ -36,14 +36,10 @@ extension ChatSession: TaskHost {
         guard document.status == .approved else {
             throw HandoffError.notAllowed("The user hasn’t approved the spec “\(document.title)” (draft \(name)) yet. Ask them to approve it on its review page or spec card; approving creates the task.")
         }
-        let config = ProjectConfigLoader.load(repository: project.filesRoot)
-        let workflowId = document.workflow ?? [Self.specWorkflow, chat.workflow, config.preferences.defaultWorkflow].compactMap(\.self).first { config.workflow($0) != nil }
-        guard let workflowId, config.workflow(workflowId) != nil else { throw ChatSessionError.unknownWorkflow(document.workflow ?? Self.specWorkflow) }
-
         let now = Date()
         let brief = Self.brief(for: document)
         let task = try database.insert(Chat(
-            projectId: projectId, title: document.title, body: brief, source: .chat, workflow: workflowId, status: .incoming,
+            projectId: projectId, title: document.title, body: brief, source: .chat, status: .incoming,
             chatModel: Self.pilotModel(parent: chat), chatEffort: .medium, kind: .task, parentChatId: chatId, createdAt: now, updatedAt: now
         ))
         guard let taskId = task.id else { throw RunEngineError.invalidState("The task has no id.") }
@@ -58,7 +54,7 @@ extension ChatSession: TaskHost {
         let owner = try ownerSession(for: task, in: project, seeding: false)
         defer { seed(owner, for: task) }
         do {
-            let run = try await start(RunLaunch(taskId: taskId, workflow: workflowId, title: document.title, brief: brief), in: project) {}
+            let run = try await start(RunLaunch(taskId: taskId, title: document.title, brief: brief), in: project) {}
             try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: run.id)
         } catch {
             _ = try? database.insert(ChatMessage(projectId: projectId, taskId: taskId, kind: .note, text: "The run didn’t start: \(error.localizedDescription)", createdAt: .now))

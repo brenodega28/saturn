@@ -22,12 +22,17 @@ import Testing
     @Test(arguments: [
         ("changes", ProjectPageSection.changes),
         ("agents", .agents),
-        ("workflows", .workflows),
+        ("workflows", .overview),
         ("code", .source),
         ("settings", .settings),
     ])
     func mapsLegacyToolsToSections(tool: String, section: ProjectPageSection) {
         #expect(ProjectPageSection(legacyTool: tool) == section)
+    }
+
+    @Test func aSavedWorkflowsSectionDecodesAsOverview() throws {
+        let decoded = try JSONDecoder().decode([ProjectPageSection].self, from: Data(#"["workflows","agents"]"#.utf8))
+        #expect(decoded == [.overview, .agents])
     }
 
     @Test func usageStaysATool() {
@@ -54,7 +59,7 @@ import Testing
         list.open(.tool("settings", project: 1), unique: false)
         list.select(index: 0)
         list.migrate(\.migrated, uniqueBy: \.projectPage)
-        #expect(list.pages.map(\.kind) == [.project(1, section: .workflows)])
+        #expect(list.pages.map(\.kind) == [.project(1, section: .overview)])
     }
 
     @Test func openOrUpdateKeepsOnePagePerProject() {

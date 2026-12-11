@@ -1,5 +1,4 @@
 import Foundation
-import Yams
 
 public struct FileReview: Sendable, Hashable, Identifiable {
     public enum State: String, Sendable, Hashable {
@@ -51,7 +50,7 @@ public struct RunReviews: Sendable, Hashable {
     }
 
     public static func derive(run: Run, steps: [RunStep], agents: [Agent]) -> RunReviews {
-        let workflow = try? YAMLDecoder().decode(WorkflowDefinition.self, from: run.workflowSnapshot)
+        let pipeline = RunEngine.pipeline(for: run, crew: nil)
         var latest: [String: RunStep] = [:]
         var order: [String] = []
         for step in steps.sorted(by: { ($0.id ?? 0) < ($1.id ?? 0) }) {
@@ -60,8 +59,8 @@ public struct RunReviews: Sendable, Hashable {
         }
         let reviews = order.compactMap { stepId -> StepReview? in
             guard let runStep = latest[stepId] else { return nil }
-            let definition = workflow?.step(stepId)
-            if let definition, definition.type != .agent { return nil }
+            let definition = pipeline.step(stepId)
+            if let definition, definition.kind != .check, definition.kind != .plan { return nil }
             let stepAgents = agents.filter { $0.runStepId == runStep.id && runStep.id != nil }
             let reviewer = reviewerName(agents: stepAgents, definition: definition, stepId: stepId)
             let role = stepAgents.first?.role ?? definition?.agent?.rawValue
@@ -88,7 +87,7 @@ public struct RunReviews: Sendable, Hashable {
         return path == file || path.hasSuffix("/" + file) || file.hasSuffix("/" + path)
     }
 
-    private static func reviewerName(agents: [Agent], definition: WorkflowStep?, stepId: String) -> String {
+    private static func reviewerName(agents: [Agent], definition: PipelineStep?, stepId: String) -> String {
         if !agents.isEmpty { return agents.map(\.name).joined(separator: ", ") }
         return definition?.agent?.name ?? definition?.title ?? stepId
     }

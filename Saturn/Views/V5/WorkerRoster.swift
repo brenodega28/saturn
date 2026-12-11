@@ -122,12 +122,11 @@ extension DaemonWorkspace {
                     && (session.agent.taskId == chatID || session.agent.runId.map(runIDs.contains) == true)
             }
             .map { session in
-                let step = session.agent.runId.flatMap { liveRun(id: $0) }.flatMap { run in runWorkflow(run)?.step(run.currentStep ?? "") }
                 let facts = WorkerState.Facts(
                     status: session.agent.status, isRunning: session.isRunning, isQueued: session.isQueued,
                     needsYou: session.agent.id.map(needsYou.contains) ?? false,
                     runFinished: session.agent.runId.map(finished.contains) ?? false,
-                    lastOutputAt: session.lastOutputAt, stallMinutes: WorkerState.stallMinutes(for: step)
+                    lastOutputAt: session.lastOutputAt
                 )
                 return ChatWorker(agent: session.agent, session: session, state: WorkerState.of(facts, now: now))
             }

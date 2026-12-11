@@ -192,10 +192,6 @@ public final class SaturnHost {
         }
         let updater = PinnedMemoryUpdater(runtime: runtime)
         driver.memoryUpdater = updater
-        driver.autoStartProposal = { [weak self] proposal, project in
-            guard let self else { return }
-            try await chatSession.start(proposal, in: project)
-        }
         updater.observe(engine)
         mergeQueue.wakeCommander = { [weak chatSession] chat, prompt in chatSession?.wakeCommander(chat, with: prompt) }
         mergeQueue.onChange = { [weak self] in self?.publishLive() }
@@ -280,7 +276,6 @@ public final class SaturnHost {
                 for project in (try? self.database.openProjects()) ?? [] {
                     _ = try? WeeklySummary.postIfDue(for: project, database: self.database)
                 }
-                _ = try? self.engine.postApprovalReminders()
                 try? await Task.sleep(for: .seconds(3600))
             }
         })
@@ -349,9 +344,7 @@ public final class SaturnHost {
             guard let id = project.id else { continue }
             for session in (try? runtime.sessions(inProject: id)) ?? [] where !session.agent.ownsChat {
                 guard let last = session.lastOutputAt, session.isRunning else { continue }
-                let run = session.agent.runId.flatMap { engine.runs[$0] ?? (try? database.run(id: $0)) ?? nil }
-                let step = run.flatMap { run in (try? engine.workflow(for: run))?.step(run.currentStep ?? "") }
-                stalled.append(StalledWorker(agent: session.agent, lastOutputAt: last, stallMinutes: WorkerState.stallMinutes(for: step)))
+                stalled.append(StalledWorker(agent: session.agent, lastOutputAt: last, stallMinutes: WorkerState.defaultStallMinutes))
             }
         }
         _ = try? stallReporter.report(stalled, now: now)

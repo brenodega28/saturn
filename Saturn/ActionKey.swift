@@ -6,7 +6,6 @@ enum ActionKey {
     static func failure(_ run: Run, retry: Bool) -> String { "\(failureGroup(run))\(retry ? "retry" : "end")" }
     static func failureGroup(_ run: Run) -> String { "failure:\(id(run.id)):" }
     static func loopLimit(_ run: Run, continueOnce: Bool) -> String { "loop:\(id(run.id)):\(continueOnce ? "continue" : "stop")" }
-    static func gates(_ run: Run, proceed: Bool) -> String { "gates:\(id(run.id)):\(proceed ? "proceed" : "stop")" }
     static func retryStep(_ run: Run) -> String { "retry:\(id(run.id))" }
     static func pause(_ run: Run) -> String { "pause:\(id(run.id))" }
     static func resume(_ run: Run) -> String { "resume:\(id(run.id))" }

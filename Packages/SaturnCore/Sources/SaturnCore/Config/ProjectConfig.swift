@@ -103,7 +103,6 @@ public struct DocsIndex: Sendable, Hashable, Codable {
 public struct ProjectConfig: Sendable, Hashable {
     public static let directoryName = ".saturn"
 
-    public var workflows: [WorkflowDefinition]
     public var agents: [AgentProfile]
     public var docs: DocsIndex
     public var checks: ChecksConfig?
@@ -117,7 +116,7 @@ public struct ProjectConfig: Sendable, Hashable {
     public var legacyAgentNameFiles: [String]
 
     public init(
-        workflows: [WorkflowDefinition] = [], agents: [AgentProfile] = [], docs: DocsIndex = DocsIndex(), checks: ChecksConfig? = nil,
+        agents: [AgentProfile] = [], docs: DocsIndex = DocsIndex(), checks: ChecksConfig? = nil,
         review: ReviewPolicy = ReviewPolicy(), permissions: PermissionsConfig = PermissionsConfig(),
         preferences: ProjectPreferences = ProjectPreferences(), specs: SpecsConfig = SpecsConfig(), testing: TestingExpectations? = nil, issues: [ConfigIssue] = [],
         migrationNotices: [MigrationNotice] = [], legacyAgentNameFiles: [String] = []
@@ -127,7 +126,6 @@ public struct ProjectConfig: Sendable, Hashable {
         self.preferences = preferences
         self.specs = specs
         self.testing = testing
-        self.workflows = workflows
         self.agents = agents
         self.docs = docs
         self.checks = checks
@@ -160,10 +158,6 @@ public struct ProjectConfig: Sendable, Hashable {
         preferences.role(for: kind)
     }
 
-    public func workflow(_ id: String) -> WorkflowDefinition? {
-        workflows.first { $0.id == id }
-    }
-
     public func docs(for kind: AgentKind) -> [DocEntry] {
         docs.docs.filter { $0.enabled && $0.readers.includes(kind) }
     }
@@ -189,14 +183,6 @@ public enum ProjectConfigLoader {
                 RoleMigration.keep(notices, for: repository)
             } catch {
                 issues.append(ConfigIssue(file: ProjectConfig.directoryName, message: "Couldn’t migrate roles to agent kinds: \(error.localizedDescription)"))
-            }
-        }
-
-        let workflows: [WorkflowDefinition] = yamlFiles(in: root.appending(path: "workflows")).compactMap { file in
-            decode(WorkflowDefinition.self, file: file, relativeTo: repository, issues: &issues).map { workflow in
-                var workflow = workflow
-                workflow.id = file.deletingPathExtension().lastPathComponent
-                return workflow
             }
         }
 
@@ -235,16 +221,12 @@ public enum ProjectConfigLoader {
             : nil
         issues += testing?.problems.map { ConfigIssue(file: TestingExpectations.relativePath, message: $0) } ?? []
         var config = ProjectConfig(
-            workflows: workflows, agents: agents, docs: docs, checks: checks, review: review, permissions: permissions,
+            agents: agents, docs: docs, checks: checks, review: review, permissions: permissions,
             preferences: ProjectPreferences.load(repository: repository), specs: specs, testing: testing, issues: issues, migrationNotices: notices,
             legacyAgentNameFiles: LegacyAgentNames.files(in: repository)
         )
         config.issues += ConfigValidator.validate(config)
         return config
-    }
-
-    public static func write(_ workflow: WorkflowDefinition, repository: URL) throws {
-        try writeYAML(workflow, to: ProjectConfig.directory(in: repository).appending(path: "workflows/\(workflow.id).yaml"))
     }
 
     public static func write(_ profile: AgentProfile, repository: URL) throws {
@@ -282,14 +264,8 @@ public enum ProjectConfigLoader {
         return decode(SpecsConfig.self, file: file, relativeTo: repository, issues: &issues) ?? SpecsConfig()
     }
 
-    public static func installDefaults(repository: URL) throws {
-        guard let defaults = Bundle.module.url(forResource: "Defaults", withExtension: nil) else { return }
-        try install(from: defaults, repository: repository)
-    }
-
     static func install(from bundle: URL, repository: URL) throws {
         let root = ProjectConfig.directory(in: repository)
-        try copyMissing(from: bundle.appending(path: "workflows"), to: root.appending(path: "workflows"))
         let skills = bundle.appending(path: "skills")
         if FileManager.default.fileExists(atPath: skills.path) {
             try copyMissing(from: skills, to: SkillLibrary.directory(in: repository))
@@ -358,11 +334,6 @@ public enum ProjectConfigLoader {
 public enum ConfigValidator {
     public static func validate(_ config: ProjectConfig) -> [ConfigIssue] {
         var issues: [ConfigIssue] = []
-        let preferencesFile = "\(ProjectConfig.directoryName)/\(ProjectPreferences.fileName)"
-        if let workflow = config.preferences.defaultWorkflow, config.workflow(workflow) == nil {
-            issues.append(ConfigIssue(file: preferencesFile, message: "default workflow “\(workflow)” doesn’t exist"))
-        }
-
         issues += ReviewPolicy.validate(config.review).map { ConfigIssue(file: "\(ProjectConfig.directoryName)/\(ReviewPolicy.fileName)", message: $0) }
         if let checks = config.checks {
             let file = "\(ProjectConfig.directoryName)/\(ChecksConfig.fileName)"
@@ -373,62 +344,6 @@ public enum ConfigValidator {
             issues += profile.problems().map { ConfigIssue(file: AgentProfile.relativePath(id: profile.id), message: $0) }
         }
 
-        for workflow in config.workflows {
-            let file = "\(ProjectConfig.directoryName)/workflows/\(workflow.id).yaml"
-            let stepIDs = Set(workflow.steps.map(\.id))
-            if workflow.steps.isEmpty {
-                issues.append(ConfigIssue(file: file, message: "a workflow needs at least one step"))
-            }
-            if stepIDs.count != workflow.steps.count {
-                issues.append(ConfigIssue(file: file, message: "step ids must be unique"))
-            }
-            if stepIDs.contains(WorkflowDefinition.endStepID) {
-                issues.append(ConfigIssue(file: file, message: "“end” is reserved and can’t be a step id"))
-            }
-            for step in workflow.steps {
-                let prefix = "steps.\(step.id): "
-                switch step.type {
-                case .agent, .spawn:
-                    if let model = step.model, !ModelCatalog.isValid(model) {
-                        issues.append(ConfigIssue(file: file, message: prefix + "model “\(model)” isn’t a known model"))
-                    }
-                    if let profile = step.profile, config.agentProfile(profile) == nil {
-                        issues.append(ConfigIssue(file: file, message: prefix + "agent “\(profile)” isn’t pilot, builder, checker or an agent profile in \(ProjectConfig.directoryName)/\(AgentProfile.directoryName)"))
-                        continue
-                    }
-                    guard let agent = config.resolve(step)?.kind else {
-                        let kinds = AgentKind.stepKinds.map(\.rawValue).joined(separator: ", ")
-                        issues.append(ConfigIssue(file: file, message: prefix + "needs an agent: one of \(kinds)"))
-                        continue
-                    }
-                    if step.type == .spawn, agent != .builder {
-                        issues.append(ConfigIssue(file: file, message: prefix + "spawn steps start builders; use agent: builder"))
-                    }
-                case .condition:
-                    if step.condition == nil {
-                        issues.append(ConfigIssue(file: file, message: prefix + "needs a condition"))
-                    }
-                case .check:
-                    guard let checks = config.checks, !checks.checks.isEmpty else {
-                        if step.checks?.isEmpty == false || step.testFirst {
-                            issues.append(ConfigIssue(file: file, message: prefix + "needs checks in \(ProjectConfig.directoryName)/\(ChecksConfig.fileName)"))
-                        }
-                        continue
-                    }
-                    for name in step.checks ?? [] where checks.check(named: name) == nil {
-                        issues.append(ConfigIssue(file: file, message: prefix + "check “\(name)” doesn’t exist"))
-                    }
-                    if step.testFirst, !checks.checks(named: step.checks).contains(where: { $0.kind == .test }) {
-                        issues.append(ConfigIssue(file: file, message: prefix + "test_first needs a check of kind test"))
-                    }
-                case .approval, .notify, .gates:
-                    break
-                }
-                for target in step.targets where target != WorkflowDefinition.endStepID && !stepIDs.contains(target) {
-                    issues.append(ConfigIssue(file: file, message: prefix + "routes to unknown step “\(target)”"))
-                }
-            }
-        }
         return issues
     }
 }

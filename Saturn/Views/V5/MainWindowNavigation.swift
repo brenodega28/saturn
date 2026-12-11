@@ -4,7 +4,6 @@ import Foundation
 enum MainTool: String, CaseIterable, Identifiable, Hashable, Codable, Sendable {
     case changes
     case agents
-    case workflows
     case code
     case usage
     case settings
@@ -15,7 +14,6 @@ enum MainTool: String, CaseIterable, Identifiable, Hashable, Codable, Sendable {
         switch self {
         case .changes: "Changes"
         case .agents: "Agents"
-        case .workflows: "Workflows"
         case .code: "Code"
         case .usage: "Usage"
         case .settings: "Settings"
@@ -34,7 +32,6 @@ enum MainTool: String, CaseIterable, Identifiable, Hashable, Codable, Sendable {
         case .usage: nil
         case .changes: .changes
         case .agents: .agents
-        case .workflows: .workflows
         case .code: .code
         case .settings: .settings
         }
@@ -45,7 +42,6 @@ enum MainTool: String, CaseIterable, Identifiable, Hashable, Codable, Sendable {
         case .chat: return nil
         case .changes: self = .changes
         case .agents: self = .agents
-        case .workflows: self = .workflows
         case .code: self = .code
         case .settings: self = .settings
         }

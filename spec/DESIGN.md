@@ -10,7 +10,7 @@ Saturn is a macOS app that runs AI coding agents. In v5 you only talk to the **L
 
 The window is chat-first:
 
-- **Sidebar.** New chat, Add project, Search chats ⌘K. Tabs: **Chats** (every project's chats in one list, newest activity first) and **Projects** (a card per project, holding Agents, Workflows, Changes, Source and Settings). Footer: Usage, Settings and the weekly budget.
+- **Sidebar.** New chat, Add project, Search chats ⌘K. Tabs: **Chats** (every project's chats in one list, newest activity first) and **Projects** (a card per project, holding Agents, Changes, Source and Settings). Footer: Usage, Settings and the weekly budget.
 - **Chat.** Breadcrumb (project / chat title), the transcript, and the composer.
 - **Chat card**, floating at the top right of the chat: the machine (local or SSH host), the worktree to run, Start/Stop with the port, Changes (+/−) and Checks.
 
@@ -53,7 +53,7 @@ Every screen and state needs a **dark and a light** version.
 9. **⌘K search**: chat results, commands and no results (the current Palette board is the old style).
 
 ### 3. Navigation
-10. How a secondary screen (Agents, Workflows, Changes, Source, Settings, Usage, Run detail) sits in the v5 window, and how you get back to the chat.
+10. How a secondary screen (Agents, Changes, Source, Settings, Usage, Run detail) sits in the v5 window, and how you get back to the chat.
 
 ### 4. Chat card
 11. The worktree picker open: `main` and each of the chat's worktrees, with its worker and status.
@@ -63,7 +63,7 @@ Every screen and state needs a **dark and a light** version.
 15. Narrow windows, where the card would overlap the transcript.
 
 ### 5. Chat
-16. A new chat before its first message: empty state, which project, which workflow.
+16. A new chat before its first message: empty state, which project.
 17. The Lead thinking, streaming a reply, and working (reading files, writing the spec).
 18. **Spec card**: the "Edit first" flow and the spec editor, a new version of a spec, a rejected spec.
 19. A card for each thing the engine can ask (see "Facts to design with"), and the answered and expired version of each.
@@ -72,7 +72,7 @@ Every screen and state needs a **dark and a light** version.
 22. **Done**: the final state after a local merge, with the Push action, and after a push.
 
 ### 6. Composer
-23. The model picker, the workflow picker, the `@` file picker, the `/` command picker, attachments, and messages queued while the Lead is busy.
+23. The model picker, the `@` file picker, the `/` command picker, attachments, and messages queued while the Lead is busy.
 
 ### 7. Alerts
 24. Where these show, now that the status bar is gone: the Claude CLI missing or unhealthy, a rate limit hit, an SSH host disconnected.
@@ -80,7 +80,7 @@ Every screen and state needs a **dark and a light** version.
 
 ### 8. Secondary screens, restyled to v5
 26. Agents and the Agent session, the New agent sheet.
-27. Workflows editor.
+27. Removed: workflows are gone; every task runs one fixed delivery pipeline.
 28. Changes (review and diffs).
 29. Source reader and the ⌘P go-to-file finder.
 30. Run detail (graph, timeline, logs).

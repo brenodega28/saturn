@@ -173,13 +173,8 @@ struct RequestChat: View {
             }
         case .runStarted(let run):
             AgentBubble(role: data.ownerRole, name: data.ownerName, date: run.startedAt) {
-                HStack(spacing: 8) {
-                    if workspace.runWorkflow(run).map({ !$0.hasPilot }) == true {
-                        NoPlanPill()
-                    }
-                    Text("Started the run.").font(.system(size: 14))
-                }
-                RunCard(run: live(run), workflow: workspace.runWorkflow(run), timeline: run.id.flatMap { data.timelines[$0] }, agentCount: agentCount(run))
+                Text("Started the run.").font(.system(size: 14))
+                RunCard(run: live(run), timeline: run.id.flatMap { data.timelines[$0] }, agentCount: agentCount(run))
             }
         case .step(let run, let entry):
             StepEvent(entry: entry, needsYou: workspace.stepNeedsYou(entry.status, in: live(run)))
@@ -398,14 +393,9 @@ struct ProposalCard: View {
     }
 
     var body: some View {
-        let workflow = proposal.workflow.flatMap { workspace.config(for: project).workflow($0) }
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("Proposed run").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tokens.text2)
-                Text(workflow?.displayName ?? proposal.workflow ?? "").font(.system(size: 12)).foregroundStyle(Tokens.link)
-                if workflow.map({ !$0.hasPilot }) == true {
-                    NoPlanPill()
-                }
                 Spacer(minLength: 0)
                 statusLabel
             }
@@ -434,7 +424,7 @@ struct ProposalCard: View {
                 ClearingNotice(agents: workspace.previousRunAgents(of: proposal, in: project))
                 ProposalActions(
                     proposal: proposal,
-                    canStart: !hasActiveRun && !isRequestClosed && workflow != nil,
+                    canStart: !hasActiveRun && !isRequestClosed,
                     startHelp: Self.startHelp(hasActiveRun: hasActiveRun, isRequestClosed: isRequestClosed),
                     dismiss: { workspace.dismissProposal(proposal) },
                     start: { workspace.startProposal(proposal) }
@@ -911,14 +901,13 @@ private struct RunCard: View {
     @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
     let run: Run
-    let workflow: WorkflowDefinition?
     let timeline: RunTimeline?
     let agentCount: Int
 
     var body: some View {
         let step = run.isActive ? workspace.currentStepTitle(of: run) : nil
         let meta = [
-            workflow?.displayName, step, agentCount > 0 ? "\(agentCount) agent\(agentCount == 1 ? "" : "s")" : nil,
+            step, agentCount > 0 ? "\(agentCount) agent\(agentCount == 1 ? "" : "s")" : nil,
             run.costUSD.formatted(.currency(code: "USD")),
             run.elapsedDescription,
         ].compactMap(\.self)
@@ -938,7 +927,7 @@ private struct RunCard: View {
                     .buttonStyle(PillButtonStyle(height: 24))
                     .font(.system(size: 11.5))
                     .fixedSize()
-                    .help("Show the workflow graph, timeline, agents and logs for this run")
+                    .help("Show the pipeline graph, timeline, agents and logs for this run")
             }
             if let stages = timeline?.stages, !stages.isEmpty {
                 HStack(spacing: 4) {

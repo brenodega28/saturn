@@ -3,7 +3,7 @@ import type { ChatSummary } from '../chats'
 import { chatOwner, ownerKind, ownerTitle, projectLabel, STAGE_TITLES, STAGE_TONE, visibleProjects, withoutGlobal } from '../chats'
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
 import { CLEAR_COMMAND, slashCommand, slashSuggestions } from '../commands'
-import { clockTime, effortTitle, formatCost, hostTitle, modelSupportsEffort, modelTitle, plural, workflowTitle } from '../format'
+import { clockTime, effortTitle, formatCost, hostTitle, modelSupportsEffort, modelTitle, plural } from '../format'
 import type { ActivityAction, FinishProgress, SpecWorkerArgs, TaskActivityLine } from '../protocol'
 import { newUUID, toBase64 } from '../protocol'
 import type { LiveState } from '../protocol'
@@ -372,7 +372,6 @@ function ProposalCard({ message }: { message: ChatMessage }) {
   return (
     <section className="card" aria-label={`Proposal ${message.title ?? ''}`}>
       <span className="card-title"><span>{message.title ?? 'Proposed run'}</span><span className={`pill bg-${tone} tone-${tone}`}>{label}</span></span>
-      {message.workflow && <div className="kv"><span>Workflow</span><span>{workflowTitle(message.workflow)}</span></div>}
       <p className="agent-text">{message.text}</p>
       {message.status === 'open' && <p className="muted-text">Answer below to start or change it.</p>}
     </section>
@@ -613,7 +612,7 @@ function ReviewCard({ summary }: { summary: ChatSummary }) {
   const review = reviewReady(records, summary)!
   const diff = state.diffs[review.run.id]
   useEffect(() => state.loadDiff(review.run.id), [review.run.id])
-  const checks = chatChecks(review.run, records.steps, summary.hold, summary.workers.length > 0)
+  const checks = chatChecks(review.run, records.steps, summary.workers.length > 0)
   const files = diff?.status === 'ready' ? diff.diff.paths.length : review.run.filesChanged ?? 0
   const passed = checks.state.kind === 'passed'
   return (
@@ -773,7 +772,6 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
           <button type="submit" className="send-button" aria-label="Send" disabled={!canSend}><Icon name="send" stroke={2.2} /></button>
         </form>
         <div className="composer-meta">
-          <span><Icon name="workflow" size={13} />{workflowTitle(chat?.workflow ?? summary?.latestRun?.workflow)}</span>
           <span>
             {modelTitle(chat?.chatModel, state.live.agyModels)}
             {modelSupportsEffort(chat?.chatModel) && <> · {effortTitle(chat?.chatEffort)}</>}

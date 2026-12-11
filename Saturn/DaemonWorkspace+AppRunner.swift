@@ -129,8 +129,7 @@ extension DaemonWorkspace {
 
     func chatChecks(for chat: Chat, run: Run?) -> ChatChecks {
         let steps = run?.id.flatMap { try? database.runSteps(runId: $0) } ?? []
-        let hold = run?.id.flatMap { connection.holds[$0] }
         let hasWorkers = !(chat.id.map { (try? database.requestAgents(taskId: $0)) ?? [] } ?? []).isEmpty || run != nil
-        return ChatChecks.make(run: run, workflow: run.flatMap(runWorkflow), steps: steps, hold: hold, hasWorkers: hasWorkers)
+        return ChatChecks.make(run: run, steps: steps, hasWorkers: hasWorkers)
     }
 }

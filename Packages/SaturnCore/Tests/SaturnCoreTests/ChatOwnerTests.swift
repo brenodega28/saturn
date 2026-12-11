@@ -62,29 +62,21 @@ struct NewChatTests {
     }
 
     @Test func taskIsAChatTaskWithTheWholeRequest() throws {
-        #expect(NewChat.task(text: "   \n", projectID: 1, workflowID: "feature-delivery") == nil)
-        let task = try #require(NewChat.task(text: " Export orders\nas CSV ", projectID: 7, workflowID: "feature-delivery"))
+        #expect(NewChat.task(text: "   \n", projectID: 1) == nil)
+        let task = try #require(NewChat.task(text: " Export orders\nas CSV ", projectID: 7))
         #expect(task.projectId == 7)
         #expect(task.title == "Export orders")
         #expect(task.body == "Export orders\nas CSV")
         #expect(task.source == .chat)
         #expect(task.status == .incoming)
-        #expect(task.workflow == "feature-delivery")
     }
 
-    @Test func onlyWorkflowsWithAPilotStepHaveAPilot() throws {
+    @Test func oldWorkflowFilesAreIgnoredWithoutIssues() throws {
         let repository = FileManager.default.temporaryDirectory.appending(path: "saturn-lead-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: repository) }
-        try ProjectConfigLoader.installDefaults(repository: repository)
         try LegacyWorkflows.install(repository: repository)
-        let config = ProjectConfigLoader.load(repository: repository)
-        let workflow = try #require(config.workflow("feature-delivery"))
-
-        #expect(config.issues.isEmpty, "\(config.issues)")
-        #expect(workflow.hasPilot)
-        #expect(workflow.steps.map(\.agent) == [.pilot, .builder, .pilot, .checker, nil])
-        #expect(try #require(config.workflow("small-task")).hasPilot == false)
+        #expect(ProjectConfigLoader.load(repository: repository).issues.isEmpty)
     }
 
     @Test func pilotOrderingPutsActiveRunsFirstThenNewest() {
@@ -141,14 +133,13 @@ struct NewChatTests {
         defer { h.cleanUp() }
         h.driver.script("plan", .result(.plan(H.plan, costUSD: 0.5)))
         h.driver.script("build", .hang)
-        let workflow = try h.workflow("feature-delivery")
-        let id = try h.launch(workflow)
+        let id = try h.startWithoutWaiting()
         try await waitUntil { h.driver.spawnCalls.count == 1 }
 
-        let timeline = try h.database.timeline(for: try h.run(id), workflow: try h.engine.workflow(for: try h.run(id)))
+        let timeline = try h.database.timeline(for: try h.run(id), pipeline: h.engine.pipeline(for: try h.run(id)))
         #expect(timeline.holdItem == nil)
         #expect(timeline.approvedPlan == H.plan)
-        #expect(timeline.stages.map(\.id) == ["plan", "build", "review", "qa", "approve", "end"])
+        #expect(timeline.stages.map(\.id) == ["plan", "build", "check:reviewer", "check:qa", "approve", "merge"])
         #expect(timeline.stages.first?.state == .done)
         #expect(timeline.entries.first?.costUSD == 0.5)
         #expect(try h.database.chatRequests(runId: id).isEmpty)
@@ -160,37 +151,37 @@ struct NewChatTests {
         defer { h.cleanUp() }
         h.driver.script("plan", .result(.plan(H.plan)))
         h.driver.script("build", H.done("Built v1"), H.done("Fixed rounding"))
-        h.driver.script("review",
+        h.driver.script(H.review,
             H.verdict(StepOutcome.changesRequested, "Rounding is wrong", issues: [ReviewIssue(description: "Use cents", file: "refunds.py")]),
             H.verdict(StepOutcome.approved, "Looks good"))
-        h.driver.script("qa", H.verdict(StepOutcome.passed, "All green"))
-        let id = try await h.start(try h.workflow("feature-delivery"))
+        h.driver.script(H.test, H.verdict(StepOutcome.passed, "All green"))
+        let id = try await h.start()
 
         let run = try h.run(id)
-        let timeline = try h.database.timeline(for: run, workflow: try h.engine.workflow(for: run))
-        #expect(timeline.entries.map(\.stepId) == ["plan", "build", "review", "build", "review", "qa", "approve"])
+        let timeline = try h.database.timeline(for: run, pipeline: h.engine.pipeline(for: run))
+        #expect(timeline.entries.map(\.stepId) == ["plan", "build", "check:reviewer", "build", "check:reviewer", "check:qa", "approve"])
         #expect(timeline.entries.map(\.iteration) == [1, 1, 1, 2, 2, 1, 1])
         #expect(timeline.entries[2].outcomeTitle == "Changes requested")
         #expect(timeline.entries[2].summary == "Rounding is wrong")
         #expect(timeline.entries[2].issues.first?.file == "refunds.py")
         #expect(timeline.entries[3].summary == "Fixed rounding")
         #expect(timeline.approvedPlan == H.plan)
-        #expect(timeline.currentStepTitle == "You approve the pins")
+        #expect(timeline.currentStepTitle == "You approve")
         #expect(timeline.stages.map(\.state) == [.done, .done, .done, .done, .waiting, .upcoming])
 
         try h.engine.resolveApproval(run, approved: true)
         await h.settle(id)
         let finished = try h.run(id)
-        let done = try h.database.timeline(for: finished, workflow: try h.engine.workflow(for: finished))
+        let done = try h.database.timeline(for: finished, pipeline: h.engine.pipeline(for: finished))
         #expect(done.stages.allSatisfy { $0.state == .done })
-        #expect(done.entries.last?.title == "Finish")
+        #expect(done.entries.last?.title == "Merge")
     }
 
     @Test func failureHoldMarksTheStageFailedAndListsOpenQuestions() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
         h.driver.script("build", .failure("Tests crashed"))
-        let id = try await h.start(try h.workflow("small-task"))
+        let id = try await h.startBuilding(H.buildersOnly)
         let projectID = try #require(h.project.id)
         let agent = try h.database.insert(Agent(projectId: projectID, runId: id, role: "claude-code", name: "Dev 1", status: .working, createdAt: .now, updatedAt: .now))
         try h.database.createChatRequest(ChatRequest(projectId: projectID, runId: id, agentId: agent.id, kind: .question, title: "Squash migrations?", createdAt: .now))
@@ -198,11 +189,11 @@ struct NewChatTests {
         try h.database.resolveChatRequest(id: try #require(answered.id), response: "Yes")
 
         let run = try h.run(id)
-        let timeline = try h.database.timeline(for: run, workflow: try h.engine.workflow(for: run))
+        let timeline = try h.database.timeline(for: run, pipeline: h.engine.pipeline(for: run))
         #expect(try h.hold(id)?.reason == .stepFailed)
-        #expect(timeline.stages.first?.state == .failed)
+        #expect(timeline.stages.map(\.state) == [.done, .failed, .upcoming, .upcoming])
         #expect(timeline.holdItem?.kind == .failure)
-        #expect(timeline.entries.first?.summary == "Tests crashed")
+        #expect(timeline.entries.last?.summary == "Tests crashed")
         #expect(timeline.questions.map(\.title) == ["Squash migrations?"])
         #expect(timeline.questions.first?.agentId == agent.id)
     }

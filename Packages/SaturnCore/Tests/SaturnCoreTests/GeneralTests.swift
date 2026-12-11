@@ -197,7 +197,7 @@ import Testing
         let task = try await chat.approveMainChatSpec(chatId: main.id!, draftId: "alpha", in: global)
 
         let database = setup.harness.database
-        #expect(task.isTask && task.projectId == setup.project.id && task.parentChatId == main.id && task.workflow == "feature-delivery")
+        #expect(task.isTask && task.projectId == setup.project.id && task.parentChatId == main.id)
         let run = try #require(try database.runs(taskId: task.id!).first)
         #expect(run.projectId == setup.project.id)
         let pilot = try #require(try database.chatOwner(taskId: task.id!))

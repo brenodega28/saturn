@@ -7,7 +7,6 @@ enum DraftSlot: Hashable {
 }
 
 struct NewChatOptions: Hashable {
-    var workflow: String?
     var model: String?
     var effort: ChatEffort?
 }
@@ -44,10 +43,6 @@ extension DaemonWorkspace {
         chat?.chatEffort ?? newChatOptions(for: project).effort ?? .medium
     }
 
-    func chatWorkflow(for chat: Chat?, in project: Project) -> String? {
-        chat?.workflow ?? newChatOptions(for: project).workflow ?? config(for: project).preferences.defaultWorkflow ?? config(for: project).workflows.first?.id
-    }
-
     func setChatModel(model: String, effort: ChatEffort, for chat: Chat?, in project: Project) {
         guard let chat else {
             var options = newChatOptions(for: project)
@@ -58,17 +53,6 @@ extension DaemonWorkspace {
         }
         guard let chatID = chat.id else { return }
         dispatch("Couldn’t change the chat’s model", ChatCommands.SetChatModel(chatID: chatID, model: model, effort: effort))
-        chatRevision += 1
-    }
-
-    func setWorkflow(_ workflow: String, for chat: Chat?, in project: Project) {
-        guard let chatID = chat?.id else {
-            var options = newChatOptions(for: project)
-            options.workflow = workflow
-            setNewChatOptions(options, for: project)
-            return
-        }
-        dispatch("Couldn’t change the workflow", ChatCommands.SetWorkflow(chatID: chatID, workflow: workflow))
         chatRevision += 1
     }
 

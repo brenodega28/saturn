@@ -7,7 +7,7 @@ import Testing
 
 @MainActor
 struct TaskApprovalCardTests {
-    let run = Run(id: 7, projectId: 1, taskId: 5, workflow: "small-task", status: .waitingOnYou, startedAt: .now, title: "Tidy the footer links", baseBranch: "main")
+    let run = Run(id: 7, projectId: 1, taskId: 5, workflow: "delivery", status: .waitingOnYou, startedAt: .now, title: "Tidy the footer links", baseBranch: "main")
 
     @Test func outcomeRowsSayWhatHappened() {
         #expect(row(.approved(merged: true, error: nil)).label == "Approved · merged")

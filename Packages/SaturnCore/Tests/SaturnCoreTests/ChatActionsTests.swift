@@ -69,7 +69,7 @@ import Testing
         let projectID = try #require(project.id)
         let notice = try database.createChatRequest(ChatRequest(projectId: projectID, kind: .notice, title: "Set up checks", createdAt: at(1)))
         let other = try chat("Order export CSV")
-        try database.insert(ChatMessage(projectId: projectID, taskId: other.id!, kind: .proposal, text: "", workflow: "w", title: "CSV", status: .open, createdAt: at(2)))
+        try database.insert(ChatMessage(projectId: projectID, taskId: other.id!, kind: .proposal, text: "", title: "CSV", status: .open, createdAt: at(2)))
 
         #expect(try database.chats(projectId: projectID).map(\.id).contains(notice.taskId))
         #expect(try database.openProposalChatIDs(projectId: projectID) == [other.id!])

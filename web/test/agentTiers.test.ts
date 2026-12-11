@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ownerKind, ownerTitle } from '../src/chats'
 import type { Chat, Project } from '../src/records'
-import { agentKind, guessKind, KIND_NAMES, ownsChat, runWorkflow, toChatMessage } from '../src/records'
+import { agentKind, guessKind, KIND_NAMES, ownsChat, runPipeline, toChatMessage } from '../src/records'
 import { faceFor } from '../src/ui'
 
 const project = { id: 1, kind: 'project' } as Project
@@ -26,9 +26,22 @@ describe('agent tiers', () => {
     expect(ownerTitle({ chat: chat('chat'), project: global })).toBe('General')
   })
 
-  it('reads old agent replies and workflow steps', () => {
+  it('reads old agent replies and the steps of an old run', () => {
     expect(toChatMessage({ rowid: 1, projectId: 1, taskId: 3, kind: 'lead', text: 'Hi', createdAt: '2026-11-25 15:00:00.000' }).kind).toBe('agent')
-    const workflow = runWorkflow({ workflowSnapshot: 'name: Old\nsteps:\n  - id: plan\n    agent: lead\n  - id: review\n    agent: pilot\n' })
-    expect(workflow?.steps.map((step) => step.agent)).toEqual(['pilot', 'pilot'])
+    const pipeline = runPipeline({ workflowSnapshot: 'name: Old\nsteps:\n  - id: plan\n    agent: lead\n  - id: review\n    agent: pilot\n', engineState: '{}' })
+    expect(pipeline.steps.slice(0, 2).map((step) => step.agent)).toEqual(['pilot', 'pilot'])
+  })
+
+  it('builds the fixed pipeline from the run crew', () => {
+    const engineState = JSON.stringify({ crew: { checkers: [{ name: 'Reviewer', role: 'reviewer' }, { name: 'QA', role: 'qa-engineer' }] } })
+    const pipeline = runPipeline({ workflowSnapshot: '', engineState })
+    expect(pipeline.steps.map((step) => step.id)).toEqual(['plan', 'build', 'check:Reviewer', 'check:QA', 'approve', 'merge'])
+    expect(runPipeline({ workflowSnapshot: '', engineState: '{}' }).steps.map((step) => step.kind)).toEqual(['plan', 'build', 'approve', 'merge'])
+  })
+
+  it('maps an old workflow snapshot onto pipeline steps', () => {
+    const snapshot = 'name: Feature delivery\nsteps:\n  - id: plan\n    type: agent\n    agent: pilot\n  - id: build\n    type: spawn\n  - id: checks\n    type: check\n  - id: review\n    type: agent\n    agent: pilot\n  - id: approve\n    type: approval\n'
+    const pipeline = runPipeline({ workflowSnapshot: snapshot, engineState: '{}' })
+    expect(pipeline.steps.map((step) => `${step.id}:${step.kind}`)).toEqual(['plan:plan', 'build:build', 'review:check', 'approve:approve', 'end:merge'])
   })
 })

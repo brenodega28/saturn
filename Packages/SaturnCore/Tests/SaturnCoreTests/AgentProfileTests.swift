@@ -66,74 +66,31 @@ import Yams
         #expect(config.agentProfile("django-builder") != nil)
     }
 
-    @Test func aWorkflowStepNamesAProfileAndResolvesToIt() throws {
+    @Test func specWorkersPickTheProfilesOfTheirPipelineSteps() throws {
         let repository = try makeRepository()
         defer { try? FileManager.default.removeItem(at: repository) }
         try write(Self.djangoBuilder, to: ".saturn/agents/django-builder.yaml", in: repository)
-        try write("""
-        name: Django
-        steps:
-          - id: build
-            type: agent
-            agent: django-builder
-            instructions: Build the task.
-            next: review
-          - id: review
-            type: agent
-            agent: ghost-reviewer
-            model: sonnet
-            routes:
-              approved: end
-              changes_requested: build
-        """, to: ".saturn/workflows/django.yaml", in: repository)
-
+        try write("name: UI Reviewer\nkind: checker\n", to: ".saturn/agents/ui-reviewer.yaml", in: repository)
         let config = ProjectConfigLoader.load(repository: repository)
-        let workflow = try #require(config.workflow("django"))
-        let build = try #require(workflow.step("build"))
-        #expect(build.agent == nil && build.profile == "django-builder")
+
+        let crew = PipelineCrew(workers: [
+            SpecWorker(role: "django-builder", name: "Backend"),
+            SpecWorker(role: "ui-reviewer", name: "UI", model: "sonnet"),
+            SpecWorker(role: "qa-tester", name: "QA"),
+        ], config: config)
+        #expect(crew.builder == "django-builder")
+        #expect(crew.checkers == [PipelineChecker(name: "UI", role: "ui-reviewer", model: "sonnet"), PipelineChecker(name: "QA", role: "qa-tester")])
+
+        let pipeline = DeliveryPipeline(crew: crew)
+        #expect(pipeline.steps.map(\.id) == ["plan", "build", "check:UI", "check:QA", "approve", "merge"])
+        let build = try #require(pipeline.step("build"))
         let resolved = try #require(config.resolve(build))
         #expect(resolved.kind == .builder && resolved.model == "opus")
-        #expect(resolved.instructions == "Follow the service layer pattern in api/services.\n\nBuild the task.")
+        #expect(resolved.instructions.hasPrefix("Follow the service layer pattern in api/services.\n\n"))
         #expect(resolved.skills == ["django-developer"])
-        #expect(config.issues.map(\.message) == ["steps.review: agent “ghost-reviewer” isn’t pilot, builder, checker or an agent profile in .saturn/agents"])
-
-        let yaml = try ProjectConfigLoader.encodeYAML(workflow)
-        #expect(yaml.contains("agent: django-builder"))
-        let decoded = try YAMLDecoder().decode(WorkflowDefinition.self, from: yaml)
-        #expect(decoded.step("build")?.profile == "django-builder")
-        #expect(decoded.step("review")?.model == "sonnet")
-    }
-
-    @Test func choosingABuiltInAgentInTheInspectorReplacesTheProfile() throws {
-        var step = WorkflowStep(id: "build", type: .agent, profile: "django-builder")
-        #expect(step.agentChoice == "django-builder")
-
-        step.agentChoice = "checker"
-        #expect(step.agent == .checker && step.profile == nil)
-        #expect(try ProjectConfigLoader.encodeYAML(step).contains("agent: checker"))
-
-        step.agentChoice = "ui-reviewer"
-        #expect(step.agent == nil && step.profile == "ui-reviewer")
-        #expect(try ProjectConfigLoader.encodeYAML(step).contains("agent: ui-reviewer"))
-
-        step.agent = .builder
-        #expect(step.profile == nil)
-        #expect(try ProjectConfigLoader.encodeYAML(step).contains("agent: builder"))
-
-        step.agentChoice = nil
-        #expect(step.agent == nil && step.profile == nil)
-    }
-
-    @Test func aBuilderProfileStepBuildsCode() async throws {
-        let setup = try await WorkflowDriverTests().makeSetup()
-        defer { setup.harness.cleanUp() }
-        try write(Self.djangoBuilder, to: ".saturn/agents/django-builder.yaml", in: setup.project.filesRoot)
-        try write("name: UI Reviewer\nkind: checker\n", to: ".saturn/agents/ui-reviewer.yaml", in: setup.project.filesRoot)
-
-        #expect(setup.engine.buildsCode(WorkflowStep(id: "a", type: .agent, profile: "django-builder"), project: setup.project))
-        #expect(!setup.engine.buildsCode(WorkflowStep(id: "b", type: .agent, profile: "ui-reviewer"), project: setup.project))
-        #expect(!setup.engine.buildsCode(WorkflowStep(id: "c", type: .agent, profile: "ghost"), project: setup.project))
-        #expect(setup.engine.buildsCode(WorkflowStep(id: "d", type: .agent, agent: .builder), project: setup.project))
+        let review = try #require(pipeline.step("check:UI"))
+        #expect(config.resolve(review)?.kind == .checker && config.resolve(review)?.model == "sonnet")
+        #expect(pipeline.step("check:QA")?.tests == true)
     }
 
     @Test func explicitArgumentsOverrideTheProfile() throws {
@@ -153,7 +110,7 @@ import Yams
             run: Run(projectId: 1, taskId: 1, workflow: "w", status: .running, startedAt: now),
             task: Chat(projectId: 1, title: "t", body: "", source: .chat, status: .incoming, createdAt: now, updatedAt: now),
             project: Project(name: "p", path: "/tmp/p", isOpen: true, createdAt: now, lastOpenedAt: now),
-            step: WorkflowStep(id: "review", type: .agent, profile: "ui-reviewer", instructions: "Review the branch."),
+            step: PipelineStep(id: "check:ui", kind: .check, title: "UI", agent: .checker, profile: "ui-reviewer", instructions: "Review the branch."),
             kind: nil, iteration: 1, attempt: 1, runStepID: 1, start: .fresh, inputs: StepInputs(taskTitle: "t", taskBody: "")
         )
         let resolved = context.resolvingProfile(in: config)

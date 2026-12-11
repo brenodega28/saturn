@@ -23,10 +23,10 @@ public struct SpecPageRenderer: Sendable {
 
     public static let planHeading = "Plan & approvals"
 
-    public func render(_ document: SpecDocument, workflow: WorkflowDefinition? = nil) -> String {
+    public func render(_ document: SpecDocument) -> String {
         template
             .replacingOccurrences(of: "{{title}}", with: Self.escape(document.title))
-            .replacingOccurrences(of: "{{content}}", with: content(document, workflow: workflow))
+            .replacingOccurrences(of: "{{content}}", with: content(document))
     }
 
     public static func pageURL(for draft: URL) -> URL {
@@ -42,14 +42,14 @@ public struct SpecPageRenderer: Sendable {
         "section-" + (Slug.make(heading).nilIfEmpty ?? "notes")
     }
 
-    func content(_ document: SpecDocument, workflow: WorkflowDefinition? = nil) -> String {
+    func content(_ document: SpecDocument) -> String {
         var parts = [header(document)]
         if !document.summary.isEmpty { parts.append(section("Summary", Self.blocks(document.summary))) }
         if !document.interfaces.isEmpty { parts.append(section("Interfaces", Self.list(document.interfaces))) }
         if !document.outOfScope.isEmpty { parts.append(section("Out of scope", Self.list(document.outOfScope))) }
         parts.append(section("Acceptance criteria", criteria(document.acceptanceCriteria)))
         if !document.verification.isEmpty { parts.append(section("Verification", Self.blocks(document.verification))) }
-        parts.append(section(Self.planHeading, SpecPlanSection(document: document, workflow: workflow).html))
+        parts.append(section(Self.planHeading, SpecPlanSection(document: document).html))
         for extra in document.extraSections where !extra.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             parts.append(section(extra.heading, Self.blocks(extra.body)))
         }

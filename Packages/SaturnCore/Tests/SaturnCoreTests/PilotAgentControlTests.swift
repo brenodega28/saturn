@@ -215,7 +215,7 @@ import Testing
         #expect(try setup.harness.database.chatOwner(taskId: taskId)?.id == owner.id)
         #expect(!setup.driver.tools(for: runner.agent).contains(.proposeRun))
         await #expect(throws: HandoffError.notAllowed("Only a chat’s Commander or Pilot can propose runs.")) {
-            try await setup.driver.receive(.proposal(RunProposal(workflow: "feature-delivery", title: "x", brief: "y")), from: runner.id)
+            try await setup.driver.receive(.proposal(RunProposal(title: "x", brief: "y")), from: runner.id)
         }
         try await waitUntil { userMessages(owner).contains { $0.hasPrefix("Report from Runner") } }
 
@@ -481,22 +481,5 @@ import Testing
         }
         let four = Plan(summary: "s", tasks: Array(sixTasks.tasks.prefix(4)))
         #expect(try await setup.driver.receive(.plan(four), from: owner).hasPrefix("Plan received with 4 tasks."))
-    }
-
-    @Test func aSpawnStepNeverDropsTasksPastMaxAgents() async throws {
-        let (setup, _) = try await makeOwner()
-        defer { setup.harness.cleanUp() }
-        let now = Date()
-        let step = StepContext(
-            run: Run(id: 999, projectId: setup.project.id!, taskId: 1, workflow: "w", status: .running, startedAt: now),
-            task: Chat(projectId: setup.project.id!, title: "t", body: "", source: .chat, status: .running, createdAt: now, updatedAt: now),
-            project: setup.project,
-            step: WorkflowStep(id: "build", type: .spawn, agent: .builder, maxAgents: 4),
-            kind: .builder, iteration: 1, attempt: 1, runStepID: 1, start: .fresh, inputs: StepInputs(taskTitle: "t", taskBody: "")
-        )
-        await #expect(throws: WorkflowDriverError.tooManyTasks(tasks: 6, maxAgents: 4)) {
-            try await setup.driver.runSpawnStep(SpawnContext(step: step, plan: sixTasks, maxAgents: 4))
-        }
-        #expect(try agents(setup).filter { $0.planTaskId != nil }.isEmpty)
     }
 }

@@ -36,7 +36,7 @@ This document is the build order for the MVP and what comes after. Each phase en
 | Engine boundary   | All logic in a UI-free Swift package, `SaturnCore`; the app only renders state from it                                                   | Testable without the UI; the future iOS app reuses the models and talks to the Mac's engine                                   |
 | Local storage     | SQLite through [GRDB](https://github.com/groue/GRDB.swift) for projects, tasks, runs, agents, usage                                        | Explicit migrations, safe concurrent access from the engine, no dependence on the UI layer                                    |
 | Secrets           | Provider keys in the macOS Keychain                                                                                                        | Never written to disk or to the repo                                                                                          |
-| Config in git     | `.saturn/` is committed; `.saturn/memory/` and `.saturn/local.yaml` are git-ignored                                                  | Roles and workflows are versioned with the code; personal state stays local                                                   |
+| Config in git     | `.saturn/` is committed; `.saturn/memory/` and `.saturn/local.yaml` are git-ignored                                                  | Roles and checks are versioned with the code; personal state stays local                                                         |
 | Pinned memory     | One Markdown file per pinned agent in `.saturn/memory/<agent>.md`, loaded into its context at start                                      | Readable and editable in any editor as well as in the app's Memory panel                                                      |
 | Pins              | Saturn runs a local MCP server that every agent is given; agents call its `create_pin` tool                                              | Structured pins without parsing agent prose                                                                                   |
 | Delivery          | No GitHub integration: a finished run merges into the base branch on this Mac, and you push it from the chat | You review and land work locally; pushing stays your call |
@@ -55,15 +55,15 @@ This document is the build order for the MVP and what comes after. Each phase en
 | ------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | **Role**     | A reusable agent template           | name, icon, color, provider, model, system prompt, skills, docs, `edits_code`, permission profile, `can_spawn`, budget per run |
 | **Agent**    | A running instance of a role        | role, run, step, worktree path, branch, status, tokens, cost, `pinned`, memory                                                 |
-| **Chat**     | One conversation with the Lead and its work | title, body, workflow, status, Lead model, close reason                                                                |
-| **Workflow** | A graph of steps                    | trigger, steps, edges (with loop limits), end action, run budget                                                               |
-| **Run**      | One task going through one workflow | task, workflow version, current step, step history, agents, branches, pins, cost, outcome                                      |
+| **Chat**     | One conversation with the Lead and its work | title, body, status, Lead model, close reason                                                                          |
+| **Pipeline** | The one fixed delivery pipeline     | plan → build → checkers in spec order → you approve → merge queue; up to 3 rework rounds                                       |
+| **Run**      | One task through the pipeline       | task, crew, current step,            step history, agents, branches, pins, cost, outcome                                      |
 | **Pin**      | A spot in a diff a human must read  | run, agent, file, line range, title, tags, explanation, status (`open` \| `approved` \| `change_requested`)                    |
 | **Check**    | A deterministic command that judges work | name, command, kind (format, lint, typecheck, test, scan), protected paths, timeout                                     |
 
 Rules that hold everywhere:
 
-- A **lead** is not special. It is a role with `can_spawn: true`, placed on a workflow step.
+- A **lead** is not special. It is a role with `can_spawn: true`; the Pilot plans every run.
 - Any role with `edits_code: true` **always** gets its own git worktree and branch. There is no shared-folder mode.
 - Read-only roles (reviewers, QA, leads) can read every worktree in their run but never write to them.
 - QA runs against a separate, temporary worktree that merges the run's branches.
@@ -73,7 +73,7 @@ Rules that hold everywhere:
 
 ### Config on disk
 
-Roles and workflows live in the repo so they are versioned and diffable. Runtime state lives in the app's data folder.
+Roles and checks live in the repo so they are versioned and diffable. Runtime state lives in the app's data folder.
 
 ```
 <repo>/.saturn/
@@ -81,9 +81,6 @@ Roles and workflows live in the repo so they are versioned and diffable. Runtime
     tech-lead.yaml
     django-developer.yaml
     qa-engineer.yaml
-  workflows/
-    feature-delivery.yaml
-    hotfix.yaml
   checks.yaml          # format, lint, typecheck, test and scan commands; protected paths
   docs.yaml            # which docs each role reads
   memory/              # pinned-agent memory, one .md per agent (git-ignored)
@@ -314,6 +311,7 @@ Goal: the app is chat-first. You talk only to the Lead, it starts the workers, a
 - [x] v5 tokens in dark and light, robot avatars, the chat-first sidebar, chat card, transcript and composer
 - [x] Alerts, Dock badge, menu bar item, actionable notifications and a Chat menu
 - [ ] The screens and states the spec lists as not built or not designed yet
+- [x] Remove configurable workflows: every task runs one fixed pipeline (approved spec → Pilot plans → builders build → Code Reviewer → QA → you approve → merge queue). A checker requesting changes sends the work back to the builders; after 3 rounds the run goes to the Pilot as a hold. Runs started on an old workflow still open read-only from their saved snapshot. Supersedes Phase 3's workflow schema and the Phase 6 editor.
 
 **Exit check:** from the chat list, a request goes from a spec through workers and checks to a local merge and a push without leaving the chat, in dark and in light.
 

@@ -14,11 +14,11 @@ public enum NewChat {
         return wordBoundary.trimmingCharacters(in: .whitespaces) + "…"
     }
 
-    public static func task(text: String, projectID: Int64, workflowID: String, now: Date = .now) -> Chat? {
+    public static func task(text: String, projectID: Int64, now: Date = .now) -> Chat? {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return nil }
         return Chat(
-            projectId: projectID, title: title(for: body), body: body, source: .chat, workflow: workflowID,
+            projectId: projectID, title: title(for: body), body: body, source: .chat,
             status: .incoming, createdAt: now, updatedAt: now
         )
     }
@@ -33,12 +33,6 @@ public enum NewChat {
             }
             .map(\.element)
         return (open, closed)
-    }
-}
-
-extension WorkflowDefinition {
-    public var hasPilot: Bool {
-        steps.contains { $0.type == .agent && $0.agent == .pilot }
     }
 }
 

@@ -57,7 +57,7 @@ function TaskPane({ summary }: { summary: ChatSummary }) {
   const diff = run ? state.diffs[run.id] : undefined
   const current = stageIndex(summary.stage, run !== null)
   const tone = STAGE_TONE[summary.stage]
-  const checks = chatChecks(run, records.steps, summary.hold, summary.workers.length > 0)
+  const checks = chatChecks(run, records.steps, summary.workers.length > 0)
   const branch = chatBranch(summary)
   const started = run?.startedAt ?? summary.chat.createdAt
   const paths = diff?.status === 'ready' ? diff.diff.paths : []
@@ -148,7 +148,7 @@ function TaskPane({ summary }: { summary: ChatSummary }) {
 
 function ChecksSection({ checks }: { checks: ChatChecks }) {
   const kind = checks.state.kind
-  const tone = kind === 'passed' ? 'done' : kind === 'failed' || kind === 'exhausted' ? 'stuck' : kind === 'running' ? 'build' : 'text2'
+  const tone = kind === 'passed' ? 'done' : kind === 'failed' ? 'stuck' : kind === 'running' ? 'build' : 'text2'
   return (
     <section className="section" aria-label="Checks">
       <h3>Checks<span className={`end tone-${tone}`}>{checksLabel(checks)}</span></h3>

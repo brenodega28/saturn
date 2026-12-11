@@ -52,7 +52,6 @@ public struct ChatMessage: Codable, Sendable, Hashable, Identifiable, FetchableR
     public var taskId: Int64
     public var kind: ChatMessageKind
     public var text: String
-    public var workflow: String?
     public var title: String?
     public var status: ProposalStatus?
     public var runId: Int64?
@@ -65,7 +64,7 @@ public struct ChatMessage: Codable, Sendable, Hashable, Identifiable, FetchableR
 
     public init(
         id: Int64? = nil, projectId: Int64, taskId: Int64, kind: ChatMessageKind, text: String,
-        workflow: String? = nil, title: String? = nil, status: ProposalStatus? = nil, runId: Int64? = nil, createdAt: Date,
+        title: String? = nil, status: ProposalStatus? = nil, runId: Int64? = nil, createdAt: Date,
         attachments: [StoredChatAttachment]? = nil, permissionRequestId: Int64? = nil, permissionStatus: PermissionCardStatus? = nil,
         capability: PermissionCapability? = nil, clearedAt: Date? = nil
     ) {
@@ -78,7 +77,6 @@ public struct ChatMessage: Codable, Sendable, Hashable, Identifiable, FetchableR
         self.taskId = taskId
         self.kind = kind
         self.text = text
-        self.workflow = workflow
         self.title = title
         self.status = status
         self.runId = runId
@@ -117,12 +115,10 @@ public struct ChatMessage: Codable, Sendable, Hashable, Identifiable, FetchableR
 }
 
 public struct RunProposal: Sendable, Hashable, Codable {
-    public var workflow: String
     public var title: String
     public var brief: String
 
-    public init(workflow: String, title: String, brief: String) {
-        self.workflow = workflow
+    public init(title: String, brief: String) {
         self.title = title
         self.brief = brief
     }

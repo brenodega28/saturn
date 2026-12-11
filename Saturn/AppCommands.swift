@@ -56,10 +56,6 @@ struct AppCommands: Commands {
             CommandMenu("Review") {
                 RegistryMenuItems(menu: "Review", context: context)
             }
-
-            CommandMenu("Workflow") {
-                RegistryMenuItems(menu: "Workflow", context: context)
-            }
         }
 
         CommandGroup(before: .windowList) {

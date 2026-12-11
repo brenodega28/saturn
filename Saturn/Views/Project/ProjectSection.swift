@@ -7,7 +7,6 @@ enum ProjectSection: Codable, Hashable, Sendable {
     case overview
     case chats
     case agents
-    case workflows
     case changes
     case source
     case settings(SettingsSection)
@@ -17,7 +16,6 @@ enum ProjectSection: Codable, Hashable, Sendable {
         case .overview: self = .overview
         case .chats: self = .chats
         case .agents: self = .agents
-        case .workflows: self = .workflows
         case .changes: self = .changes
         case .source: self = .source
         case .settings: self = .settings(settings)
@@ -34,7 +32,6 @@ enum ProjectSection: Codable, Hashable, Sendable {
         case .overview: .overview
         case .chats: .chats
         case .agents: .agents
-        case .workflows: .workflows
         case .changes: .changes
         case .source: .source
         case .settings: .settings
@@ -45,7 +42,6 @@ enum ProjectSection: Codable, Hashable, Sendable {
         switch self {
         case .overview, .chats: nil
         case .agents: .agents
-        case .workflows: .workflows
         case .changes: .changes
         case .source: .code
         case .settings: .settings
@@ -56,14 +52,13 @@ enum ProjectSection: Codable, Hashable, Sendable {
 }
 
 extension ProjectPageSection {
-    static let navOrder: [ProjectPageSection] = [.overview, .chats, .agents, .workflows, .changes, .source, .settings]
+    static let navOrder: [ProjectPageSection] = [.overview, .chats, .agents, .changes, .source, .settings]
 
     var title: String {
         switch self {
         case .overview: "Overview"
         case .chats: "Chats"
         case .agents: "Agents"
-        case .workflows: "Workflows"
         case .changes: "Changes"
         case .source: "Source"
         case .settings: "Settings"
@@ -75,7 +70,6 @@ extension ProjectPageSection {
         case .overview: "square.grid.2x2"
         case .chats: "bubble.left"
         case .agents: "person.2"
-        case .workflows: "flowchart"
         case .changes: "plus.forwardslash.minus"
         case .source: "chevron.left.forwardslash.chevron.right"
         case .settings: "slider.horizontal.3"

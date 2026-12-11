@@ -7,7 +7,7 @@ public protocol RemoteTaskRouting: AnyObject {
     func remoteTarget(_ reference: String?, local: [Project]) throws -> Project?
     func remoteProjectListings() -> [ProjectListing]
     func createTask(
-        spec markdown: String, workflow: String?, workers: [SpecWorker]?, projectId: Int64, projectName: String, destination: String, originChat: Chat
+        spec markdown: String, workers: [SpecWorker]?, projectId: Int64, projectName: String, destination: String, originChat: Chat
     ) async throws -> RemoteTaskRef
 }
 
@@ -31,11 +31,11 @@ public final class RemoteTaskReports {
     }
 
     public func createTask(
-        spec markdown: String, workflow: String?, workers: [SpecWorker]?, projectId: Int64, projectName: String, destination: String, originChat: Chat
+        spec markdown: String, workers: [SpecWorker]?, projectId: Int64, projectName: String, destination: String, originChat: Chat
     ) async throws -> RemoteTaskRef {
         guard let chatId = originChat.id else { throw CommandFailure.notFound("The Commander chat") }
         let command = ChatCommands.CreateTaskFromSpec(
-            projectId: projectId, spec: markdown, workflow: workflow, workers: workers,
+            projectId: projectId, spec: markdown, workers: workers,
             origin: TaskOriginRef(daemon: origin.id, chatId: chatId, name: "\(originChat.title) on \(origin.name)")
         )
         let created = try await fleet.send(command, to: destination)

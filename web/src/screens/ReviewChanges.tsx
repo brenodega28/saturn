@@ -19,7 +19,7 @@ export function ReviewChanges() {
   }, [run?.id])
   if (!summary || !run) return null
   const diff = state.diffs[run.id]
-  const checks = chatChecks(run, records.steps, summary.hold, summary.workers.length > 0)
+  const checks = chatChecks(run, records.steps, summary.workers.length > 0)
   const merged = run.mergedAt !== null
   const close = () => state.setReviewing(false)
 

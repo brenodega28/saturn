@@ -92,7 +92,7 @@ describe('Merge queue card', () => {
     await renderApp(server, 70)
     server.pushChanges([
       upsert('task', 70, { projectId: 1, title: 'Tidy the footer', body: '', status: 'running', kind: 'task', parentChatId: 3, createdAt: '2026-11-25 14:59:00.000', updatedAt: '2026-11-25 15:05:00.000' }),
-      upsert('run', 77, { projectId: 1, taskId: 70, workflow: 'small-task', currentStep: '__end__', status: 'queuedToMerge', startedAt: '2026-11-25 15:00:00.000', title: 'Tidy the footer', workflowSnapshot: 'name: Small\nsteps: []\n', engineState: '{}', baseBranch: 'main', costUSD: 0 }),
+      upsert('run', 77, { projectId: 1, taskId: 70, workflow: 'delivery', currentStep: 'merge', status: 'queuedToMerge', startedAt: '2026-11-25 15:00:00.000', title: 'Tidy the footer', workflowSnapshot: 'name: Small\nsteps: []\n', engineState: '{}', baseBranch: 'main', costUSD: 0 }),
     ])
     expect(await screen.findByRole('img', { name: 'Queued to merge' })).toBeTruthy()
   })

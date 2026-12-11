@@ -51,7 +51,4 @@ public enum WorkerState: String, Sendable, Hashable, CaseIterable {
         return facts.runFinished ? .done : .idle
     }
 
-    public static func stallMinutes(for step: WorkflowStep?) -> Int {
-        step?.timeoutMinutes.map { max(1, min($0, defaultStallMinutes)) } ?? defaultStallMinutes
-    }
 }

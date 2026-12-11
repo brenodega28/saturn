@@ -60,7 +60,7 @@ extension AgentRuntime {
     nonisolated static func checksGuide(_ checks: ChecksConfig) -> String? {
         var lines: [String] = []
         if !checks.checks.isEmpty {
-            lines.append("Saturn runs these checks on your worktree before your work reaches review, and again when you end your turn: "
+            lines.append("Saturn runs these checks on your worktree when you end your turn: "
                 + checks.checks.map { "\($0.name) (`\($0.command)`)" }.joined(separator: ", ") + ". Make them pass before you finish.")
         }
         if !checks.protectedPaths.isEmpty {

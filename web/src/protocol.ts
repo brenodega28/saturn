@@ -304,7 +304,6 @@ export interface SpecWorkerArgs {
 export interface CreateTaskFromSpecArgs {
   projectId: number
   spec: string
-  workflow?: string
   workers?: SpecWorkerArgs[]
   origin: TaskOriginRef
 }

@@ -202,34 +202,6 @@ struct NewAgentSheet: View {
     }
 }
 
-struct InstallDefaultsCard: View {
-    @Environment(AppModel.self) private var model
-    @Environment(DaemonWorkspace.self) private var workspace
-    let project: Project
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            Image(systemName: "square.stack.3d.up")
-                .font(.system(size: 20))
-                .foregroundStyle(Theme.accent)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("This project has no workflows yet").font(.system(size: 13.5, weight: .semibold))
-                Text("Add Saturn’s default workflows to .saturn/ in \(project.name). They are plain YAML you can edit and commit.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            Button("Add default workflows") { workspace.installDefaultConfig(in: project) }
-                .buttonStyle(.primaryPill)
-                .fixedSize()
-        }
-        .padding(16)
-        .card(cornerRadius: 16)
-    }
-}
-
 private struct KindTile: View {
     let role: RoleDefinition
     let isSelected: Bool

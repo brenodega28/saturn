@@ -6,13 +6,11 @@ import Testing
 @Suite(.serialized) struct ReviewStoreTests {
     typealias H = WorkflowHarness
 
-    static func makeRun(_ h: H, workflow: WorkflowDefinition? = nil) throws -> Run {
+    static func makeRun(_ h: H, crew: PipelineCrew? = nil) throws -> Run {
         let task = try h.makeTask()
-        let snapshot = try workflow.map(ProjectConfigLoader.encodeYAML) ?? ""
         return try h.database.insert(Run(
-            projectId: try #require(h.project.id), taskId: try #require(task.id), workflow: workflow?.id ?? "feature-delivery",
-            status: .running, startedAt: .now, title: task.title, workflowSnapshot: snapshot
-        ), state: RunEngineState())
+            projectId: try #require(h.project.id), taskId: try #require(task.id), status: .running, startedAt: .now, title: task.title
+        ), state: RunEngineState(crew: crew))
     }
 
     @Test func storesUpdatesAndCountsPins() throws {
@@ -185,8 +183,7 @@ import Testing
     @Test func derivesReviewersFromReviewSteps() throws {
         let h = try H.make()
         defer { h.cleanUp() }
-        let workflow = try h.workflow("feature-delivery")
-        let run = try Self.makeRun(h, workflow: workflow)
+        let run = try Self.makeRun(h, crew: H.crew)
         let runId = try #require(run.id)
         let projectId = try #require(h.project.id)
 
@@ -196,12 +193,12 @@ import Testing
         }
         _ = try step("plan", 1, .succeeded, StepOutput(plan: H.plan))
         _ = try step("build", 1, .succeeded, StepOutput(summary: "Built"))
-        _ = try step("review", 1, .succeeded, StepOutput(verdict: Verdict(outcome: StepOutcome.approved, summary: "ok")))
-        let secondReview = try step("review", 2, .succeeded, StepOutput(verdict: Verdict(
+        _ = try step(H.review, 1, .succeeded, StepOutput(verdict: Verdict(outcome: StepOutcome.approved, summary: "ok")))
+        let secondReview = try step(H.review, 2, .succeeded, StepOutput(verdict: Verdict(
             outcome: StepOutcome.changesRequested, summary: "Fix rounding",
             issues: [ReviewIssue(description: "Use cents", file: "views.py:42", agent: "Dev 1")]
         )))
-        let qa = try step("qa", 1, .running)
+        let qa = try step(H.test, 1, .running)
         _ = try step("approve", 1, .succeeded, StepOutput(verdict: Verdict(outcome: StepOutcome.approved, summary: "Approved")))
 
         let owner = Agent(projectId: projectId, runId: runId, role: "tech-lead", name: "Tech Lead", status: .idle, runStepId: secondReview.id, readOnly: true, createdAt: .now, updatedAt: .now)
@@ -224,9 +221,9 @@ import Testing
         defer { h.cleanUp() }
         h.driver.script("plan", .result(.plan(H.plan)))
         h.driver.script("build", H.done("Built v1"), H.done("Reworded the warning"))
-        h.driver.script("review", H.verdict(StepOutcome.approved, "Fine"), H.verdict(StepOutcome.approved, "Fine"))
-        h.driver.script("qa", H.verdict(StepOutcome.passed, "Green"), H.verdict(StepOutcome.passed, "Green"))
-        let id = try await h.start(try h.workflow("feature-delivery"))
+        h.driver.script(H.review, H.verdict(StepOutcome.approved, "Fine"), H.verdict(StepOutcome.approved, "Fine"))
+        h.driver.script(H.test, H.verdict(StepOutcome.passed, "Green"), H.verdict(StepOutcome.passed, "Green"))
+        let id = try await h.start()
         await h.settle(id)
         #expect(h.engine.waitingReason(runID: id)?.reason == .approval)
 

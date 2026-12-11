@@ -101,40 +101,31 @@ public struct SetupProposal: Sendable, Hashable, Codable {
     public var mission: String
     public var specFolder: String
     public var agents: [AgentProfile]
-    public var workflow: WorkflowDefinition
-    public var makeDefault: Bool
     public var agentsMd: AgentsMdSections
     public var testing: TestingExpectations
     public var areaDocs: [AreaDoc] = []
     var missingFields: [String] = []
 
     public init(
-        mission: String, specFolder: String, agents: [AgentProfile], workflow: WorkflowDefinition, makeDefault: Bool,
+        mission: String, specFolder: String, agents: [AgentProfile],
         agentsMd: AgentsMdSections, testing: TestingExpectations, areaDocs: [AreaDoc] = []
     ) {
         self.areaDocs = areaDocs
         self.mission = mission
         self.specFolder = specFolder
         self.agents = agents
-        self.workflow = workflow
-        self.makeDefault = makeDefault
         self.agentsMd = agentsMd
         self.testing = testing
     }
 
     enum CodingKeys: String, CodingKey {
-        case mission, agents, workflow, testing
+        case mission, agents, testing
         case specFolder = "spec_folder"
-        case makeDefault = "make_default"
         case agentsMd = "agents_md"
         case areaDocs = "area_docs"
     }
 
     public static let developerID = "developer"
-
-    private struct WorkflowID: Decodable {
-        var id: String?
-    }
 
     private struct Identified<Value: Encodable>: Encodable {
         enum Key: String, CodingKey { case id }
@@ -153,10 +144,6 @@ public struct SetupProposal: Sendable, Hashable, Codable {
         self.mission = try container.decode(String.self, forKey: .mission).trimmingCharacters(in: .whitespacesAndNewlines)
         self.specFolder = try container.decode(String.self, forKey: .specFolder).trimmingCharacters(in: .whitespaces)
         self.agents = try container.decodeIfPresent([AgentProfile].self, forKey: .agents) ?? []
-        var workflow = try container.decode(WorkflowDefinition.self, forKey: .workflow)
-        workflow.id = try container.decode(WorkflowID.self, forKey: .workflow).id?.trimmingCharacters(in: .whitespaces) ?? ""
-        self.workflow = workflow
-        self.makeDefault = try container.decodeIfPresent(Bool.self, forKey: .makeDefault) ?? false
         let agentsMd = try container.decodeIfPresent(AgentsMdSections.self, forKey: .agentsMd)
         let testing = try container.decodeIfPresent(TestingExpectations.self, forKey: .testing)
         self.agentsMd = agentsMd ?? AgentsMdSections(stack: "", purpose: "", testing: "")
@@ -170,8 +157,6 @@ public struct SetupProposal: Sendable, Hashable, Codable {
         try container.encode(mission, forKey: .mission)
         try container.encode(specFolder, forKey: .specFolder)
         try container.encode(agents.map { Identified(id: $0.id, value: $0) }, forKey: .agents)
-        try container.encode(Identified(id: workflow.id, value: workflow), forKey: .workflow)
-        try container.encode(makeDefault, forKey: .makeDefault)
         try container.encode(agentsMd, forKey: .agentsMd)
         if !missingFields.contains(CodingKeys.testing.rawValue) { try container.encode(testing, forKey: .testing) }
         try container.encode(areaDocs, forKey: .areaDocs)
@@ -185,10 +170,6 @@ public struct SetupProposal: Sendable, Hashable, Codable {
 
     public static func decode(json: String) -> SetupProposal? {
         try? JSONDecoder().decode(SetupProposal.self, from: Data(json.utf8))
-    }
-
-    public var workflowPath: String {
-        "\(ProjectConfig.directoryName)/workflows/\(workflow.id).yaml"
     }
 
     public func validate(against config: ProjectConfig) -> [String] {
@@ -211,14 +192,6 @@ public struct SetupProposal: Sendable, Hashable, Codable {
             errors += agent.problems().map { "\(label): \($0)" }
             if agent.instructions.isEmpty { errors.append("\(label): needs instructions") }
         }
-        if !AgentProfile.isKebabCase(workflow.id) {
-            errors.append("workflow: needs an id in lowercase kebab-case, like django-delivery")
-        }
-        var proposed = config
-        proposed.agents = config.agents.filter { profile in !agents.contains { $0.id == profile.id } } + agents
-        proposed.workflows = config.workflows.filter { $0.id != workflow.id } + [workflow]
-        if makeDefault { proposed.preferences.defaultWorkflow = workflow.id }
-        errors += ConfigValidator.validate(proposed).filter { $0.file == workflowPath }.map { "workflow: \($0.message)" }
         return errors
     }
 
@@ -228,9 +201,6 @@ public struct SetupProposal: Sendable, Hashable, Codable {
         if builders != [Self.developerID] {
             let found = builders.isEmpty ? "none" : builders.map { "“\($0)”" }.joined(separator: ", ")
             errors.append("agents: propose exactly one builder profile, with the id \(Self.developerID) (found \(found)); put each area’s rules in area_docs instead of a builder per area")
-        }
-        for step in workflow.steps where step.type == .spawn && step.profile != Self.developerID {
-            errors.append("workflow: steps.\(step.id): build steps must use agent \(Self.developerID), not \(step.agentChoice ?? "nothing")")
         }
         return errors
     }
@@ -254,12 +224,6 @@ public struct SetupProposal: Sendable, Hashable, Codable {
             ("\(ProjectConfig.directoryName)/\(SpecsConfig.fileName)", yaml(SpecsConfig(folder: specFolder))),
         ]
         entries += agents.map { (AgentProfile.relativePath(id: $0.id), yaml($0)) }
-        entries.append((workflowPath, yaml(workflow)))
-        if makeDefault {
-            var preferences = ProjectPreferences.load(repository: repository)
-            preferences.defaultWorkflow = workflow.id
-            entries.append(("\(ProjectConfig.directoryName)/\(ProjectPreferences.fileName)", yaml(preferences)))
-        }
         entries.append((AgentInstructions.fileName, AgentInstructions.mergeSections(agentsMd.sections, repository: repository)))
         if let claude = AgentInstructions.claudeContents(repository: repository) {
             entries.append((AgentInstructions.claudeFileName, claude))

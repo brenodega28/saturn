@@ -138,7 +138,6 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var title: String
     public var body: String
     public var source: ChatSource
-    public var workflow: String?
     public var status: ChatStatus
     public var labels: [String]
     public var closedAt: Date?
@@ -156,7 +155,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
 
     public init(
         id: Int64? = nil, projectId: Int64, title: String, body: String, source: ChatSource,
-        workflow: String? = nil, status: ChatStatus, labels: [String] = [], closedAt: Date? = nil, closeReason: RequestCloseReason? = nil,
+        status: ChatStatus, labels: [String] = [], closedAt: Date? = nil, closeReason: RequestCloseReason? = nil,
         finishedAt: Date? = nil, viewedAt: Date? = nil, chatModel: String? = nil, chatEffort: ChatEffort? = nil,
         isOnboarding: Bool = false, kind: RequestKind = .chat, parentChatId: Int64? = nil, createdAt: Date, updatedAt: Date
     ) {
@@ -175,7 +174,6 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         self.title = title
         self.body = body
         self.source = source
-        self.workflow = workflow
         self.status = status
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -190,7 +188,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var hasClearedHistory: Bool { lastClearedAt != nil }
 
     enum CodingKeys: String, CodingKey {
-        case id, projectId, title, body, source, workflow, status, labels, closedAt, closeReason, finishedAt, viewedAt
+        case id, projectId, title, body, source, status, labels, closedAt, closeReason, finishedAt, viewedAt
         case chatModel = "chatModel", chatEffort = "chatEffort"
         case isOnboarding, kind, parentChatId, lastClearedAt, createdAt, updatedAt
     }
@@ -202,7 +200,6 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         title = try container.decode(String.self, forKey: .title)
         body = try container.decode(String.self, forKey: .body)
         source = try container.decode(ChatSource.self, forKey: .source)
-        workflow = try container.decodeIfPresent(String.self, forKey: .workflow)
         status = try container.decode(ChatStatus.self, forKey: .status)
         labels = try container.decodeIfPresent([String].self, forKey: .labels) ?? []
         closedAt = try container.decodeIfPresent(Date.self, forKey: .closedAt)
@@ -263,7 +260,7 @@ public struct Run: Codable, Sendable, Hashable, Identifiable, FetchableRecord, M
     public var filesChanged: Int?
 
     public init(
-        id: Int64? = nil, projectId: Int64, taskId: Int64, workflow: String, workflowVersion: String? = nil,
+        id: Int64? = nil, projectId: Int64, taskId: Int64, workflow: String = Pipeline.workflowID, workflowVersion: String? = nil,
         currentStep: String? = nil, status: RunStatus, outcome: String? = nil, costUSD: Double = 0,
         startedAt: Date, endedAt: Date? = nil, title: String = "", workflowSnapshot: String = "",
         endAction: String? = nil, lastError: String? = nil,

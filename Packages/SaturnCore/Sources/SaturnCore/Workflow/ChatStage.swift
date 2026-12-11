@@ -19,7 +19,7 @@ public enum ChatStage: String, Sendable, Hashable, CaseIterable {
         public var isClosed: Bool
         public var isFinished: Bool
         public var latestRun: Run?
-        public var currentStep: WorkflowStep?
+        public var currentStep: PipelineStep?
         public var hold: RunHold?
         public var openRequests: [ChatRequestKind]
         public var pendingPermissions: Int
@@ -27,7 +27,7 @@ public enum ChatStage: String, Sendable, Hashable, CaseIterable {
         public var commanderIsWorking: Bool
 
         public init(
-            closeReason: RequestCloseReason? = nil, isClosed: Bool = false, isFinished: Bool = false, latestRun: Run? = nil, currentStep: WorkflowStep? = nil,
+            closeReason: RequestCloseReason? = nil, isClosed: Bool = false, isFinished: Bool = false, latestRun: Run? = nil, currentStep: PipelineStep? = nil,
             hold: RunHold? = nil, openRequests: [ChatRequestKind] = [], pendingPermissions: Int = 0, hasOpenProposal: Bool = false,
             commanderIsWorking: Bool = false
         ) {
@@ -45,7 +45,7 @@ public enum ChatStage: String, Sendable, Hashable, CaseIterable {
     }
 
     public static func facts(
-        for chat: Chat, latestRun: Run?, currentStep: WorkflowStep?, hold: RunHold?, openRequests: [ChatRequestKind],
+        for chat: Chat, latestRun: Run?, currentStep: PipelineStep?, hold: RunHold?, openRequests: [ChatRequestKind],
         pendingPermissions: Int, hasOpenProposal: Bool, commanderIsWorking: Bool
     ) -> Facts {
         Facts(
@@ -73,7 +73,7 @@ public enum ChatStage: String, Sendable, Hashable, CaseIterable {
         if facts.openRequests.contains(where: { $0 != .notice && $0 != .pinReview }) { return .needsYou }
         if facts.latestRun?.status == .queuedToMerge { return .queuedToMerge }
         if let run = facts.latestRun, run.isActive {
-            return facts.currentStep?.agent == .checker || facts.currentStep?.type == .gates ? .inReview : .building
+            return facts.currentStep?.kind == .check ? .inReview : .building
         }
         if facts.commanderIsWorking { return .building }
         if facts.isFinished { return .finished }

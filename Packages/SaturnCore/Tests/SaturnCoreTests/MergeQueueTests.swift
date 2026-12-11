@@ -53,10 +53,10 @@ import Testing
                 parentChatId: parentChat.id, createdAt: now, updatedAt: now
             ))
             var run = try harness.database.insert(Run(
-                projectId: projectId, taskId: task.id!, workflow: "small-task", currentStep: WorkflowDefinition.endStepID, status: .queuedToMerge,
-                startedAt: now, title: title, workflowSnapshot: "name: Small\nsteps: []\nend:\n  action: merge\n  clean_up_worktrees: true\n"
+                projectId: projectId, taskId: task.id!, currentStep: DeliveryPipeline.mergeID, status: .queuedToMerge,
+                startedAt: now, title: title
             ), state: RunEngineState())
-            _ = try harness.database.insert(RunStep(runId: run.id!, stepId: WorkflowDefinition.endStepID, status: .running, startedAt: now))
+            _ = try harness.database.insert(RunStep(runId: run.id!, stepId: DeliveryPipeline.mergeID, status: .running, startedAt: now))
             let worktree = try await manager.create(agent: "delivery-run-\(run.id!)", slug: Slug.make(title), from: "main")
             for (file, contents) in files {
                 try contents.write(to: worktree.path.appending(path: file), atomically: true, encoding: .utf8)
@@ -429,9 +429,7 @@ import Testing
     @Test func approvingTheFinalStepQueuesTheRunAndItMerges() async throws {
         let harness = try await AgentHarness.make(mode: "workflow")
         defer { harness.cleanUp() }
-        try ProjectConfigLoader.installDefaults(repository: harness.repo.root)
         try LegacyWorkflows.install(repository: harness.repo.root)
-        let config = ProjectConfigLoader.load(repository: harness.repo.root)
         try await harness.repo.git.run(["add", ".saturn"], in: harness.repo.root)
         try await harness.repo.git.run(["commit", "-m", "Add Saturn config"], in: harness.repo.root)
         let fixture = try Fixture(harness: harness)
@@ -442,7 +440,7 @@ import Testing
             parentChatId: fixture.mainChat.id, createdAt: now, updatedAt: now
         ))
         let project = try #require(try harness.database.project(id: fixture.projectId))
-        let run = try fixture.engine.start(task: task, workflow: try #require(config.workflow("small-task")), project: project)
+        let run = try fixture.engine.start(task: task, project: project, crew: WorkflowHarness.reviewOnly)
         try await waitUntil(timeout: .seconds(30)) { fixture.engine.holds[run.id!]?.reason == .approval }
 
         try fixture.engine.resolveApproval(run, approved: true)

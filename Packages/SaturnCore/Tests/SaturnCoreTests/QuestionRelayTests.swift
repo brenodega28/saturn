@@ -98,12 +98,9 @@ import Testing
         }
     }
 
-    func makePilotRun(workflow workflowID: String = "feature-delivery", withOwner: Bool = true) async throws -> PilotRun {
+    func makePilotRun(crew: PipelineCrew = WorkflowHarness.crew, withOwner: Bool = true) async throws -> PilotRun {
         let harness = try await AgentHarness.make(mode: "workflow")
-        try ProjectConfigLoader.installDefaults(repository: harness.repo.root)
         try LegacyWorkflows.install(repository: harness.repo.root)
-        let config = ProjectConfigLoader.load(repository: harness.repo.root)
-        let workflow = try #require(config.workflow(workflowID))
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         driver.pollInterval = .milliseconds(20)
@@ -117,9 +114,8 @@ import Testing
         ))
         let taskId = try #require(task.id)
         let run = try harness.database.insert(Run(
-            projectId: projectId, taskId: taskId, workflow: workflowID, status: .running, startedAt: now,
-            title: task.title, workflowSnapshot: try ProjectConfigLoader.encodeYAML(workflow)
-        ), state: RunEngineState())
+            projectId: projectId, taskId: taskId, status: .running, startedAt: now, title: task.title
+        ), state: RunEngineState(crew: crew))
         let runId = try #require(run.id)
 
         let owner = try harness.runtime.createChatOwner(in: harness.project, taskId: taskId)
@@ -171,8 +167,8 @@ import Testing
         #expect(try setup.questionItems().isEmpty)
     }
 
-    @Test func aRunWithoutAPilotStepStillAsksTheUser() async throws {
-        let setup = try await makePilotRun(workflow: "small-task")
+    @Test func aBuildersOnlyRunStillAsksTheUser() async throws {
+        let setup = try await makePilotRun(crew: WorkflowHarness.buildersOnly)
         defer { setup.harness.cleanUp() }
 
         let reply = try await setup.driver.receive(.question("Which database?"), from: setup.builders[0].id!)
@@ -269,7 +265,7 @@ import Testing
         _ = try await setup.driver.receive(.question("Postgres is down."), from: setup.builders[0].id!)
         try setup.database.deleteAgent(id: setup.owner.id!)
 
-        _ = try await setup.driver.finish(setup.run, end: WorkflowEnd(action: .leave, cleanUpWorktrees: false))
+        _ = try? await setup.driver.finish(setup.run)
 
         #expect(!setup.driver.questionRelay.hasPendingTimers)
         #expect(setup.driver.questionRelay.bufferedRunIDs.isEmpty)

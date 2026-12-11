@@ -15,9 +15,6 @@ struct SetupProposalCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("Proposed setup").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tokens.text2)
-                if let proposal {
-                    Text(proposal.workflow.name).font(.system(size: 12)).foregroundStyle(Tokens.link)
-                }
                 Spacer(minLength: 0)
                 statusLabel
             }
@@ -63,10 +60,9 @@ struct SetupProposalCard: View {
 
     private func summary(of proposal: SetupProposal) -> String {
         let agents = "\(proposal.agents.count) agent profile\(proposal.agents.count == 1 ? "" : "s")"
-        let workflow = proposal.makeDefault ? "a default workflow" : "a workflow"
         let testing = proposal.testing.isYolo ? "yolo testing" : "testing: " + proposal.testing.expectations.map(\.rawValue).joined(separator: ", ")
         let areas = proposal.areaDocs.isEmpty ? "" : ", \(proposal.areaDocs.count) area AGENTS.md file\(proposal.areaDocs.count == 1 ? "" : "s")"
-        return "Mission, AGENTS.md with Commands\(areas), \(agents) and \(workflow), with specs in \(proposal.specFolder)/ and \(testing)"
+        return "Mission, AGENTS.md with Commands\(areas) and \(agents), with specs in \(proposal.specFolder)/ and \(testing)"
     }
 
     @ViewBuilder

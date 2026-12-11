@@ -127,11 +127,7 @@ import Testing
 
     func makeSetup() async throws -> Setup {
         let harness = try await AgentHarness.make(mode: "workflow")
-        try ProjectConfigLoader.installDefaults(repository: harness.repo.root)
         try LegacyWorkflows.install(repository: harness.repo.root)
-        var feature = try #require(ProjectConfigLoader.load(repository: harness.repo.root).workflow("feature-delivery"))
-        feature.end = WorkflowEnd(action: .merge, cleanUpWorktrees: true)
-        try ProjectConfigLoader.write(feature, repository: harness.repo.root)
         try await harness.repo.git.run(["add", ".saturn"], in: harness.repo.root)
         try await harness.repo.git.run(["commit", "-m", "Add Saturn config"], in: harness.repo.root)
 
@@ -154,7 +150,7 @@ import Testing
             projectId: setup.project.id!, title: "Add alpha and beta", body: "Two files, please.", source: .chat,
             status: .incoming, createdAt: now, updatedAt: now
         ))
-        return try setup.engine.start(task: task, workflow: try #require(setup.config.workflow("feature-delivery")), project: setup.project)
+        return try setup.engine.start(task: task, project: setup.project, crew: WorkflowHarness.crew)
     }
 
     func session(_ setup: Setup, where predicate: (Agent) -> Bool) throws -> AgentSession {

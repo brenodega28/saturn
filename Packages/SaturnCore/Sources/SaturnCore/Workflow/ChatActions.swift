@@ -54,12 +54,6 @@ extension AppDatabase {
         }
     }
 
-    public func setWorkflow(_ workflow: String?, chatId: Int64) throws {
-        try writer.write { db in
-            try db.execute(sql: "UPDATE task SET workflow = ? WHERE id = ?", arguments: [workflow, chatId])
-        }
-    }
-
     @discardableResult
     public func setOnboarding(chatId: Int64, at now: Date = .now) throws -> Chat? {
         try writer.write { db in

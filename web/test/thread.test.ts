@@ -6,7 +6,7 @@ const at = (minute: number) => new Date(Date.UTC(2026, 11, 10, 10, minute))
 
 function message(id: number, kind: string, minute: number, text = `m${id}`): ChatMessage {
   return {
-    id, projectId: 1, taskId: 1, kind, text, workflow: null, title: null, status: 'open', runId: null, createdAt: at(minute),
+    id, projectId: 1, taskId: 1, kind, text, title: null, status: 'open', runId: null, createdAt: at(minute),
     permissionRequestId: null, permissionStatus: null, capability: null,
   }
 }

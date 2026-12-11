@@ -82,7 +82,7 @@ extension AgentWorkflowDriver {
         let facts = taskFacts(task)
         let run = facts.latestRun
         let step = run.flatMap { run in
-            run.isActive ? run.currentStep.map { id in (try? engine?.workflow(for: run)).map { RunTimeline.title(ofStep: id, in: $0) } ?? id } : nil
+            run.isActive ? run.currentStep.map { id in engine.map { RunTimeline.title(ofStep: id, in: $0.pipeline(for: run)) } ?? id } : nil
         }
         return TaskSummary(status: Self.statusTarget(of: task), stage: ChatStage.of(facts), step: step)
     }
@@ -99,7 +99,7 @@ extension AgentWorkflowDriver {
         let permissions = (try? database.pendingPermissionCounts(projectId: task.projectId))?[taskId] ?? 0
         return ChatStage.facts(
             for: task, latestRun: latest,
-            currentStep: latest.flatMap { run in run.currentStep.flatMap { try? engine?.workflow(for: run).step($0) } },
+            currentStep: latest.flatMap { run in run.currentStep.flatMap { engine?.pipeline(for: run).step($0) } },
             hold: hold, openRequests: open.map(\.kind), pendingPermissions: permissions, hasOpenProposal: proposals.contains(taskId),
             commanderIsWorking: owner.map { $0.isRunning || $0.isQueued } ?? false
         )

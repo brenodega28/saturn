@@ -81,43 +81,33 @@ struct NewRequestIntro: View {
     let project: Project
 
     var body: some View {
-        let config = workspace.config(for: project)
-        Group {
-            if config.workflows.isEmpty {
-                EmptyState("No workflows yet", message: "The Pilot starts a workflow from .saturn/workflows/. Add the defaults to get Feature delivery and Small task.") {
-                    Button("Add Default Workflows") { workspace.installDefaultConfig(in: project) }
-                        .buttonStyle(.primaryPill)
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text("What should we build?")
-                        .font(.system(size: 30, weight: .bold))
-                        .foregroundStyle(Tokens.text)
-                    Text("Describe it in your own words. The Commander writes a spec for you to approve, then a Pilot starts the crew.")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Tokens.text2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(alignment: .top, spacing: 10) {
-                        ForEach(NewChatStarter.allCases) { starter in
-                            Button { model.composerPrefill = starter.prompt } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(starter.title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tokens.text)
-                                    Text(starter.detail).font(.system(size: 12.5)).foregroundStyle(Tokens.text2).fixedSize(horizontal: false, vertical: true)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(12)
-                                .background(Tokens.raised, in: .rect(cornerRadius: 12, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tokens.hair2))
-                                .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
+        VStack(alignment: .leading, spacing: 18) {
+            Text("What should we build?")
+                .font(.system(size: 30, weight: .bold))
+                .foregroundStyle(Tokens.text)
+            Text("Describe it in your own words. The Commander writes a spec for you to approve, then a Pilot starts the crew.")
+                .font(.system(size: 15))
+                .foregroundStyle(Tokens.text2)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(NewChatStarter.allCases) { starter in
+                    Button { model.composerPrefill = starter.prompt } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(starter.title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tokens.text)
+                            Text(starter.detail).font(.system(size: 12.5)).foregroundStyle(Tokens.text2).fixedSize(horizontal: false, vertical: true)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(Tokens.raised, in: .rect(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tokens.hair2))
+                        .contentShape(.rect)
                     }
+                    .buttonStyle(.plain)
                 }
-                .frame(maxWidth: Tokens.Size.transcript)
-                .padding(28)
             }
         }
+        .frame(maxWidth: Tokens.Size.transcript)
+        .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

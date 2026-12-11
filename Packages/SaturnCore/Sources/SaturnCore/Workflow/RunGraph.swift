@@ -13,14 +13,14 @@ public struct RunGraph: Sendable, Hashable {
     public struct Node: Sendable, Hashable, Identifiable {
         public var id: String
         public var title: String
-        public var type: StepType?
+        public var kind: StepKind?
         public var agent: AgentKind?
         public var layer: Int
         public var column: Int
         public var visits: Int
         public var state: NodeState
 
-        public var isEnd: Bool { id == WorkflowDefinition.endStepID }
+        public var isEnd: Bool { kind == .merge }
     }
 
     public struct Edge: Sendable, Hashable, Identifiable {
@@ -52,24 +52,16 @@ public struct RunGraph: Sendable, Hashable {
         nodes.first { $0.id == id }
     }
 
-    public init(workflow: WorkflowDefinition, run: Run, steps: [RunStep], hold: RunHold?) {
-        let layers = Self.layers(of: workflow)
+    public init(pipeline: DeliveryPipeline, run: Run, steps: [RunStep], hold: RunHold?) {
         let ordered = steps.sorted { ($0.id ?? 0) < ($1.id ?? 0) }
-        let ids = workflow.steps.map(\.id) + [WorkflowDefinition.endStepID]
-        var columns: [Int: Int] = [:]
-        self.nodes = ids.map { id in
-            let layer = layers[id] ?? 0
-            let column = columns[layer, default: 0]
-            columns[layer] = column + 1
-            let step = workflow.step(id)
-            return Node(
-                id: id, title: RunTimeline.title(ofStep: id, in: workflow), type: step?.type, agent: step?.agent,
-                layer: layer, column: column, visits: Self.visits(of: id, in: ordered),
-                state: Self.state(of: id, run: run, hold: hold, steps: ordered)
+        self.nodes = pipeline.steps.enumerated().map { index, step in
+            Node(
+                id: step.id, title: step.displayTitle, kind: step.kind, agent: step.agent,
+                layer: index, column: 0, visits: Self.visits(of: step.id, in: ordered),
+                state: Self.state(of: step.id, run: run, hold: hold, steps: ordered)
             )
         }
-        let known = Set(ids)
-        let candidates = Self.edges(of: workflow).filter { known.contains($0.from) && known.contains($0.to) }
+        let candidates = Self.edges(of: pipeline)
         var taken: [String: Int] = [:]
         for transition in Self.transitions(ordered) {
             if let edge = Self.edge(for: transition, among: candidates) {
@@ -83,21 +75,28 @@ public struct RunGraph: Sendable, Hashable {
         }
     }
 
-    public static func layers(of workflow: WorkflowDefinition) -> [String: Int] {
-        var layers = WorkflowLayout.depths(of: workflow).mapValues { $0 - 1 }
-        layers[WorkflowDefinition.endStepID] = (layers.values.max() ?? -1) + 1
-        return layers
+    public static func edges(of pipeline: DeliveryPipeline) -> [Edge] {
+        guard let build = pipeline.first(.build) else { return [] }
+        var edges: [Edge] = []
+        for step in pipeline.steps {
+            if let next = pipeline.forward(from: step) {
+                edges.append(Edge(from: step.id, to: next.id, outcome: passing(step), maxLoops: nil, isLoopBack: false, timesTaken: 0))
+            }
+            if step.kind == .check || step.kind == .approve {
+                let outcome = step.tests ? StepOutcome.failed : StepOutcome.changesRequested
+                let limit = step.kind == .check ? Pipeline.maxRounds : nil
+                edges.append(Edge(from: step.id, to: build.id, outcome: outcome, maxLoops: limit, isLoopBack: true, timesTaken: 0))
+            }
+        }
+        return edges
     }
 
-    public static func edges(of workflow: WorkflowDefinition) -> [Edge] {
-        workflow.edges
-            .filter { $0.from != WorkflowDefinition.triggerNodeID }
-            .map { edge in
-                Edge(
-                    from: edge.from, to: edge.to, outcome: edge.kind == .route ? edge.outcome : nil,
-                    maxLoops: edge.maxLoops, isLoopBack: edge.isLoopBack || edge.from == edge.to, timesTaken: 0
-                )
-            }
+    static func passing(_ step: PipelineStep) -> String? {
+        switch step.kind {
+        case .check: step.tests ? StepOutcome.passed : StepOutcome.approved
+        case .approve: StepOutcome.approved
+        case .plan, .build, .merge: nil
+        }
     }
 
     public static func transitions(_ steps: [RunStep]) -> [Transition] {

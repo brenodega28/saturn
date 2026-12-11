@@ -1,6 +1,6 @@
 ---
 title: "Merge approval cards in light blue, not red"
-status: in-progress
+status: done
 version: 1
 workflow: small-task
 workers:
@@ -35,10 +35,10 @@ Failed or stuck states keep their stuck colour. Questions and other holds are un
 
 ## Acceptance criteria
 
-- [ ] The Approve & merge card in a task chat and its mirror in the Commander chat use the light-blue ready background and border in light and dark, never the pink need colours
-- [ ] When Finish fails, the card switches to the stuck colour as today
-- [ ] Saturn Remote's approval cards use bg-ready with a 'Ready to merge' pill at phone width
-- [ ] Light and dark render-view screenshots of ApprovalCard and TaskApprovalCard, and a phone-width web screenshot, are attached; the unsigned xcodebuild and web npm test and npm run build pass
+- [x] The Approve & merge card in a task chat and its mirror in the Commander chat use the light-blue ready background and border in light and dark, never the pink need colours
+- [x] When Finish fails, the card switches to the stuck colour as today
+- [x] Saturn Remote's approval cards use bg-ready with a 'Ready to merge' pill at phone width
+- [x] Light and dark render-view screenshots of ApprovalCard and TaskApprovalCard, and a phone-width web screenshot, are attached; the unsigned xcodebuild and web npm test and npm run build pass
 
 ## Verification
 

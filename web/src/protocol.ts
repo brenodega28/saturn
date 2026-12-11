@@ -408,6 +408,46 @@ export interface LiveStateWire {
   mcpReady: boolean
   startedAt: ISODate
   mergeQueue?: MergeQueueEntry[]
+  spend?: SpendSummary
+  planLimits?: PlanLimits
+}
+
+export interface SpendSummary {
+  weekUSD: number
+  monthUSD: number
+}
+
+export interface PlanWindow {
+  utilization: number
+  resetsAt?: ISODate
+}
+
+export interface ClaudeLimits {
+  session?: PlanWindow
+  week?: PlanWindow
+  needsSignIn: boolean
+  needsKeychainAccess?: boolean
+}
+
+export type AntigravityWindow = 'fiveHour' | 'weekly'
+
+export interface AntigravityQuota {
+  group: string
+  window: AntigravityWindow
+  remaining: number
+  resetsAt?: ISODate
+}
+
+export interface AntigravityLimits {
+  quotas: AntigravityQuota[]
+  needsSignIn: boolean
+  notInstalled: boolean
+}
+
+export interface PlanLimits {
+  claude?: ClaudeLimits
+  antigravity?: AntigravityLimits
+  updatedAt: ISODate
 }
 
 export type MergeQueueState = 'queued' | 'merging' | 'conflict' | 'resolving' | 'held' | 'merged' | 'failed'
@@ -437,6 +477,8 @@ export interface LiveState {
   autoFailover: boolean
   providerLimits: Record<string, ISODate>
   mergeQueue: MergeQueueEntry[]
+  spend: SpendSummary | null
+  planLimits: PlanLimits | null
 }
 
 export type DaemonEvent =
@@ -526,6 +568,8 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     autoFailover: wire.environment?.autoFailover ?? true,
     providerLimits: wire.providerLimits ?? {},
     mergeQueue: wire.mergeQueue ?? [],
+    spend: wire.spend ?? null,
+    planLimits: wire.planLimits ?? null,
   }
 }
 
@@ -540,6 +584,8 @@ export function emptyLive(): LiveState {
     autoFailover: true,
     providerLimits: {},
     mergeQueue: [],
+    spend: null,
+    planLimits: null,
   }
 }
 

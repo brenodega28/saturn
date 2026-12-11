@@ -204,3 +204,55 @@ extension AppDatabase {
         }
     }
 }
+
+public struct SpendSummary: Codable, Sendable, Hashable {
+    public var weekUSD: Double
+    public var monthUSD: Double
+
+    public init(weekUSD: Double = 0, monthUSD: Double = 0) {
+        self.weekUSD = weekUSD
+        self.monthUSD = monthUSD
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        weekUSD = try container.decode(.weekUSD, or: 0)
+        monthUSD = try container.decode(.monthUSD, or: 0)
+    }
+
+    public static func + (lhs: SpendSummary, rhs: SpendSummary) -> SpendSummary {
+        SpendSummary(weekUSD: lhs.weekUSD + rhs.weekUSD, monthUSD: lhs.monthUSD + rhs.monthUSD)
+    }
+}
+
+public struct MacSpend: Sendable, Hashable, Identifiable {
+    public var id: String
+    public var name: String
+    public var spend: SpendSummary
+    public var isOffline: Bool
+
+    public init(id: String, name: String, spend: SpendSummary, isOffline: Bool = false) {
+        self.id = id
+        self.name = name
+        self.spend = spend
+        self.isOffline = isOffline
+    }
+
+    public static func total(_ macs: [MacSpend]) -> SpendSummary {
+        macs.reduce(SpendSummary()) { $0 + $1.spend }
+    }
+
+    public static func resolve(live: SpendSummary?, lastKnown: SpendSummary?, isConnected: Bool, replica: () -> SpendSummary) -> (spend: SpendSummary, isOffline: Bool) {
+        if isConnected, let live { return (live, false) }
+        if !isConnected, let known = lastKnown ?? live { return (known, true) }
+        return (replica(), !isConnected)
+    }
+}
+
+extension AppDatabase {
+    public func spendSummary(at date: Date = .now, calendar: Calendar = .current, countingSince resetPoint: Date? = nil) throws -> SpendSummary {
+        let week = UsagePeriod.week.displayedStart(at: date, calendar: calendar, countingSince: resetPoint) ?? date
+        let month = UsagePeriod.month.displayedStart(at: date, calendar: calendar, countingSince: resetPoint) ?? date
+        return SpendSummary(weekUSD: try spend(since: week), monthUSD: try spend(since: month))
+    }
+}

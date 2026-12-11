@@ -6,6 +6,7 @@ import { formatCost, hostTitle, shortTime } from '../format'
 import { agentKind } from '../records'
 import { selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import { Avatar, Icon, IconButton, ProjectTile } from '../ui'
+import { SpendLimitsPanel, replicaMonthSpend, replicaWeekSpend } from './SpendLimitsPanel'
 
 export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
   const state = useApp()
@@ -138,14 +139,17 @@ function ChatRow({ summary, current, onOpen }: { summary: ChatSummary; current: 
 function WeekSpend() {
   const state = useApp()
   const records = selectRecords(state)
-  const start = new Date()
-  start.setHours(0, 0, 0, 0)
-  start.setDate(start.getDate() - ((start.getDay() + 6) % 7))
-  const spent = records.usage.filter((entry) => entry.recordedAt && entry.recordedAt >= start).reduce((total, entry) => total + entry.costUSD, 0)
+  const [open, setOpen] = useState(false)
+  const spent = state.live.spend?.weekUSD ?? replicaWeekSpend(records.usage)
+  const name = state.daemonName || 'Saturn'
   return (
-    <div className="drawer-footer">
-      <span>{state.daemonName || 'Saturn'}</span>
-      <span style={{ marginLeft: 'auto' }}><span className="mono" style={{ color: 'var(--text)' }}>{formatCost(spent)}</span> · wk</span>
-    </div>
+    <>
+      <button type="button" className="drawer-footer spend-button" aria-label={`Spend & limits, ${formatCost(spent)} this week`} onClick={() => setOpen(true)}>
+        <span>{name}</span>
+        <span style={{ marginLeft: 'auto' }}><span className="mono" style={{ color: 'var(--text)' }}>{formatCost(spent)}</span> · wk</span>
+      </button>
+      {open && <SpendLimitsPanel name={name} weekUSD={spent} monthUSD={state.live.spend?.monthUSD ?? replicaMonthSpend(records.usage)}
+        limits={state.live.planLimits} onClose={() => setOpen(false)} />}
+    </>
   )
 }

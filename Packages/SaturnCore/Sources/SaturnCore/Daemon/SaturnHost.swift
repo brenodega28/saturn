@@ -13,6 +13,8 @@ public struct HostOptions: Sendable {
     public var runsBackgroundLoops: Bool
     public var providerMode: ProviderMode?
     public var lavishLauncher: LavishLauncher?
+    public var claudeLimits: PlanLimitsPoller.ClaudeFetch?
+    public var antigravityLimits: PlanLimitsPoller.AntigravityFetch?
     public var fleetTransport: FleetBridge.Transport?
     public var fleetBackoff: [Duration]?
 
@@ -30,8 +32,12 @@ public struct HostOptions: Sendable {
         providerMode: ProviderMode? = nil,
         lavishLauncher: LavishLauncher? = nil,
         fleetTransport: FleetBridge.Transport? = nil,
-        fleetBackoff: [Duration]? = nil
+        fleetBackoff: [Duration]? = nil,
+        claudeLimits: PlanLimitsPoller.ClaudeFetch? = nil,
+        antigravityLimits: PlanLimitsPoller.AntigravityFetch? = nil
     ) {
+        self.claudeLimits = claudeLimits
+        self.antigravityLimits = antigravityLimits
         self.lavishLauncher = lavishLauncher
         self.fleetTransport = fleetTransport
         self.fleetBackoff = fleetBackoff
@@ -64,6 +70,7 @@ public final class SaturnHost {
     public let stallReporter: StallReporter
     public let specReviews: SpecReviews
     public let activityFeed: TaskActivityFeed
+    public private(set) var planLimits: PlanLimitsPoller!
     public let fleet: FleetBridge
     public private(set) lazy var remoteTasks = RemoteTaskReports(
         fleet: fleet, database: database, origin: identity, relay: chatRelay, chatSession: chatSession
@@ -88,6 +95,7 @@ public final class SaturnHost {
     private var loops: [Task<Void, Never>] = []
     private var gitExecutable: URL?
     private var stopped = false
+    private var spendCache: (key: SpendKey, summary: SpendSummary)?
     public var onStop: (@MainActor () -> Void)?
 
     public var git: GitClient? {
@@ -180,6 +188,7 @@ public final class SaturnHost {
         updater.observe(engine)
         mergeQueue.wakeCommander = { [weak chatSession] chat, prompt in chatSession?.wakeCommander(chat, with: prompt) }
         mergeQueue.onChange = { [weak self] in self?.publishLive() }
+        wirePlanLimits()
         wireSpecReviews()
         wireChatRelay()
         wireFleet()
@@ -229,6 +238,7 @@ public final class SaturnHost {
 
     private func startLoops() {
         idleCleanup.start()
+        planLimits.start()
         loops.append(Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
@@ -284,6 +294,7 @@ public final class SaturnHost {
         server = nil
         loops.forEach { $0.cancel() }
         loops = []
+        planLimits.stop()
         idleCleanup.stop()
         specReviews.stopListening()
         engine.stopOrphanWatchdog()
@@ -412,6 +423,8 @@ public final class SaturnHost {
         state.drivingRunIDs = Set(engine.runs.keys.filter { engine.isDriving(runID: $0) })
         state.mcpReady = runtime.mcpServer != nil
         state.mergeQueue = mergeQueue.entries.isEmpty ? nil : mergeQueue.entries
+        state.spend = currentSpend()
+        state.planLimits = planLimits.limits
         let updating = driver.memoryUpdater?.updatingAgentIDs ?? []
         for project in (try? database.liveProjects()) ?? [] {
             guard let id = project.id else { continue }
@@ -438,6 +451,34 @@ public final class SaturnHost {
         server?.broadcast(.live(state))
     }
 
+    func wirePlanLimits() {
+        planLimits = PlanLimitsPoller(
+            claude: options.claudeLimits ?? { try await PlanLimits.Claude.fetch() },
+            antigravity: options.antigravityLimits ?? { [weak self] in
+                guard let self else { return .notInstalledLimits }
+                return try await AntigravityUsage.fetch(agy: antigravityExecutable(), environment: runtime.processEnvironment)
+            }
+        )
+        planLimits.onChange = { [weak self] _ in self?.publishLive() }
+    }
+
+    func antigravityExecutable() -> URL? {
+        if let agy = options.agyExecutable ?? environment.agyPath.map({ URL(fileURLWithPath: $0) }) { return agy }
+        return ToolLocator(environment: runtime.processEnvironment).locate("agy")
+    }
+
+    func currentSpend(at date: Date = .now, calendar: Calendar = .current) -> SpendSummary? {
+        let key = SpendKey(
+            revision: runtime.usageRevision,
+            week: UsagePeriod.week.start(at: date, calendar: calendar),
+            month: UsagePeriod.month.start(at: date, calendar: calendar)
+        )
+        if let spendCache, spendCache.key == key { return spendCache.summary }
+        guard let summary = try? database.spendSummary(at: date, calendar: calendar) else { return spendCache?.summary }
+        spendCache = (key, summary)
+        return summary
+    }
+
     func publishActivity(working: Set<Int64>? = nil) {
         let working = working ?? Set(live.agents.filter(\.value.isRunning).map(\.key))
         for change in activityFeed.changes(working: working) {
@@ -452,4 +493,10 @@ public final class SaturnHost {
             clients: server?.clientCount ?? 0, environment: environment, startedAt: live.startedAt
         )
     }
+}
+
+struct SpendKey: Equatable {
+    var revision: Int
+    var week: Date?
+    var month: Date?
 }

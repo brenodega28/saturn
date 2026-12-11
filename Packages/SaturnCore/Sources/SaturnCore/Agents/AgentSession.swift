@@ -38,11 +38,13 @@ public final class AgentSession: Identifiable {
     public private(set) var waitingTurn: AgentTurn?
     public private(set) var apiRetry: APIRetry?
     public private(set) var lastOutputAt: Date?
+    public private(set) var lastContextTokens = 0
     @ObservationIgnored private var deferredTurn: AgentTurn?
     @ObservationIgnored private var currentTurn: AgentTurn?
     @ObservationIgnored private var apiErrorInProcess: ClaudeAPIError?
     @ObservationIgnored private var sessionStartedInProcess = false
     @ObservationIgnored private var apiFailures = 0
+    @ObservationIgnored private var failedProvidersInTurn: Set<AgentProvider> = []
     @ObservationIgnored private var crashRestarts = 0
     @ObservationIgnored private var isRestoringWorktree = false
 
@@ -65,7 +67,9 @@ public final class AgentSession: Identifiable {
         self.agent = agent
         self.runtime = runtime
         self.log = TranscriptLog(url: runtime.paths.transcript(agent.id ?? -1))
-        self.transcript = Transcript(lines: log.readLines())
+        let loaded = Transcript(lines: log.readLines())
+        self.transcript = loaded
+        self.lastContextTokens = loaded.lastContextTokens
     }
 
     public var queuedMessages: [String] { queuedTurns.map(\.text) }
@@ -78,8 +82,26 @@ public final class AgentSession: Identifiable {
 
     public var isQueued: Bool { waitingTurn != nil }
 
+    var isRetryingAfterCooldown: Bool { apiFailures > 0 }
+
+    var shouldResetForRework: Bool {
+        guard agent.sessionId != nil else { return false }
+        let limit = runtime.builderReworkContextLimit
+        return limit == 0 || lastContextTokens >= limit
+    }
+
     public var retryingAt: Date? {
-        isQueued && runtime.isCoolingDown(for: ModelCatalog.agentProvider(for: agent.model)) ? runtime.apiCooldownUntil : nil
+        guard isQueued else { return nil }
+        let provider = ModelCatalog.agentProvider(for: agent.model)
+        let cooldown = runtime.isCoolingDown(for: provider) ? runtime.apiCooldownUntil : nil
+        let limit = (!isRetryingAfterCooldown && runtime.fallbackModel(for: agent.model, failingProvider: provider) == nil)
+            ? runtime.activeLimit(for: provider)?.until : nil
+        switch (cooldown, limit) {
+        case (let a?, let b?): return max(a, b)
+        case (let a?, nil): return a
+        case (nil, let b?): return b
+        case (nil, nil): return nil
+        }
     }
 
     public var canResume: Bool {
@@ -138,6 +160,7 @@ public final class AgentSession: Identifiable {
     func startNewSession() {
         guard handle == nil, !isQueued, agent.sessionId != nil else { return }
         agent.sessionId = nil
+        lastContextTokens = 0
         persist()
     }
 
@@ -264,8 +287,10 @@ public final class AgentSession: Identifiable {
     private func performRestart() {
         restartAfterStop = false
         agent.sessionId = nil
+        lastContextTokens = 0
         deferredTurn = nil
         apiFailures = 0
+        failedProvidersInTurn.removeAll()
         crashRestarts = 0
         record(notice: .restarted)
         guard !agent.task.isEmpty else {
@@ -330,6 +355,8 @@ public final class AgentSession: Identifiable {
         if runtime.isProviderLimited(initialProvider),
            let fallback = runtime.fallbackModel(for: agent.model, failingProvider: initialProvider) {
             activeTurn = switchProvider(from: initialProvider, to: fallback.provider, model: fallback.model, turn: turn)
+        } else if shouldRollOverContext {
+            activeTurn = rollOverContext(for: activeTurn, previousTokens: lastContextTokens)
         }
         currentTurn = activeTurn
         let provider = ModelCatalog.agentProvider(for: agent.model)
@@ -481,6 +508,8 @@ public final class AgentSession: Identifiable {
                 case .apiError(let error):
                     apiErrorInProcess = error
                     latestReply = nil
+                case .contextUsage(let tokens):
+                    lastContextTokens = tokens
                 case .turnCompleted(let result):
                     apiRetry = nil
                     if result.isAPIError {
@@ -589,7 +618,9 @@ public final class AgentSession: Identifiable {
 
         if turnCompletedInProcess {
             apiFailures = 0
+            failedProvidersInTurn.removeAll()
             crashRestarts = 0
+            runtime.noteProviderSucceeded(launchedProvider)
             agent.status = .idle
             persist()
             if !queuedTurns.isEmpty {
@@ -634,11 +665,27 @@ public final class AgentSession: Identifiable {
         beginTurn(with: turn)
     }
 
+    private var shouldRollOverContext: Bool {
+        guard let kind = agent.kind, kind == .commander || kind == .general else { return false }
+        let limit = runtime.chatOwnerContextLimit
+        return limit > 0 && agent.sessionId != nil && lastContextTokens >= limit
+    }
+
+    private func rollOverContext(for turn: AgentTurn, previousTokens: Int) -> AgentTurn {
+        let handoff = ContextRollover.handoffTurn(transcript: transcript, currentTurn: turn, previousTokens: previousTokens)
+        agent.sessionId = nil
+        lastContextTokens = 0
+        record(notice: .restarted, detail: ContextRollover.summary(previousTokens: previousTokens))
+        persist()
+        return handoff
+    }
+
     private func recover(from error: ClaudeAPIError) {
         if error.isRateLimit {
+            failedProvidersInTurn.insert(launchedProvider)
             runtime.markProviderLimited(launchedProvider, reason: error.message)
-            if let fallback = runtime.fallbackModel(for: agent.model, failingProvider: launchedProvider) {
-                apiFailures = 0
+            if let fallback = runtime.fallbackModel(for: agent.model, failingProvider: launchedProvider),
+               !failedProvidersInTurn.contains(fallback.provider) {
                 let baseTurn = currentTurn ?? AgentTurn(Self.continuePrompt)
                 var handoff = switchProvider(from: launchedProvider, to: fallback.provider, model: fallback.model, turn: baseTurn)
                 handoff.isReplay = true
@@ -648,6 +695,7 @@ public final class AgentSession: Identifiable {
         }
         guard error.isTransient else {
             apiFailures = 0
+            failedProvidersInTurn.removeAll()
             fail("\(error.summary). \(error.message)")
             return
         }
@@ -655,6 +703,7 @@ public final class AgentSession: Identifiable {
         apiFailures += 1
         guard apiFailures <= delays.count else {
             apiFailures = 0
+            failedProvidersInTurn.removeAll()
             fail("\(error.summary), and \(delays.count) retries didn’t get through. \(error.message)")
             return
         }
@@ -681,6 +730,7 @@ public final class AgentSession: Identifiable {
             currentTurn: turn
         )
         agent.sessionId = nil
+        lastContextTokens = 0
         agent.model = model
         agent.lastError = nil
         record(notice: .providerSwitched, detail: ProviderFailover.switchSummary(from: source, to: target, newModelTitle: title))

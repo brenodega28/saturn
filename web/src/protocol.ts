@@ -274,6 +274,7 @@ export interface EffectiveExpectations {
 }
 
 export const GENERAL_CHAT = 'chat.generalChat'
+export const MAIN_CHAT = 'chat.mainChat'
 export const NEW_GENERAL_CHAT = 'chat.newGeneralChat'
 
 export type ProjectKind = 'project' | 'global'

@@ -3,6 +3,85 @@ import GRDB
 import Testing
 @testable import SaturnCore
 
+private actor WorkflowRepoTemplate {
+    static let shared = WorkflowRepoTemplate()
+    private var workflowTasks: [EndAction: Task<URL, Error>] = [:]
+    private var mergeTasks: [Bool: Task<(root: URL, origin: URL), Error>] = [:]
+
+    func cloneWorkflow(endAction: EndAction) async throws -> TestRepository {
+        let task: Task<URL, Error>
+        if let existing = workflowTasks[endAction] {
+            task = existing
+        } else {
+            let created = Task<URL, Error> {
+                let base = try await TestRepository.make()
+                try ProjectConfigLoader.installDefaults(repository: base.root)
+                try LegacyWorkflows.install(repository: base.root)
+                var feature = try #require(ProjectConfigLoader.load(repository: base.root).workflow("feature-delivery"))
+                feature.end = WorkflowEnd(action: endAction, cleanUpWorktrees: true)
+                try ProjectConfigLoader.write(feature, repository: base.root)
+                try await base.git.run(["add", ".saturn"], in: base.root)
+                try await base.git.run(["commit", "-m", "Add Saturn config"], in: base.root)
+                return base.root
+            }
+            workflowTasks[endAction] = created
+            task = created
+        }
+        let template = try await task.value
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "saturn-wf-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.copyItem(at: template, to: root)
+        let git = try await TestRepository.sharedGit()
+        return TestRepository(root: root, git: git)
+    }
+
+    func cloneMerge(pushDelivery: Bool, originDestination: URL) async throws -> TestRepository {
+        let task: Task<(root: URL, origin: URL), Error>
+        if let existing = mergeTasks[pushDelivery] {
+            task = existing
+        } else {
+            let created = Task<(root: URL, origin: URL), Error> {
+                let base = try await TestRepository.make()
+                let git = base.git
+                let root = base.root
+                let origin = FileManager.default.temporaryDirectory
+                    .appending(path: "saturn-merge-origin-tpl-\(ProcessInfo.processInfo.processIdentifier)-\(pushDelivery)", directoryHint: .isDirectory)
+                try? FileManager.default.removeItem(at: origin)
+                try FileManager.default.createDirectory(at: origin, withIntermediateDirectories: true)
+                try await git.run(["init", "--bare", "-b", "main"], in: origin)
+                try await git.run(["remote", "add", "origin", origin.path], in: root)
+                try await git.run(["push", "-u", "origin", "main"], in: root)
+
+                try await git.run(["checkout", "-b", "crew/builder/notes"], in: root)
+                try "one\n".write(to: root.appending(path: "delivery.txt"), atomically: true, encoding: .utf8)
+                try await git.run(["add", "delivery.txt"], in: root)
+                try await git.run(["commit", "-m", "Add delivery notes"], in: root)
+                try "hello\nfrom the builder\n".write(to: root.appending(path: "README.md"), atomically: true, encoding: .utf8)
+                try "one\ntwo\n".write(to: root.appending(path: "delivery.txt"), atomically: true, encoding: .utf8)
+                try await git.run(["commit", "-am", "Extend delivery notes"], in: root)
+                try await git.run(["checkout", "-b", WorkflowDriverTests.MergeSetup.branch, "main"], in: root)
+                try await git.run(["merge", "--no-ff", "--no-edit", "crew/builder/notes"], in: root)
+                try await git.run(["checkout", "main"], in: root)
+                try await git.run(["branch", "-D", "crew/builder/notes"], in: root)
+                if pushDelivery {
+                    try await git.run(["push", "-u", "origin", WorkflowDriverTests.MergeSetup.branch], in: root)
+                }
+                return (root, origin)
+            }
+            mergeTasks[pushDelivery] = created
+            task = created
+        }
+        let tpl = try await task.value
+        let id = UUID().uuidString
+        let root = FileManager.default.temporaryDirectory.appending(path: "saturn-merge-\(id)", directoryHint: .isDirectory)
+        try FileManager.default.copyItem(at: tpl.root, to: root)
+        try FileManager.default.copyItem(at: tpl.origin, to: originDestination)
+        let git = try await TestRepository.sharedGit()
+        try await git.run(["remote", "set-url", "origin", originDestination.path], in: root)
+        return TestRepository(root: root, git: git)
+    }
+}
+
 @MainActor
 @Suite(.serialized) struct WorkflowDriverTests {
     struct Setup {
@@ -14,14 +93,8 @@ import Testing
     }
 
     func makeSetup(endAction: EndAction = .merge) async throws -> Setup {
-        let harness = try await AgentHarness.make(mode: "workflow")
-        try ProjectConfigLoader.installDefaults(repository: harness.repo.root)
-        try LegacyWorkflows.install(repository: harness.repo.root)
-        var feature = try #require(ProjectConfigLoader.load(repository: harness.repo.root).workflow("feature-delivery"))
-        feature.end = WorkflowEnd(action: endAction, cleanUpWorktrees: true)
-        try ProjectConfigLoader.write(feature, repository: harness.repo.root)
-        try await harness.repo.git.run(["add", ".saturn"], in: harness.repo.root)
-        try await harness.repo.git.run(["commit", "-m", "Add Saturn config"], in: harness.repo.root)
+        let repo = try await WorkflowRepoTemplate.shared.cloneWorkflow(endAction: endAction)
+        let harness = try await AgentHarness.make(mode: "workflow", repo: repo)
 
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
@@ -271,30 +344,11 @@ import Testing
     }
 
     func makeMergeSetup(pushDelivery: Bool = true) async throws -> MergeSetup {
-        let harness = try await AgentHarness.make()
-        let git = harness.repo.git
-        let root = harness.repo.root
-        let origin = harness.data.appending(path: "origin.git", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: origin, withIntermediateDirectories: true)
-        try await git.run(["init", "--bare", "-b", "main"], in: origin)
-        try await git.run(["remote", "add", "origin", origin.path], in: root)
-        try await git.run(["push", "-u", "origin", "main"], in: root)
-
-        try await git.run(["checkout", "-b", "crew/builder/notes"], in: root)
-        try "one\n".write(to: root.appending(path: "delivery.txt"), atomically: true, encoding: .utf8)
-        try await git.run(["add", "delivery.txt"], in: root)
-        try await git.run(["commit", "-m", "Add delivery notes"], in: root)
-        try "hello\nfrom the builder\n".write(to: root.appending(path: "README.md"), atomically: true, encoding: .utf8)
-        try "one\ntwo\n".write(to: root.appending(path: "delivery.txt"), atomically: true, encoding: .utf8)
-        try await git.run(["commit", "-am", "Extend delivery notes"], in: root)
-        try await git.run(["checkout", "-b", MergeSetup.branch, "main"], in: root)
-        try await git.run(["merge", "--no-ff", "--no-edit", "crew/builder/notes"], in: root)
-        try await git.run(["checkout", "main"], in: root)
-        try await git.run(["branch", "-D", "crew/builder/notes"], in: root)
-        if pushDelivery {
-            try await git.run(["push", "-u", "origin", MergeSetup.branch], in: root)
-        }
-
+        let data = FileManager.default.temporaryDirectory.appending(path: "saturn-data-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+        let origin = data.appending(path: "origin.git", directoryHint: .isDirectory)
+        let repo = try await WorkflowRepoTemplate.shared.cloneMerge(pushDelivery: pushDelivery, originDestination: origin)
+        let harness = try await AgentHarness.make(repo: repo, data: data)
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         let engine = RunEngine(database: harness.database, driver: driver)
@@ -331,6 +385,15 @@ import Testing
         #expect(delivered.contains("alpha.txt"))
         #expect(delivered.contains("beta.txt"))
         #expect(try await setup.harness.repo.manager.list().isEmpty)
+    }
+}
+
+@MainActor
+@Suite(.serialized) struct WorkflowDriverMergeTests {
+    typealias MergeSetup = WorkflowDriverTests.MergeSetup
+
+    func makeMergeSetup(pushDelivery: Bool = true) async throws -> MergeSetup {
+        try await WorkflowDriverTests().makeMergeSetup(pushDelivery: pushDelivery)
     }
 
     @Test func pushSendsTheMergedBaseBranchToOrigin() async throws {

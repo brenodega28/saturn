@@ -9,7 +9,7 @@ enum FakeClaude {
         title_mode=""
         [ -f "$FAKE_DIR/title-mode" ] && title_mode="$(cat "$FAKE_DIR/title-mode")"
         [ "$title_mode" = "fail" ] && { echo "title failed" >&2; exit 1; }
-        [ "$title_mode" = "slow" ] && sleep 5
+        [ "$title_mode" = "slow" ] && sleep 1
         [ -f "$FAKE_DIR/title" ] && cat "$FAKE_DIR/title"
         exit 0
         ;;
@@ -313,13 +313,14 @@ struct AgentHarness {
     let runtime: AgentRuntime
     let project: Project
 
-    static func make(mode: String = "normal", provider: ProviderMode? = .claudeSignIn, secrets: InMemorySecretStore = InMemorySecretStore()) async throws -> AgentHarness {
-        let repo = try await TestRepository.make()
+    static func make(mode: String = "normal", provider: ProviderMode? = .claudeSignIn, secrets: InMemorySecretStore = InMemorySecretStore(), repo providedRepo: TestRepository? = nil, data providedData: URL? = nil) async throws -> AgentHarness {
+        let repo: TestRepository
+        if let providedRepo { repo = providedRepo } else { repo = try await TestRepository.make() }
         let bin = try FakeClaude.install()
-        let data = FileManager.default.temporaryDirectory.appending(path: "saturn-data-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let data = providedData ?? FileManager.default.temporaryDirectory.appending(path: "saturn-data-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
         try mode.write(to: bin.appending(path: "mode"), atomically: true, encoding: .utf8)
-        let database = try AppDatabase.open(at: data.appending(path: "saturn.sqlite"))
+        let database = try AppDatabase.inMemory()
         let project = try database.openProject(at: repo.root)
         let runtime = makeRuntime(database: database, data: data, bin: bin, provider: provider, secrets: secrets)
         return AgentHarness(repo: repo, bin: bin, data: data, database: database, runtime: runtime, project: project)
@@ -343,7 +344,7 @@ struct AgentHarness {
             providerMode: provider,
             claudeExecutable: bin.appending(path: "claude"),
             processEnvironment: environment,
-            stopGracePeriod: .seconds(2)
+            stopGracePeriod: .milliseconds(150)
         )
     }
 

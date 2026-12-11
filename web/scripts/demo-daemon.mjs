@@ -51,7 +51,7 @@ function row(table, id, values) {
   return { table, op: 'upsert', rowID: id, row: encoded }
 }
 
-function specDraftBatch(seq) {
+function demoBatch(seq) {
   const changes = [
     row('task', 20, { projectId: 1, title: 'Tidy the footer', body: '', source: 'chat', status: 'incoming', kind: 'task', chatModel: 'opus', createdAt: '2026-11-25 14:40:00.000', updatedAt: '2026-11-25 14:45:00.000' }),
     row('chatMessage', 200, { projectId: 1, taskId: 20, kind: 'user', text: 'Tidy the footer: links from the engine and a card in the app', createdAt: '2026-11-25 14:40:00.000' }),
@@ -59,8 +59,18 @@ function specDraftBatch(seq) {
       projectId: 1, taskId: 20, kind: 'specDraft', title: 'Tidy the footer', status: 'open', createdAt: '2026-11-25 14:44:00.000',
       text: JSON.stringify({ version: 1, criteria: 2, brief: 'Footer links come from the engine; the app shows them in a card.', criteriaText: ['The footer lists every link', 'The card fits a phone'], workers: SPEC_WORKERS }),
     }),
+    ...mergeApprovalRows(),
   ].map((change, index) => ({ ...change, seq: seq + index + 1 }))
   return JSON.stringify({ changes: { _0: { changes, seq: seq + changes.length } } })
+}
+
+function mergeApprovalRows() {
+  return [
+    row('runStep', 33, { runId: 3, stepId: 'approve', iteration: 1, status: 'waitingOnYou', costUSD: 0, startedAt: '2026-11-25 14:22:00.000' }),
+    row('chatMessage', 300, {
+      projectId: 1, taskId: 10, kind: 'note', text: 'Task “Hamburger menu for mobile” is ready to merge — saturn://chat/3', title: 'task-report:3:ready-to-merge:3:33', createdAt: '2026-11-25 14:22:01.000',
+    }),
+  ]
 }
 
 const tool = (id, name, target, actionKeys, isError = false) => ({ id, name, target, isError, isFinished: true, actionKeys })
@@ -90,8 +100,8 @@ const ACTIVITY = [
     ] },
 ]
 const HOST_HEALTH = {
-  cpuPercent: 62, load1: 12.4, load5: 11.8, cores: 10, memoryPercent: 71, memoryPressure: 'normal',
-  diskPercent: 84, diskFreeBytes: 81_000_000_000, level: 'amber', problems: ['Disk 84% used (81 GB free)', 'Load 12 on 10 cores'],
+  cpuPercent: 77, load1: 14, load5: 13.2, cores: 10, memoryPercent: 60, memoryPressure: 'warn',
+  diskPercent: 54, diskFreeBytes: 420_000_000_000, level: 'amber', problems: ['Memory pressure: warning', 'Load 14 on 10 cores'],
 }
 function withHostHealth(line) {
   const message = JSON.parse(line)
@@ -126,7 +136,7 @@ sockets.on('connection', (socket, request) => {
     const message = JSON.parse(data.toString())
     if (message.hello) {
       for (const line of lines) socket.send(withHostHealth(line))
-      socket.send(specDraftBatch(JSON.parse(lines[1]).snapshotBegin._0.seq))
+      socket.send(demoBatch(JSON.parse(lines[1]).snapshotBegin._0.seq))
     } else if (message.command) {
       const { id, name, args } = message.command._0
       const parsed = JSON.parse(Buffer.from(args, 'base64').toString())

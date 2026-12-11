@@ -30,9 +30,15 @@ import Testing
         #expect(HostHealth(sample: Self.sample()).hoverLines == ["Healthy"])
     }
 
-    @Test(arguments: [(79.0, HostHealthLevel.green), (79.4, .green), (80, .amber), (89, .amber), (89.9, .amber), (90, .red), (97, .red)])
+    @Test(arguments: [(84.0, HostHealthLevel.green), (84.4, .green), (85, .amber), (90, .amber), (94.9, .amber), (95, .red), (96, .red)])
     func diskThresholds(percent: Double, level: HostHealthLevel) {
         #expect(Self.status(Self.sample(disk: percent)).level == level)
+    }
+
+    @Test func diskUnderTenGigabytesFreeIsRed() {
+        #expect(Self.status(Self.sample(disk: 60, free: 9_900_000_000)).level == .red)
+        #expect(Self.status(Self.sample(disk: 60, free: 10_000_000_000)).level == .green)
+        #expect(Self.status(Self.sample(disk: 0, free: 0)).level == .green)
     }
 
     @Test func diskProblemNamesPercentAndFreeSpace() {
@@ -41,9 +47,9 @@ import Testing
         #expect(Self.status(Self.sample(disk: 99.6, free: 512_000_000)).problems == ["Disk 100% used (512 MB free)"])
     }
 
-    @Test func memoryPressureWarnAndCriticalAreRed() {
+    @Test func memoryPressureWarnIsAmberAndCriticalIsRed() {
         let warn = Self.status(Self.sample(pressure: .warn))
-        #expect(warn.level == .red)
+        #expect(warn.level == .amber)
         #expect(warn.problems == ["Memory pressure: warning"])
         let critical = Self.status(Self.sample(pressure: .critical))
         #expect(critical.level == .red)
@@ -75,10 +81,10 @@ import Testing
         #expect(Self.status(Self.sample(load: 31), history: history).level == .amber)
     }
 
-    @Test func sustainedLoadOverTwiceCoresTurnsRed() {
+    @Test func sustainedLoadOverTwiceCoresStaysAmber() {
         let history = Self.loadHistory(31, from: -360, to: 0)
         let status = Self.status(Self.sample(load: 31), history: history)
-        #expect(status.level == .red)
+        #expect(status.level == .amber)
         #expect(status.problems == ["Load 31 on 10 cores for 6 min"])
     }
 
@@ -93,15 +99,15 @@ import Testing
         #expect(status.problems == ["Disk 85% used (150 GB free)", "Memory pressure: critical", "Load 12 on 10 cores"])
     }
 
-    @Test func samplerTurnsRedOnceLoadIsHeldForFiveMinutes() {
+    @Test func samplerNamesLoadHeldForFiveMinutesWithoutTurningRed() {
         var sampler = HostHealthSampler(volume: URL(fileURLWithPath: NSTemporaryDirectory()))
         var last: HostHealth?
         for offset in stride(from: 0.0, through: 290, by: 10) {
             last = sampler.record(Self.sample(load: 31, at: offset))
         }
-        #expect(last?.level == .amber)
+        #expect(last?.problems == ["Load 31 on 10 cores"])
         last = sampler.record(Self.sample(load: 31, at: 300))
-        #expect(last?.level == .red)
+        #expect(last?.level == .amber)
         #expect(last?.problems == ["Load 31 on 10 cores for 5 min"])
     }
 
@@ -161,11 +167,25 @@ import Testing
         sample.cpuPercent = 33.6
         sample.memoryPercent = 70.6
         sample.diskPercent = 66.2
-        #expect(HostHealth(sample: sample).summary == "CPU 34% · RAM 71% · Disk 66%")
+        #expect(HostHealth(sample: sample).summary == "CPU 34% · Load 1.0/10 · RAM 71% · Disk 66%")
+    }
+
+    @Test func summaryShowsLoadAndMarksMemoryPressure() {
+        var sample = Self.sample(load: 14, pressure: .warn)
+        sample.cpuPercent = 77
+        sample.memoryPercent = 21
+        sample.diskPercent = 54
+        #expect(HostHealth(sample: sample).summary == "CPU 77% · Load 14/10 · RAM 21% (pressure) · Disk 54%")
+        sample.memoryPressure = .critical
+        #expect(HostHealth(sample: sample).summary.contains("RAM 21% (pressure)"))
+        sample.memoryPressure = .normal
+        #expect(HostHealth(sample: sample).summary == "CPU 77% · Load 14/10 · RAM 21% · Disk 54%")
+        sample.memoryPressure = .warn
+        #expect(HostHealth(sample: sample).wrappingSummary == "CPU\u{00A0}77% · Load\u{00A0}14/10 · RAM\u{00A0}21%\u{00A0}(pressure) · Disk\u{00A0}54%")
     }
 
     @Test func hostHealthEncodesTheDocumentedShape() throws {
-        let health = HostHealth(sample: Self.sample(disk: 92, free: 34_000_000_000))
+        let health = HostHealth(sample: Self.sample(disk: 96, free: 34_000_000_000))
         let data = try ProtocolMessage.encoder.encode(health)
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(Set(object.keys) == ["cpuPercent", "load1", "load5", "cores", "memoryPercent", "memoryPressure", "diskPercent", "diskFreeBytes", "level", "problems", "sampledAt"])
@@ -194,7 +214,7 @@ import Testing
             return
         }
         #expect(decoded.hostHealth == live.hostHealth)
-        #expect(decoded.hostHealth?.level == .red)
+        #expect(decoded.hostHealth?.level == .amber)
         #expect(decoded.mergeQueue == live.mergeQueue)
         #expect(decoded == live)
     }

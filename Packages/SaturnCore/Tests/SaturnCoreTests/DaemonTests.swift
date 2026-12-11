@@ -88,7 +88,7 @@ import Testing
         let h = try await DaemonHarness.make()
         let paths = h.paths
         await #expect(throws: InstanceLockError.self) {
-            _ = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: HostOptions(listens: false))
+            _ = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: HostOptions(listens: false, skipsInitialEnvironmentCheck: true))
         }
         await h.cleanUp()
     }
@@ -117,7 +117,7 @@ import Testing
             try ghost.insert(db)
         }
 
-        let host = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: HostOptions(listens: false, runsBackgroundLoops: false))
+        let host = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: HostOptions(listens: false, runsBackgroundLoops: false, skipsInitialEnvironmentCheck: true))
         #expect(try host.database.agent(id: agent.id!)?.status == .interrupted)
         #expect(host.engine.runs[run.id!] != nil)
         #expect(host.launchProblems.contains { $0.contains("recover") })
@@ -154,7 +154,7 @@ import Testing
         }
         try legacy.close()
 
-        let host = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: HostOptions(runsBackgroundLoops: false))
+        let host = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: HostOptions(runsBackgroundLoops: false, skipsInitialEnvironmentCheck: true))
         let client = DaemonClient(transport: .socket(paths.daemonSocket), replicasDirectory: DaemonTestPaths.shortDirectory("ec"))
         client.start()
         try await client.waitUntilConnected()

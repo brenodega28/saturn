@@ -9,8 +9,9 @@ import Testing
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = ToolLocator().searchPath
         let options = HostOptions(
-            processEnvironment: environment, stopGracePeriod: .seconds(2), livePublishInterval: .milliseconds(50),
-            runsBackgroundLoops: false, providerMode: .claudeSignIn
+            processEnvironment: environment, stopGracePeriod: .milliseconds(150), livePublishInterval: .milliseconds(50),
+            runsBackgroundLoops: false, providerMode: .claudeSignIn,
+            skipsInitialEnvironmentCheck: true, remoteAccessShutdownGrace: .milliseconds(100)
         )
         return try await SaturnHost.start(paths: AppPaths(root: data), secrets: InMemorySecretStore(), options: options)
     }
@@ -78,7 +79,8 @@ import Testing
         defer { try? FileManager.default.removeItem(at: directory) }
         let server = RemoteAccessServer(
             devicesFile: AppPaths(root: directory).remoteDevices, webRoot: nil,
-            addresses: { ["0.0.0.0", "100.64.0.1", "8.8.8.8", "169.254.1.1", "127.0.0.1"] }
+            addresses: { ["0.0.0.0", "100.64.0.1", "8.8.8.8", "169.254.1.1", "127.0.0.1"] },
+            shutdownGracePeriod: .milliseconds(100)
         ) { channel, _ in channel.close() }
         try await server.start(port: 0)
         let port = try #require(server.port)

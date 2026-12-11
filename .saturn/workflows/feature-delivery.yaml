@@ -13,7 +13,7 @@ steps:
   title: Plan & split the task
   agent: pilot
   model: opus
-  instructions: Deliver working, tested, reviewable work first; give each task distinct files and no dependency on another's output, merging any that would overlap; then split big work into as many independent parallel tasks as it truly supports and keep small work as one task. Name the files each task owns, assign a role to each task and submit the plan.
+  instructions: Deliver working, tested, reviewable work first; give each task distinct files and no dependency on another's output, merging any that would overlap; then split big work (especially changes spanning >2 distinct areas or >15 files) into parallel builder tasks (typically 2–3 builders) so each stays lean, and keep small work as one task. Name the files each task owns, assign a role to each task and submit the plan.
   next: build
 - id: build
   type: spawn
@@ -22,6 +22,10 @@ steps:
   model: opus
   instructions: Build your task from the plan in your own worktree, run the tests, and commit.
   max_agents: 100
+  next: checks
+- id: checks
+  type: check
+  title: Run deterministic checks
   next: review
 - id: review
   type: agent

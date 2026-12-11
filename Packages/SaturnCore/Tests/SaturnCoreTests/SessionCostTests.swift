@@ -114,16 +114,17 @@ struct SessionCostTests {
     }
 }
 
-extension WorkflowDriverTests {
+extension ResumedSessionCostTests {
     @Test func aBuilderReusedForReviewFixesAddsOnlyItsNewSpend() async throws {
-        let setup = try await makeSetup()
+        let wf = WorkflowDriverTests()
+        let setup = try await wf.makeSetup()
         defer { setup.harness.cleanUp() }
         try ResumedSessionCostTests.ledger(setup.harness)
         try ResumedSessionCostTests.turnCents(setup.harness, 25)
         try "".write(to: setup.harness.bin.appending(path: "reject"), atomically: true, encoding: .utf8)
 
-        let run = try startRun(setup)
-        try await waitForHold(setup, run: run, .approval, timeout: .seconds(60))
+        let run = try wf.startRun(setup)
+        try await wf.waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
         let agents = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id }
         let alphaBuilder = try #require(agents.first { $0.planTaskId != nil && $0.task == "Add alpha" })

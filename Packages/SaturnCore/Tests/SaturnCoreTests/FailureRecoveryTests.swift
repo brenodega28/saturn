@@ -229,7 +229,7 @@ import Testing
     @Test func aPilotHoldSendsNoNotificationUntilItEscalates() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
-        let feed = ChatRequestFeed(database: h.database, launchedAt: .distantPast)
+        let feed = ChatRequestFeed(database: h.database)
         var notified: [ChatRequest] = []
         feed.onNewItems = { notified += $0 }
         feed.start()
@@ -249,7 +249,7 @@ import Testing
     @Test func thePilotsReplyWhileFixingSendsNoNotificationUntilItEscalates() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
-        let feed = ChatNotificationFeed(database: h.database, launchedAt: .distantPast)
+        let feed = ChatNotificationFeed(database: h.database)
         var notified: [ChatNotification] = []
         feed.onNew = { notified += $0 }
         let (_, id) = try await failedBuild(h)

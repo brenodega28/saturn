@@ -7,6 +7,15 @@ public enum ChatNotificationEvent: String, CaseIterable, Sendable {
     case runProposal
     case chatReply
     case runFinished
+
+    public var title: String {
+        switch self {
+        case .permissionCard: "Permission request"
+        case .runProposal: "Run proposal"
+        case .chatReply: "Chat reply"
+        case .runFinished: "Run finished"
+        }
+    }
 }
 
 public struct ChatNotification: Sendable, Hashable {
@@ -84,6 +93,18 @@ public struct ChatNotification: Sendable, Hashable {
         guard trimmed.count > excerptLength else { return trimmed }
         return String(trimmed.prefix(excerptLength)).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
     }
+
+    public static func projectLabel(_ name: String, machine: String?) -> String {
+        machine.map { "\(name) · \($0)" } ?? name
+    }
+
+    public static func subtitle(projectLabel: String?, detail: String) -> String {
+        [projectLabel, detail].compactMap(\.self).joined(separator: " · ")
+    }
+
+    public func subtitle(projectLabel: String?) -> String {
+        Self.subtitle(projectLabel: projectLabel, detail: event.title)
+    }
 }
 
 public enum NotificationTarget: Equatable, Sendable {
@@ -94,6 +115,7 @@ public enum NotificationTarget: Equatable, Sendable {
     static let projectKey = "projectId"
     static let taskKey = "taskId"
     static let itemKey = "requestId"
+    public static let daemonKey = "daemonId"
 
     public var userInfo: [String: Any] {
         switch self {
@@ -102,6 +124,16 @@ public enum NotificationTarget: Equatable, Sendable {
         case .chatRequest(let id):
             [Self.kindKey: "chatRequest", Self.itemKey: id]
         }
+    }
+
+    public func userInfo(on daemon: DaemonID) -> [String: Any] {
+        var info = userInfo
+        info[Self.daemonKey] = daemon.uuidString
+        return info
+    }
+
+    public static func daemon(in userInfo: [AnyHashable: Any]) -> DaemonID? {
+        (userInfo[daemonKey] as? String).flatMap(UUID.init(uuidString:))
     }
 
     public init?(userInfo: [AnyHashable: Any]) {
@@ -136,32 +168,101 @@ public enum NotificationSuppression {
     }
 }
 
+public struct NotificationGate: Sendable {
+    public enum Step: Equatable, Sendable {
+        case pause
+        case resume(announcing: Bool)
+    }
+
+    private enum State { case waiting, live, away }
+    private var state = State.waiting
+
+    public init() {}
+
+    public mutating func update(connected: Bool) -> Step? {
+        switch (state, connected) {
+        case (.waiting, false): return .pause
+        case (.waiting, true): state = .live; return .resume(announcing: false)
+        case (.live, false): state = .away; return .pause
+        case (.away, true): state = .live; return .resume(announcing: true)
+        case (.live, true), (.away, false): return nil
+        }
+    }
+}
+
+public struct ChatNotificationBaseline: Sendable, Equatable {
+    public var lastMessageId: Int64
+    public var lastRunId: Int64
+    public var unfinishedRunIds: Set<Int64>
+    public var lastReplies: [Int64: Int64]
+
+    public init(lastMessageId: Int64 = 0, lastRunId: Int64 = 0, unfinishedRunIds: Set<Int64> = [], lastReplies: [Int64: Int64] = [:]) {
+        self.lastMessageId = lastMessageId
+        self.lastRunId = lastRunId
+        self.unfinishedRunIds = unfinishedRunIds
+        self.lastReplies = lastReplies
+    }
+
+    public func isNew(_ message: ChatMessage) -> Bool {
+        (message.id ?? 0) > lastMessageId
+    }
+
+    public func isNew(_ run: Run) -> Bool {
+        guard let id = run.id else { return false }
+        return id > lastRunId || unfinishedRunIds.contains(id)
+    }
+
+    static func fetch(_ db: Database) throws -> ChatNotificationBaseline {
+        let finished = AppDatabase.finishedRunStatuses.map(\.rawValue)
+        return ChatNotificationBaseline(
+            lastMessageId: try Int64.fetchOne(db, sql: "SELECT MAX(id) FROM chatMessage") ?? 0,
+            lastRunId: try Int64.fetchOne(db, sql: "SELECT MAX(id) FROM run") ?? 0,
+            unfinishedRunIds: try Int64.fetchSet(db, Run.select(Column("id")).filter(!finished.contains(Column("status")))),
+            lastReplies: try AppDatabase.fetchLatestReplies(db, after: 0)
+        )
+    }
+}
+
+struct ChatNotificationSources {
+    var messages: [ChatMessage]
+    var runs: [Run]
+    var replies: [Int64: Int64]
+}
+
 extension AppDatabase {
     static let notifiedMessageKinds: [ChatMessageKind] = [.permission, .proposal]
     static let finishedRunStatuses: [RunStatus] = [.succeeded, .failed, .cancelled]
+    static let turnWindow = 200
 
-    static func fetchOwnerTurnSources(_ db: Database, taskId: Int64, since date: Date) throws -> (messages: [ChatMessage], runs: [Run]) {
-        let messages = try ChatMessage
+    static func fetchOwnerTurnSources(_ db: Database, taskId: Int64) throws -> (messages: [ChatMessage], runs: [Run]) {
+        let latest = try ChatMessage
             .filter(ChatMessage.Columns.taskId == taskId)
-            .filter(ChatMessage.Columns.createdAt >= date)
-            .order(ChatMessage.Columns.createdAt, Column("id"))
+            .order(ChatMessage.Columns.createdAt.desc, Column("id").desc)
+            .limit(turnWindow)
             .fetchAll(db)
         let runs = try Run.filter(Column("taskId") == taskId).fetchAll(db)
-        return (messages, runs)
+        return (latest.reversed(), runs)
     }
 
-    static func fetchChatNotificationSources(_ db: Database, since date: Date) throws -> (messages: [ChatMessage], runs: [Run]) {
+    static func fetchLatestReplies(_ db: Database, after messageId: Int64) throws -> [Int64: Int64] {
+        let rows = try Row.fetchAll(db, sql: """
+            SELECT taskId, MAX(id) AS id FROM chatMessage WHERE kind = ? AND id > ? GROUP BY taskId
+            """, arguments: [ChatMessageKind.agent.rawValue, messageId])
+        return Dictionary(uniqueKeysWithValues: rows.map { ($0["taskId"], $0["id"]) })
+    }
+
+    static func fetchChatNotificationSources(_ db: Database, after baseline: ChatNotificationBaseline) throws -> ChatNotificationSources {
         let messages = try ChatMessage
-            .filter(ChatMessage.Columns.createdAt >= date)
+            .filter(Column("id") > baseline.lastMessageId)
             .filter(notifiedMessageKinds.map(\.rawValue).contains(Column("kind")))
             .order(Column("id"))
             .fetchAll(db)
         let runs = try Run
-            .filter(Column("endedAt") >= date)
+            .filter(Column("id") > baseline.lastRunId || baseline.unfinishedRunIds.contains(Column("id")))
             .filter(finishedRunStatuses.map(\.rawValue).contains(Column("status")))
             .order(Column("id"))
             .fetchAll(db)
-        return (messages, runs)
+        return ChatNotificationSources(messages: messages, runs: runs, replies: try fetchLatestReplies(db, after: baseline.lastMessageId))
     }
 }
 
@@ -171,33 +272,84 @@ public final class ChatNotificationFeed {
     public private(set) var lastError: String?
 
     @ObservationIgnored public var onNew: (@MainActor ([ChatNotification]) -> Void)?
+    @ObservationIgnored public private(set) var baseline = ChatNotificationBaseline()
+    @ObservationIgnored public private(set) var isPaused = false
     @ObservationIgnored private let database: AppDatabase
-    @ObservationIgnored private let launchedAt: Date
+    @ObservationIgnored private let turnEndWait: Duration
+    @ObservationIgnored private var isStarted = false
     @ObservationIgnored private var seenMessages: Set<Int64> = []
     @ObservationIgnored private var seenRuns: Set<Int64> = []
-    @ObservationIgnored private var consideredReplies: Set<Int64> = []
+    @ObservationIgnored private var lastReplies: [Int64: Int64] = [:]
+    @ObservationIgnored private var pendingTurnEnds: [Int64: PendingTurnEnd] = [:]
     @ObservationIgnored private var cancellable: AnyDatabaseCancellable?
 
-    public init(database: AppDatabase, launchedAt: Date = .now) {
-        self.database = database
-        self.launchedAt = launchedAt
+    private struct PendingTurnEnd {
+        var liveRun: (Run) -> Run
+        var expiry: Task<Void, Never>
     }
 
+    public init(database: AppDatabase, turnEndWait: Duration = .seconds(30)) {
+        self.database = database
+        self.turnEndWait = turnEndWait
+    }
+
+    public var pendingTurnEndTaskIds: Set<Int64> { Set(pendingTurnEnds.keys) }
+
     public func start() {
-        guard cancellable == nil else { return }
-        let since = launchedAt
-        let observation = ValueObservation.tracking { db in try AppDatabase.fetchChatNotificationSources(db, since: since) }
-        cancellable = observation.start(
-            in: database.writer,
-            scheduling: .immediate,
-            onError: { [weak self] error in self?.lastError = error.localizedDescription },
-            onChange: { [weak self] sources in self?.receive(messages: sources.messages, runs: sources.runs) }
-        )
+        guard !isStarted else { return }
+        isStarted = true
+        isPaused = false
+        do {
+            adopt(try database.writer.read(ChatNotificationBaseline.fetch))
+        } catch {
+            lastError = error.localizedDescription
+        }
+        observe()
     }
 
     public func stop() {
+        isStarted = false
         cancellable?.cancel()
         cancellable = nil
+        dropPendingTurnEnds()
+    }
+
+    public func pause() {
+        guard isStarted else { return }
+        isPaused = true
+        cancellable?.cancel()
+        cancellable = nil
+        dropPendingTurnEnds()
+    }
+
+    public func rebaseline(announcing: Bool = true) {
+        guard isStarted else { return }
+        cancellable?.cancel()
+        cancellable = nil
+        dropPendingTurnEnds()
+        var missed: [Dated] = []
+        do {
+            let (away, fresh) = try database.writer.read { db in
+                (try fetchMissed(db), try ChatNotificationBaseline.fetch(db))
+            }
+            missed = notifications(missed: away)
+            adopt(fresh)
+        } catch {
+            lastError = error.localizedDescription
+        }
+        isPaused = false
+        observe()
+        let latest = Self.latestPerTask(missed)
+        if announcing, !latest.isEmpty {
+            onNew?(latest)
+        }
+    }
+
+    public func follow(_ step: NotificationGate.Step) {
+        switch step {
+        case .pause: pause()
+        case .resume(let announcing): rebaseline(announcing: announcing)
+        }
     }
 
     public static func isWaitingOnUser(_ status: RunStatus) -> Bool {
@@ -214,13 +366,10 @@ public final class ChatNotificationFeed {
         return turnRaisedCard ? nil : reply
     }
 
-    public func chatTurnEnded(taskId: Int64, liveRun: (Run) -> Run = { $0 }) {
-        let since = launchedAt
-        do {
-            let sources = try database.writer.read { db in try AppDatabase.fetchOwnerTurnSources(db, taskId: taskId, since: since) }
-            receiveChatTurnEnd(messages: sources.messages, runs: sources.runs.map(liveRun).map(workingWhilePilotFixes))
-        } catch {
-            lastError = error.localizedDescription
+    public func chatTurnEnded(taskId: Int64, liveRun: @escaping (Run) -> Run = { $0 }) {
+        guard !isPaused else { return }
+        if !considerTurnEnd(taskId: taskId, liveRun: liveRun) {
+            deferTurnEnd(taskId: taskId, liveRun: liveRun)
         }
     }
 
@@ -231,29 +380,126 @@ public final class ChatNotificationFeed {
         return working
     }
 
-    public func receiveChatTurnEnd(messages: [ChatMessage], runs: [Run]) {
-        let fresh = messages.filter { $0.createdAt >= launchedAt }
-        guard let latestID = fresh.last(where: { $0.kind == .agent })?.id, !consideredReplies.contains(latestID) else { return }
-        consideredReplies.insert(latestID)
-        guard let reply = Self.finalReply(in: fresh, runs: runs), let notification = ChatNotification(message: reply) else { return }
-        onNew?([notification])
+    @discardableResult
+    public func receiveChatTurnEnd(messages: [ChatMessage], runs: [Run]) -> Bool {
+        guard let latest = messages.last(where: { $0.kind == .agent }), let latestID = latest.id,
+              latestID > lastReplies[latest.taskId, default: 0] else { return false }
+        lastReplies[latest.taskId] = latestID
+        if let reply = Self.finalReply(in: messages, runs: runs), let notification = ChatNotification(message: reply) {
+            onNew?([notification])
+        }
+        return true
     }
 
     public func receive(messages: [ChatMessage], runs: [Run]) {
         var fresh: [ChatNotification] = []
-        for message in messages where message.createdAt >= launchedAt && message.kind != .agent {
+        for message in messages where message.kind != .agent && baseline.isNew(message) {
             guard let id = message.id, !seenMessages.contains(id), let notification = ChatNotification(message: message) else { continue }
             seenMessages.insert(id)
             fresh.append(notification)
         }
-        for run in runs {
-            guard let id = run.id, let endedAt = run.endedAt, endedAt >= launchedAt, !seenRuns.contains(id),
-                  let notification = ChatNotification(run: run) else { continue }
+        for run in runs where run.endedAt != nil && baseline.isNew(run) {
+            guard let id = run.id, !seenRuns.contains(id), let notification = ChatNotification(run: run) else { continue }
             seenRuns.insert(id)
             fresh.append(notification)
         }
         if !fresh.isEmpty {
             onNew?(fresh)
         }
+    }
+
+    private func receive(_ sources: ChatNotificationSources) {
+        receive(messages: sources.messages, runs: sources.runs)
+        for (taskId, replyId) in sources.replies where replyId > lastReplies[taskId, default: 0] {
+            guard let pending = pendingTurnEnds.removeValue(forKey: taskId) else { continue }
+            pending.expiry.cancel()
+            considerTurnEnd(taskId: taskId, liveRun: pending.liveRun)
+        }
+    }
+
+    private func observe() {
+        let baseline = baseline
+        let observation = ValueObservation.tracking { db in try AppDatabase.fetchChatNotificationSources(db, after: baseline) }
+        cancellable = observation.start(
+            in: database.writer,
+            scheduling: .immediate,
+            onError: { [weak self] error in self?.lastError = error.localizedDescription },
+            onChange: { [weak self] sources in self?.receive(sources) }
+        )
+    }
+
+    private func adopt(_ fresh: ChatNotificationBaseline) {
+        baseline = fresh
+        lastReplies = fresh.lastReplies
+        seenMessages = []
+        seenRuns = []
+    }
+
+    @discardableResult
+    private func considerTurnEnd(taskId: Int64, liveRun: (Run) -> Run) -> Bool {
+        do {
+            let sources = try database.writer.read { db in try AppDatabase.fetchOwnerTurnSources(db, taskId: taskId) }
+            return receiveChatTurnEnd(messages: sources.messages, runs: sources.runs.map(liveRun).map(workingWhilePilotFixes))
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    private func deferTurnEnd(taskId: Int64, liveRun: @escaping (Run) -> Run) {
+        pendingTurnEnds[taskId]?.expiry.cancel()
+        let wait = turnEndWait
+        let expiry = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled, let self, let pending = pendingTurnEnds.removeValue(forKey: taskId) else { return }
+            considerTurnEnd(taskId: taskId, liveRun: pending.liveRun)
+        }
+        pendingTurnEnds[taskId] = PendingTurnEnd(liveRun: liveRun, expiry: expiry)
+    }
+
+    private func dropPendingTurnEnds() {
+        pendingTurnEnds.values.forEach { $0.expiry.cancel() }
+        pendingTurnEnds = [:]
+    }
+
+    private struct Missed {
+        var sources: ChatNotificationSources
+        var turns: [(messages: [ChatMessage], runs: [Run])]
+    }
+
+    private struct Dated {
+        var date: Date
+        var notification: ChatNotification
+    }
+
+    private func fetchMissed(_ db: Database) throws -> Missed {
+        let sources = try AppDatabase.fetchChatNotificationSources(db, after: baseline)
+        let turns = try sources.replies
+            .filter { $0.value > lastReplies[$0.key, default: 0] }
+            .keys.sorted()
+            .map { try AppDatabase.fetchOwnerTurnSources(db, taskId: $0) }
+        return Missed(sources: sources, turns: turns)
+    }
+
+    private func notifications(missed: Missed) -> [Dated] {
+        var dated: [Dated] = []
+        for message in missed.sources.messages where !seenMessages.contains(message.id ?? 0) {
+            if let notification = ChatNotification(message: message) { dated.append(Dated(date: message.createdAt, notification: notification)) }
+        }
+        for run in missed.sources.runs where !seenRuns.contains(run.id ?? 0) {
+            if let endedAt = run.endedAt, let notification = ChatNotification(run: run) { dated.append(Dated(date: endedAt, notification: notification)) }
+        }
+        for turn in missed.turns {
+            let runs = turn.runs.map(workingWhilePilotFixes)
+            if let reply = Self.finalReply(in: turn.messages, runs: runs), let notification = ChatNotification(message: reply) {
+                dated.append(Dated(date: reply.createdAt, notification: notification))
+            }
+        }
+        return dated
+    }
+
+    private static func latestPerTask(_ dated: [Dated]) -> [ChatNotification] {
+        let latest = Dictionary(dated.map { ($0.notification.taskId, $0) }) { current, next in next.date >= current.date ? next : current }
+        return latest.values.sorted { $0.date < $1.date }.map(\.notification)
     }
 }

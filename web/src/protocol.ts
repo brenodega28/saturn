@@ -578,16 +578,26 @@ export interface PlanLimits {
   updatedAt: ISODate
 }
 
-export type MergeQueueState = 'queued' | 'merging' | 'conflict' | 'resolving' | 'held' | 'merged' | 'failed'
+export type MergeQueueState = 'queued' | 'merging' | 'conflict' | 'resolving' | 'held' | 'merged' | 'failed' | 'removed'
 
 export const MERGE_QUEUE_GROUP_STATES: readonly MergeQueueState[] = ['queued', 'merging', 'conflict', 'resolving', 'held', 'failed']
 
 export const MERGE_QUEUE_STATE_TITLES: Record<MergeQueueState, string> = {
-  queued: 'Queued', merging: 'Merging', conflict: 'Conflict', resolving: 'Resolving', held: 'Held', merged: 'Merged', failed: 'Failed',
+  queued: 'Queued', merging: 'Merging', conflict: 'Conflict', resolving: 'Resolving', held: 'Held', merged: 'Merged', failed: 'Failed', removed: 'Removed',
 }
 
 export const MERGE_QUEUE_STATE_TONE: Record<MergeQueueState, string> = {
-  queued: 'ready', merging: 'ready', merged: 'ready', resolving: 'need', conflict: 'stuck', failed: 'stuck', held: 'text2',
+  queued: 'ready', merging: 'ready', merged: 'ready', resolving: 'need', conflict: 'stuck', failed: 'stuck', held: 'text2', removed: 'text2',
+}
+
+export const REMOVE_FROM_MERGE_QUEUE = 'mergeQueue.remove'
+
+export interface RemoveFromMergeQueueArgs {
+  taskId: number
+}
+
+export function canRemoveFromMergeQueue(state: MergeQueueState): boolean {
+  return state !== 'merging' && state !== 'merged' && state !== 'removed'
 }
 
 export type MergeReportState = 'resolved' | 'blocked' | 'needs-user'

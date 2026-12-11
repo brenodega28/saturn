@@ -1,5 +1,5 @@
-import type { ApproveSpecArgs, DiagnosticsReport, MachineDetail, MachineFixArgs, MachineFixID, MachineFixResult, MachineReport, ChatActivityArgs, ChatReply, ClearChatArgs, ClearedHistoryArgs, ClearedHistoryReply, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
-import { CHAT_ACTIVITY, CLEAR_CHAT, CLEARED_HISTORY, GENERAL_CHAT, MACHINE_DETAIL, MACHINE_FIX, MACHINE_REPORT, MACHINE_RUN_DIAGNOSTICS, MAIN_CHAT, NEW_GENERAL_CHAT, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
+import type { ApproveSpecArgs, DiagnosticsReport, MachineDetail, MachineFixArgs, MachineFixID, MachineFixResult, MachineReport, ChatActivityArgs, ChatReply, ClearChatArgs, ClearedHistoryArgs, ClearedHistoryReply, RemoveFromMergeQueueArgs, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
+import { CHAT_ACTIVITY, CLEAR_CHAT, CLEARED_HISTORY, GENERAL_CHAT, MACHINE_DETAIL, MACHINE_FIX, MACHINE_REPORT, MACHINE_RUN_DIAGNOSTICS, MAIN_CHAT, NEW_GENERAL_CHAT, REMOVE_FROM_MERGE_QUEUE, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
 
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
 export type PermissionDecision = 'allow' | 'deny'
@@ -50,6 +50,8 @@ export function commands(sender: Sender) {
     clearedHistory: (chatID: number) => sender.send<ClearedHistoryReply>(CLEARED_HISTORY, { chatID } satisfies ClearedHistoryArgs),
     approveSpec: (chatID: number, draftID?: string) =>
       sender.send<number>('chat.approveSpec', { chatID, ...(draftID ? { draftID } : {}) } satisfies ApproveSpecArgs),
+    removeFromMergeQueue: (taskId: number) =>
+      sender.send<Record<string, never>>(REMOVE_FROM_MERGE_QUEUE, { taskId } satisfies RemoveFromMergeQueueArgs),
     mainChat: (projectID: number) => sender.send<ChatReply>(MAIN_CHAT, { projectID }),
     generalChat: () => sender.send<ChatReply>(GENERAL_CHAT, {}),
     newGeneralChat: () => sender.send<ChatReply>(NEW_GENERAL_CHAT, {}),

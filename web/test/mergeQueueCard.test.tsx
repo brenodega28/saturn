@@ -1,8 +1,9 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MergeQueueCard, shownMergeQueue } from '../src/components/MergeQueueCard'
 import type { MergeQueueEntry } from '../src/protocol'
-import { decodeLive } from '../src/protocol'
+import { canRemoveFromMergeQueue, decodeLive, REMOVE_FROM_MERGE_QUEUE } from '../src/protocol'
 import { chatStage, STAGE_TITLES } from '../src/chats'
 import { selectRecords, useApp } from '../src/store'
 import type { FixtureServer } from './fixtureServer'
@@ -95,5 +96,70 @@ describe('Merge queue card', () => {
       upsert('run', 77, { projectId: 1, taskId: 70, workflow: 'small-task', currentStep: '__end__', status: 'queuedToMerge', startedAt: '2026-11-25 15:00:00.000', title: 'Tidy the footer', workflowSnapshot: 'name: Small\nsteps: []\n', engineState: '{}', baseBranch: 'main', costUSD: 0 }),
     ])
     expect(await screen.findByRole('img', { name: 'Queued to merge' })).toBeTruthy()
+  })
+
+  it('offers Remove from queue on every row except the one merging', () => {
+    render(<MergeQueueCard entries={QUEUE} />)
+    const card = screen.getByRole('region', { name: 'Merge queue' })
+    expect(within(card).queryByRole('button', { name: 'Remove Tidy the footer from queue' })).toBeNull()
+    for (const title of ['Rename the cart', 'Add refunds', 'Fix VAT', 'Ship docs']) {
+      expect(within(card).getByRole('button', { name: `Remove ${title} from queue` })).toBeTruthy()
+    }
+    expect(['queued', 'conflict', 'resolving', 'held', 'failed'].every((state) => canRemoveFromMergeQueue(state as MergeQueueEntry['state']))).toBe(true)
+    expect(canRemoveFromMergeQueue('merging')).toBe(false)
+    expect(shownMergeQueue({ id: 3, kind: 'chat', projectId: 1, closedAt: null }, { kind: 'project' }, [entry(9, 'Gone', 'removed')])).toEqual([])
+  })
+})
+
+describe('Remove from queue', () => {
+  async function openQueue(handler: () => unknown) {
+    server = await startFixture({ [REMOVE_FROM_MERGE_QUEUE]: handler })
+    await renderApp(server, 1)
+    const chat = selectRecords(useApp.getState()).chats.find((item) => item.id === 1)!
+    const base = { drivingRunIDs: [], waitingForCapacity: [], usageRevision: 3, mcpReady: true, startedAt: '2026-11-25T09:00:00Z', environment: { hostName: 'studio.local', homeDirectory: '/Users/dev', providerReady: true }, agents: [] }
+    server.pushLive({ ...base, mergeQueue: QUEUE.map((item) => ({ ...item, projectId: chat.projectId })) })
+    const card = await screen.findByRole('region', { name: 'Merge queue' })
+    return { card, base, projectId: chat.projectId }
+  }
+
+  function removals() {
+    return server!.commands.filter((command) => command.name === REMOVE_FROM_MERGE_QUEUE)
+  }
+
+  it('asks to confirm, sends mergeQueue.remove once with the task id, and the row leaves with the live queue', async () => {
+    let release: () => void = () => undefined
+    const { card, base, projectId } = await openQueue(() => new Promise((resolve) => { release = () => resolve({}) }))
+    const user = userEvent.setup()
+    await user.click(within(card).getByRole('button', { name: 'Remove Ship docs from queue' }))
+    expect(removals()).toHaveLength(0)
+    const confirm = within(card).getByRole('group', { name: 'Remove Ship docs?' })
+    const remove = within(confirm).getByRole('button', { name: 'Remove from queue' })
+    await user.dblClick(remove)
+    await waitFor(() => expect(removals()).toEqual([{ name: 'mergeQueue.remove', args: { taskId: 105 } }]))
+    expect(remove).toBeDisabled()
+    expect(remove).toHaveAttribute('aria-busy', 'true')
+    release()
+    server!.pushLive({ ...base, mergeQueue: QUEUE.slice(0, 4).map((item) => ({ ...item, projectId })) })
+    await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(4))
+    expect(within(card).queryByText('Ship docs')).toBeNull()
+  })
+
+  it('keeps the task when the user backs out', async () => {
+    const { card } = await openQueue(() => ({}))
+    const user = userEvent.setup()
+    await user.click(within(card).getByRole('button', { name: 'Remove Fix VAT from queue' }))
+    await user.click(within(card).getByRole('button', { name: 'Keep' }))
+    expect(within(card).queryByRole('group', { name: 'Remove Fix VAT?' })).toBeNull()
+    expect(within(card).getByRole('button', { name: 'Remove Fix VAT from queue' })).toBeTruthy()
+    expect(removals()).toHaveLength(0)
+  })
+
+  it('shows the daemon’s refusal and lets the user try again', async () => {
+    const { card } = await openQueue(() => ({ error: { code: 'failed', message: 'Task 104 is merging right now, so it can’t be removed. Wait for the merge to finish.' } }))
+    const user = userEvent.setup()
+    await user.click(within(card).getByRole('button', { name: 'Remove Fix VAT from queue' }))
+    await user.click(within(card).getByRole('button', { name: 'Remove from queue' }))
+    await waitFor(() => expect(useApp.getState().notice).toContain('is merging right now'))
+    expect(within(card).getByRole('button', { name: 'Remove Fix VAT from queue' })).toBeEnabled()
   })
 })

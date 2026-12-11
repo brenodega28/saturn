@@ -84,6 +84,21 @@ public final class MergeAgents {
         finish(projectId: projectId)
     }
 
+    func cancel(taskId: Int64, projectId: Int64, runId: Int64, stopSession: Bool) {
+        jobs[projectId]?.removeAll { $0.taskId == taskId }
+        if jobs[projectId]?.isEmpty == true { jobs[projectId] = nil }
+        if lastTask[projectId] == taskId { lastTask[projectId] = nil }
+        guard current[projectId] == taskId else { return }
+        current[projectId] = nil
+        awaitingUser.remove(projectId)
+        nudged.remove(taskId)
+        if stopSession, let session = try? runtime.mergeAgent(inProject: projectId) {
+            if session.isRunning || session.isQueued { session.stop() }
+            if session.agent.worktreeURL?.lastPathComponent == "delivery-run-\(runId)" { session.releaseWorktree() }
+        }
+        pump(projectId: projectId)
+    }
+
     func working(on taskId: Int64, projectId: Int64) {
         lastTask[projectId] = taskId
     }

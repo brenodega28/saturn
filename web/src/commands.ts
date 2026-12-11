@@ -1,5 +1,5 @@
-import type { ApproveSpecArgs, ChatActivityArgs, ChatReply, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
-import { CHAT_ACTIVITY, GENERAL_CHAT, MAIN_CHAT, NEW_GENERAL_CHAT, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
+import type { ApproveSpecArgs, ChatActivityArgs, ChatReply, ClearChatArgs, ClearedHistoryArgs, ClearedHistoryReply, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
+import { CHAT_ACTIVITY, CLEAR_CHAT, CLEARED_HISTORY, GENERAL_CHAT, MAIN_CHAT, NEW_GENERAL_CHAT, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
 
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
 export type PermissionDecision = 'allow' | 'deny'
@@ -21,12 +21,13 @@ export interface SlashCommand {
 }
 
 export const ONBOARDING_COMMAND: SlashCommand = { id: 'onboarding', title: '/onboarding', description: 'Rerun project onboarding with the Commander' }
-export const SLASH_COMMANDS: SlashCommand[] = [ONBOARDING_COMMAND]
+export const CLEAR_COMMAND: SlashCommand = { id: 'clear', title: '/clear', description: 'Start this chat fresh; old messages move to Cleared history' }
+export const SLASH_COMMANDS: SlashCommand[] = [ONBOARDING_COMMAND, CLEAR_COMMAND]
 
-export function slashSuggestions(text: string): SlashCommand[] {
+export function slashSuggestions(text: string, canClear = false): SlashCommand[] {
   if (!text.startsWith('/') || /\s/.test(text)) return []
   const typed = text.toLowerCase()
-  return SLASH_COMMANDS.filter((command) => command.title.startsWith(typed))
+  return SLASH_COMMANDS.filter((command) => command.title.startsWith(typed) && (command !== CLEAR_COMMAND || canClear))
 }
 
 export function slashCommand(text: string): SlashCommand | undefined {
@@ -45,6 +46,8 @@ export function commands(sender: Sender) {
     createEmptyChat: (projectID: number, title: string) => sender.send<ChatReply>('chat.createEmpty', { projectID, title, body: '' }),
     deleteChat: (chatID: number) => sender.send<Record<string, never>>('chat.delete', { chatID }),
     rerunOnboarding: (chatID: number) => sender.send<ChatReply>(RERUN_ONBOARDING, { chatID }),
+    clearChat: (chatID: number) => sender.send<ChatReply>(CLEAR_CHAT, { chatID } satisfies ClearChatArgs),
+    clearedHistory: (chatID: number) => sender.send<ClearedHistoryReply>(CLEARED_HISTORY, { chatID } satisfies ClearedHistoryArgs),
     approveSpec: (chatID: number, draftID?: string) =>
       sender.send<number>('chat.approveSpec', { chatID, ...(draftID ? { draftID } : {}) } satisfies ApproveSpecArgs),
     mainChat: (projectID: number) => sender.send<ChatReply>(MAIN_CHAT, { projectID }),

@@ -191,6 +191,8 @@ function byTimeThenID(a: ChatMessage, b: ChatMessage): number {
 }
 
 export function chatThread(records: Records, chatID: number, activity: TaskActivityLine[] = []): ThreadItem[] {
+  const clearedAt = records.chats.find((chat) => chat.id === chatID)?.lastClearedAt
+  const beforeClear = (at: Date) => clearedAt != null && at.getTime() <= clearedAt.getTime()
   const items: ThreadItem[] = []
   let awaitingReply: ThreadItem[] = []
   const placeAwaitingReply = (at?: Date) => {
@@ -226,6 +228,7 @@ export function chatThread(records: Records, chatID: number, activity: TaskActiv
   placeAwaitingReply()
   for (const request of records.requests) {
     if (request.taskId !== chatID) continue
+    if (request.status !== 'open' && beforeClear(request.resolvedAt ?? request.createdAt)) continue
     const base = { id: `r-${request.id}`, at: request.createdAt, request }
     if (request.kind === 'question') items.push({ type: 'question', ...base })
     else if (request.kind === 'approval' || request.kind === 'gate') items.push({ type: 'approval', ...base })
@@ -234,6 +237,7 @@ export function chatThread(records: Records, chatID: number, activity: TaskActiv
   }
   for (const run of records.runs) {
     if (run.taskId !== chatID) continue
+    if (!isActiveRun(run) && beforeClear(run.endedAt ?? run.startedAt)) continue
     const events = runEvents(records, run)
     if (events.length > 0) items.push({ type: 'events', id: `run-${run.id}`, at: run.startedAt, run, events })
   }

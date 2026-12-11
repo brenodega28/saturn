@@ -163,6 +163,12 @@ enum FixtureCatalog {
             PendingFixtures.proposalCard
                 .actionTracker(FixedActionTracker(pending: ["proposal:11:start"]))
         },
+        ViewFixture(view: "ClearedHistoryButton", name: "cleared-chat", size: CGSize(width: 720, height: 220)) {
+            ClearedFixtures.clearedChat
+        },
+        ViewFixture(view: "ClearedHistoryView", name: "two-clears", size: CGSize(width: 640, height: 560)) {
+            ClearedHistoryView(sections: ClearedFixtures.sections, ownerName: AgentKind.commander.name) {}
+        },
         ViewFixture(view: "ModelPicker", name: "default", size: CGSize(width: 260, height: 60)) {
             ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelCatalog.providers)
         },
@@ -218,6 +224,43 @@ enum PendingFixtures {
         .background(Tokens.hover, in: .rect(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Tokens.hair2))
         .padding(16)
+    }
+}
+
+@MainActor
+enum ClearedFixtures {
+    static let clearedAt = Date(timeIntervalSince1970: 1_797_000_000)
+
+    static func message(_ id: Int64, _ kind: ChatMessageKind, _ text: String, minutes: Double, cleared: Date) -> ChatMessage {
+        ChatMessage(id: id, projectId: 1, taskId: 1, kind: kind, text: text, createdAt: cleared.addingTimeInterval(-minutes * 60), clearedAt: cleared)
+    }
+
+    static let sections: [ClearedSection] = {
+        let latest = clearedAt
+        let earlier = clearedAt.addingTimeInterval(-26 * 3600)
+        return [
+            ClearedSection(clearedAt: latest, messages: [
+                message(5, .note, ChatSession.clearedNote, minutes: 90, cleared: latest),
+                message(6, .user, "Plan the refunds endpoint and split it into tasks.", minutes: 80, cleared: latest),
+                message(7, .agent, "I made two tasks: **Refunds API** and **Refunds UI**. Both are building now.", minutes: 79, cleared: latest),
+            ]),
+            ClearedSection(clearedAt: earlier, messages: [
+                message(1, .user, "What changed in the merge queue this week?", minutes: 30, cleared: earlier),
+                message(2, .agent, "Three tasks merged and one is waiting on a conflict in `refunds.py`.", minutes: 29, cleared: earlier),
+            ]),
+        ]
+    }()
+
+    static var clearedChat: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Spacer()
+                ClearedHistoryButton {}
+            }
+            ChatNote(text: ChatSession.clearedNote)
+            Spacer()
+        }
+        .padding(EdgeInsets(top: 12, leading: 28, bottom: 16, trailing: 28))
     }
 }
 

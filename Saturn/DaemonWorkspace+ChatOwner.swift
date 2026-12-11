@@ -189,8 +189,10 @@ extension DaemonWorkspace {
     func sendChatMessage(
         _ text: String, attachments: [ChatAttachment] = [], owner: RoleDefinition?, to request: Chat?, fromDraft draftID: UUID? = nil, in project: Project
     ) async -> Bool {
-        if SlashCommand.hostCommand(in: text, attachments: attachments) == .onboarding {
-            return await rerunOnboarding(in: request, fromDraft: draftID, in: project)
+        switch SlashCommand.hostCommand(in: text, attachments: attachments) {
+        case .onboarding?: return await rerunOnboarding(in: request, fromDraft: draftID, in: project)
+        case .clear?: return await clearChat(request)
+        default: break
         }
         do {
             if let request, let chatID = request.id {
@@ -207,6 +209,26 @@ extension DaemonWorkspace {
             return true
         } catch {
             alert = AppAlert(title: "Couldn’t send the message", message: error.localizedDescription)
+            return false
+        }
+    }
+
+    func clearChat(_ request: Chat?) async -> Bool {
+        let title = "Couldn’t clear the chat"
+        guard let chat = request, let chatID = chat.id else {
+            alert = AppAlert(title: title, message: "There’s nothing to clear yet.")
+            return false
+        }
+        guard chat.canClear else {
+            alert = AppAlert(title: title, message: ChatSessionError.clearOnlyMainChats.localizedDescription)
+            return false
+        }
+        do {
+            _ = try await send(ChatCommands.Clear(chatID: chatID))
+            chatRevision += 1
+            return true
+        } catch {
+            alert = AppAlert(title: title, message: error.localizedDescription)
             return false
         }
     }

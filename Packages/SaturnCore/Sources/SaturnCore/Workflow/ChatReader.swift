@@ -56,7 +56,7 @@ public struct ChatReader {
         guard let task = try database.task(id: request.requestID), let taskID = task.id else {
             throw ChatReaderError.unknownRequest(request.requestID)
         }
-        let messages = try database.chatMessages(taskId: taskID)
+        let messages = try database.allChatMessages(taskId: taskID)
         if let messageID = request.messageID, !messages.contains(where: { $0.id == messageID }) {
             throw ChatReaderError.unknownMessage(messageID, requestID: taskID)
         }

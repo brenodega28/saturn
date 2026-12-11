@@ -8,6 +8,7 @@ public enum ChatSessionError: Error, LocalizedError, Equatable {
     case remoteOnboarding
     case onboardingDuringRun
     case archivedChat
+    case clearOnlyMainChats
 
     public var errorDescription: String? {
         switch self {
@@ -17,6 +18,7 @@ public enum ChatSessionError: Error, LocalizedError, Equatable {
         case .unknownWorkflow(let id): "The workflow “\(id)” no longer exists in .saturn/workflows."
         case .remoteOnboarding: "Remote projects can’t be onboarded with the Commander."
         case .onboardingDuringRun: "Onboarding can’t restart while a run in this chat is going. Wait for it to end, or cancel it first."
+        case .clearOnlyMainChats: "/clear works only in a project’s Commander chat or a General chat, not in a task’s Pilot chat."
         case .archivedChat: "This Commander chat is in history and read-only. Talk with the Commander in the project’s current Commander chat."
         }
     }

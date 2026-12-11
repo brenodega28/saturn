@@ -164,6 +164,21 @@ public final class AgentSession: Identifiable {
         persist()
     }
 
+    func clearSession() {
+        guard handle == nil else { return }
+        leaveQueue()
+        queuedTurns.removeAll()
+        deferredTurn = nil
+        currentTurn = nil
+        agent.sessionId = nil
+        agent.status = .idle
+        lastContextTokens = 0
+        apiFailures = 0
+        crashRestarts = 0
+        record(notice: .cleared)
+        persist()
+    }
+
     public func send(_ message: String, images: [ChatAttachment] = [], messageId: Int64? = nil) {
         let turn = AgentTurn(message.trimmingCharacters(in: .whitespacesAndNewlines), images: images.filter(\.isImage), messageId: messageId)
         guard !turn.text.isEmpty || !turn.images.isEmpty else { return }

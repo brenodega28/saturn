@@ -32,7 +32,8 @@ extension SaturnHost {
         if chat.isClosed { throw SpecReviewError.closed }
         if chat.isMainChat {
             let task = try await leadChat.approveMainChatSpec(chatId: key.taskId, draftId: key.draftId, in: project)
-            return try task.id.flatMap { try database.runs(taskId: $0).last?.id }
+            guard let taskId = task.id else { return 0 }
+            return try database.runs(taskId: taskId).last?.id
         }
         return try await leadChat.approveSpec(taskId: key.taskId, in: project).id
     }

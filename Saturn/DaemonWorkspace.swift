@@ -19,6 +19,7 @@ final class DaemonWorkspace: Identifiable {
     let returnedMessages = ReturnedMessages<LeadSendTarget>()
     let draftStore: ChatDraftStore
     var deliveringSends: [DeliveringSend] = []
+    private(set) var lastKnownSpend: SpendSummary?
 
     private(set) var openProjects: [Project] = []
     private(set) var recentProjects: [Project] = []
@@ -73,6 +74,8 @@ final class DaemonWorkspace: Identifiable {
         migrateLegacyNewChatPages()
         observeReplica()
         observeConnection()
+        rememberSpend()
+        observeSpend()
     }
 
     nonisolated var id: DaemonID { connection.id }
@@ -197,6 +200,13 @@ final class DaemonWorkspace: Identifiable {
     }
 
     func reloadProjects() {
+        guard !connection.needsDaemonUpgrade else {
+            openProjects = []
+            recentProjects = []
+            globalProject = nil
+            app.projectsChanged(in: self)
+            return
+        }
         do {
             openProjects = try database.openProjects()
             recentProjects = try database.recentProjects()
@@ -250,10 +260,22 @@ final class DaemonWorkspace: Identifiable {
         dispatch("Couldn’t pause the agents", AgentCommands.PauseAll(projectID: id))
     }
 
-    var weeklySpend: Double {
-        _ = connection.usageRevision
-        let start = UsagePeriod.week.displayedStart(at: .now, countingSince: app.usageResetPoint) ?? .now
-        return (try? database.spend(since: start)) ?? 0
+    private func observeSpend() {
+        withObservationTracking {
+            _ = connection.live.spend
+            _ = connection.isConnected
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.rememberSpend()
+                self.observeSpend()
+            }
+        }
+    }
+
+    private func rememberSpend() {
+        guard isConnected, let spend = live.spend else { return }
+        lastKnownSpend = spend
     }
 
     func agentSessions(in project: Project) -> [LiveAgentSession] {

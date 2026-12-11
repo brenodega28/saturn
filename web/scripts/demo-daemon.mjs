@@ -11,7 +11,27 @@ import { WebSocketServer } from 'ws'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const portIndex = process.argv.indexOf('--port')
 const port = Number(portIndex >= 0 ? process.argv[portIndex + 1] : 7979)
-const lines = readFileSync(resolve(root, 'fixtures/mobile-v6.jsonl'), 'utf8').split('\n').filter((line) => line.trim())
+const SPEND = { weekUSD: 257.4, monthUSD: 642.1 }
+const PLAN_LIMITS = {
+  claude: { session: { utilization: 27, resetsAt: '2026-12-10T22:00:00Z' }, week: { utilization: 41, resetsAt: '2026-12-14T01:00:00Z' }, needsSignIn: false },
+  antigravity: {
+    quotas: [
+      { group: 'Gemini Models', window: 'weekly', remaining: 74, resetsAt: '2026-12-17T19:40:07Z' },
+      { group: 'Gemini Models', window: 'fiveHour', remaining: 1, resetsAt: '2026-12-11T00:40:07Z' },
+      { group: 'Claude and GPT models', window: 'weekly', remaining: 100 },
+      { group: 'Claude and GPT models', window: 'fiveHour', remaining: 100 },
+    ],
+    needsSignIn: false,
+    notInstalled: false,
+  },
+  updatedAt: '2026-12-10T12:00:00Z',
+}
+function withLimits(line) {
+  const message = JSON.parse(line)
+  if (!message.live) return line
+  return JSON.stringify({ live: { _0: { ...message.live._0, spend: SPEND, planLimits: PLAN_LIMITS } } })
+}
+const lines = readFileSync(resolve(root, 'fixtures/mobile-v6.jsonl'), 'utf8').split('\n').filter((line) => line.trim()).map(withLimits)
 const TOKEN = 'demo-token'
 const DIFF = { paths: ['src/Hamburger.tsx', 'src/MobileMenu.tsx', 'src/nav.module.css', 'src/nav.spec.ts', 'src/App.tsx', 'src/index.css', 'e2e/menu.spec.ts'], added: 186, deleted: 24 }
 const RATING = JSON.parse(readFileSync(resolve(root, 'fixtures/repo-rating.json'), 'utf8'))

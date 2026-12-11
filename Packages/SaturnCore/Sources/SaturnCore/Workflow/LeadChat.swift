@@ -469,12 +469,16 @@ public final class LeadChat {
         #endif
     }
 
-    func leadSession(for task: Chat, in project: Project) throws -> AgentSession {
+    func leadSession(for task: Chat, in project: Project, seeding: Bool = true) throws -> AgentSession {
         if let session = leadSession(for: task) { return session }
         guard let taskId = task.id else { throw AgentError.emptyTask }
         let session = try runtime.createLeadAgent(in: project, taskId: taskId, model: task.leadModel)
-        if let seed = seedPrompt(for: task) { session.send(seed) }
+        if seeding { seed(session, for: task) }
         return session
+    }
+
+    func seed(_ session: AgentSession, for task: Chat) {
+        if let seed = seedPrompt(for: task) { session.send(seed) }
     }
 
     func workflowNote(taskId: Int64) throws -> String? {

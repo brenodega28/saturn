@@ -22,6 +22,9 @@ extension LeadChat: TaskHost {
         guard let chat = try database.task(id: chatId), chat.isMainChat, let home = try database.project(id: chat.projectId) else {
             throw HandoffError.notAllowed("Tasks are created from a project’s Lead chat.")
         }
+        if home.isGlobal, let remote = try database.remoteDraftTarget(chatId: chatId, draftId: draftId) {
+            return try await createRemoteTask(fromDraft: draftId, in: chat, target: remote)
+        }
         let project = home.isGlobal ? try globalTarget(chatId: chatId, draftId: draftId) : home
         guard let projectId = project.id else { throw HandoffError.notAllowed("The task’s project is gone.") }
         let store = SpecStore(paths: runtime.paths, database: database)
@@ -52,7 +55,8 @@ extension LeadChat: TaskHost {
         try database.insert(LeadMessage(projectId: chat.projectId, taskId: chatId, kind: .note, text: TaskReport.createdNote(task), createdAt: now))
 
         try await driver.ensureServer()
-        _ = try leadSession(for: task, in: project)
+        let lead = try leadSession(for: task, in: project, seeding: false)
+        defer { seed(lead, for: task) }
         do {
             let run = try await start(RunLaunch(taskId: taskId, workflow: workflowId, title: document.title, brief: brief), in: project) {}
             try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: run.id)
@@ -92,8 +96,10 @@ extension LeadChat: TaskHost {
     }
 
     func seedPrompt(for task: Chat) -> String? {
-        guard task.isTask, task.parentChatId != nil, let taskId = task.id, !task.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        let parent = task.parentChatId.flatMap { try? database.task(id: $0) }?.title
+        guard task.isTask, let taskId = task.id, !task.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let origin = task.parentChatId == nil ? try? database.taskOrigin(taskId: taskId) : nil
+        guard task.parentChatId != nil || origin != nil else { return nil }
+        let parent = task.parentChatId.flatMap { try? database.task(id: $0) }?.title ?? origin.map(TaskSeed.originTitle)
         let store = SpecStore(paths: runtime.paths, database: database)
         let path = ((try? database.runs(taskId: taskId)) ?? []).reversed().lazy.compactMap { $0.id.flatMap(store.link(runId:))?.path }.first
         return TaskSeed.prompt(for: task, parentTitle: parent, specPath: path)

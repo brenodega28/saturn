@@ -162,6 +162,60 @@ export interface RepoRatingDetail extends Omit<RepoRatingPayload, 'fixes'> {
   fixes: Array<RepoRatingFix & { prompt: string }>
 }
 
+export const FLEET_REGISTER = 'fleet.register'
+export const FLEET_UNREGISTER = 'fleet.unregister'
+export const FLEET_LIST = 'fleet.list'
+export const CREATE_TASK_FROM_SPEC = 'chat.createTaskFromSpec'
+export const TASK_SUMMARIES = 'chat.taskSummaries'
+export const MESSAGE_TASK = 'chat.messageTask'
+
+export const REMOTE_DEVICE_DENIED_COMMANDS = [CREATE_TASK_FROM_SPEC, MESSAGE_TASK, FLEET_REGISTER, FLEET_UNREGISTER, FLEET_LIST]
+
+export interface FleetDestinationArgs { destination: string }
+
+export interface FleetHostStatus {
+  destination: string
+  name?: string
+  daemon?: UUID
+  state: 'connecting' | 'connected' | 'disconnected'
+  error?: string
+}
+
+export interface TaskOriginRef { daemon: UUID; chatId: number; name?: string }
+
+export interface SpecWorkerArgs {
+  role: string
+  name: string
+  reason?: string
+  skills?: string[]
+  model?: string
+}
+
+export interface CreateTaskFromSpecArgs {
+  projectId: number
+  spec: string
+  workflow?: string
+  workers?: SpecWorkerArgs[]
+  origin: TaskOriginRef
+}
+
+export interface CreatedTask { taskId: number; title?: string }
+
+export interface TaskSummariesArgs { taskIds: number[] }
+
+export interface RemoteTaskSummary {
+  taskId: number
+  projectId: number
+  title: string
+  status: string
+  stage: string
+  step?: string
+  report?: 'ready-to-merge' | 'needs-you' | 'finished' | 'failed'
+  cost: number
+}
+
+export interface MessageTaskArgs { taskId: number; message: string }
+
 export const RECHECK_HOST_CAPABILITIES = 'project.recheckHostCapabilities'
 
 export interface SpecDraftInfo {
@@ -174,6 +228,7 @@ export interface SpecDraftInfo {
   criteriaText?: string[]
   projectId?: number
   projectName?: string
+  host?: string
 }
 
 export interface RecheckHostCapabilitiesArgs { projectID: number }
@@ -317,6 +372,46 @@ export interface LiveStateWire {
   mcpReady: boolean
   startedAt: ISODate
   mergeQueue?: MergeQueueEntry[]
+  spend?: SpendSummary
+  planLimits?: PlanLimits
+}
+
+export interface SpendSummary {
+  weekUSD: number
+  monthUSD: number
+}
+
+export interface PlanWindow {
+  utilization: number
+  resetsAt?: ISODate
+}
+
+export interface ClaudeLimits {
+  session?: PlanWindow
+  week?: PlanWindow
+  needsSignIn: boolean
+  needsKeychainAccess?: boolean
+}
+
+export type AntigravityWindow = 'fiveHour' | 'weekly'
+
+export interface AntigravityQuota {
+  group: string
+  window: AntigravityWindow
+  remaining: number
+  resetsAt?: ISODate
+}
+
+export interface AntigravityLimits {
+  quotas: AntigravityQuota[]
+  needsSignIn: boolean
+  notInstalled: boolean
+}
+
+export interface PlanLimits {
+  claude?: ClaudeLimits
+  antigravity?: AntigravityLimits
+  updatedAt: ISODate
 }
 
 export type MergeQueueState = 'queued' | 'merging' | 'conflict' | 'resolving' | 'held' | 'merged' | 'failed'
@@ -346,6 +441,8 @@ export interface LiveState {
   autoFailover: boolean
   providerLimits: Record<string, ISODate>
   mergeQueue: MergeQueueEntry[]
+  spend: SpendSummary | null
+  planLimits: PlanLimits | null
 }
 
 export type DaemonEvent =
@@ -435,6 +532,8 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     autoFailover: wire.environment?.autoFailover ?? true,
     providerLimits: wire.providerLimits ?? {},
     mergeQueue: wire.mergeQueue ?? [],
+    spend: wire.spend ?? null,
+    planLimits: wire.planLimits ?? null,
   }
 }
 
@@ -449,6 +548,8 @@ export function emptyLive(): LiveState {
     autoFailover: true,
     providerLimits: {},
     mergeQueue: [],
+    spend: null,
+    planLimits: null,
   }
 }
 

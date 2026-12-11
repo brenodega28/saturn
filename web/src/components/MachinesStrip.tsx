@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { Meter } from '../health'
 import { machineRow } from '../health'
 import { useApp } from '../store'
@@ -25,14 +24,14 @@ export function MachinesStrip() {
   const offlineSince = useApp((state) => state.offlineSince)
   const daemonName = useApp((state) => state.daemonName)
   const row = machineRow(live, status, offlineSince, daemonName)
-  const [showsProblems, setShowsProblems] = useState(false)
+  const openMachine = useApp((state) => state.openMachine)
   return (
     <section className="machines" aria-label="Machines">
       <div className="machines-head">
         <span>Machines</span>
         <span className="meter-labels" aria-hidden="true"><span>CPU</span><span>RAM</span><span>Disk</span></span>
       </div>
-      <button type="button" className="machine-row" aria-expanded={showsProblems} onClick={() => setShowsProblems(!showsProblems)}
+      <button type="button" className="machine-row" onClick={openMachine}
         aria-label={`${row.name}, ${row.summary}${row.level ? `, ${LEVEL_TITLE[row.level]}` : ''}`}>
         <span className={`light ${row.level ?? ''}`} aria-hidden="true" />
         <Icon name="laptop" size={13} />
@@ -40,11 +39,6 @@ export function MachinesStrip() {
         {row.meters ? <span className="meters">{row.meters.map((meter) => <MiniMeter key={meter.label} meter={meter} />)}</span>
           : <span className={`numbers ${row.summary === 'Offline' ? 'offline' : ''}`} aria-hidden="true">{row.summary}</span>}
       </button>
-      {showsProblems && (
-        <ul className="machine-problems" aria-label={`${row.name} problems`}>
-          {row.problems.map((problem) => <li key={problem}>{problem}</li>)}
-        </ul>
-      )}
     </section>
   )
 }

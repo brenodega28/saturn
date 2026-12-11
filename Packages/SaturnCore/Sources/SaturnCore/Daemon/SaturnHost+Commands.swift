@@ -13,6 +13,7 @@ extension SaturnHost {
         registerRemoteAccessCommands()
         registerFleetCommands()
         registerUsageCommands()
+        registerMachineCommands()
     }
 
     private func registerUsageCommands() {

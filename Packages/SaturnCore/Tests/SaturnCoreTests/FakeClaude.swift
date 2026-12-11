@@ -136,8 +136,46 @@ enum FakeClaude {
       fi
       return 1
     }
+    tool_use() {
+      printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"%s","name":"mcp__saturn__%s","input":{}}]}}\n' "$1" "$2"
+    }
+    tool_result() {
+      printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"%s","content":"done","is_error":%s}]}}\n' "$1" "$2"
+    }
+    spec_draft() {
+      tool_use sd1 draft_spec
+      call_tool draft_spec '{"title":"Alpha and beta files","summary":"Add two files.","brief":"Two text files.","acceptance_criteria":["alpha.txt exists"],"verification":"ls","workers":[{"role":"builder","name":"Builder","reason":"Writes the files"}]}'
+      tool_result sd1 "$1"
+    }
+    spec_turn() {
+      if printf '%s' "$1" | grep -q 'SPEC-CLOSE'; then
+        spec_draft false
+        say "SUMMARY of the spec."
+        return 0
+      fi
+      if printf '%s' "$1" | grep -q 'SPEC-BEFORE'; then
+        say "BEFORE the spec."
+        spec_draft false
+        say "SUMMARY of the spec."
+        return 0
+      fi
+      if printf '%s' "$1" | grep -q 'SPEC-FAIL'; then
+        spec_draft true
+        say "FAILED to draft."
+        return 0
+      fi
+      if printf '%s' "$1" | grep -q 'SPEC-ASK'; then
+        spec_draft false
+        say "SUMMARY of the spec."
+        tool_use ak1 ask_human
+        call_tool ask_human '{"question":"Which tier name?"}'
+        return 0
+      fi
+      return 1
+    }
     workflow_turn() {
       if merge_turn "$1"; then return; fi
+      if spec_turn "$1"; then return; fi
       if printf '%s' "$1" | grep -q 'saturn:rate-repo'; then
         rating='{"categories":[{"id":"instructions","points":15},{"id":"tests","points":12},{"id":"build","points":15},{"id":"types","points":9},{"id":"structure","points":11},{"id":"tooling","points":10}],"fixes":[{"id":"env","title":"Document the environment variables","detail":"Seven variables are undocumented.","category":"instructions","points":3,"effort":"~10 min","where":"AGENTS.md","prompt":"FIX-ENV Document every environment variable in AGENTS.md."},{"id":"tests","title":"Add one command that runs every test","detail":"Suites run separately.","category":"tests","points":6,"effort":"~10 min","where":"Makefile","prompt":"FIX-TESTS Add a make test target that runs every suite."},{"id":"strict","title":"Turn on strict mode in TypeScript","detail":"312 implicit anys.","category":"types","points":5,"effort":"~2 h","where":"frontend/tsconfig.json","prompt":"FIX-STRICT Turn on strict mode and fix the errors."}],"report":"# Agent readiness: 72/100 · Good\n\nMostly ready.","summary":"Agents can do most work here."}'
         [ -f "$FAKE_DIR/rating.json" ] && rating="$(cat "$FAKE_DIR/rating.json")"

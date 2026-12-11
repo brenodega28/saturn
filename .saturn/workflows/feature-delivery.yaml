@@ -13,7 +13,7 @@ steps:
   title: Plan & split the task
   agent: pilot
   model: opus
-  instructions: Deliver working, tested, reviewable work first; give each task distinct files and no dependency on another's output, merging any that would overlap; then split big work (especially changes spanning >2 distinct areas or >15 files) into parallel builder tasks (typically 2–3 builders) so each stays lean, and keep small work as one task. Name the files each task owns, assign a role to each task and submit the plan.
+  instructions: Deliver working, tested, reviewable work first; give each task distinct files, merging only tasks that would edit the same files; then split big work (especially changes spanning >2 distinct areas or >15 files) into parallel builder tasks (typically 2–3 builders) so each stays lean, and keep small work as one task. When the spec freezes exact protocol/interface shapes (command names, args, JSON fields), split engine and UI/client areas into separate parallel builders that test against that contract rather than collapsing them into one builder. Name the files each task owns, assign a role to each task and submit the plan.
   next: build
 - id: build
   type: spawn

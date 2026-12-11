@@ -1140,13 +1140,13 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     static let planGuide = """
         ## How to plan
         Keep each task one reviewable unit: small enough that a person can read its diff in one sitting. Name the files each task owns.
-        When the change spans more than 2 distinct areas or more than 15 files with non-overlapping ownership, split it into parallel builder tasks (typically 2–3 builders) so each builder stays focused and avoids context bloat.
+        When the change spans more than 2 distinct areas or more than 15 files with non-overlapping ownership, split it into parallel builder tasks (typically 2–3 builders) so each builder stays focused and avoids context bloat. When the spec freezes the exact protocol/interface shapes (command names, arguments, JSON fields), split engine/backend and UI/client areas into separate parallel builders that test against that contract — don’t collapse them into one builder just because they share a protocol.
         Unless the request fits in one sentence, add a short spec: the interfaces it adds or changes, acceptance criteria someone can check, what is out of scope, and how to verify the whole change end to end. Keep it short; this is not a design document.
         """
 
     nonisolated static let compactToolsGuide = """
         ## Keep context lean
-        Use the native `Read`, `Grep`, and `Glob` tools instead of shell `cat`, `rg`, `grep`, `sed`, or `find`. When running verbose builds or tests (`xcodebuild`, `swift test`, `npm test`), use quiet flags or pipe through `tail -n 60` so long logs don’t bloat your context.
+        Use the native `Read`, `Grep`, and `Glob` tools instead of shell `cat`, `rg`, `grep`, `sed`, or `find`, and batch independent reads or searches in parallel rather than running one small shell command per turn. When running verbose builds or tests (`xcodebuild`, `swift test`, `npm test`), use quiet flags or pipe through `tail -n 60` so long logs don’t bloat your context. Generate and attach screenshots at the very end of the task (right before `submit_result`), and avoid calling `Read` on screenshot PNGs mid-build while substantial work remains — image tokens stay in context for every later turn.
         """
 
     func testFirstGuide(for run: Run) -> String? {

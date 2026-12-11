@@ -195,6 +195,91 @@ export const MESSAGE_TASK = 'chat.messageTask'
 
 export const REMOTE_DEVICE_DENIED_COMMANDS = [CREATE_TASK_FROM_SPEC, MESSAGE_TASK, FLEET_REGISTER, FLEET_UNREGISTER, FLEET_LIST]
 
+export const MACHINE_DETAIL = 'machine.detail'
+export const MACHINE_RUN_DIAGNOSTICS = 'machine.runDiagnostics'
+export const MACHINE_DIAGNOSTICS = 'machine.diagnostics'
+export const MACHINE_FIX = 'machine.fix'
+export const MACHINE_REPORT = 'machine.report'
+
+export type MachineKind = 'laptop' | 'desktop' | 'server'
+export type MachineLevel = 'green' | 'amber' | 'red' | 'offline'
+export type MachineFixID = 'showTopApps' | 'openDocker'
+export type DiagnosticState = 'waiting' | 'running' | 'ok' | 'warn' | 'fail'
+export type ToolState = 'ok' | 'missing' | 'notRunning'
+
+export interface MachineApp { name: string; bytes: number }
+
+export interface MachineHistoryPoint { at: ISODate; cpu: number; memory: number; disk: number; netBytesPerSec: number }
+
+export interface MachineProject {
+  id: number
+  name: string
+  path: string
+  branch: string
+  chats: { stage: string }[]
+  workers: { role: string }[]
+  diskBytes: number
+}
+
+export interface MachineAgent {
+  id: number
+  name: string
+  role: string
+  project: string
+  activity: string
+  cpuPercent: number
+  memoryBytes: number
+  startedAt: ISODate
+}
+
+export interface MachineTool { name: string; version?: string; state: ToolState }
+
+export interface DiagnosticCheck {
+  id: string
+  name: string
+  state: DiagnosticState
+  result?: string
+  note?: string
+  fix?: { id: MachineFixID; title: string }
+}
+
+export interface DiagnosticsReport {
+  state: 'running' | 'done'
+  startedAt: ISODate
+  durationMs?: number
+  checks: DiagnosticCheck[]
+}
+
+export interface MachineDetail {
+  name: string
+  kind: MachineKind
+  status: { level: MachineLevel; text: string }
+  connection: { kind: 'local' | 'ssh'; text: string }
+  model: string
+  os: string
+  uptimeSeconds: number
+  saturnVersion: string
+  latencyMs?: number
+  health: HostHealth
+  network: { interface: string; inBytesPerSec: number; outBytesPerSec: number }
+  memoryTopApp?: MachineApp
+  history: MachineHistoryPoint[]
+  projects: MachineProject[]
+  agents: MachineAgent[]
+  tools: MachineTool[]
+  diagnostics?: DiagnosticsReport
+}
+
+export interface MachineFixArgs { fixID: MachineFixID }
+export interface MachineFixResult { topApps?: MachineApp[] }
+export interface MachineReport { text: string }
+
+export function diagnosticsFromEvent(event: DaemonEvent): DiagnosticsReport | null {
+  if (!('machineDiagnostics' in event)) return null
+  const value = event.machineDiagnostics
+  return '_0' in value ? value._0 : value
+}
+
 export interface FleetDestinationArgs { destination: string }
 
 export interface FleetHostStatus {
@@ -549,6 +634,7 @@ export type DaemonEvent =
   | { specFeedbackSent: { taskId: number } }
   | { readChat: Record<string, unknown> }
   | { taskActivity: { taskId: number; lines: TaskActivityLineWire[] } }
+  | { machineDiagnostics: DiagnosticsReport | { _0: DiagnosticsReport } }
   | { shuttingDown: Record<string, never> }
 
 type Payload<T> = { _0: T }

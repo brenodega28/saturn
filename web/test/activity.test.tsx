@@ -33,42 +33,57 @@ afterEach(async () => {
 })
 
 describe('ActivityLine', () => {
-  it('shows the agent, plain labels joined by dots, a check mark and the failure count', () => {
+  const row = (label: string | RegExp) => screen.getByRole('button', { name: label })
+
+  it('shows the agent name line and one collapsed row per action, in order', () => {
     render(<ActivityLine line={decodeActivityLine(DEVELOPER_LINE)} />)
-    const toggle = screen.getByRole('button', { name: /Developer/ })
-    expect(toggle).toHaveTextContent('Developer · Edited 2 files · Ran tests · Built the app')
-    expect(within(toggle).getByRole('img', { name: 'Done' })).toBeInTheDocument()
-    expect(within(toggle).getByLabelText('1 failed')).toHaveTextContent('✕ 1')
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    const region = screen.getByRole('region', { name: 'Developer activity' })
+    expect(within(region).getByText('Developer')).toBeInTheDocument()
+    const rows = within(region).getAllByRole('button')
+    expect(rows.map((item) => item.textContent)).toEqual(['✓Edited 2 files›', '✕ 1Ran tests›', '✓Built the app›'])
+    rows.forEach((item) => expect(item).toHaveAttribute('aria-expanded', 'false'))
   })
 
-  it('shows a spinner while the agent works', () => {
-    render(<ActivityLine line={decodeActivityLine({ ...DEVELOPER_LINE, isRunning: true, failureCount: 0 })} />)
-    expect(screen.getByRole('img', { name: 'Working' })).toBeInTheDocument()
-    expect(screen.queryByLabelText(/failed/)).not.toBeInTheDocument()
+  it('names each row with its label and state, with the failure count on failed rows', () => {
+    render(<ActivityLine line={decodeActivityLine(DEVELOPER_LINE)} />)
+    expect(row('Edited 2 files, done')).toHaveTextContent('✓')
+    expect(row('Ran tests, 1 failed')).toHaveTextContent('✕ 1')
+    expect(row('Built the app, done')).toBeInTheDocument()
   })
 
-  it('expands to the tool calls grouped under each action and collapses again', async () => {
+  it('shows a spinner only on rows with unfinished tools while the agent works', () => {
+    const tools = DEVELOPER_LINE.tools.map((tool) => (tool.id === 't4' ? { ...tool, isFinished: false } : tool))
+    render(<ActivityLine line={decodeActivityLine({ ...DEVELOPER_LINE, isRunning: true, tools })} />)
+    expect(row('Built the app, working').querySelector('.activity-spinner')).not.toBeNull()
+    expect(row('Edited 2 files, done').querySelector('.activity-spinner')).toBeNull()
+  })
+
+  it('expands one row at a time and collapses it again', async () => {
     const user = userEvent.setup()
     render(<ActivityLine line={decodeActivityLine(DEVELOPER_LINE)} />)
-    const toggle = screen.getByRole('button', { name: /Developer/ })
-    await user.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    const details = document.getElementById(toggle.getAttribute('aria-controls')!)!
-    const group = (label: string) => within(details).getByText(label, { selector: '.activity-group-title' }).parentElement!
-    expect(within(group('Edited 2 files')).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['src/Menu.tsx', 'src/nav.css'])
-    expect(within(group('Ran tests')).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Failed: npm test', 'npm test && npm run build'])
-    expect(within(group('Built the app')).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['npm test && npm run build'])
-    expect(screen.queryByRole('link', { name: 'Open transcript' })).not.toBeInTheDocument()
-    await user.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    const tests = row('Ran tests, 1 failed')
+    await user.click(tests)
+    expect(tests).toHaveAttribute('aria-expanded', 'true')
+    expect(row('Edited 2 files, done')).toHaveAttribute('aria-expanded', 'false')
+    expect(row('Built the app, done')).toHaveAttribute('aria-expanded', 'false')
+    const items = within(document.getElementById(tests.getAttribute('aria-controls')!)!).getAllByRole('listitem')
+    expect(items.map((item) => item.textContent)).toEqual(['Failed: npm test', 'npm test && npm run build'])
     expect(screen.queryByText('src/Menu.tsx')).not.toBeInTheDocument()
+    await user.click(tests)
+    expect(tests).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('npm test')).not.toBeInTheDocument()
   })
 
-  it('links to the agent view when there is one', async () => {
+  it('lets several rows stay open independently', async () => {
     const user = userEvent.setup()
+    render(<ActivityLine line={decodeActivityLine(DEVELOPER_LINE)} />)
+    await user.click(row('Edited 2 files, done'))
+    await user.click(row('Built the app, done'))
+    expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(2)
+  })
+
+  it('links to the agent view when there is one', () => {
     render(<ActivityLine line={decodeActivityLine(DEVELOPER_LINE)} agentHref="#/agents/12" />)
-    await user.click(screen.getByRole('button', { name: /Developer/ }))
     expect(screen.getByRole('link', { name: 'Open transcript' })).toHaveAttribute('href', '#/agents/12')
   })
 })
@@ -88,7 +103,7 @@ describe('Task chat activity', () => {
     await renderApp(server)
     const log = screen.getByRole('log', { name: 'Chat with the Pilot' })
     const line = await within(log).findByRole('region', { name: 'Developer activity' })
-    expect(within(line).getByRole('img', { name: 'Working' })).toBeInTheDocument()
+    expect(within(line).getByRole('button', { name: /Built the app, (working|done)/ })).toBeInTheDocument()
     expect(server.commands.find((command) => command.name === 'chat.activity')?.args).toEqual({ chatID: 3 })
 
     server.pushEvent({
@@ -106,8 +121,8 @@ describe('Task chat activity', () => {
         ],
       },
     })
-    await waitFor(() => expect(within(line).getByRole('img', { name: 'Done' })).toBeInTheDocument())
+    await waitFor(() => expect(within(line).getByRole('button', { name: 'Edited 2 files, done' })).toBeInTheDocument())
     const qa = within(log).getByRole('region', { name: 'QA Tester activity' })
-    expect(within(qa).getByRole('button')).toHaveTextContent('QA Tester · Ran e2e tests · Took screenshots · Checked 3 screenshots')
+    expect(within(qa).getAllByRole('button').map((item) => item.getAttribute('aria-label'))).toEqual(['Ran e2e tests, done', 'Took screenshots, done', 'Checked 3 screenshots, done'])
   })
 })

@@ -144,6 +144,10 @@ private struct PageContent: View {
         switch page.kind {
         case .tool(.usage, _):
             ToolScreen(title: MainTool.usage.title) { UsageView() }
+        case .machine:
+            MachinePage { model.pages.close(page.id) }
+        case .machineTerminal:
+            MachineTerminalPage(pageID: page.id)
         default:
             ProjectPageContent(page: page)
         }
@@ -197,6 +201,8 @@ private struct ProjectPageContent: View {
             ToolScreen(title: workspace.title(of: page.kind), project: project) {
                 SpecReviewPage(path: path, project: project)
             }
+        case .machine, .machineTerminal:
+            PageUnavailable { model.pages.close(page.id) }
         }
     }
 }

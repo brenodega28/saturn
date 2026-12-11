@@ -1,21 +1,84 @@
 #!/usr/bin/env node
-// Screenshots of the chat screen and both drawers at 390px in dark and light, against a running preview.
-// Usage: node scripts/screenshots.mjs --url http://127.0.0.1:4173/ --out ../screenshots
-import { mkdirSync } from 'node:fs'
-import { resolve } from 'node:path'
+// Screenshots of the chat screen and both drawers at 390px in dark and light.
+// Usage: node scripts/screenshots.mjs [--url http://127.0.0.1:4173/] [--out ../screenshots]
+// When --url is omitted, starts demo-daemon and vite preview on free ephemeral ports automatically.
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 function option(name, fallback) {
   const index = process.argv.indexOf(`--${name}`)
   return index >= 0 ? process.argv[index + 1] : fallback
 }
 
-const url = option('url', 'http://127.0.0.1:4173/')
+function startProcess(command, args, options, readyPattern) {
+  return new Promise((resolveReady, rejectReady) => {
+    const child = spawn(command, args, { cwd: root, ...options, stdio: ['ignore', 'pipe', 'pipe'] })
+    let output = ''
+    let settled = false
+    const onData = (chunk) => {
+      output += chunk.toString()
+      const clean = output.replace(/\u001b\[[0-9;]*m/g, '')
+      const match = clean.match(readyPattern)
+      if (match && !settled) {
+        settled = true
+        resolveReady({ child, match })
+      }
+    }
+    child.stdout.on('data', onData)
+    child.stderr.on('data', onData)
+    child.on('error', (error) => {
+      if (!settled) { settled = true; rejectReady(error) }
+    })
+    child.on('exit', (code) => {
+      if (!settled) { settled = true; rejectReady(new Error(`${command} ${args.join(' ')} exited (${code}):\n${output}`)) }
+    })
+  })
+}
+
+async function startLocalPreview() {
+  if (!existsSync(resolve(root, 'dist/index.html'))) {
+    throw new Error('web/dist is missing; run `npm run build` first (or pass --url to a running dev/preview server).')
+  }
+  const daemon = await startProcess(process.execPath, ['scripts/demo-daemon.mjs', '--port', '0'], { env: process.env }, /Demo daemon on (http:\/\/127\.0\.0\.1:\d+)/)
+  const daemonURL = daemon.match[1]
+  try {
+    const viteBin = resolve(root, 'node_modules/.bin/vite')
+    const preview = await startProcess(
+      viteBin,
+      ['preview', '--host', '127.0.0.1', '--port', '0'],
+      { env: { ...process.env, SATURN_REMOTE_URL: daemonURL } },
+      /Local:\s+(http:\/\/(?:127\.0\.0\.1|localhost):\d+\/?)/,
+    )
+    const previewURL = preview.match[1].endsWith('/') ? preview.match[1] : `${preview.match[1]}/`
+    return {
+      url: previewURL,
+      stop: () => {
+        preview.child.kill('SIGTERM')
+        daemon.child.kill('SIGTERM')
+      },
+    }
+  } catch (error) {
+    daemon.child.kill('SIGTERM')
+    throw error
+  }
+}
+
+const explicitURL = option('url', null)
 const out = resolve(option('out', 'screenshots'))
 mkdirSync(out, { recursive: true })
 
+const local = explicitURL ? null : await startLocalPreview()
+const url = explicitURL ?? local.url
+
 const browser = await chromium.launch({ channel: 'chrome', headless: true }).catch(() => chromium.launch({ headless: true }))
 const problems = []
+
+try {
 
 async function open(scheme, width) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 3, colorScheme: scheme, isMobile: true, hasTouch: true })
@@ -51,19 +114,37 @@ for (const scheme of ['dark', 'light']) {
   const activity = page.getByRole('region', { name: 'Front-end Dev activity' })
   await activity.scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${out}/activity-${scheme}.png` })
-  await activity.getByRole('button').click()
+  const row = activity.getByRole('button', { name: /^Ran tests/ })
+  await row.click()
   await page.waitForTimeout(150)
   await audit(page, `${scheme} activity expanded`)
   await activity.scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${out}/activity-expanded-${scheme}.png` })
-  await activity.getByRole('button').click()
+  await row.click()
   await page.getByRole('button', { name: 'Open chats' }).click()
   await page.waitForTimeout(200)
   await audit(page, `${scheme} chats drawer`)
   await page.screenshot({ path: `${out}/chats-drawer-${scheme}.png` })
-  await page.getByRole('region', { name: 'Machines' }).getByRole('button').click()
   await page.getByRole('region', { name: 'Machines' }).screenshot({ path: `${out}/machines-${scheme}.png` })
   await page.getByRole('region', { name: 'Machines' }).getByRole('button').click()
+  const machine = page.getByRole('dialog', { name: 'Machine' })
+  await machine.getByRole('heading', { name: 'Studio' }).waitFor()
+  await page.setViewportSize({ width: 390, height: 2400 })
+  await page.waitForTimeout(300)
+  await audit(page, `${scheme} machine idle`)
+  await page.screenshot({ path: `${out}/machine-idle-${scheme}.png` })
+  await machine.getByRole('button', { name: 'Run again' }).click()
+  await machine.getByText(/of 9$/).filter({ hasText: /^Checking.* [4-6] of 9$/ }).waitFor({ timeout: 20000 })
+  await audit(page, `${scheme} machine running`)
+  await page.screenshot({ path: `${out}/machine-running-${scheme}.png` })
+  await machine.getByText(/^Took /).waitFor({ timeout: 30000 })
+  await machine.getByRole('button', { name: 'Show top apps' }).click()
+  await machine.getByRole('list', { name: 'Top apps by memory' }).waitFor()
+  await audit(page, `${scheme} machine done`)
+  await page.screenshot({ path: `${out}/machine-done-${scheme}.png` })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await machine.getByRole('button', { name: 'Back' }).click()
+  await page.getByRole('button', { name: 'Open chats' }).click()
   await page.getByRole('button', { name: /^Needs you, \d+ waiting$/ }).click()
   await page.waitForTimeout(200)
   await audit(page, `${scheme} chats drawer, needs you on`)
@@ -138,16 +219,20 @@ for (const scheme of ['dark', 'light']) {
   await audit(page, `${scheme} cleared history`)
   await page.screenshot({ path: `${out}/cleared-history-${scheme}.png` })
   await page.getByRole('button', { name: 'Close cleared history' }).last().click()
-  await page.getByRole('button', { name: 'Open chats' }).click()
-  await page.getByRole('button', { name: /^Rate-limit the public API/ }).click()
-  const question = page.getByRole('region', { name: 'Question from the chat' })
-  await question.waitFor()
-  const option = question.getByRole('button').filter({ hasText: /per (minute|hour)/ }).first()
-  await option.dblclick()
-  await page.waitForTimeout(300)
-  await audit(page, `${scheme} pending answer`)
-  await question.scrollIntoViewIfNeeded()
-  await page.screenshot({ path: `${out}/pending-answer-${scheme}.png` })
+  try {
+    await page.getByRole('button', { name: 'Open chats' }).click()
+    await page.getByRole('button', { name: /^Rate-limit the public API/ }).click()
+    const question = page.getByRole('region', { name: 'Question from the chat' })
+    await question.waitFor()
+    const option = question.getByRole('button').filter({ hasText: /per (minute|hour)/ }).first()
+    await option.dblclick()
+    await page.waitForTimeout(300)
+    await audit(page, `${scheme} pending answer`)
+    await question.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: `${out}/pending-answer-${scheme}.png` })
+  } catch (error) {
+    problems.push(`${scheme} pending answer: ${error.message.split('\n')[0]}`)
+  }
   await context.close()
 }
 
@@ -158,6 +243,9 @@ for (const width of [360, 430, 768, 1440]) {
   await context.close()
 }
 
-await browser.close()
 console.log(problems.length ? problems.join('\n') : 'No horizontal scroll and no touch targets under 44px.')
 console.log(`Screenshots in ${out}`)
+} finally {
+  await browser.close()
+  local?.stop()
+}

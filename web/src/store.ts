@@ -5,8 +5,8 @@ import type { Commands, DiffInfo } from './commands'
 import { commands } from './commands'
 import type { ConnectionStatus } from './connection'
 import { Connection } from './connection'
-import type { DaemonEvent, LiveState, TaskActivityLine } from './protocol'
-import { decodeActivityLine, emptyLive } from './protocol'
+import type { DaemonEvent, DiagnosticsReport, LiveState, MachineApp, MachineDetail, MachineFixID, TaskActivityLine } from './protocol'
+import { decodeActivityLine, diagnosticsFromEvent, emptyLive } from './protocol'
 import type { Records } from './records'
 import { readRecords } from './records'
 import type { SnapshotReader } from './replica'
@@ -32,6 +32,11 @@ export interface SessionOptions {
 
 export type DiffState = { status: 'loading' } | { status: 'ready'; diff: DiffInfo } | { status: 'error'; message: string }
 
+export type MachineState =
+  | { status: 'loading' }
+  | { status: 'ready'; detail: MachineDetail; topApps?: MachineApp[]; copied?: boolean }
+  | { status: 'error'; message: string }
+
 export interface AppState {
   token: string | null
   status: ConnectionStatus
@@ -52,6 +57,8 @@ export interface AppState {
   composingProjectID: number | null
   diffs: Record<number, DiffState>
   activity: Record<number, TaskActivityLine[]>
+  machineOpen: boolean
+  machine: MachineState | null
   notice: string | null
   session: Session | null
 
@@ -70,6 +77,12 @@ export interface AppState {
   loadDiff: (runID: number, force?: boolean) => void
   loadActivity: (chatID: number) => void
   showNotice: (notice: string | null) => void
+  openMachine: () => void
+  closeMachine: () => void
+  loadMachine: () => Promise<void>
+  runDiagnostics: () => Promise<void>
+  applyFix: (fixID: MachineFixID) => Promise<void>
+  copyReport: () => Promise<void>
   run: <T>(work: (commands: Commands) => Promise<T>, failure: string) => Promise<T | undefined>
 }
 
@@ -92,6 +105,8 @@ export const useApp = create<AppState>((set, get) => ({
   composingProjectID: null,
   diffs: {},
   activity: {},
+  machineOpen: false,
+  machine: null,
   notice: null,
   session: null,
 
@@ -121,7 +136,7 @@ export const useApp = create<AppState>((set, get) => ({
       onWelcome: (welcome) => set({ daemonName: welcome.daemon.name, daemonID: welcome.daemon.id, activity: {} }),
       onEvent: (event) => receiveEvent(event),
     })
-    set({ session: { connection, replica, commands: commands(connection) }, status: 'connecting', everOnline: false, diffs: {}, activity: {} })
+    set({ session: { connection, replica, commands: commands(connection) }, status: 'connecting', everOnline: false, diffs: {}, activity: {}, machine: null })
     connection.start()
   },
 
@@ -149,6 +164,47 @@ export const useApp = create<AppState>((set, get) => ({
   setReviewing: (reviewing) => set({ reviewing, drawer: 'none' }),
   setComposing: (composing, projectID = null) => set({ composing, composingProjectID: composing ? projectID : null, drawer: 'none' }),
   showNotice: (notice) => set({ notice }),
+
+  openMachine: () => {
+    set({ machineOpen: true, drawer: 'none' })
+    void get().loadMachine()
+  },
+  closeMachine: () => set({ machineOpen: false }),
+
+  loadMachine: async () => {
+    const session = get().session
+    if (!session) return
+    if (!get().machine) set({ machine: { status: 'loading' } })
+    try {
+      const detail = await session.commands.machineDetail()
+      set((state) => ({ machine: { status: 'ready', detail, topApps: state.machine?.status === 'ready' ? state.machine.topApps : undefined } }))
+    } catch (error) {
+      set((state) => (state.machine?.status === 'ready' ? {} : { machine: { status: 'error', message: (error as Error).message } }))
+    }
+  },
+
+  runDiagnostics: async () => {
+    const report = await get().run((commands) => commands.runDiagnostics(), 'Couldn’t run diagnostics')
+    if (report) applyDiagnostics(report)
+  },
+
+  applyFix: async (fixID) => {
+    const result = await get().run((commands) => commands.machineFix(fixID), 'Couldn’t apply the fix')
+    if (!result?.topApps) return
+    const topApps = result.topApps
+    set((state) => (state.machine?.status === 'ready' ? { machine: { ...state.machine, topApps } } : {}))
+  },
+
+  copyReport: async () => {
+    const report = await get().run((commands) => commands.machineReport(), 'Couldn’t fetch the report')
+    if (!report) return
+    try {
+      await navigator.clipboard.writeText(report.text)
+      set((state) => (state.machine?.status === 'ready' ? { machine: { ...state.machine, copied: true } } : {}))
+    } catch {
+      set({ notice: 'Couldn’t copy the report' })
+    }
+  },
 
   loadDiff: (runID, force = false) => {
     const session = get().session
@@ -185,7 +241,16 @@ export const useApp = create<AppState>((set, get) => ({
 
 const loadingActivity = new Set<number>()
 
+function applyDiagnostics(report: DiagnosticsReport) {
+  useApp.setState((state) => {
+    if (state.machine?.status !== 'ready') return {}
+    return { machine: { ...state.machine, detail: { ...state.machine.detail, diagnostics: report }, copied: report.state === 'running' ? false : state.machine.copied } }
+  })
+}
+
 function receiveEvent(event: DaemonEvent) {
+  const report = diagnosticsFromEvent(event)
+  if (report) return applyDiagnostics(report)
   if (!('taskActivity' in event)) return
   const { taskId, lines } = event.taskActivity
   useApp.setState((state) => ({ activity: { ...state.activity, [taskId]: lines.map(decodeActivityLine) } }))

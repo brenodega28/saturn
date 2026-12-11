@@ -61,6 +61,7 @@ public final class AgentSession: Identifiable {
     @ObservationIgnored private var permissionModeRefusal: String?
     @ObservationIgnored private var turnCompletedInProcess = false
     @ObservationIgnored private var latestReply: String?
+    @ObservationIgnored private var specCardRule = SpecCardReplyRule()
 
     init(agent: Agent, runtime: AgentRuntime) {
         self.id = agent.id ?? -1
@@ -365,6 +366,7 @@ public final class AgentSession: Identifiable {
 
     private func launchTurn(with turn: AgentTurn, mayRestoreWorktree: Bool = true) {
         latestReply = nil
+        specCardRule.reset()
         var activeTurn = turn
         let initialProvider = ModelCatalog.agentProvider(for: agent.model)
         if runtime.isProviderLimited(initialProvider),
@@ -515,9 +517,10 @@ public final class AgentSession: Identifiable {
                     }
                 }
                 transcript.apply(event)
+                specCardRule.observe(event)
                 switch event {
                 case .assistantText(let text):
-                    latestReply = text
+                    if !specCardRule.dropsAssistantText { latestReply = text }
                 case .apiRetry(let retry):
                     apiRetry = retry
                 case .apiError(let error):

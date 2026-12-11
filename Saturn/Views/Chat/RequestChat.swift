@@ -207,10 +207,15 @@ struct RequestChat: View {
         case .notice(let request):
             ChatRequestCard(item: request)
         case .activity(let line):
-            ActivityLineRow(line: line) { workspace.openAgentTranscript(agentId: line.agentId, in: project) }
+            ActivityLineRow(line: line, appearance: activityAppearance(line)) { workspace.openAgentTranscript(agentId: line.agentId, in: project) }
         case .taskApproval(let taskId, let runId, let stepId):
             TaskApprovalCard(taskId: taskId, runId: runId, stepId: stepId)
         }
+    }
+
+    private func activityAppearance(_ line: TaskActivityLine) -> RoleAppearance {
+        guard let agent = workspace.agentSessions(in: project).first(where: { $0.agent.id == line.agentId })?.agent else { return .claude }
+        return RoleAppearance(role: workspace.role(for: agent, in: project))
     }
 
     @ViewBuilder
@@ -1234,121 +1239,5 @@ struct ChatNote: View {
                 .foregroundStyle(Theme.tertiaryText)
         }
         .accessibilityLabel("Note: \(text)")
-    }
-}
-
-struct ActivityLineRow: View {
-    let line: TaskActivityLine
-    var openTranscript: () -> Void
-    @State private var isExpanded = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(.snappy(duration: 0.2)) { isExpanded.toggle() }
-            } label: {
-                header.contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(line.agentName): \(line.summary)\(line.failureCount > 0 ? ", \(line.failureCount) failed" : "")")
-            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
-            .accessibilityHint(isExpanded ? "Hides the tool calls" : "Shows the tool calls")
-            if isExpanded {
-                details
-                    .padding(.top, 8)
-                    .transition(.opacity)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(Tokens.hover, in: .rect(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline))
-    }
-
-    private var header: some View {
-        HStack(spacing: 7) {
-            status.frame(width: 14, height: 14)
-            (Text(line.agentName).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.primaryText)
-                + Text(line.summary.isEmpty ? "" : "  ·  " + line.summary).font(.system(size: 12.5)).foregroundStyle(Theme.secondaryText))
-                .lineLimit(isExpanded ? nil : 1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if line.failureCount > 0 {
-                FailureBadge(count: line.failureCount)
-            }
-            Image(systemName: "chevron.right")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Theme.tertiaryText)
-                .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                .accessibilityHidden(true)
-        }
-    }
-
-    @ViewBuilder
-    private var status: some View {
-        if line.isRunning {
-            ProgressView().controlSize(.mini).accessibilityLabel("Working")
-        } else {
-            Image(systemName: "checkmark")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.successText)
-                .accessibilityLabel("Done")
-        }
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(line.actions, id: \.key) { action in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(action.label)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Theme.secondaryText)
-                    ForEach(line.tools(for: action)) { tool in
-                        ActivityToolRow(tool: tool)
-                    }
-                }
-            }
-            Button("Open transcript", action: openTranscript)
-                .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.link)
-        }
-        .padding(.leading, 21)
-    }
-}
-
-private struct ActivityToolRow: View {
-    let tool: ActivityToolCall
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: tool.isError ? "xmark" : "circle.fill")
-                .font(.system(size: tool.isError ? 9 : 4, weight: .bold))
-                .foregroundStyle(tool.isError ? Theme.danger : Theme.tertiaryText)
-                .frame(width: 10)
-                .accessibilityLabel(tool.isError ? "Failed" : "")
-            Text(tool.target.isEmpty ? tool.name : tool.target)
-                .font(.system(size: 11.5, design: .monospaced))
-                .foregroundStyle(Theme.primaryText)
-                .lineLimit(3)
-                .truncationMode(.tail)
-                .textSelection(.enabled)
-        }
-    }
-}
-
-private struct FailureBadge: View {
-    let count: Int
-
-    var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: "xmark").font(.system(size: 8.5, weight: .heavy))
-            Text("\(count)").font(.system(size: 11, weight: .semibold)).monospacedDigit()
-        }
-        .foregroundStyle(Theme.danger)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(Tokens.stuckBackground, in: Capsule())
-        .overlay(Capsule().strokeBorder(Tokens.stuckLine))
-        .accessibilityLabel("\(count) failed")
     }
 }

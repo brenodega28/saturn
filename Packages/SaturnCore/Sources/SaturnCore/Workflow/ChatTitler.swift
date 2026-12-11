@@ -27,7 +27,7 @@ public final class ChatTitler {
     public convenience init(runtime: AgentRuntime, timeout: Duration = .seconds(20)) {
         self.init(database: runtime.database, timeout: timeout, launchForChat: { [weak runtime] chat in
             guard let runtime else { return nil }
-            let preferred: AgentProvider = (chat.leadModel.map { ModelCatalog.agentProvider(for: $0) } ?? .claude)
+            let preferred: AgentProvider = (chat.chatModel.map { ModelCatalog.agentProvider(for: $0) } ?? .claude)
             let order: [AgentProvider] = {
                 if runtime.autoFailover, runtime.isProviderLimited(preferred), runtime.isProviderAvailable(preferred.other) {
                     return [preferred.other, preferred]
@@ -133,7 +133,7 @@ public final class ChatTitler {
             if title.lowercased().hasPrefix("title:") { title = String(title.dropFirst(6)) }
             title = title.trimmingSuffix(in: trailingPunctuation)
         }
-        let capped = LeadRequest.title(for: title)
+        let capped = NewChat.title(for: title)
         return capped.isEmpty ? nil : capped
     }
 

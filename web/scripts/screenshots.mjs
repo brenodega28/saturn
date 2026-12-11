@@ -96,6 +96,18 @@ for (const scheme of ['dark', 'light']) {
   await page.waitForTimeout(250)
   await audit(page, `${scheme} report drawer`)
   await page.screenshot({ path: `${out}/repo-report-${scheme}.png` })
+  await page.getByRole('button', { name: 'Close report' }).click().catch(() => page.keyboard.press('Escape'))
+  await page.waitForTimeout(200)
+  await page.getByRole('button', { name: 'Open chats' }).click()
+  await page.getByRole('button', { name: /^Tidy the footer,/ }).click()
+  const plan = page.getByRole('region', { name: 'Plan approval' })
+  await plan.waitFor()
+  await page.waitForTimeout(300)
+  await audit(page, `${scheme} plan approval`)
+  await plan.getByRole('radio', { name: 'Opus' }).nth(1).click()
+  await page.waitForTimeout(150)
+  await plan.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `${out}/plan-approval-${scheme}.png` })
   await context.close()
 }
 

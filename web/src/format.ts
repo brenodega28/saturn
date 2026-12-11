@@ -82,7 +82,7 @@ export function effortTitle(effort: string | null | undefined): string {
 }
 
 export function workflowTitle(workflow: string | null | undefined): string {
-  if (!workflow) return 'Lead picks the workflow'
+  if (!workflow) return 'The Pilot picks the workflow'
   return workflow.replace(/[-_]+/g, ' ').replace(/^\w/, (letter) => letter.toUpperCase())
 }
 

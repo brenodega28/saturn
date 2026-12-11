@@ -22,7 +22,7 @@ import Testing
 
     @Test func capsAnOverlongReply() throws {
         let title = try #require(ChatTitler.cleanTitle(String(repeating: "word ", count: 40)))
-        #expect(title.count <= LeadRequest.maxTitleLength)
+        #expect(title.count <= NewChat.maxTitleLength)
         #expect(title.hasSuffix("…"))
     }
 
@@ -57,10 +57,10 @@ import Testing
 @Suite(.serialized) struct ChatTitlerTests {
     typealias Setup = WorkflowDriverTests.Setup
 
-    func makeChat(timeout: Duration = .seconds(20)) async throws -> (Setup, LeadChat) {
+    func makeChat(timeout: Duration = .seconds(20)) async throws -> (Setup, ChatSession) {
         let setup = try await WorkflowDriverTests().makeSetup()
         let titler = ChatTitler(runtime: setup.harness.runtime, timeout: timeout)
-        return (setup, LeadChat(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver, titler: titler))
+        return (setup, ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver, titler: titler))
     }
 
     func reply(_ title: String, in setup: Setup) throws {

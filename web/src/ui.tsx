@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react'
-import type { AgentKind } from './records'
+import { ownsChat, type AgentKind } from './records'
 
-export type Face = 'lead' | 'back' | 'front' | 'cli' | 'review'
+export type Face = 'commander' | 'back' | 'front' | 'cli' | 'review'
 
 const FACE_COLORS: Record<Face, [string, string]> = {
-  lead: ['#8E5BEA', '#E7D6FF'], back: ['#26A866', '#C9F7DD'], front: ['#2F97CF', '#D3F2FF'], cli: ['#CF6E50', '#FFE0D3'], review: ['#E0952A', '#FFEBC8'],
+  commander: ['#8E5BEA', '#E7D6FF'], back: ['#26A866', '#C9F7DD'], front: ['#2F97CF', '#D3F2FF'], cli: ['#CF6E50', '#FFE0D3'], review: ['#E0952A', '#FFEBC8'],
 }
 
 const FACE_GLYPHS: Record<Face, string> = {
-  lead: 'M-3.6 1.8L0-1.8L3.6 1.8', back: 'M-2.6-2.6h5.2v5.2h-5.2z', front: 'M-2.8 0a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0-5.6 0',
+  commander: 'M-3.6 1.8L0-1.8L3.6 1.8', back: 'M-2.6-2.6h5.2v5.2h-5.2z', front: 'M-2.8 0a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0-5.6 0',
   cli: 'M-1-2.6L-3.4 0L-1 2.6M1-2.6L3.4 0L1 2.6', review: 'M-3 .2L-1 2.2L3-2',
 }
 
@@ -19,7 +19,7 @@ function hash(text: string): number {
 }
 
 export function faceFor(kind: AgentKind, name = ''): Face {
-  if (kind === 'lead') return 'lead'
+  if (ownsChat(kind)) return 'commander'
   if (kind === 'checker') return 'review'
   const lower = name.toLowerCase()
   if (/front|react|ui|web|swift/.test(lower)) return 'front'

@@ -1,0 +1,57 @@
+name: Verttices delivery
+version: 1
+description: The lead plans, Django and React builders build in parallel, a code reviewer checks, QA runs every suite and compares with the design, you approve.
+trigger:
+  sources:
+  - chat
+  labels:
+  - feature
+steps:
+- id: plan
+  type: agent
+  title: Plan & split the task
+  agent: lead
+  model: opus
+  instructions: Read spec/MISSION.md, spec/ROADMAP.md and the spec. Split the work into tasks for django-builder (apps/backend + apps/sdk) and react-builder (apps/dashboard + apps/e2e), only where each task works and can be tested on its own. Say which files each task owns.
+  next: build
+- id: build
+  type: spawn
+  title: Build in parallel
+  agent: builder
+  model: opus
+  instructions: Build your task from the plan in your own worktree, add unit tests, Playwright e2e tests and screenshots for UI changes, run the suites, and commit.
+  max_agents: 3
+  next: review
+- id: review
+  type: agent
+  title: Review the code
+  agent: code-reviewer
+  model: opus
+  instructions: Read every branch against the plan, the MUST principles and the repo conventions. Approve, or request changes naming the agent and file.
+  routes:
+    approved: qa
+    changes_requested:
+      to: build
+      max_loops: 3
+- id: qa
+  type: agent
+  title: Test end to end
+  agent: qa-engineer
+  model: sonnet
+  instructions: Run every suite on the merged work, exercise the changed flows, compare UI with the design artifact, and report passed or failed.
+  routes:
+    passed: approve
+    failed:
+      to: build
+      max_loops: 2
+- id: approve
+  type: approval
+  title: You approve
+  routes:
+    approved: end
+    changes_requested:
+      to: build
+      max_loops: 3
+end:
+  action: merge
+  clean_up_worktrees: true

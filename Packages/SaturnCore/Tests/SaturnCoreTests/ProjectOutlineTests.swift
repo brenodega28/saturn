@@ -43,14 +43,14 @@ struct ProjectOutlineTests {
     }
 
     @Test func chatAndChangesStartExpanded() {
-        #expect(ProjectOutline.decodeExpanded(nil) == ["lead", "changes"])
+        #expect(ProjectOutline.decodeExpanded(nil) == ["chat", "changes"])
     }
 
     @Test func togglingASectionRoundTripsThroughStorage() {
         let collapsed = ProjectOutline.toggling("changes", in: nil)
-        #expect(ProjectOutline.decodeExpanded(collapsed) == ["lead"])
+        #expect(ProjectOutline.decodeExpanded(collapsed) == ["chat"])
         let expanded = ProjectOutline.toggling("agents", in: collapsed)
-        #expect(ProjectOutline.decodeExpanded(expanded) == ["lead", "agents"])
-        #expect(ProjectOutline.decodeExpanded(ProjectOutline.toggling("lead", in: ProjectOutline.toggling("changes", in: "lead,changes"))).isEmpty)
+        #expect(ProjectOutline.decodeExpanded(expanded) == ["chat", "agents"])
+        #expect(ProjectOutline.decodeExpanded(ProjectOutline.toggling("chat", in: ProjectOutline.toggling("changes", in: "chat,changes"))).isEmpty)
     }
 }

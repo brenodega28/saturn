@@ -16,7 +16,7 @@ final class DaemonWorkspace: Identifiable {
     var requests: ChatRequestFeed
     var chatNotifications: ChatNotificationFeed
     var pendingPermissions: PendingPermissionFeed
-    let returnedMessages = ReturnedMessages<LeadSendTarget>()
+    let returnedMessages = ReturnedMessages<ChatSendTarget>()
     let draftStore: ChatDraftStore
     var deliveringSends: [DeliveringSend] = []
     private(set) var lastKnownSpend: SpendSummary?
@@ -28,7 +28,7 @@ final class DaemonWorkspace: Identifiable {
     var configs: [Int64: ProjectConfig] = [:]
     var runDetailIDs: [Int64: Int64] = [:]
     var selectedAgents: [Int64: Int64] = [:]
-    var leadSelections: [Int64: LeadSelection] = [:]
+    var chatSelections: [Int64: ChatSelection] = [:]
     var requestPageProjectIDs: Set<Int64> = []
     var changesRunSelections: [Int64: Int64] = [:]
     var skillPlugins: [Int64: [SkillPlugin]] = [:]
@@ -109,9 +109,9 @@ final class DaemonWorkspace: Identifiable {
 
     var pages: MainPages { app.pages }
 
-    var leadChatRevision: Int {
-        get { app.leadChatRevision }
-        set { app.leadChatRevision = newValue }
+    var chatRevision: Int {
+        get { app.chatRevision }
+        set { app.chatRevision = newValue }
     }
 
     var composerFocusToken: Int {
@@ -183,8 +183,8 @@ final class DaemonWorkspace: Identifiable {
         switch event {
         case .worktreeRemoving(let path):
             Task { await stopApp(runningIn: URL(fileURLWithPath: path, isDirectory: true)) }
-        case .leadTurnEnded(let taskId):
-            chatNotifications.leadTurnEnded(taskId: taskId)
+        case .chatTurnEnded(let taskId):
+            chatNotifications.chatTurnEnded(taskId: taskId)
         case .specDrafted(let projectId, let taskId, _):
             specDrafted(projectId: projectId, taskId: taskId)
         case .specReviewEnded(let taskId):
@@ -221,8 +221,8 @@ final class DaemonWorkspace: Identifiable {
         openProjects.first { $0.id == id } ?? globalProject.flatMap { $0.id == id ? $0 : nil }
     }
 
-    func ensureGlobalChat() async {
-        guard !isRemote, globalProject == nil, await command("Couldn’t open the Lead for all projects", ChatCommands.GlobalChat()) != nil else { return }
+    func ensureGeneralChat() async {
+        guard !isRemote, globalProject == nil, await command("Couldn’t open the General chat", ChatCommands.GeneralChat()) != nil else { return }
         reloadProjects()
     }
 
@@ -231,7 +231,7 @@ final class DaemonWorkspace: Identifiable {
     }
 
     func tab(for project: Project) -> ProjectTab {
-        ref(of: project).flatMap { app.tabs[$0] } ?? .lead
+        ref(of: project).flatMap { app.tabs[$0] } ?? .chat
     }
 
     func setTab(_ tab: ProjectTab, for project: Project) {
@@ -320,6 +320,14 @@ final class DaemonWorkspace: Identifiable {
             reloadConfig(for: project)
         }
         Task { await pullAllRemoteFiles() }
+    }
+
+    func updateAgentNames(in project: Project) {
+        guard let id = project.id else { return }
+        Task {
+            await command("Couldn’t update the .saturn files", ProjectCommands.UpdateAgentNames(projectID: id))
+            reloadConfig(for: project)
+        }
     }
 
     func installDefaultConfig(in project: Project) {

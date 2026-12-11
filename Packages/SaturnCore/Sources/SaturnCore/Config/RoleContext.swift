@@ -128,7 +128,7 @@ public struct RoleContext: Sendable, Hashable {
                 warnings.append(.missingSkill(skill))
             }
             let list = skills.map { "- \($0)" }.joined(separator: "\n")
-            let text = "Your lead chose these skills for this work. Load each one with the Skill tool before you start, and follow it whenever it applies:\n\(list)"
+            let text = "Your Pilot chose these skills for this work. Load each one with the Skill tool before you start, and follow it whenever it applies:\n\(list)"
             sections.append(Section(kind: .skills, title: "Skills", source: nil, text: text, isTruncated: false))
         }
 

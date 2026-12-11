@@ -241,7 +241,7 @@ struct CommandPalette: View {
     private var emptyMessage: String {
         if model.paletteMode == .agents { return "No agents match “\(searchText)”." }
         if isCommandsOnly || model.currentProject == nil { return "No matching commands." }
-        return "No matches. Press ↵ to send “\(searchText)” to the Lead as a new chat."
+        return "No matches. Press ↵ to send “\(searchText)” to the Commander as a new chat."
     }
 
     private var results: [PaletteGroup] {
@@ -279,11 +279,11 @@ struct CommandPalette: View {
         return (summaries.open + summaries.closed).compactMap { summary in
             guard let workspace = model.workspace(for: summary.daemon) else { return nil }
             let chat = summary.chat
-            let state = chat.isTask ? "Task · \(summary.stage.title)" : chat.isArchived ? "Lead chat · history" : "Lead chat"
+            let state = chat.isTask ? "Pilot · \(summary.stage.title)" : chat.isArchived ? "Commander chat · history" : "Commander chat"
             return PaletteCommand(
                 id: "chat-\(summary.id)", title: chat.title,
                 meta: "\(place(summary.project, on: workspace)) · \(ChatTime.label(summary.lastActivity)) · \(state)",
-                keywords: chat.body + " " + workspace.displayName + (chat.isTask ? " task" : " lead"),
+                keywords: chat.body + " " + workspace.displayName + (chat.isTask ? " task pilot" : " commander"),
                 glyph: .symbol(chat.isTask ? "checklist" : "sparkles"), tint: Tokens.fill2
             ) { workspace.openChat(chat) }
         }
@@ -315,10 +315,10 @@ struct CommandPalette: View {
             return [PaletteCommand(id: "new-project", title: "New Project…", glyph: .symbol("plus"), tint: action, shortcut: "⌘N") { model.newProject() }]
                 + projectActionCommands(tint: action)
         }
-        let lead: RoleDefinition? = workspace.leadRole(in: project)
+        let owner: RoleDefinition? = workspace.ownerRole(in: project)
         let config = workspace.config(for: project)
         var commands = [
-            PaletteCommand(id: "new-chat", title: "New chat", meta: lead.map { "with \($0.name)" } ?? "", glyph: .symbol("plus"), tint: action, shortcut: "⌘N") {
+            PaletteCommand(id: "new-chat", title: "New chat", meta: owner.map { "with \($0.name)" } ?? "", glyph: .symbol("plus"), tint: action, shortcut: "⌘N") {
                 DispatchQueue.main.async { model.requestNewChat() }
             },
             PaletteCommand(id: "add-project", title: "Add project…", glyph: .symbol("folder.badge.plus"), tint: action) { model.isOpenPanelPresented = true },
@@ -465,7 +465,7 @@ struct CommandPalette: View {
         } else if flat.isEmpty, model.paletteMode == .everything, !isCommandsOnly, !searchText.isEmpty {
             let text = searchText
             dismiss()
-            model.sendToLead(text)
+            model.sendToOwner(text)
         }
     }
 
@@ -541,7 +541,7 @@ extension ProjectTab {
 
     var paletteSymbol: String {
         switch self {
-        case .lead: "bubble.left.and.bubble.right"
+        case .chat: "bubble.left.and.bubble.right"
         case .agents: "person.2"
         case .changes: "arrow.triangle.branch"
         case .workflows: "flowchart"

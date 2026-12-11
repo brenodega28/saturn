@@ -64,7 +64,7 @@ public final class SaturnHost {
     public let runtime: AgentRuntime
     public let driver: AgentWorkflowDriver
     public let engine: RunEngine
-    public let leadChat: LeadChat
+    public let chatSession: ChatSession
     public let mergeQueue: MergeQueue
     public let idleCleanup: IdleCleanupScheduler
     public let stallReporter: StallReporter
@@ -73,7 +73,7 @@ public final class SaturnHost {
     public private(set) var planLimits: PlanLimitsPoller!
     public let fleet: FleetBridge
     public private(set) lazy var remoteTasks = RemoteTaskReports(
-        fleet: fleet, database: database, origin: identity, relay: chatRelay, leadChat: leadChat
+        fleet: fleet, database: database, origin: identity, relay: chatRelay, chatSession: chatSession
     )
     public private(set) lazy var chatRelay = ChatRelay { [weak self] event in
         guard let server = self?.server, server.clientCount > 0 else { return false }
@@ -145,7 +145,7 @@ public final class SaturnHost {
         self.driver = AgentWorkflowDriver(runtime: runtime)
         if let pollInterval = options.pollInterval { driver.pollInterval = pollInterval }
         self.engine = RunEngine(database: database, driver: driver)
-        self.leadChat = LeadChat(runtime: runtime, engine: engine, driver: driver)
+        self.chatSession = ChatSession(runtime: runtime, engine: engine, driver: driver)
         self.mergeQueue = MergeQueue(driver: driver, engine: engine)
         self.idleCleanup = IdleCleanupScheduler(runtime: runtime)
         self.stallReporter = StallReporter(database: database)
@@ -175,18 +175,18 @@ public final class SaturnHost {
         runtime.willRemoveWorktree = removing
         idleCleanup.willRemoveWorktree = removing
         runtime.observeTurnEnds { [weak self] session in
-            guard session.agent.kind == .lead, session.agent.status == .idle, let taskId = session.agent.taskId,
+            guard session.agent.ownsChat, session.agent.status == .idle, let taskId = session.agent.taskId,
                   !session.isRunning, !session.isQueued else { return }
-            self?.server?.broadcast(.event(.leadTurnEnded(taskId: taskId)))
+            self?.server?.broadcast(.event(.chatTurnEnded(taskId: taskId)))
         }
         let updater = PinnedMemoryUpdater(runtime: runtime)
         driver.memoryUpdater = updater
         driver.autoStartProposal = { [weak self] proposal, project in
             guard let self else { return }
-            try await leadChat.start(proposal, in: project)
+            try await chatSession.start(proposal, in: project)
         }
         updater.observe(engine)
-        mergeQueue.wakeLead = { [weak leadChat] chat, prompt in leadChat?.wakeMainLead(chat, with: prompt) }
+        mergeQueue.wakeCommander = { [weak chatSession] chat, prompt in chatSession?.wakeCommander(chat, with: prompt) }
         mergeQueue.onChange = { [weak self] in self?.publishLive() }
         wirePlanLimits()
         wireSpecReviews()
@@ -311,7 +311,7 @@ public final class SaturnHost {
     func deleteAgentsOfClosedRequests() async {
         for project in (try? database.liveProjects()) ?? [] {
             guard let git = git(for: project) else { continue }
-            await leadChat.deleteAgentsOfClosedRequests(in: project, git: git)
+            await chatSession.deleteAgentsOfClosedRequests(in: project, git: git)
         }
     }
 
@@ -324,7 +324,7 @@ public final class SaturnHost {
         var stalled: [StalledWorker] = []
         for project in (try? database.openProjects()) ?? [] {
             guard let id = project.id else { continue }
-            for session in (try? runtime.sessions(inProject: id)) ?? [] where session.agent.kind != .lead {
+            for session in (try? runtime.sessions(inProject: id)) ?? [] where !session.agent.ownsChat {
                 guard let last = session.lastOutputAt, session.isRunning else { continue }
                 let run = session.agent.runId.flatMap { engine.runs[$0] ?? (try? database.run(id: $0)) ?? nil }
                 let step = run.flatMap { run in (try? engine.workflow(for: run))?.step(run.currentStep ?? "") }

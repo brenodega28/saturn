@@ -8,7 +8,7 @@ public enum TaskSeed {
 
     static func prompt(for task: Chat, parentTitle: String?, specPath: String?) -> String {
         var parts = [
-            "Saturn note (not written by the user): you are the sub-lead of the task “\(task.title)”\(parentTitle.map { ", created from the Lead chat “\($0)”" } ?? ""). The user approved its spec; run this one task to done as its lead.",
+            "Saturn note (not written by the user): you are the Pilot of the task “\(task.title)”\(parentTitle.map { ", created from the Commander chat “\($0)”" } ?? ""). The user approved its spec; run this one task to done as its Pilot.",
         ]
         if let specPath { parts.append("Its approved spec is `\(specPath)` on the run branch.") }
         let brief = task.body.trimmingCharacters(in: .whitespacesAndNewlines)

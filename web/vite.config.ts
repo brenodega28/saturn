@@ -17,7 +17,7 @@ export default defineConfig({
         id: './',
         name: 'Saturn',
         short_name: 'Saturn',
-        description: 'Chat with the Lead, answer questions and approve runs from your phone.',
+        description: 'Chat with the General and Commanders, answer questions and approve runs from your phone.',
         start_url: './',
         scope: './',
         display: 'standalone',

@@ -19,9 +19,9 @@ public enum HoldReason: String, Sendable, Hashable, Codable, CaseIterable {
         }
     }
 
-    public var leadCanFix: Bool { [.stepFailed, .timedOut, .loopLimit].contains(self) }
+    public var pilotCanFix: Bool { [.stepFailed, .timedOut, .loopLimit].contains(self) }
 
-    public var leadActions: [HoldAction] {
+    public var pilotActions: [HoldAction] {
         switch self {
         case .stepFailed, .timedOut: [.retry, .fail]
         case .loopLimit: [.continue, .fail]
@@ -31,8 +31,13 @@ public enum HoldReason: String, Sendable, Hashable, Codable, CaseIterable {
 }
 
 public enum HoldHandler: String, Sendable, Hashable, Codable {
-    case lead
+    case pilot
     case user
+
+    public init(from decoder: Decoder) throws {
+        let id = try decoder.singleValueContainer().decode(String.self)
+        self = id == "lead" ? .pilot : HoldHandler(rawValue: id) ?? .user
+    }
 }
 
 public enum HoldAction: String, Sendable, Hashable, CaseIterable {
@@ -77,9 +82,9 @@ public struct RunHold: Sendable, Hashable, Codable {
         self.handledBy = try container.decodeIfPresent(HoldHandler.self, forKey: .handledBy) ?? .user
     }
 
-    public var isLeadFixing: Bool { handledBy == .lead }
+    public var isPilotFixing: Bool { handledBy == .pilot }
 
-    public var leadFixingTitle: String? { isLeadFixing ? "Lead is fixing: \(message)" : nil }
+    public var pilotFixingTitle: String? { isPilotFixing ? "Pilot is fixing: \(message)" : nil }
 }
 
 public enum StepStart: Sendable, Hashable, Codable {
@@ -116,14 +121,14 @@ public struct RunEngineState: Sendable, Hashable, Codable {
     public var extraLoops: [String: Int]
     public var feedback: Feedback?
     public var reviewNotes: [String]
-    public var leadAttempts: [String: Int]
+    public var pilotAttempts: [String: Int]
 
     public init(
         cursor: RunCursor? = nil, hold: RunHold? = nil, loopCounts: [String: Int] = [:], extraLoops: [String: Int] = [:],
-        feedback: Feedback? = nil, reviewNotes: [String] = [], leadAttempts: [String: Int] = [:]
+        feedback: Feedback? = nil, reviewNotes: [String] = [], pilotAttempts: [String: Int] = [:]
     ) {
         self.reviewNotes = reviewNotes
-        self.leadAttempts = leadAttempts
+        self.pilotAttempts = pilotAttempts
         self.cursor = cursor
         self.hold = hold
         self.loopCounts = loopCounts
@@ -139,10 +144,15 @@ public struct RunEngineState: Sendable, Hashable, Codable {
         self.extraLoops = try container.decodeIfPresent([String: Int].self, forKey: .extraLoops) ?? [:]
         self.feedback = try container.decodeIfPresent(Feedback.self, forKey: .feedback)
         self.reviewNotes = try container.decodeIfPresent([String].self, forKey: .reviewNotes) ?? []
-        self.leadAttempts = try container.decodeIfPresent([String: Int].self, forKey: .leadAttempts) ?? [:]
+        self.pilotAttempts = try container.decodeIfPresent([String: Int].self, forKey: .pilotAttempts)
+            ?? decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent([String: Int].self, forKey: .leadAttempts) ?? [:]
     }
 
-    public static let leadAttemptLimit = 2
+    private enum LegacyKeys: String, CodingKey {
+        case leadAttempts
+    }
+
+    public static let pilotAttemptLimit = 2
 
     static func loopKey(from stepId: String, outcome: String) -> String { "\(stepId)->\(outcome)" }
 }
@@ -155,6 +165,6 @@ extension Run {
 
 extension RunHold {
     public func isChecksExhausted(in workflow: WorkflowDefinition?) -> Bool {
-        reason == .stepFailed && !isLeadFixing && workflow?.step(stepId)?.type == .check
+        reason == .stepFailed && !isPilotFixing && workflow?.step(stepId)?.type == .check
     }
 }

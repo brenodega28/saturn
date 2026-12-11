@@ -17,7 +17,7 @@ import Yams
     }
 
     @Test func builtInRolesHaveDefaultVerbs() {
-        #expect(AgentKind.lead.builtInRole.activeVerb == "planning")
+        #expect(AgentKind.pilot.builtInRole.activeVerb == "planning")
         #expect(AgentKind.builder.builtInRole.activeVerb == "building")
         #expect(AgentKind.checker.builtInRole.activeVerb == "checking")
     }
@@ -43,46 +43,46 @@ import Yams
         #expect(AgentNaming.names(base: "Dev", count: 2, existing: ["dev 2"]) == ["Dev 3", "Dev 4"])
     }
 
-    @Test func leadDisplayNameDropsTheNumber() {
-        #expect(AgentNaming.displayName(of: "Lead 17", kind: .lead) == "Lead")
-        #expect(AgentNaming.displayName(of: "Lead", kind: .lead) == "Lead")
+    @Test func pilotDisplayNameDropsTheNumber() {
+        #expect(AgentNaming.displayName(of: "Pilot 17", kind: .pilot) == "Pilot")
+        #expect(AgentNaming.displayName(of: "Pilot", kind: .pilot) == "Pilot")
     }
 
-    @Test func nonLeadDisplayNameKeepsTheNumber() {
+    @Test func nonPilotDisplayNameKeepsTheNumber() {
         #expect(AgentNaming.displayName(of: "Builder 2", kind: .builder) == "Builder 2")
         #expect(AgentNaming.displayName(of: "Checker 2", kind: .checker) == "Checker 2")
         #expect(AgentNaming.displayName(of: "Builder 2", kind: nil) == "Builder 2")
     }
 
-    @Test func leadDisplayNameKeepsNamesOutsideThePattern() {
-        #expect(AgentNaming.displayName(of: "Ada", kind: .lead) == "Ada")
-        #expect(AgentNaming.displayName(of: "Lead Backup", kind: .lead) == "Lead Backup")
+    @Test func pilotDisplayNameKeepsNamesOutsideThePattern() {
+        #expect(AgentNaming.displayName(of: "Ada", kind: .pilot) == "Ada")
+        #expect(AgentNaming.displayName(of: "Pilot Backup", kind: .pilot) == "Pilot Backup")
     }
 }
 
 @Suite struct AgentKindTests {
     @Test func builtInKindsHaveFixedCapabilitiesAndModels() throws {
-        #expect(AgentKind.allCases.map(\.builtInRole.id) == ["lead", "builder", "checker"])
-        #expect(AgentKind.allCases.map(\.builtInRole.name) == ["Lead", "Builder", "Checker"])
-        let lead = AgentKind.lead.builtInRole
-        #expect(!lead.editsCode && lead.canSpawn && lead.model == "opus")
-        #expect(!lead.prompt.contains("plan one task by default"))
-        let delivery = try #require(lead.prompt.range(of: "1. Good delivery: each task produces working, tested, reviewable work."))
-        let overlap = try #require(lead.prompt.range(of: "2. No overlap: each task owns distinct files"))
-        let speed = try #require(lead.prompt.range(of: "3. Then speed: split big work into as many independent parallel tasks"))
+        #expect(AgentKind.allCases.map(\.builtInRole.id) == ["general", "commander", "pilot", "builder", "checker"])
+        #expect(AgentKind.allCases.map(\.builtInRole.name) == ["General", "Commander", "Pilot", "Builder", "Checker"])
+        let owner = AgentKind.pilot.builtInRole
+        #expect(!owner.editsCode && owner.canSpawn && owner.model == "opus")
+        #expect(!owner.prompt.contains("plan one task by default"))
+        let delivery = try #require(owner.prompt.range(of: "1. Good delivery: each task produces working, tested, reviewable work."))
+        let overlap = try #require(owner.prompt.range(of: "2. No overlap: each task owns distinct files"))
+        let speed = try #require(owner.prompt.range(of: "3. Then speed: split big work into as many independent parallel tasks"))
         #expect(delivery.lowerBound < overlap.lowerBound && overlap.lowerBound < speed.lowerBound)
-        #expect(lead.prompt.contains("Every split names each task's owned files"))
-        #expect(lead.prompt.contains("Always propose how many agents to start, with a one-line reason for each"))
-        #expect(lead.prompt.contains("an explicit yes in chat before an ad-hoc spawn_agent"))
-        #expect(lead.prompt.contains("A plan with more builders than the user approved waits for them"))
-        #expect(!lead.prompt.contains("ask questions instead of guessing"))
-        #expect(lead.prompt.contains("Whenever the user proposes a new feature or task"))
-        #expect(lead.prompt.contains("with ask_human"))
-        #expect(lead.prompt.contains("acceptance criteria with ask_human"))
-        #expect(lead.prompt.contains("Skip the questions when the request is already unambiguous"))
-        #expect(lead.prompt.contains("clarify the goal behind each request"))
-        #expect(lead.prompt.contains("propose a run"))
-        #expect(lead.prompt.contains("skills"))
+        #expect(owner.prompt.contains("Every split names each task's owned files"))
+        #expect(owner.prompt.contains("Always propose how many agents to start, with a one-line reason for each"))
+        #expect(owner.prompt.contains("an explicit yes in chat before an ad-hoc spawn_agent"))
+        #expect(owner.prompt.contains("A plan with more builders than the user approved waits for them"))
+        #expect(!owner.prompt.contains("ask questions instead of guessing"))
+        #expect(owner.prompt.contains("Whenever the user proposes a new feature or task"))
+        #expect(owner.prompt.contains("with ask_human"))
+        #expect(owner.prompt.contains("acceptance criteria with ask_human"))
+        #expect(owner.prompt.contains("Skip the questions when the request is already unambiguous"))
+        #expect(owner.prompt.contains("clarify the goal behind each request"))
+        #expect(owner.prompt.contains("propose a run"))
+        #expect(owner.prompt.contains("skills"))
         let builder = AgentKind.builder.builtInRole
         #expect(builder.editsCode && !builder.canSpawn && builder.model == "sonnet")
         let checker = AgentKind.checker.builtInRole
@@ -96,8 +96,8 @@ import Yams
         #expect(AgentKind.guessing(roleID: "pr-reviewer") == .checker)
         #expect(AgentKind.guessing(roleID: "qa-engineer") == .checker)
         #expect(AgentKind.guessing(roleID: "e2e-tester") == .checker)
-        #expect(AgentKind.guessing(roleID: "tech-lead") == .lead)
-        #expect(AgentKind.guessing(roleID: "project-manager") == .lead)
+        #expect(AgentKind.guessing(roleID: "tech-lead") == .pilot)
+        #expect(AgentKind.guessing(roleID: "project-manager") == .pilot)
         #expect(AgentKind.guessing(roleID: "claude-code") == .builder)
         #expect(AgentKind.guessing(roleID: "django-developer") == .builder)
         #expect(AgentKind.guessing(roleID: "checker") == .checker)
@@ -175,7 +175,7 @@ import Yams
         #expect(!ProjectConfigLoader.hasConfig(repository: repository))
         try ProjectConfigLoader.installDefaults(repository: repository)
         #expect(ProjectConfigLoader.hasConfig(repository: repository))
-        #expect(ProjectConfigLoader.load(repository: repository).roles.map(\.id) == ["lead", "builder", "checker"])
+        #expect(ProjectConfigLoader.load(repository: repository).roles.map(\.id) == ["commander", "pilot", "builder", "checker"])
     }
 
     @Test func installedSkillsComeFromTheProjectPluginsAndTheGlobalFolder() throws {
@@ -380,12 +380,12 @@ import Yams
         }
     }
 
-    @Test func readOnlyCheckersAndLeadsAreDeniedEditsByTheHook() async throws {
+    @Test func readOnlyCheckersAndPilotsAreDeniedEditsByTheHook() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
         try harness.supervise()
         let checker = try #require(try await harness.runtime.spawn(in: harness.project, kind: .checker, count: 1, git: harness.repo.git).first)
-        let lead = try #require(try await harness.runtime.spawn(in: harness.project, kind: .lead, count: 1, git: harness.repo.git).first)
+        let owner = try #require(try await harness.runtime.spawn(in: harness.project, kind: .pilot, count: 1, git: harness.repo.git).first)
         let builder = try #require(try await harness.runtime.spawn(in: harness.project, kind: .builder, count: 1, git: harness.repo.git).first)
 
         for tool in ["Edit", "Write", "MultiEdit", "NotebookEdit"] {
@@ -397,7 +397,7 @@ import Yams
                 "hook_event_name": .string("PreToolUse"), "tool_name": .string(tool),
                 "tool_input": .object(["file_path": .string("/private/tmp/claude-501/x/scratchpad/x.py"), "notebook_path": .string("/tmp/q7/n.ipynb")]),
             ])
-            for session in [checker, lead] {
+            for session in [checker, owner] {
                 let reply = await harness.runtime.handleHook(input, agentID: session.id)
                 #expect(reply["hookSpecificOutput"]?["permissionDecision"]?.string == "deny", "\(session.agent.name) \(tool)")
                 let scratchReply = await harness.runtime.handleHook(scratch, agentID: session.id)
@@ -407,7 +407,7 @@ import Yams
         }
 
         let url = URL(string: "http://localhost/hook")!
-        for session in [checker, lead] {
+        for session in [checker, owner] {
             let policy = try #require(try harness.runtime.turnSetup(for: session.agent).permissions)
             #expect(policy.level(.editFiles) == .never)
             let hooks = try #require(AgentRuntime.hookSettings(checks: nil, policy: policy, url: url))
@@ -426,12 +426,12 @@ import Yams
         let run = try harness.database.insert(Run(projectId: projectId, taskId: try #require(task.id), workflow: "small-task", status: .running, startedAt: .now, title: "Refunds"), state: RunEngineState())
         let runID = try #require(run.id)
 
-        let lead = try harness.runtime.createLeadAgent(in: harness.project, taskId: try #require(task.id))
+        let owner = try harness.runtime.createChatOwner(in: harness.project, taskId: try #require(task.id))
         let builders = try await harness.runtime.spawn(in: harness.project, kind: .builder, count: 2, git: harness.repo.git)
         let reviewers = try await harness.runtime.spawn(in: harness.project, kind: .checker, count: 2, git: harness.repo.git)
         builders[0].attach(toRun: runID)
         reviewers[0].attach(toRun: runID)
-        let bound = [lead, builders[0], reviewers[0]]
+        let bound = [owner, builders[0], reviewers[0]]
         let unbound = [builders[1], reviewers[1]]
 
         for session in bound + unbound {

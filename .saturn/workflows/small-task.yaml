@@ -1,6 +1,6 @@
 name: Small task
 version: 1
-description: One agent builds, a reviewer checks, you approve. No lead.
+description: One agent builds, a reviewer checks, you approve. No Pilot.
 trigger:
   sources:
   - chat

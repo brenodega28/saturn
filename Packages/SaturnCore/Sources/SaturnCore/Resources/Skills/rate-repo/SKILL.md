@@ -86,7 +86,7 @@ For each fix:
 - `points`: what the fix adds. **A fix's points never exceed the points its category is missing** (its maximum minus the points you awarded). A category at its maximum gets no fixes. Keep the fixes in one category from adding up to much more than it is missing.
 - `effort`: a rough size, such as `~10 min` or `~2 h · agent`.
 - `where`: the main file or folder the fix touches, such as `Makefile` or `frontend/tsconfig.json`.
-- `prompt`: the first message of a brand-new Lead chat that will make this fix. That Lead has none of your context, so the prompt must stand alone: what to change and why, the files involved, what you found (commands, counts, file names), what done looks like, and how to verify it. Keep it to one fix. Write it as the user would: “Add a `make test` target that runs both `pytest` in backend/ and `pnpm test` in frontend/ …”.
+- `prompt`: the first message of a brand-new Commander chat that will make this fix. That Commander has none of your context, so the prompt must stand alone: what to change and why, the files involved, what you found (commands, counts, file names), what done looks like, and how to verify it. Keep it to one fix. Write it as the user would: “Add a `make test` target that runs both `pytest` in backend/ and `pnpm test` in frontend/ …”.
 
 ## 4. Write the report
 

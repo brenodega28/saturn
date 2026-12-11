@@ -19,7 +19,7 @@ public enum WorkflowDriverError: Error, LocalizedError, Equatable {
         case .notReady(let reason):
             reason
         case .missingAgent(let step):
-            "The step “\(step)” doesn’t say which agent runs it: lead, builder or checker."
+            "The step “\(step)” doesn’t say which agent runs it: pilot, builder or checker."
         case .agentFailed(let agent, let message):
             "\(agent) failed: \(message)"
         case .checksFailed(let rounds, let details):
@@ -61,12 +61,12 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     public var willRemoveWorktree: @MainActor (URL) async -> Void = { _ in }
     public var pollInterval: Duration = .milliseconds(250)
     public var memoryUpdater: PinnedMemoryUpdater?
-    public var autoStartProposal: (@MainActor (LeadMessage, Project) async throws -> Void)?
+    public var autoStartProposal: (@MainActor (ChatMessage, Project) async throws -> Void)?
 
     private var plans: [Int64: Plan] = [:]
     private var verdicts: [Int64: Verdict] = [:]
     var results: [Int64: String] = [:]
-    private var awaitingLead: Set<Int64> = []
+    private var awaitingOwner: Set<Int64> = []
     var failedCorrections: [Int64: Int] = [:]
     public var packageRegistry: any PackageRegistry = PublicPackageRegistry()
     private var serverStart: Task<SaturnMCPServer, Error>?
@@ -83,13 +83,13 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     private(set) lazy var questionRelay = QuestionRelay { [weak self] runId, batch in self?.deliverQuestions(batch, runId: runId) }
 
     private func autoStarting(
-        _ message: LeadMessage, in project: Project, with start: @MainActor (LeadMessage, Project) async throws -> Void
+        _ message: ChatMessage, in project: Project, with start: @MainActor (ChatMessage, Project) async throws -> Void
     ) async throws -> String {
         let previous = try runtime.database.previousRunAgents(taskId: message.taskId)
         do {
             try await start(message, project)
         } catch {
-            if var current = try runtime.database.leadMessage(id: message.id ?? -1), current.status == .starting {
+            if var current = try runtime.database.chatMessage(id: message.id ?? -1), current.status == .starting {
                 current.status = .open
                 try runtime.database.save(current)
             }
@@ -118,18 +118,18 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     func tools(for agent: Agent) -> Set<HandoffTool> {
-        let isLead = agent.kind == .lead
-        if isLead, let request = mainChat(of: agent) { return mainLeadTools(agent, chat: request) }
-        var leadTools: Set<HandoffTool> = isLead ? HandoffTool.leadTools : []
-        if isLead, agent.readOnly, agent.worktreePath == nil { leadTools.insert(.openWorktree) }
+        let ownsChat = agent.ownsChat
+        if ownsChat, let request = mainChat(of: agent) { return commanderTools(agent, chat: request) }
+        var chatOwnerTools: Set<HandoffTool> = ownsChat ? HandoffTool.chatOwnerTools : []
+        if ownsChat, agent.readOnly, agent.worktreePath == nil { chatOwnerTools.insert(.openWorktree) }
         var chatTools: Set<HandoffTool> = agent.taskId == nil ? [] : [.proposeRun, .draftSpec, .messageAgent, .askHuman]
-        if isLead, agent.taskId != nil { chatTools.formUnion([.setChatStatus, .replySpec, .resolveRunHold, .postRepoRating]) }
-        if isLead, let taskId = agent.taskId, (try? runtime.database.task(id: taskId))??.isOnboarding == true { chatTools.insert(.proposeSetup) }
+        if ownsChat, agent.taskId != nil { chatTools.formUnion([.setChatStatus, .replySpec, .resolveRunHold, .postRepoRating]) }
+        if ownsChat, let taskId = agent.taskId, (try? runtime.database.task(id: taskId))??.isOnboarding == true { chatTools.insert(.proposeSetup) }
         let spawnedTools: Set<HandoffTool> = agent.spawnedById == nil ? [] : [.messageAgent, .askHuman, .submitResult]
-        let requestTools = chatTools.union(leadTools).union(spawnedTools).union([.readChat])
+        let requestTools = chatTools.union(chatOwnerTools).union(spawnedTools).union([.readChat])
         guard agent.runId != nil else { return requestTools }
         var tools: Set<HandoffTool> = requestTools.union([.askHuman, .createPin, .attachEvidence])
-        if isLead { tools.formUnion([.submitPlan, .submitVerdict]) }
+        if ownsChat { tools.formUnion([.submitPlan, .submitVerdict]) }
         if agent.readOnly { tools.insert(.submitVerdict) }
         if !agent.readOnly { tools.insert(.submitResult) }
         return tools
@@ -151,11 +151,15 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             if let cap = spawnCap(runId: agent.runId), plan.tasks.count > cap {
                 throw HandoffError.notAllowed(WorkflowDriverError.tooManyTasks(tasks: plan.tasks.count, maxAgents: cap).localizedDescription)
             }
-            let (project, _) = try projectAndConfig(for: agent)
+            let (project, config) = try projectAndConfig(for: agent)
             try runtime.checkSkills(plan.tasks.flatMap(\.skills), in: project)
+            let chat = taskChat(of: agent)
+            if let chat, chat.kind == .task {
+                try validateModels(plan, chat: chat, agent: agent, config: config)
+            }
             let merged = mergedPlan(plan, runId: agent.runId)
             plans[agentID] = merged
-            return Self.planReceipt(count: plan.tasks.count, check: planCheck(merged, runId: agent.runId, project: project))
+            return Self.planReceipt(count: plan.tasks.count, check: planCheck(merged, runId: agent.runId, project: project, chat: chat), models: PlanModels.needsApproval(merged, chat: chat))
         case .verdict(let verdict):
             verdicts[agentID] = verdict
             return "Verdict “\(verdict.outcome)” recorded. End your turn now."
@@ -179,19 +183,19 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             guard let runId = agent.runId else { throw HandoffError.notAllowed("Evidence belongs to workflow runs.") }
             return try await attachEvidence(draft, runId: runId, agent: agent)
         case .question(let question, let questions):
-            escalateLeadHolds(from: agent, question: question, questions: questions)
-            if let runId = agent.runId, try relayLead(for: agent, runId: runId) != nil {
-                awaitingLead.insert(agentID)
+            escalatePilotHolds(from: agent, question: question, questions: questions)
+            if let runId = agent.runId, try relayOwner(for: agent, runId: runId) != nil {
+                awaitingOwner.insert(agentID)
                 #if DEBUG
-                runtime.debugTrace?.questionAsked(by: agent, routedTo: "lead", body: question, questions: questions)
+                runtime.debugTrace?.questionAsked(by: agent, routedTo: "owner", body: question, questions: questions)
                 #endif
                 questionRelay.enqueue(RelayedQuestion(
                     projectId: agent.projectId, runId: runId, agentId: agentID, agentName: displayName(of: agent), body: question, questions: questions
                 ))
-                return "Your question was sent to your lead, who will answer it or ask the user. End your turn now; the answer arrives as your next message."
+                return "Your question was sent to your Pilot, who will answer it or ask the user. End your turn now; the answer arrives as your next message."
             }
             if agent.runId == nil, let spawner = try spawner(of: agent), let session = runtime.session(for: spawner) {
-                awaitingLead.insert(agentID)
+                awaitingOwner.insert(agentID)
                 #if DEBUG
                 runtime.debugTrace?.questionAsked(by: agent, routedTo: "spawner", body: question, questions: questions)
                 #endif
@@ -207,7 +211,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             #endif
             return "Your question was sent to the user. End your turn now; the answer arrives as your next message."
         case .proposal(let proposal):
-            guard let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a request’s lead can propose runs.") }
+            guard let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a chat’s Commander or Pilot can propose runs.") }
             let (project, config) = try projectAndConfig(for: agent)
             guard let workflow = config.workflow(proposal.workflow) else {
                 throw HandoffError.notAllowed("Unknown workflow “\(proposal.workflow)”. Use one of: \(config.workflows.map(\.id).joined(separator: ", ")).")
@@ -216,7 +220,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
                 throw HandoffError.notAllowed("A run for this request is still going. Use message_agent to change it, or wait until it ends.")
             }
             let autoStart = workflow.needsPlan ? nil : autoStartProposal
-            let message = try runtime.database.insert(LeadMessage(
+            let message = try runtime.database.insert(ChatMessage(
                 projectId: agent.projectId, taskId: taskId, kind: .proposal, text: proposal.brief,
                 workflow: proposal.workflow, title: proposal.title, status: autoStart == nil ? .open : .starting, createdAt: .now
             ))
@@ -228,7 +232,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             let previous = try runtime.database.previousRunAgents(taskId: taskId)
             let clearing = previous.isEmpty ? "" : " Starting it clears \(runtime.database.previousRunSummary(of: previous)) (\(previous.map { displayName(of: $0) }.joined(separator: ", "))). Tell the user in your reply."
             return "The user sees your proposal with a Start button.\(note)\(clearing) End your turn now. If they start it, you’ll be asked to plan it."
-        case .agentMessage(let name, let text) where (try? isLead(agent)) == true:
+        case .agentMessage(let name, let text) where (try? ownsChat(agent)) == true:
             let target = try otherAgent(named: name, from: agent)
             let targetName = displayName(of: target)
             guard let session = runtime.session(for: target) else { throw HandoffError.notAllowed("\(targetName) can’t receive messages.") }
@@ -236,9 +240,9 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
                 ? "Message from \(displayName(of: agent)):"
                 : "Message from \(displayName(of: agent)), passing on the user’s instruction:"
             #if DEBUG
-            if awaitingLead.contains(session.id) { runtime.debugTrace?.questionAnswered(for: target, answer: text, via: "lead") }
+            if awaitingOwner.contains(session.id) { runtime.debugTrace?.questionAnswered(for: target, answer: text, via: "owner") }
             #endif
-            awaitingLead.remove(session.id)
+            awaitingOwner.remove(session.id)
             session.send("\(sender)\n\n\(text)")
             return "Sent to \(targetName)."
         case .agentMessage(let name, let text) where agent.taskId == nil && agent.spawnedById != nil:
@@ -253,7 +257,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             session.send("Message from \(displayName(of: agent)), an agent you started:\n\n\(text)")
             return "Sent to \(spawnerName)."
         case .agentMessage(let name, let text):
-            guard let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a request’s lead can message run agents.") }
+            guard let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a chat’s Commander or Pilot can message run agents.") }
             let activeRuns = Set(try runtime.database.runs(taskId: taskId).filter(\.isActive).compactMap(\.id))
             guard !activeRuns.isEmpty else { throw HandoffError.notAllowed("No run is going for this request, so there’s no one to message.") }
             let candidates = try runtime.database.agents(inProject: agent.projectId)
@@ -263,35 +267,36 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
                 throw HandoffError.notAllowed("\(displayName(of: target)) can’t receive messages.")
             }
             #if DEBUG
-            if awaitingLead.contains(session.id) { runtime.debugTrace?.questionAnswered(for: target, answer: text, via: "lead") }
+            if awaitingOwner.contains(session.id) { runtime.debugTrace?.questionAnswered(for: target, answer: text, via: "owner") }
             #endif
-            awaitingLead.remove(session.id)
+            awaitingOwner.remove(session.id)
             session.send("Message from \(displayName(of: agent)), passing on the user’s instruction:\n\n\(text)")
             return "Sent to \(displayName(of: target))."
         case .listAgents:
-            try requireLead(agent)
+            try requireChatOwner(agent)
             let agents = try runtime.database.agents(inProject: agent.projectId).filter { $0.archivedAt == nil }
             let labels = distinctNames(of: agents, config: try projectConfig(for: agent))
             return zip(agents, labels).map { listing(of: $0, label: $1, isCaller: $0.id == agentID) }.joined(separator: "\n")
         case .spawnAgent(let request):
-            try requireLead(agent)
+            try requireChatOwner(agent)
             let (project, config) = try projectAndConfig(for: agent)
             let resolved = try resolve(request, config: config)
+            let model = try crewModel(resolved.model, for: agent)
             let spawned = try await runtime.spawn(
                 in: project, kind: resolved.kind, count: request.count, git: try requireGit(for: project),
-                name: resolved.name, model: resolved.model, task: resolved.instructions, skills: resolved.skills, spawnedBy: agent,
+                name: resolved.name, model: model, task: resolved.instructions, skills: resolved.skills, spawnedBy: agent,
                 permissionMode: resolved.permissionMode
             )
             let skills = resolved.skills.isEmpty ? "" : " with \(resolved.skills.joined(separator: ", "))"
             return "Started \(spawned.map { AgentNaming.displayName(of: $0.agent) }.joined(separator: ", "))\(skills). Each agent’s report arrives as your next message when it finishes its turn. End your turn now."
         case .stopAgent(let name):
-            try requireLead(agent)
+            try requireChatOwner(agent)
             let target = try otherAgent(named: name, from: agent)
             guard let session = runtime.session(for: target) else { throw HandoffError.notAllowed("\(displayName(of: target)) can’t be stopped.") }
             session.stop()
             return "Stopping \(displayName(of: target))."
         case .deleteAgent(let name, let deleteBranch):
-            try requireLead(agent)
+            try requireChatOwner(agent)
             let target = try otherAgent(named: name, from: agent)
             let targetName = displayName(of: target)
             if let runId = target.runId, try runtime.database.run(id: runId)?.isActive == true {
@@ -302,7 +307,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             try await runtime.delete(session, in: project, git: try requireGit(for: project), deleteBranch: deleteBranch)
             return "Deleted \(targetName)\(deleteBranch && target.branch != nil ? " and its branch" : "")."
         case .openWorktree:
-            try requireLead(agent)
+            try requireChatOwner(agent)
             guard agent.worktreePath == nil else { throw HandoffError.notAllowed("You already work in \(agent.worktreePath ?? "a worktree").") }
             let (project, _) = try projectAndConfig(for: agent)
             guard let session = runtime.session(for: agent) else { throw HandoffError.notAllowed("This agent no longer exists.") }
@@ -343,21 +348,21 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     func resolveRunHold(_ runID: Int64, action: HoldAction, note: String?, from agent: Agent) throws -> String {
-        guard agent.kind == .lead, let taskId = agent.taskId else {
-            throw HandoffError.notAllowed("Only a chat’s lead can resolve its run holds.")
+        guard agent.ownsChat, let taskId = agent.taskId else {
+            throw HandoffError.notAllowed("Only a chat’s Pilot can resolve its run holds.")
         }
         guard let engine, let run = try runtime.database.run(id: runID), run.taskId == taskId else {
             throw HandoffError.notAllowed("Run \(runID) isn’t a run of your chat.")
         }
         let hold = try runtime.database.engineState(runId: runID).hold
         do {
-            try engine.resolveLeadHold(run, action: action)
+            try engine.resolvePilotHold(run, action: action)
         } catch let error as RunEngineError {
             throw HandoffError.notAllowed(error.localizedDescription)
         }
         let step = hold.map { " on \($0.message)" } ?? ""
-        let text = "Lead chose \(action.rawValue)\(step)" + (note.map { " — \($0)" } ?? "")
-        try runtime.database.insert(LeadMessage(projectId: agent.projectId, taskId: taskId, kind: .note, text: text, runId: runID, createdAt: .now))
+        let text = "\(AgentNaming.displayName(of: agent)) chose \(action.rawValue)\(step)" + (note.map { " — \($0)" } ?? "")
+        try runtime.database.insert(ChatMessage(projectId: agent.projectId, taskId: taskId, kind: .note, text: text, runId: runID, createdAt: .now))
         switch action {
         case .retry: return "Saturn is running the step again. End your turn now; Saturn tells you if it fails again."
         case .continue: return "Saturn allowed one more round. End your turn now; Saturn tells you if it stops again."
@@ -365,10 +370,10 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         }
     }
 
-    private func escalateLeadHolds(from agent: Agent, question: String, questions: [HumanQuestion]) {
-        guard agent.kind == .lead, let taskId = agent.taskId, let engine else { return }
+    private func escalatePilotHolds(from agent: Agent, question: String, questions: [HumanQuestion]) {
+        guard agent.ownsChat, let taskId = agent.taskId, let engine else { return }
         let note = ([question] + questions.map(\.question)).joined(separator: "\n")
-        for run in engine.leadHeldRuns(taskId: taskId) {
+        for run in engine.pilotHeldRuns(taskId: taskId) {
             try? engine.escalateToUser(run, note: note)
         }
     }
@@ -392,7 +397,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     func postSetupProposal(_ proposal: SetupProposal, from agent: Agent) throws -> String {
-        guard agent.kind == .lead, let taskId = agent.taskId else { throw HandoffError.notAllowed("Only an onboarding chat’s lead can propose the setup.") }
+        guard agent.ownsChat, let taskId = agent.taskId else { throw HandoffError.notAllowed("Only an onboarding chat’s Commander can propose the setup.") }
         let errors = proposal.validate(against: try projectConfig(for: agent))
         guard errors.isEmpty else {
             throw HandoffError.notAllowed("The setup has problems, so the user didn’t see it. Fix these and call \(HandoffTool.proposeSetup.rawValue) again:\n" + errors.map { "- \($0)" }.joined(separator: "\n"))
@@ -401,21 +406,21 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         return "The user sees your setup as a card listing every file Saturn will write, with Apply and Dismiss buttons. Nothing is written until they click Apply. End your turn now."
     }
 
-    private func relayLead(for agent: Agent, runId: Int64) throws -> Agent? {
+    private func relayOwner(for agent: Agent, runId: Int64) throws -> Agent? {
         guard let run = try runtime.database.run(id: runId),
-              let lead = try runtime.database.leadAgent(taskId: run.taskId), lead.id != agent.id, lead.taskId != nil,
-              runtime.session(for: lead) != nil,
+              let owner = try runtime.database.chatOwner(taskId: run.taskId), owner.id != agent.id, owner.taskId != nil,
+              runtime.session(for: owner) != nil,
               let workflow = try? YAMLWorkflow.decode(run.workflowSnapshot) else { return nil }
-        return workflow.steps.contains { $0.type == .agent && $0.agent == .lead } ? lead : nil
+        return workflow.steps.contains { $0.type == .agent && $0.agent == .pilot } ? owner : nil
     }
 
     private func deliverQuestions(_ batch: [RelayedQuestion], runId: Int64) {
         if let run = try? runtime.database.run(id: runId),
-           let lead = try? runtime.database.leadAgent(taskId: run.taskId),
-           !batch.contains(where: { $0.agentId == lead.id }),
-           let session = runtime.session(for: lead) {
+           let owner = try? runtime.database.chatOwner(taskId: run.taskId),
+           !batch.contains(where: { $0.agentId == owner.id }),
+           let session = runtime.session(for: owner) {
             #if DEBUG
-            traceDelivery(batch, runId: runId, to: "lead")
+            traceDelivery(batch, runId: runId, to: "owner")
             #endif
             session.send(QuestionRelay.message(for: batch))
             return
@@ -471,15 +476,15 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         guard let runId = run.id else { return }
         questionRelay.flush(runId: runId)
         let agents = (try? runtime.database.agents(inProject: run.projectId).filter { $0.runId == runId }.compactMap(\.id)) ?? []
-        awaitingLead.subtract(agents)
+        awaitingOwner.subtract(agents)
     }
 
-    private func isLead(_ agent: Agent) throws -> Bool {
-        agent.kind == .lead
+    private func ownsChat(_ agent: Agent) throws -> Bool {
+        agent.ownsChat
     }
 
-    private func requireLead(_ agent: Agent) throws {
-        guard try isLead(agent) else { throw HandoffError.notAllowed("Only the Lead can manage agents.") }
+    private func requireChatOwner(_ agent: Agent) throws {
+        guard try ownsChat(agent) else { throw HandoffError.notAllowed("Only a Commander or Pilot can manage agents.") }
     }
 
     func displayName(of agent: Agent) -> String {
@@ -597,7 +602,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         let outcome = context.step.routes[StepOutcome.passed] == nil && context.step.routes[StepOutcome.approved] != nil
             ? StepOutcome.approved : StepOutcome.passed
         let text = "\(context.step.displayTitle): \(Self.yoloSkipSummary). .saturn/testing.yaml lists no expectations, so no QA agent ran."
-        try runtime.database.insert(LeadMessage(projectId: context.run.projectId, taskId: context.run.taskId, kind: .note, text: text, runId: context.run.id, createdAt: .now))
+        try runtime.database.insert(ChatMessage(projectId: context.run.projectId, taskId: context.run.taskId, kind: .note, text: text, runId: context.run.id, createdAt: .now))
         return .verdict(Verdict(outcome: outcome, summary: Self.yoloSkipSummary))
     }
 
@@ -625,7 +630,8 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
                 continue
             }
             if context.step.step.reusePinned, let projectID = project.id,
-               let pinned = try runtime.pinnedAgentToReuse(kind: .builder, inProject: projectID, excluding: Set(builders.map(\.session.id)), activeRunIDs: activeRunIDs(projectID: projectID, except: runId)) {
+               let pinned = try runtime.pinnedAgentToReuse(kind: .builder, inProject: projectID, excluding: Set(builders.map(\.session.id)), activeRunIDs: activeRunIDs(projectID: projectID, except: runId)),
+               task.model == nil || pinned.agent.model == task.model {
                 try await reportingSetupFailure(runId: runId, projectId: project.id) {
                     try await runtime.reassign(pinned, toRun: runId, runStepId: context.step.runStepID, planTaskId: key, task: task.title, skills: task.skills, in: project, git: git)
                 }
@@ -634,7 +640,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             }
             let session = try await reportingSetupFailure(runId: runId, projectId: project.id) {
                 try await runtime.createRunAgent(
-                    in: project, kind: .builder, model: context.step.step.model, skills: task.skills, runId: runId, runStepId: context.step.runStepID,
+                    in: project, kind: .builder, model: task.model ?? context.step.step.model, skills: task.skills, runId: runId, runStepId: context.step.runStepID,
                     planTaskId: key, task: task.title, permissionMode: config.agentProfile(context.step.step.profile)?.permissionMode, git: git
                 )
             }
@@ -806,7 +812,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
                 defer { traceRequestAnswer(for: session, since: waitStart) }
                 #endif
                 try await waitForAnswer(session)
-                awaitingLead.remove(session.id)
+                awaitingOwner.remove(session.id)
                 continue
             }
             if expected == .result, nudged || results[session.id] != nil { return }
@@ -834,7 +840,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     private func hasOpenQuestion(_ session: AgentSession) throws -> Bool {
-        if awaitingLead.contains(session.id) { return true }
+        if awaitingOwner.contains(session.id) { return true }
         return try runtime.database.openChatRequests(projectId: session.agent.projectId)
             .contains { $0.agentId == session.id && $0.kind == .question }
     }
@@ -858,7 +864,8 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         permissionMode: PermissionMode? = nil
     ) async throws -> AgentSession {
         let sessions = try runtime.runSessions(runId: runId, projectId: context.project.id ?? -1)
-        let model = context.step.model
+        let approved = kind == .checker ? context.inputs.plan?.checkerModel(forStep: context.step.id) : nil
+        let model = approved ?? context.step.model
         if let worktree {
             if let qa = sessions.first(where: { $0.agent.kind == kind && $0.agent.planTaskId == nil && $0.agent.worktreeURL.map(realPath(of:)) == realPath(of: worktree.path) }) {
                 return qa
@@ -872,7 +879,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             let agent = session.agent
             guard agent.kind == kind, agent.planTaskId == nil, expected != .verdict || agent.taskId == nil else { return false }
             switch kind {
-            case .lead: return !agent.readOnly || agent.worktreePath == nil
+            case .general, .commander, .pilot: return !agent.readOnly || agent.worktreePath == nil
             case .builder: return !agent.readOnly
             case .checker: return agent.readOnly && agent.worktreePath == nil
             }
@@ -901,10 +908,10 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         if !outcomes.isDisjoint(with: [StepOutcome.approved, StepOutcome.changesRequested, StepOutcome.passed, StepOutcome.failed]) {
             return .verdict
         }
-        if kind == .lead, let next = context.step.next, workflow?.step(next)?.type == .spawn {
+        if kind.ownsChat, let next = context.step.next, workflow?.step(next)?.type == .spawn {
             return .plan
         }
-        if kind == .lead, outcomes.isEmpty, let workflow, let index = workflow.steps.firstIndex(where: { $0.id == context.step.id }),
+        if kind.ownsChat, outcomes.isEmpty, let workflow, let index = workflow.steps.firstIndex(where: { $0.id == context.step.id }),
            workflow.steps.indices.contains(index + 1), workflow.steps[index + 1].type == .spawn {
             return .plan
         }
@@ -938,6 +945,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             if let guide = specGuide(for: context.run) { parts.append(guide) }
             parts.append(Self.planGuide)
             parts.append("Read the codebase, then call `\(HandoffTool.submitPlan.qualifiedName)` with tasks that don’t touch the same files. Each task gets its own builder; give it the installed skills it should load, if any. Then end your turn.")
+            if let models = crewModelGuide(for: context) { parts.append(models) }
         case .verdict:
             if let plan = context.inputs.plan {
                 parts.append("## Plan\n\(plan.summary)\n" + plan.tasks.enumerated().map { "\($0.offset + 1). \($0.element.title) (\($0.element.label))" }.joined(separator: "\n"))
@@ -1009,6 +1017,18 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         Pin each finding worth a person’s time with `\(HandoffTool.createPin.qualifiedName)`, with your confidence that it’s a real problem (0 to 1) and a category. Skip style and nits; findings below the project’s confidence bar are hidden. No pins is a good result when the work is right.
         Then call `\(HandoffTool.submitVerdict.qualifiedName)`: `approved`, or `changes_requested` only for real defects, with concrete issues naming the agent and file. The authors get one round to fix them; after that the work goes to the user with your remaining comments. Then end your turn.
         """
+
+    func crewModelGuide(for context: StepContext) -> String? {
+        guard context.task.kind == .task else { return nil }
+        let provider = PlanModels.provider(of: context.task)
+        let config = ProjectConfigLoader.load(repository: context.project.filesRoot)
+        let steps = workflowSnapshot(context.run).map { PlanModels.checkerSteps(in: $0, config: config) } ?? []
+        let checkers = steps.isEmpty ? "" : " Also list each checker step in `checkers` with its model and reason: \(steps.joined(separator: ", "))."
+        return """
+        ## Crew models
+        This task runs on \(provider.title). Give every task a `model` (\(ModelCatalog.crewModelList(for: provider))) and a one-line `model_reason`.\(checkers) \(PlanModels.rule) The user approves the models before anyone starts.
+        """
+    }
 
     static let planGuide = """
         ## How to plan
@@ -1097,21 +1117,51 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         try projectAndConfig(for: agent).1
     }
 
-    private func planCheck(_ plan: Plan, runId: Int64?, project: Project) -> PlanCheck {
+    private func planCheck(_ plan: Plan, runId: Int64?, project: Project, chat: Chat?) -> PlanCheck {
         let workers = runId.flatMap { SpecApproval.workers(runId: $0, paths: runtime.paths) }
-        return SpecApproval.check(plan, workers: workers, approvesPlans: ProjectPreferences.load(repository: project.filesRoot).approvePlans)
+        return SpecApproval.check(
+            plan, workers: workers, approvesPlans: ProjectPreferences.load(repository: project.filesRoot).approvePlans,
+            approvesModels: PlanModels.needsApproval(plan, chat: chat)
+        )
     }
 
-    static func planReceipt(count: Int, check: PlanCheck) -> String {
+    static func planReceipt(count: Int, check: PlanCheck, models: Bool = false) -> String {
         let received = "Plan received with \(count) tasks."
+        let wait = models ? "it waits for the user’s OK on each worker’s model before anyone builds; they may switch a model" : "it waits for the user’s approval before anyone builds"
         switch check {
         case .proceed:
             return "\(received) The build starts now. End your turn; don’t ask the user to approve the plan."
         case .hold(let excess?):
-            return "\(received) \(excess), so it waits for the user’s approval before anyone builds. End your turn now."
+            return "\(received) \(excess), so \(wait). End your turn now."
+        case .hold(nil) where models:
+            return "\(received) The plan, with each worker’s model, \(wait). End your turn now."
         case .hold(nil):
             return "\(received) End your turn now; the user reviews it before anyone builds."
         }
+    }
+
+    func taskChat(of agent: Agent) -> Chat? {
+        let taskId = agent.taskId ?? agent.runId.flatMap { try? runtime.database.run(id: $0) }?.taskId
+        return taskId.flatMap { try? runtime.database.task(id: $0) }
+    }
+
+    private func validateModels(_ plan: Plan, chat: Chat, agent: Agent, config: ProjectConfig) throws {
+        let workflow = agent.runId.flatMap { try? runtime.database.run(id: $0) }.flatMap(workflowSnapshot)
+        let steps = workflow.map { PlanModels.checkerSteps(in: $0, config: config) } ?? []
+        let problems = PlanModels.problems(in: plan, provider: PlanModels.provider(of: chat, fallback: agent.model), checkerSteps: steps)
+        guard problems.isEmpty else {
+            throw HandoffError.notAllowed((problems + ["Fix the plan and call `\(HandoffTool.submitPlan.qualifiedName)` again."]).joined(separator: "\n"))
+        }
+    }
+
+    private func crewModel(_ model: String?, for agent: Agent) throws -> String? {
+        guard agent.kind == .pilot, let chat = taskChat(of: agent), chat.kind == .task else { return model }
+        let provider = PlanModels.provider(of: chat, fallback: agent.model)
+        guard let model else { return ModelCatalog.midModel(for: provider) }
+        guard ModelCatalog.crewModels(for: provider).contains(model) else {
+            throw HandoffError.notAllowed("“\(model)” isn’t a crew model for this task. Use \(ModelCatalog.crewModelList(for: provider)) (this task runs on \(provider.title)). \(PlanModels.rule)")
+        }
+        return model
     }
 
     func projectAndConfig(for agent: Agent) throws -> (Project, ProjectConfig) {

@@ -29,7 +29,7 @@ public enum Theme {
 }
 
 public enum RolePalette: String, CaseIterable, Sendable {
-    case lead
+    case commander
     case scrum
     case django
     case react
@@ -38,6 +38,10 @@ public enum RolePalette: String, CaseIterable, Sendable {
     case qa
     case neutral
 
+    public init(id: String) {
+        self = id == "lead" ? .commander : RolePalette(rawValue: id) ?? .neutral
+    }
+
     public var gradient: LinearGradient {
         let (top, bottom) = stops
         return LinearGradient(colors: [Color(hex: top), Color(hex: bottom)], startPoint: .top, endPoint: .bottom)
@@ -45,7 +49,7 @@ public enum RolePalette: String, CaseIterable, Sendable {
 
     private var stops: (UInt32, UInt32) {
         switch self {
-        case .lead: (0xBE86FF, 0x7B3FD9)
+        case .commander: (0xBE86FF, 0x7B3FD9)
         case .scrum: (0x5AD8C4, 0x1A8F80)
         case .django: (0x3FD487, 0x1E8F55)
         case .react: (0x5CCBF5, 0x1B78B3)

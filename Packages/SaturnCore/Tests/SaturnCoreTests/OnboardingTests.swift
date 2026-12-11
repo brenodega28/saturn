@@ -98,9 +98,9 @@ import Testing
         #expect(!ProjectScanner.scanFiles(repository: repository).isEffectivelyEmpty)
     }
 
-    func makeChat() async throws -> (WorkflowDriverTests.Setup, LeadChat) {
+    func makeChat() async throws -> (WorkflowDriverTests.Setup, ChatSession) {
         let setup = try await WorkflowDriverTests().makeSetup()
-        return (setup, LeadChat(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver))
+        return (setup, ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver))
     }
 
     @Test func theOnboardingChatOpensWithSaturnsScanAndTheOnboardingBrief() async throws {
@@ -111,22 +111,22 @@ import Testing
         let onboarding = try await chat.openOnboarding(in: setup.project, scan: scan)
         #expect(onboarding.isOnboarding)
         #expect(try setup.harness.database.task(id: onboarding.id!)?.isOnboarding == true)
-        let messages = try setup.harness.database.leadMessages(taskId: onboarding.id!)
+        let messages = try setup.harness.database.chatMessages(taskId: onboarding.id!)
         #expect(messages.first?.kind == .note)
         #expect(messages.first?.text == scan.onboardingSummary)
         #expect(!messages.contains { $0.kind == .user })
 
-        let lead = try #require(try setup.harness.database.leadAgent(taskId: onboarding.id!))
-        let prompt = try setup.harness.runtime.turnSetup(for: lead).systemPrompt
+        let owner = try #require(try setup.harness.database.chatOwner(taskId: onboarding.id!))
+        let prompt = try setup.harness.runtime.turnSetup(for: owner).systemPrompt
         #expect(prompt.contains("# Onboarding this project"))
-        #expect(setup.driver.tools(for: lead).contains(.proposeSetup))
-        let transcript = setup.harness.runtime.paths.transcript(lead.id!)
+        #expect(setup.driver.tools(for: owner).contains(.proposeSetup))
+        let transcript = setup.harness.runtime.paths.transcript(owner.id!)
         try await waitUntil { ((try? String(contentsOf: transcript, encoding: .utf8)) ?? "").contains("Saturn's scan of this project") }
 
         let regular = try await chat.createRequest("CHAT hello", in: setup.project)
-        let regularLead = try #require(try setup.harness.database.leadAgent(taskId: regular.id!))
-        #expect(!setup.driver.tools(for: regularLead).contains(.proposeSetup))
-        #expect(!(try setup.harness.runtime.turnSetup(for: regularLead).systemPrompt.contains("# Onboarding this project")))
+        let regularOwner = try #require(try setup.harness.database.chatOwner(taskId: regular.id!))
+        #expect(!setup.driver.tools(for: regularOwner).contains(.proposeSetup))
+        #expect(!(try setup.harness.runtime.turnSetup(for: regularOwner).systemPrompt.contains("# Onboarding this project")))
     }
 
     @Test func openingTheProjectAgainReusesTheOpenOnboardingChat() async throws {
@@ -139,7 +139,7 @@ import Testing
         let (a, b) = try await (first, second)
         let third = try await chat.openOnboarding(in: setup.project, scan: scan)
         #expect(a.id == b.id && b.id == third.id)
-        let onboardingChats = try setup.harness.database.leadRequests(projectId: setup.project.id!).filter(\.isOnboarding)
+        let onboardingChats = try setup.harness.database.chats(projectId: setup.project.id!).filter(\.isOnboarding)
         #expect(onboardingChats.count == 1)
 
         _ = try setup.harness.database.setClosed(taskId: a.id!, reason: .dropped, at: .now)

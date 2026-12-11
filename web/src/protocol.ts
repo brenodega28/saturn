@@ -271,10 +271,46 @@ export interface EffectiveExpectations {
   note?: string
 }
 
-export const GLOBAL_CHAT = 'chat.globalChat'
-export const NEW_GLOBAL_CHAT = 'chat.newGlobalChat'
+export const GENERAL_CHAT = 'chat.generalChat'
+export const NEW_GENERAL_CHAT = 'chat.newGeneralChat'
 
 export type ProjectKind = 'project' | 'global'
+
+export interface PlanTask {
+  id: string
+  title: string
+  details?: string
+  agent?: string
+  skills?: string[]
+  files?: string[]
+  model?: string
+  model_reason?: string
+}
+
+export interface PlanChecker {
+  step: string
+  model?: string
+  model_reason?: string
+}
+
+export interface Plan {
+  summary: string
+  tasks: PlanTask[]
+  spec?: Record<string, unknown>
+  checkers?: PlanChecker[]
+}
+
+export interface ApprovePlanArgs {
+  runID: number
+  plan: Plan
+  requestID?: number
+  models?: Record<string, string>
+}
+
+export const CREW_MODELS: Record<'claude' | 'antigravity', string[]> = {
+  claude: ['opus', 'sonnet'],
+  antigravity: ['agy:gemini-4-neon-medium', 'agy:gemini-4-carbon-medium'],
+}
 
 export interface ApproveSpecArgs {
   chatID: number
@@ -446,7 +482,7 @@ export interface LiveState {
 }
 
 export type DaemonEvent =
-  | { leadTurnEnded: { taskId: number } }
+  | { chatTurnEnded: { taskId: number } }
   | { worktreeRemoving: { path: string } }
   | { agentReplied: { agentId: number } }
   | { specDrafted: { projectId: number; taskId: number; path: string } }

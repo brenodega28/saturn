@@ -12,7 +12,7 @@ struct SpecReviewPage: View {
     @State private var review: SpecReviewStatus?
 
     var body: some View {
-        let _ = model.leadChatRevision
+        let _ = model.chatRevision
         let document = workspace.specDocument(atPath: path)
         VStack(alignment: .leading, spacing: 0) {
             if let expectations = workspace.specExpectations(atPath: path), expectations.isDowngraded {

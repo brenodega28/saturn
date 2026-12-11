@@ -32,7 +32,7 @@ extension MergeQueueState {
         switch self {
         case .conflict, .failed: Tokens.stuck
         case .resolving: Tokens.need
-        case .held: Tokens.text2
+        case .held, .removed: Tokens.text2
         case .queued, .merging, .merged: Tokens.ready
         }
     }

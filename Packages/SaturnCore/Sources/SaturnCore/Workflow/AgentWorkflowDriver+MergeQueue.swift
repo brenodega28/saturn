@@ -31,12 +31,20 @@ extension AgentWorkflowDriver {
                 }
                 try mergeQueue.hold(taskId: taskID, until: until)
                 return until.map { "Task \(taskID) waits for task \($0) and merges right after it." } ?? "Released task \(taskID); it merges in its turn."
+            case .removeFromMergeQueue(let taskID):
+                try requireManaged(taskID, chat: chat, queue: mergeQueue)
+                try await mergeQueue.remove(taskId: taskID)
+                return Self.removedReply(taskID)
             default:
                 throw HandoffError.notAllowed("Not a merge queue tool.")
             }
         } catch let error as MergeQueueError {
             throw HandoffError.notAllowed(error.localizedDescription)
         }
+    }
+
+    static func removedReply(_ taskID: Int64) -> String {
+        "Removed task \(taskID) from the merge queue. Its run is cancelled and its delivery branch is kept; the next task merges."
     }
 
     static let mergeAgentOnly = "The project’s merge agent resolves merge conflicts and requeues them; Commanders don’t. It reports back here when it’s done or blocked. If it needs something from the user, relay their answer with `\(HandoffTool.messageMergeAgent.qualifiedName)`."
@@ -59,6 +67,11 @@ extension AgentWorkflowDriver {
                 try await mergeQueue.requeue(taskId: taskID, summary: summary, checks: checks)
                 releaseMergeWorktree(of: agent)
                 return "Task \(taskID) is back in the merge queue at its old place. Now call `\(HandoffTool.reportToCommander.qualifiedName)` with what you resolved and the checks you ran."
+            case .removeFromMergeQueue(let taskID):
+                try requireProject(taskID, agent: agent, queue: mergeQueue)
+                try await mergeQueue.remove(taskId: taskID, stopMergeAgent: false)
+                releaseMergeWorktree(of: agent)
+                return Self.removedReply(taskID) + " Now call `\(HandoffTool.reportToCommander.qualifiedName)` with one line saying you removed it, then end your turn."
             case .reportToCommander(let report):
                 guard let taskID = reportedTask(of: agent, queue: mergeQueue) else {
                     throw HandoffError.notAllowed("There’s no merge conflict in this project to report on.")

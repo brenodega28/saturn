@@ -136,13 +136,13 @@ extension DaemonWorkspace {
     }
 
     func approveSpec(for task: Chat, draftId: String? = nil) {
-        guard let taskID = task.id else { return }
+        guard let taskID = task.id, !isPending(ActionKey.approveSpec(task)) else { return }
         if task.isClosed {
             alert = AppAlert(title: "Couldn’t approve the spec", message: "This request is closed. Send a message to reopen it first.")
             return
         }
         Task {
-            await command("Couldn’t approve the spec", ChatCommands.ApproveSpec(chatID: taskID, draftID: draftId))
+            await command("Couldn’t approve the spec", key: ActionKey.approveSpec(task), ChatCommands.ApproveSpec(chatID: taskID, draftID: draftId))
             closeSpecTunnel(chatID: taskID)
             chatRevision += 1
         }

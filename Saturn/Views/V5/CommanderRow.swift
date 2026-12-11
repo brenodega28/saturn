@@ -202,7 +202,7 @@ struct CommanderRows: View {
         if !projects.isEmpty {
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(projects, id: \.project.id) { workspace, project in
-                    CommanderRow(project: project).environment(workspace)
+                    CommanderRow(project: project).environment(workspace).actionTracker(workspace)
                 }
             }
         }

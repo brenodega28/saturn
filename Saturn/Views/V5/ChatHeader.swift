@@ -37,7 +37,7 @@ struct ClosedChatBanner: View {
                 .foregroundStyle(Tokens.text2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
-            Button("Reopen") { workspace.reopenChat(chat) }.buttonStyle(SecondaryPillStyle())
+            ActionButton("Reopen", key: ActionKey.reopen(chat)) { workspace.reopenChat(chat) }.buttonStyle(SecondaryPillStyle())
         }
         .padding(12)
         .background(Tokens.fill, in: .rect(cornerRadius: 12, style: .continuous))

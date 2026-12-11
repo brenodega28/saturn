@@ -58,7 +58,7 @@ struct SaturnApp: App {
             if case .ready(let model) = launch {
                 AppSettingsView(updater: updater)
                     .environment(model)
-                    .environment(model.local)
+                    .environment(model.local).actionTracker(model.local)
                     .followsAppearance()
                     .tint(Theme.accent)
             }
@@ -68,7 +68,7 @@ struct SaturnApp: App {
             if case .ready(let model) = launch {
                 DebugWorktreesView()
                     .environment(model)
-                    .environment(model.local)
+                    .environment(model.local).actionTracker(model.local)
                     .followsAppearance()
                     .tint(Theme.accent)
             }

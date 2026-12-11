@@ -98,6 +98,7 @@ struct AgentSessionView: View {
 
 private struct StatusBanner: View {
     @Environment(AppModel.self) private var model
+    @Environment(DaemonWorkspace.self) private var workspace
     let session: LiveAgentSession
 
     var body: some View {
@@ -108,7 +109,7 @@ private struct StatusBanner: View {
             }
         } else if agent.status == .failed, session.setupFailed {
             banner(icon: "xmark.octagon", color: Theme.danger, text: agent.lastError ?? "The setup script failed.") {
-                Button("Retry Setup") { session.retrySetup() }
+                ActionButton("Retry Setup", key: ActionKey.retrySetup(agentID: session.id)) { workspace.retrySetup(session) }
                     .buttonStyle(.primaryPill)
                     .help("Run the setup script again in this worktree")
             }

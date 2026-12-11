@@ -18,6 +18,7 @@ struct RepoRatingCard: View {
 
     private var actions: RatingActions {
         RatingActions(
+            rerateKey: ActionKey.rerate(task),
             rerate: { [task] in workspace.rerateRepo(task) },
             start: { ratingID, fixIDs in await workspace.startFixChats(ratingID: ratingID, fixIDs: fixIDs) },
             openChat: { workspace.openChat(id: $0) },
@@ -27,6 +28,7 @@ struct RepoRatingCard: View {
 }
 
 struct RatingActions {
+    var rerateKey = "rerate"
     var rerate: () -> Void = {}
     var start: (Int64, [String]) async -> Void = { _, _ in }
     var openChat: (Int64) -> Void = { _ in }
@@ -112,7 +114,7 @@ struct RepoRatingCardView: View {
                     .font(.system(size: 13))
             }
             Spacer(minLength: 0)
-            Button(action: actions.rerate) {
+            ActionButton(key: actions.rerateKey, action: actions.rerate) {
                 Label("Re-rate", systemImage: "arrow.triangle.2.circlepath")
             }
             .buttonStyle(RatingPillStyle())

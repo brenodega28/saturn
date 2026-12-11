@@ -43,6 +43,9 @@ enum FixtureCatalog {
         ViewFixture(view: "ActivityLineRow", name: "running-with-failure", size: CGSize(width: 420, height: 300)) {
             ActivityFixtures.chat
         },
+        ViewFixture(view: "ActivityLineRow", name: "running-thinking", size: CGSize(width: 420, height: 90)) {
+            ActivityFixtures.thinking
+        },
         ViewFixture(view: "TodoChecklist", name: "all-done", size: CGSize(width: 460, height: 160)) {
             TodoChecklist(todos: [
                 TodoItem(content: "Plan", status: .completed),
@@ -309,7 +312,7 @@ enum ActivityFixtures {
             tool("2", "Edit", "Saturn/Views/Chat/RequestChat.swift", [edited]),
             tool("3", "Edit", "tools/render-view/Sources/Tool/Fixtures.swift", [edited]),
             tool("4", "Bash", "swift test --package-path Packages/SaturnUI", error: true, [tests]),
-            tool("5", "Bash", "xcodebuild -scheme Saturn build", finished: false, [build]),
+            tool("5", "Bash", "xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO -derivedDataPath .build/DerivedData COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH=\"$HOME/Library/Developer/Xcode/DerivedData/CompilationCache.noindex\"", finished: false, [build]),
         ])
         let read = ActivityAction.read(files: ["AGENTS.md", "web/AGENTS.md"])
         let done = line("b", running: false, actions: [read], tools: [
@@ -322,6 +325,16 @@ enum ActivityFixtures {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @MainActor static var thinking: some View {
+        let read = ActivityAction.read(files: ["AGENTS.md"])
+        let running = line("c", running: true, actions: [read], tools: [
+            tool("1", "Read", "AGENTS.md", [read]),
+        ])
+        return ActivityLineRow(line: running)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

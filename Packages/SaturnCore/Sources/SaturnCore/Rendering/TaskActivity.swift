@@ -138,12 +138,25 @@ public enum ActivityClassifier {
             || segment.contains("xcuitest") || segment.contains("uitests") || segment.contains("e2e")
     }
 
+    private nonisolated(unsafe) static let testCommand = /\b(swift|go|cargo|bun|mix|deno) test\b/
+    private nonisolated(unsafe) static let jsTestCommand = /\b(npm|yarn|pnpm)( run)? test\b/
+    private nonisolated(unsafe) static let testRunner = /\b(vitest|pytest|jest|rspec)\b/
+    private nonisolated(unsafe) static let xcodebuildTest = /\bxcodebuild\b.*\btest\b/
+    private nonisolated(unsafe) static let buildToolTest = /\b(make|gradle|\.\/gradlew) test\b/
+
+    private nonisolated(unsafe) static let xcodebuild = /\bxcodebuild\b/
+    private nonisolated(unsafe) static let testWord = /\btest\b/
+    private nonisolated(unsafe) static let buildCommand = /\b(swift|cargo|go) build\b/
+    private nonisolated(unsafe) static let jsBuildCommand = /\b(npm|yarn|pnpm)( run)? build\b/
+    private nonisolated(unsafe) static let xcodegen = /\bxcodegen\b/
+
     static func isTest(_ segment: String) -> Bool {
-        segment.contains(/\b(swift|go|cargo|bun|mix|deno) test\b/)
-            || segment.contains(/\b(npm|yarn|pnpm)( run)? test\b/)
-            || segment.contains(/\b(vitest|pytest|jest|rspec)\b/)
-            || segment.contains(/\bxcodebuild\b.*\btest\b/)
-            || segment.contains(/\b(make|gradle|\.\/gradlew) test\b/)
+        guard segment.contains("test") || segment.contains("jest") || segment.contains("rspec") else { return false }
+        return segment.contains(testCommand)
+            || segment.contains(jsTestCommand)
+            || segment.contains(testRunner)
+            || segment.contains(xcodebuildTest)
+            || segment.contains(buildToolTest)
     }
 
     static func isScreenshot(_ segment: String) -> Bool {
@@ -151,10 +164,11 @@ public enum ActivityClassifier {
     }
 
     static func isBuild(_ segment: String) -> Bool {
-        segment.contains(/\bxcodebuild\b/) && !segment.contains(/\btest\b/)
-            || segment.contains(/\b(swift|cargo|go) build\b/)
-            || segment.contains(/\b(npm|yarn|pnpm)( run)? build\b/)
-            || segment.contains(/\bxcodegen\b/)
+        guard segment.contains("build") || segment.contains("xcodegen") else { return false }
+        return segment.contains(xcodebuild) && !segment.contains(testWord)
+            || segment.contains(buildCommand)
+            || segment.contains(jsBuildCommand)
+            || segment.contains(xcodegen)
     }
 
     static func displayName(ofTool name: String) -> String {
@@ -254,9 +268,16 @@ public struct AgentTranscript: Sendable, Hashable {
 }
 
 public enum TaskActivity {
+    private static let kindRank = Dictionary(uniqueKeysWithValues: ActivityKind.allCases.enumerated().map { ($1, $0) })
+
     public static func lines(chat: Chat, messages: [ChatMessage], transcripts: [AgentTranscript]) -> [TaskActivityLine] {
         guard chat.isTask else { return [] }
         let cuts = messages.filter { $0.kind != .permission }.map(\.createdAt).sorted()
+        return lines(chat: chat, cuts: cuts, transcripts: transcripts)
+    }
+
+    static func lines(chat: Chat, cuts: [Date], transcripts: [AgentTranscript]) -> [TaskActivityLine] {
+        guard chat.isTask else { return [] }
         return transcripts.flatMap { lines(for: $0, cuts: cuts) }.sorted { ($0.startedAt, $0.agentId) < ($1.startedAt, $1.agentId) }
     }
 
@@ -265,12 +286,13 @@ public enum TaskActivity {
             .filter { ToolKind(name: $0.name) != .todo && $0.startedAt != nil }
             .sorted { $0.startedAt! < $1.startedAt! }
         var stretches: [(index: Int, tools: [ToolActivity])] = []
+        var cutIndex = 0
         for tool in tools {
-            let index = cuts.prefix { $0 <= tool.startedAt! }.count
-            if stretches.last?.index == index {
+            while cutIndex < cuts.count && cuts[cutIndex] <= tool.startedAt! { cutIndex += 1 }
+            if stretches.last?.index == cutIndex {
                 stretches[stretches.count - 1].tools.append(tool)
             } else {
-                stretches.append((index, [tool]))
+                stretches.append((cutIndex, [tool]))
             }
         }
         return stretches.enumerated().map { position, stretch in
@@ -303,10 +325,9 @@ public enum TaskActivity {
             if groups[action.key] == nil { order.append(action.key) }
             groups[action.key, default: []].append(action)
         }
-        let rank = Dictionary(uniqueKeysWithValues: ActivityKind.allCases.enumerated().map { ($1, $0) })
         return order.compactMap { groups[$0].flatMap(merge) }
             .enumerated()
-            .sorted { (rank[$0.element.kind] ?? 0, $0.offset) < (rank[$1.element.kind] ?? 0, $1.offset) }
+            .sorted { (kindRank[$0.element.kind] ?? 0, $0.offset) < (kindRank[$1.element.kind] ?? 0, $1.offset) }
             .map(\.element)
     }
 
@@ -339,6 +360,7 @@ public enum TaskActivity {
 
 public struct ToolLog: Sendable, Hashable {
     public private(set) var tools: [ToolActivity] = []
+    public private(set) var revision: UInt64 = 0
     private var index: [String: Int] = [:]
     private var lastSeen: Date?
 
@@ -365,11 +387,13 @@ public struct ToolLog: Sendable, Hashable {
             case .toolCall(let call):
                 index[call.id] = tools.count
                 tools.append(ToolActivity(id: call.id, name: call.name, input: call.input, isError: false, startedAt: date, parentToolUseID: call.parentToolUseID))
+                revision &+= 1
             case .toolResult(let result):
                 guard let position = index[result.toolUseID] else { continue }
                 tools[position].result = result.content
                 tools[position].isError = result.isError
                 tools[position].finishedAt = date
+                revision &+= 1
             default:
                 continue
             }

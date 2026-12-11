@@ -60,6 +60,25 @@ struct ActivityClassifierTests {
         #expect(bash("git status") == [.ranCommands(count: 1)])
     }
 
+    @Test(arguments: ["npx jest", "bundle exec rspec", "make test", "gradle test", "pnpm run test", "yarn test"])
+    func additionalTestRunnersRunTests(command: String) {
+        #expect(bash(command) == [.ranTests])
+    }
+
+    @Test(arguments: ["cargo build", "go build ./...", "yarn build", "pnpm run build"])
+    func additionalBuildCommandsBuildTheApp(command: String) {
+        #expect(bash(command) == [.builtApp])
+    }
+
+    @Test func multilineShellClassificationStaysFast() {
+        let multiline = (0..<200).map { "echo line \($0)" }.joined(separator: "\n") + "\nswift test\n"
+        let start = ContinuousClock.now
+        for _ in 0..<20 {
+            #expect(bash(multiline) == [.ranTests])
+        }
+        #expect(ContinuousClock.now - start < .seconds(2))
+    }
+
     @Test func searchAndWebTools() {
         #expect(ActivityClassifier.action(for: tool("Grep")) == .searched(count: 1))
         #expect(ActivityClassifier.action(for: tool("Glob")) == .searched(count: 1))
@@ -258,6 +277,11 @@ struct ToolLogTests {
         #expect(log.tools[0].isError)
         #expect(log.tools[1].startedAt == log.tools[0].finishedAt)
         #expect(!log.tools[1].isFinished)
+        #expect(log.revision == 3)
+
+        var mutable = log
+        mutable.append(#"{"type":"assistant","message":{"content":[{"type":"text","text":"thinking out loud"}]}}"#)
+        #expect(mutable.revision == 3)
     }
 }
 
@@ -336,6 +360,54 @@ struct ToolLogTests {
         #expect(pushed.count == settled)
 
         client.stop()
+        await h.cleanUp()
+    }
+
+    @Test func activityFeedSkipsRecomputationWhenNothingChanges() async throws {
+        let h = try await DaemonHarness.make()
+        let start = ISO8601DateFormatter().date(from: "2026-12-10T10:00:00Z")!
+        let project = try h.host.database.openProject(at: h.repo.root)
+        let (task, developer) = try await h.host.database.writer.write { db in
+            var task = Chat(projectId: project.id!, title: "Task", body: "", source: .chat, status: .running, kind: .task, createdAt: start, updatedAt: start)
+            try task.insert(db)
+            var developer = Agent(projectId: project.id!, role: "developer", name: "Developer", status: .working, taskId: task.id, createdAt: start, updatedAt: start)
+            try developer.insert(db)
+            return (task, developer)
+        }
+        let transcript = h.paths.transcript(developer.id!)
+        try append([toolLine("a", "Bash", #"{"command":"swift test"}"#, at: "2026-12-10T10:00:05Z")], to: transcript)
+
+        let feed = h.host.activityFeed
+        let first = feed.changes(working: [developer.id!])
+        #expect(first.count == 1)
+        #expect(feed.recomputationCount == 1)
+
+        #expect(feed.changes(working: [developer.id!]).isEmpty)
+        #expect(try feed.lines(taskId: task.id!, working: [developer.id!]).map(\.summary) == ["Ran tests"])
+        #expect(feed.recomputationCount == 1)
+
+        try append([#"{"type":"assistant","message":{"content":[{"type":"text","text":"streaming text"}]}}"#], to: transcript)
+        #expect(feed.changes(working: [developer.id!]).isEmpty)
+        #expect(feed.recomputationCount == 1)
+
+        try append([toolLine("b", "Bash", #"{"command":"swift build"}"#, at: "2026-12-10T10:00:08Z")], to: transcript)
+        let afterBuild = feed.changes(working: [developer.id!])
+        #expect(afterBuild.first?.lines.map(\.summary) == ["Ran tests · Built the app"])
+        #expect(feed.recomputationCount == 2)
+
+        try await h.host.database.writer.write { db in
+            var message = ChatMessage(projectId: project.id!, taskId: task.id!, kind: .user, text: "next", createdAt: start.addingTimeInterval(6))
+            try message.insert(db)
+        }
+        let afterCut = feed.changes(working: [developer.id!])
+        #expect(afterCut.first?.lines.map(\.summary) == ["Ran tests", "Built the app"])
+        #expect(feed.recomputationCount == 3)
+
+        try Data().write(to: transcript)
+        let afterTruncate = feed.changes(working: [developer.id!])
+        #expect(afterTruncate.first?.lines.isEmpty == true)
+        #expect(feed.recomputationCount == 4)
+
         await h.cleanUp()
     }
 }

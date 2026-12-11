@@ -241,7 +241,26 @@ export function ActivityLine({ line }: { line: TaskActivityLine }) {
       {line.actions.map((action) => (
         <ActivityActionRow key={action.key} action={action} tools={line.tools.filter((tool) => tool.actionKeys.includes(action.key))} isRunning={line.isRunning} />
       ))}
+      <ActivityLiveRow line={line} />
     </section>
+  )
+}
+
+export function activityLiveLabel(line: TaskActivityLine): string | null {
+  if (!line.isRunning) return null
+  const current = line.tools.findLast((tool) => !tool.isFinished)
+  if (!current) return 'Working…'
+  return current.target.trim() || current.name
+}
+
+function ActivityLiveRow({ line }: { line: TaskActivityLine }) {
+  const label = activityLiveLabel(line)
+  if (label === null) return null
+  return (
+    <div className="activity-live" aria-live="polite">
+      <span className="activity-status" aria-hidden="true"><span className="activity-spinner" /></span>
+      <code>{label}</code>
+    </div>
   )
 }
 

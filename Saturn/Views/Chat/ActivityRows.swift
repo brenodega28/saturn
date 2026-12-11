@@ -22,6 +22,39 @@ struct ActivityLineRow: View {
                     startsExpanded: initiallyExpanded.contains(action.key)
                 )
             }
+            if line.liveLabel != nil {
+                ActivityLiveRow(line: line)
+            }
+        }
+    }
+}
+
+extension TaskActivityLine {
+    var liveLabel: String? {
+        guard isRunning else { return nil }
+        guard let tool = tools.last(where: { !$0.isFinished }) else { return "Working…" }
+        let target = tool.target.trimmingCharacters(in: .whitespacesAndNewlines)
+        return target.isEmpty ? tool.name : target
+    }
+}
+
+struct ActivityLiveRow: View {
+    let line: TaskActivityLine
+
+    var body: some View {
+        if let label = line.liveLabel {
+            HStack(spacing: 7) {
+                ProgressView().controlSize(.mini)
+                    .frame(width: 26, height: 14, alignment: .leading)
+                Text(label)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(Theme.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Running \(label)")
         }
     }
 }

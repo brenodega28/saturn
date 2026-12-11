@@ -53,7 +53,7 @@ function row(table, id, values) {
 
 function demoBatch(seq) {
   const changes = [
-    row('task', 20, { projectId: 1, title: 'Tidy the footer', body: '', source: 'chat', status: 'incoming', kind: 'task', chatModel: 'opus', createdAt: '2026-11-25 14:40:00.000', updatedAt: '2026-11-25 14:45:00.000' }),
+    row('task', 20, { projectId: 1, title: 'Tidy the footer', body: '', source: 'chat', status: 'incoming', kind: 'task', parentChatId: 1, chatModel: 'opus', createdAt: '2026-11-25 14:40:00.000', updatedAt: '2026-11-25 14:45:00.000' }),
     row('chatMessage', 200, { projectId: 1, taskId: 20, kind: 'user', text: 'Tidy the footer: links from the engine and a card in the app', createdAt: '2026-11-25 14:40:00.000' }),
     row('chatMessage', 201, {
       projectId: 1, taskId: 20, kind: 'specDraft', title: 'Tidy the footer', status: 'open', createdAt: '2026-11-25 14:44:00.000',
@@ -68,7 +68,7 @@ function mergeApprovalRows() {
   return [
     row('runStep', 33, { runId: 3, stepId: 'approve', iteration: 1, status: 'waitingOnYou', costUSD: 0, startedAt: '2026-11-25 14:22:00.000' }),
     row('chatMessage', 300, {
-      projectId: 1, taskId: 10, kind: 'note', text: 'Task “Hamburger menu for mobile” is ready to merge — saturn://chat/3', title: 'task-report:3:ready-to-merge:3:33', createdAt: '2026-11-25 14:22:01.000',
+      projectId: 1, taskId: 11, kind: 'note', text: 'Task “Hamburger menu for mobile” is ready to merge — saturn://chat/3', title: 'task-report:3:ready-to-merge:3:33', createdAt: '2026-11-25 14:22:01.000',
     }),
   ]
 }

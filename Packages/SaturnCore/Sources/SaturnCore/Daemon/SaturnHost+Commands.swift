@@ -394,7 +394,7 @@ extension SaturnHost {
             return run
         }
         router.register(RunCommands.ApprovePlan.self) { [unowned self] command in
-            try engine.approvePlan(try heldRun(command.runID, requestID: command.requestID, reasons: [.planApproval]), plan: command.plan)
+            try engine.approvePlan(try heldRun(command.runID, requestID: command.requestID, reasons: [.planApproval]), plan: command.plan, models: command.models ?? [:])
             return Done()
         }
         router.register(RunCommands.RejectPlan.self) { [unowned self] command in

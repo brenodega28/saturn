@@ -7,18 +7,26 @@ public struct PlanTask: Sendable, Hashable, Codable, Identifiable {
     public var agent: AgentKind
     public var skills: [String]
     public var files: [String]
+    public var model: String?
+    public var modelReason: String?
 
-    public init(id: String = UUID().uuidString, title: String, details: String = "", agent: AgentKind = .builder, skills: [String] = [], files: [String] = []) {
+    public init(
+        id: String = UUID().uuidString, title: String, details: String = "", agent: AgentKind = .builder, skills: [String] = [], files: [String] = [],
+        model: String? = nil, modelReason: String? = nil
+    ) {
         self.id = id
         self.title = title
         self.details = details
         self.agent = agent
         self.skills = skills
         self.files = files
+        self.model = model
+        self.modelReason = modelReason
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, details, agent, role, skills, files
+        case id, title, details, agent, role, skills, files, model
+        case modelReason = "model_reason"
     }
 
     public init(from decoder: Decoder) throws {
@@ -30,6 +38,8 @@ public struct PlanTask: Sendable, Hashable, Codable, Identifiable {
         self.agent = named.map(AgentKind.guessing(roleID:)) ?? .builder
         self.skills = try container.decodeIfPresent([String].self, forKey: .skills) ?? []
         self.files = try container.decodeIfPresent([String].self, forKey: .files) ?? []
+        self.model = (try? container.decodeIfPresent(String.self, forKey: .model))?.nilIfBlank
+        self.modelReason = (try? container.decodeIfPresent(String.self, forKey: .modelReason))?.nilIfBlank
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -40,6 +50,8 @@ public struct PlanTask: Sendable, Hashable, Codable, Identifiable {
         try container.encode(agent, forKey: .agent)
         try container.encode(skills, forKey: .skills)
         try container.encode(files, forKey: .files)
+        try container.encodeIfPresent(model, forKey: .model)
+        try container.encodeIfPresent(modelReason, forKey: .modelReason)
     }
 
     public var label: String {
@@ -88,19 +100,47 @@ public struct PlanSpec: Sendable, Hashable, Codable {
     }
 }
 
+public struct PlanChecker: Sendable, Hashable, Codable, Identifiable {
+    public var step: String
+    public var model: String?
+    public var modelReason: String?
+
+    public var id: String { step }
+
+    public init(step: String, model: String?, modelReason: String? = nil) {
+        self.step = step
+        self.model = model
+        self.modelReason = modelReason
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case step, model
+        case modelReason = "model_reason"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.step = try container.decode(String.self, forKey: .step)
+        self.model = (try? container.decodeIfPresent(String.self, forKey: .model))?.nilIfBlank
+        self.modelReason = (try? container.decodeIfPresent(String.self, forKey: .modelReason))?.nilIfBlank
+    }
+}
+
 public struct Plan: Sendable, Hashable, Codable {
     public var summary: String
     public var tasks: [PlanTask]
     public var spec: PlanSpec?
+    public var checkers: [PlanChecker]
 
-    public init(summary: String, tasks: [PlanTask], spec: PlanSpec? = nil) {
+    public init(summary: String, tasks: [PlanTask], spec: PlanSpec? = nil, checkers: [PlanChecker] = []) {
         self.summary = summary
         self.tasks = tasks
         self.spec = spec
+        self.checkers = checkers
     }
 
     enum CodingKeys: String, CodingKey {
-        case summary, tasks, spec
+        case summary, tasks, spec, checkers
     }
 
     public init(from decoder: Decoder) throws {
@@ -108,6 +148,33 @@ public struct Plan: Sendable, Hashable, Codable {
         self.summary = try container.decode(String.self, forKey: .summary)
         self.tasks = try container.decode([PlanTask].self, forKey: .tasks)
         self.spec = try container.decodeIfPresent(PlanSpec.self, forKey: .spec).flatMap { $0.isEmpty ? nil : $0 }
+        self.checkers = (try? container.decodeIfPresent([PlanChecker].self, forKey: .checkers)) ?? []
+    }
+
+    public var proposesModels: Bool {
+        tasks.contains { $0.model != nil } || checkers.contains { $0.model != nil }
+    }
+
+    public var models: [String: String] {
+        var models: [String: String] = [:]
+        for task in tasks { models[task.id] = task.model }
+        for checker in checkers { models[checker.step] = checker.model }
+        return models
+    }
+
+    public func checkerModel(forStep step: String) -> String? {
+        checkers.first { $0.step == step }?.model
+    }
+
+    public func applying(models: [String: String]) -> Plan {
+        var plan = self
+        for index in plan.tasks.indices {
+            if let model = models[plan.tasks[index].id] { plan.tasks[index].model = model }
+        }
+        for index in plan.checkers.indices {
+            if let model = models[plan.checkers[index].step] { plan.checkers[index].model = model }
+        }
+        return plan
     }
 }
 
@@ -520,7 +587,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
     public var description: String {
         switch self {
         case .submitPlan:
-            "Submit your plan: a short summary, the list of tasks with the files each owns and the installed skills its builder should load, and a short spec (interfaces, acceptance criteria, out of scope, verification). Skip the spec only when the request fits in one sentence. Call once when planning is done, then end your turn."
+            "Submit your plan: a short summary, the list of tasks with the files each owns and the installed skills its builder should load, and a short spec (interfaces, acceptance criteria, out of scope, verification). Skip the spec only when the request fits in one sentence. In a task chat, give every task a model and a one-line model_reason, and list each workflow checker step (such as review or qa) in checkers with its model and reason. \(PlanModels.rule) Call once when planning is done, then end your turn."
         case .submitVerdict:
             "Submit your review or test verdict. outcome is approved or changes_requested for reviews, passed or failed for tests. List concrete issues. Then end your turn."
         case .submitResult:
@@ -600,7 +667,14 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                     ]),
                     "skills": array(string("An installed skill the builder should load for this task")),
                     "files": array(string("A file or folder this task owns")),
+                    "model": string("The builder’s model, from your task’s crew pair: opus or sonnet on Claude, agy:gemini-4-neon-medium or agy:gemini-4-carbon-medium on Antigravity. Required in a task chat."),
+                    "model_reason": string("One line on why this model fits the task"),
                 ], required: ["title"])),
+                "checkers": array(object([
+                    "step": string("The workflow step id that runs the checker, such as review or qa"),
+                    "model": string("The checker’s model, from the same crew pair as the builders"),
+                    "model_reason": string("One line on why this model fits the check"),
+                ], required: ["step", "model"])),
                 "spec": object([
                     "interfaces": array(string("A function, endpoint, type or command the work adds or changes, with its signature")),
                     "acceptance_criteria": array(string("A checkable statement that is true when the work is done")),

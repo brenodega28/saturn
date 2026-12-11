@@ -238,7 +238,7 @@ final class ApprovalLog {
         try await setup.engine.cancel(run)
     }
 
-    @Test func aRealRunFromAnApprovedSpecSkipsThePlanHoldWhenThePlanFits() async throws {
+    @Test func aTaskChatPlanWithModelsHoldsEvenWhenTheApprovedSpecCoversIt() async throws {
         let (setup, chat, reviews, _) = try await SpecReviewTests().make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
@@ -249,8 +249,10 @@ final class ApprovalLog {
         _ = try await setup.driver.receive(.draftSpec(request), from: lead.id!)
 
         let run = try await chat.approveSpec(taskId: task.id!, in: setup.project)
-        try await waitUntil(timeout: .seconds(30)) { (try? setup.harness.database.runSteps(runId: run.id!))?.contains { $0.stepId == "build" } == true }
-        #expect(try setup.harness.database.chatRequests(runId: run.id!).allSatisfy { $0.kind != .planApproval })
+        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        let hold = try #require(try setup.harness.database.chatRequests(runId: run.id!).first { $0.kind == .planApproval })
+        #expect(!hold.body.hasPrefix("Exceeds"))
+        #expect(try setup.harness.database.runSteps(runId: run.id!).allSatisfy { $0.stepId != "build" })
         try await setup.engine.cancel(try #require(try setup.harness.database.run(id: run.id!)))
     }
 }

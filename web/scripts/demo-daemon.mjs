@@ -64,8 +64,35 @@ function demoBatch(seq) {
       text: JSON.stringify({ version: 1, criteria: 2, brief: 'Footer links come from the engine; the app shows them in a card.', criteriaText: ['The footer lists every link', 'The card fits a phone'], workers: SPEC_WORKERS }),
     }),
     ...mergeApprovalRows(),
+    ...clearedChatRows(),
   ].map((change, index) => ({ ...change, seq: seq + index + 1 }))
   return JSON.stringify({ changes: { _0: { changes, seq: seq + changes.length } } })
+}
+
+const CLEARED = [
+  { id: 210, kind: 'user', text: 'Which services still call the v1 auth endpoint?', createdAt: '2026-11-25 10:02:00.000', clearedAt: '2026-11-25 11:00:00.000' },
+  { id: 211, kind: 'agent', text: 'Billing and the admin panel. I opened a task to move both to v2.', createdAt: '2026-11-25 10:04:00.000', clearedAt: '2026-11-25 11:00:00.000' },
+  { id: 212, kind: 'note', text: 'Chat cleared', createdAt: '2026-11-25 11:00:00.000', clearedAt: '2026-11-25 14:10:00.000' },
+  { id: 213, kind: 'user', text: 'Draft the release notes for 3.1', createdAt: '2026-11-25 13:20:00.000', clearedAt: '2026-11-25 14:10:00.000' },
+  { id: 214, kind: 'agent', text: 'Here is a first pass with the three headline changes and the migration note.', createdAt: '2026-11-25 13:22:00.000', clearedAt: '2026-11-25 14:10:00.000' },
+]
+
+const iso = (value) => value.replace(' ', 'T').replace(/\.\d+$/, 'Z')
+
+const CLEARED_HISTORY = {
+  sections: ['2026-11-25 14:10:00.000', '2026-11-25 11:00:00.000'].map((clearedAt) => ({
+    clearedAt: iso(clearedAt),
+    messages: CLEARED.filter((message) => message.clearedAt === clearedAt)
+      .map((message) => ({ ...message, projectId: 4, taskId: 21, createdAt: iso(message.createdAt), clearedAt: iso(message.clearedAt) })),
+  })),
+}
+
+function clearedChatRows() {
+  return [
+    row('task', 21, { projectId: 4, title: 'Commander', body: '', source: 'chat', status: 'incoming', kind: 'chat', chatModel: 'opus', createdAt: '2026-11-25 10:00:00.000', updatedAt: '2026-11-25 14:10:00.000', lastClearedAt: '2026-11-25 14:10:00.000' }),
+    ...CLEARED.map(({ id, ...message }) => row('chatMessage', id, { projectId: 4, taskId: 21, ...message })),
+    row('chatMessage', 215, { projectId: 4, taskId: 21, kind: 'note', text: 'Chat cleared', createdAt: '2026-11-25 14:10:00.000' }),
+  ]
 }
 
 function mergeApprovalRows() {
@@ -113,7 +140,7 @@ function withHostHealth(line) {
   message.live._0.hostHealth = { ...HOST_HEALTH, sampledAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z') }
   return JSON.stringify(message)
 }
-const ANSWERS = { 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'run.push': 'Pushed.', 'chat.repoRating': RATING_DETAIL }
+const ANSWERS = { 'chat.clearedHistory': CLEARED_HISTORY, 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'run.push': 'Pushed.', 'chat.repoRating': RATING_DETAIL }
 
 const server = createServer((request, response) => {
   if (request.method === 'POST' && request.url === '/pair') {

@@ -119,6 +119,10 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .agent-byline { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .agent-byline .time { color: var(--text3); }
 .agent-text { margin: 0; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cleared-history-entry { display: flex; justify-content: flex-end; margin-bottom: -8px; }
+.cleared-history-body { display: flex; flex-direction: column; gap: 26px; padding: 4px 16px 24px; }
+.cleared-section { display: flex; flex-direction: column; gap: 14px; }
+.cleared-section-title { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text3); }
 .note-line { align-self: center; max-width: 100%; font-size: 12.5px; color: var(--text2); text-align: center; overflow-wrap: anywhere; }
 .note-link { color: var(--link); text-decoration: underline; padding: 14px 0; }
 .user-message { align-self: flex-end; max-width: 82%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }

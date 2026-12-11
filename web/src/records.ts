@@ -26,8 +26,17 @@ export interface Chat {
   chatEffort: string | null
   kind: 'chat' | 'task'
   parentChatId: number | null
+  lastClearedAt?: Date | null
   createdAt: Date
   updatedAt: Date
+}
+
+export function canClear(chat: Pick<Chat, 'kind' | 'closeReason'>): boolean {
+  return chat.kind === 'chat' && chat.closeReason !== 'archived'
+}
+
+export function hasClearedHistory(chat: Pick<Chat, 'lastClearedAt'>): boolean {
+  return chat.lastClearedAt != null
 }
 
 export interface Run {
@@ -103,6 +112,7 @@ export interface ChatMessage {
   permissionRequestId: number | null
   permissionStatus: string | null
   capability: string | null
+  clearedAt?: Date | null
 }
 
 export interface HumanQuestion {
@@ -207,7 +217,7 @@ export function toChat(row: Row): Chat {
     id: row.rowid, projectId: num(row.projectId), title: text(row.title), workflow: optionalText(row.workflow), status: text(row.status),
     closedAt: date(row.closedAt), closeReason: optionalText(row.closeReason), finishedAt: date(row.finishedAt), viewedAt: date(row.viewedAt),
     chatModel: optionalText(row.chatModel), chatEffort: optionalText(row.chatEffort),
-    kind: optionalText(row.kind) === 'task' ? 'task' : 'chat', parentChatId: optionalNum(row.parentChatId),
+    kind: optionalText(row.kind) === 'task' ? 'task' : 'chat', parentChatId: optionalNum(row.parentChatId), lastClearedAt: date(row.lastClearedAt),
     createdAt: date(row.createdAt) ?? new Date(0), updatedAt: date(row.updatedAt) ?? new Date(0),
   }
 }
@@ -241,7 +251,7 @@ export function toChatMessage(row: Row): ChatMessage {
     id: row.rowid, projectId: num(row.projectId), taskId: num(row.taskId), kind: messageKind(text(row.kind)), text: text(row.text),
     workflow: optionalText(row.workflow), title: optionalText(row.title), status: optionalText(row.status), runId: optionalNum(row.runId),
     createdAt: date(row.createdAt) ?? new Date(0), permissionRequestId: optionalNum(row.permissionRequestId),
-    permissionStatus: optionalText(row.permissionStatus), capability: optionalText(row.capability),
+    permissionStatus: optionalText(row.permissionStatus), capability: optionalText(row.capability), clearedAt: date(row.clearedAt),
   }
 }
 
@@ -336,7 +346,7 @@ export function readRecords(replica: Replica): Records {
     chats: replica.rows('task').map(toChat),
     runs: replica.rows('run').map(toRun),
     agents: replica.rows('agent').map(toAgent),
-    messages: replica.rows('chatMessage').map(toChatMessage),
+    messages: replica.rows('chatMessage').map(toChatMessage).filter((message) => !message.clearedAt),
     requests: replica.rows('chatRequest').map(toChatRequest),
     steps: replica.rows('runStep').map(toRunStep),
     usage: replica.rows('usage').map((row) => ({

@@ -2,17 +2,18 @@ import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 
 import type { ChatSummary } from '../chats'
 import { chatOwner, ownerKind, ownerTitle, projectLabel, STAGE_TITLES, STAGE_TONE, visibleProjects, withoutGlobal } from '../chats'
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
-import { slashCommand, slashSuggestions } from '../commands'
+import { CLEAR_COMMAND, slashCommand, slashSuggestions } from '../commands'
 import { clockTime, effortTitle, formatCost, hostTitle, modelSupportsEffort, modelTitle, plural, workflowTitle } from '../format'
 import type { ActivityAction, FinishProgress, SpecWorkerArgs, TaskActivityLine } from '../protocol'
 import { newUUID, toBase64 } from '../protocol'
 import type { LiveState } from '../protocol'
 import type { AgentKind, ChatRequest, ChatMessage, Records } from '../records'
-import { KIND_NAMES, runHold } from '../records'
+import { KIND_NAMES, canClear, hasClearedHistory, runHold } from '../records'
 import { selectAttentionCount, selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
 import { chatChecks, chatThread, checksLabel, currentActivity, finishProgressLabel, reviewReady, shownFinishProgress, specTargetLabel, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
+import { ClearedHistoryEntry } from './ClearedHistory'
 import { MergeQueueCard, shownMergeQueue } from '../components/MergeQueueCard'
 import { Avatar, Dots, Icon, IconButton, ProjectTile, StatusDot, usePendingAction } from '../ui'
 
@@ -130,6 +131,7 @@ function ChatLog({ summary }: { summary: ChatSummary }) {
   return (
     <div className="chat-log" role="log" aria-label={`Chat with the ${owner}`} ref={ref}>
       <div className="chat-log-inner">
+        {canClear(summary.chat) && hasClearedHistory(summary.chat) && <ClearedHistoryEntry chatID={summary.chat.id} kind={ownerKind(summary)} />}
         {items.length === 0 && <p className="note-line">No messages yet.</p>}
         {items.map((item) => <ThreadRow key={item.id} item={item} queued={queued} owner={ownerKind(summary)} />)}
         {review && <ReviewCard summary={summary} />}
@@ -643,7 +645,7 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
   const [selected, setSelected] = useState(0)
   const fileInput = useRef<HTMLInputElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
-  const suggestions = slashSuggestions(text)
+  const suggestions = slashSuggestions(text, summary ? canClear(summary.chat) : false)
   const records = selectRecords(state)
   const projectID = summary?.project.id ?? state.composingProjectID ?? state.projectFilter ?? visibleProjects(records)[0]?.id ?? null
   const canSend = (text.trim().length > 0 || attachments.length > 0) && !busy && projectID !== null
@@ -652,8 +654,11 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
     if (!canSend) return
     setBusy(true)
     const message = text.trim()
+    const command = attachments.length === 0 ? slashCommand(message) : undefined
     const ok = await state.run(async (commands) => {
-      if (slashCommand(message) && attachments.length === 0) {
+      if (command === CLEAR_COMMAND) {
+        await clearChat(commands)
+      } else if (command) {
         await rerunOnboarding(commands)
       } else if (summary) {
         await commands.sendChat(summary.chat.id, message, attachments)
@@ -663,12 +668,18 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
         onComposed()
       }
       return true
-    }, slashCommand(message) ? 'Couldn’t restart onboarding' : 'Couldn’t send the message')
+    }, command === CLEAR_COMMAND ? 'Couldn’t clear the chat' : command ? 'Couldn’t restart onboarding' : 'Couldn’t send the message')
     if (ok) {
       setText('')
       setAttachments([])
     }
     setBusy(false)
+  }
+
+  const clearChat = async (commands: Commands) => {
+    if (!summary) throw new Error('There’s nothing to clear yet.')
+    if (!canClear(summary.chat)) throw new Error('/clear works only in a project’s Commander chat or a General chat, not in a task’s Pilot chat.')
+    await commands.clearChat(summary.chat.id)
   }
 
   const rerunOnboarding = async (commands: Commands) => {

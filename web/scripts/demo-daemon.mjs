@@ -95,8 +95,8 @@ const ACTIVITY = [
     ] },
 ]
 const HOST_HEALTH = {
-  cpuPercent: 62, load1: 12.4, load5: 11.8, cores: 10, memoryPercent: 71, memoryPressure: 'normal',
-  diskPercent: 84, diskFreeBytes: 81_000_000_000, level: 'amber', problems: ['Disk 84% used (81 GB free)', 'Load 12 on 10 cores'],
+  cpuPercent: 77, load1: 14, load5: 13.2, cores: 10, memoryPercent: 60, memoryPressure: 'warn',
+  diskPercent: 54, diskFreeBytes: 420_000_000_000, level: 'amber', problems: ['Memory pressure: warning', 'Load 14 on 10 cores'],
 }
 function withHostHealth(line) {
   const message = JSON.parse(line)

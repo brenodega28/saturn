@@ -12,6 +12,10 @@ public final class DaemonConnection: Identifiable {
     public var isRemote: Bool { destination != nil }
     public private(set) var revision = 0
     public private(set) var taskActivity: [Int64: [TaskActivityLine]] = [:]
+    public private(set) var pendingActions: Set<String> = []
+    @ObservationIgnored public var settleTimeout: Duration = .seconds(1.5)
+    @ObservationIgnored var commandSender: (@MainActor (any DaemonCommand) async throws -> Void)?
+    @ObservationIgnored private var settlingActions: [String: UUID] = [:]
     @ObservationIgnored private var loadingActivity: Set<Int64> = []
     @ObservationIgnored public var onError: (@MainActor (String, Error) -> Void)?
     @ObservationIgnored public var onEvent: (@MainActor (DaemonEvent) -> Void)?
@@ -90,6 +94,7 @@ public final class DaemonConnection: Identifiable {
 
     private func replicaChanged() {
         revision += 1
+        settleAll()
         guard !sessions.isEmpty else { return }
         let ids = Array(sessions.keys)
         let agents = (try? database.writer.read { db in try Agent.filter(ids: ids).fetchAll(db) }) ?? []
@@ -123,14 +128,62 @@ public final class DaemonConnection: Identifiable {
         }
     }
 
-    public func perform<C: DaemonCommand>(_ failureTitle: String, _ command: C) {
+    public func perform<C: DaemonCommand>(_ failureTitle: String, key: String? = nil, _ command: C) {
+        guard beginAction(key) else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                _ = try await self.client.send(command)
+                try await self.deliver(command)
+                self.endAction(key, succeeded: true)
             } catch {
+                self.endAction(key, succeeded: false)
                 self.onError?(failureTitle, error)
             }
+        }
+    }
+
+    public func isPending(_ key: String) -> Bool {
+        pendingActions.contains(key)
+    }
+
+    public func beginAction(_ key: String?) -> Bool {
+        guard let key else { return true }
+        settlingActions[key] = nil
+        return pendingActions.insert(key).inserted
+    }
+
+    /// A success keeps the key pending until the replica applies the daemon's changes, so a card the reply removes never flashes back to enabled.
+    public func endAction(_ key: String?, succeeded: Bool) {
+        guard let key else { return }
+        guard succeeded else {
+            settlingActions[key] = nil
+            pendingActions.remove(key)
+            return
+        }
+        let token = UUID()
+        settlingActions[key] = token
+        Task { @MainActor [weak self, settleTimeout] in
+            try? await Task.sleep(for: settleTimeout)
+            guard let self, self.settlingActions[key] == token else { return }
+            self.settle(key)
+        }
+    }
+
+    private func settle(_ key: String) {
+        settlingActions[key] = nil
+        pendingActions.remove(key)
+    }
+
+    private func settleAll() {
+        guard !settlingActions.isEmpty else { return }
+        settlingActions.keys.forEach(settle)
+    }
+
+    private func deliver<C: DaemonCommand>(_ command: C) async throws {
+        if let commandSender {
+            try await commandSender(command)
+        } else {
+            _ = try await client.send(command)
         }
     }
 

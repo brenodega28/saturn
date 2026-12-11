@@ -349,6 +349,28 @@ struct ClearingNotice: View {
     }
 }
 
+struct ProposalActions: View {
+    let proposal: ChatMessage
+    let canStart: Bool
+    let startHelp: String
+    let dismiss: () -> Void
+    let start: () -> Void
+
+    var body: some View {
+        let group = [ActionKey.proposalGroup(proposal)]
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            ActionButton("Dismiss", key: ActionKey.dismissProposal(proposal), blockedBy: group, action: dismiss)
+                .buttonStyle(SecondaryPillStyle())
+                .help("Don’t run this; keep talking to the Commander")
+            ActionButton("Start run", key: ActionKey.startProposal(proposal), blockedBy: group, action: start)
+                .buttonStyle(PrimaryPillStyle())
+                .disabled(!canStart)
+                .help(startHelp)
+        }
+    }
+}
+
 struct ProposalCard: View {
     @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
@@ -406,16 +428,13 @@ struct ProposalCard: View {
             .foregroundStyle(Tokens.link)
             if proposal.status == .open {
                 ClearingNotice(agents: workspace.previousRunAgents(of: proposal, in: project))
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    Button("Dismiss") { workspace.dismissProposal(proposal) }
-                        .buttonStyle(SecondaryPillStyle())
-                        .help("Don’t run this; keep talking to the Commander")
-                    Button("Start run") { workspace.startProposal(proposal) }
-                        .buttonStyle(PrimaryPillStyle())
-                        .disabled(hasActiveRun || isRequestClosed || workflow == nil)
-                        .help(Self.startHelp(hasActiveRun: hasActiveRun, isRequestClosed: isRequestClosed))
-                }
+                ProposalActions(
+                    proposal: proposal,
+                    canStart: !hasActiveRun && !isRequestClosed && workflow != nil,
+                    startHelp: Self.startHelp(hasActiveRun: hasActiveRun, isRequestClosed: isRequestClosed),
+                    dismiss: { workspace.dismissProposal(proposal) },
+                    start: { workspace.startProposal(proposal) }
+                )
             }
         }
         .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
@@ -426,7 +445,7 @@ struct ProposalCard: View {
         .contextMenu {
             if let spec { Button("Open Spec") { workspace.openSpec(spec, in: project) } }
             if proposal.status == .open, spec != nil {
-                Button("Reject Spec") { workspace.rejectProposal(proposal) }
+                ActionButton("Reject Spec", key: ActionKey.rejectProposal(proposal), blockedBy: [ActionKey.proposalGroup(proposal)]) { workspace.rejectProposal(proposal) }
             }
         }
     }
@@ -541,7 +560,7 @@ struct SpecCard: View {
                     Button("Request changes") { workspace.openSpecTab(for: task, draftId: info?.draftId, in: project) }
                         .buttonStyle(SecondaryPillStyle())
                         .help("Annotate the spec page; your notes go to the chat’s agent")
-                    Button("Approve") { workspace.approveSpec(for: task, draftId: info?.draftId) }
+                    ActionButton("Approve", key: ActionKey.approveSpec(task)) { workspace.approveSpec(for: task, draftId: info?.draftId) }
                         .buttonStyle(PrimaryPillStyle())
                         .disabled(blocked != nil)
                         .help(blocked ?? (task.isMainChat ? "Approve the spec and start it as a task" : "Approve the spec and start the run"))
@@ -907,24 +926,24 @@ private struct RunControls: View {
         let canRetry = hold.map { [.stepFailed, .timedOut].contains($0.reason) } == true
         HStack(spacing: 8) {
             if run.status == .running || run.status == .pending {
-                Button {
+                ActionButton(key: ActionKey.pause(run)) {
                     workspace.pauseRun(run)
                 } label: { Label("Pause", systemImage: "pause.fill") }
                     .help("Stop after interrupting the current step; resume later")
             } else if [.paused, .interrupted].contains(run.status) {
-                Button {
+                ActionButton(key: ActionKey.resume(run)) {
                     workspace.resumeRun(run)
                 } label: { Label("Resume", systemImage: "play.fill") }
                     .help("Continue the run from where it stopped")
             }
             if canRetry {
-                Button {
+                ActionButton(key: ActionKey.retryStep(run)) {
                     workspace.retryStep(run)
                 } label: { Label("Retry Step", systemImage: "arrow.clockwise") }
                     .help("Run the failed step again")
             }
             Spacer()
-            Button(role: .destructive) {
+            ActionButton(key: ActionKey.cancel(run), role: .destructive) {
                 isConfirmingCancel = true
             } label: { Label("Cancel Run", systemImage: "xmark") }
                 .help("Stop the run and dismiss what it’s waiting on")
@@ -1030,7 +1049,7 @@ private struct FinalStateCard: View {
                     .buttonStyle(SecondaryPillStyle())
                 }
                 if run.status == .failed {
-                    Button {
+                    ActionButton(key: ActionKey.retryStep(run)) {
                         workspace.retryStep(run)
                         reload()
                     } label: { Label("Retry Step", systemImage: "arrow.clockwise") }

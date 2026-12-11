@@ -29,7 +29,7 @@ struct AgentsView: View {
     private var intro: some View {
         SectionIntro(title: "Agents", subtitle: "Who can work in \(project.name). Each task’s Pilot decides who to start; you decide who exists and what they may do.") {
             if workspace.agentSessions(in: project).contains(where: { $0.isRunning || $0.isQueued }) {
-                Button("Pause all") { workspace.pauseAllAgents(in: project) }
+                ActionButton("Pause all", key: ActionKey.pauseAll(project)) { workspace.pauseAllAgents(in: project) }
                     .buttonStyle(CompactSecondaryPillStyle())
                     .help("Pause every working or queued agent in \(project.name) (⇧⌘P)")
             }

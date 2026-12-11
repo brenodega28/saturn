@@ -4,7 +4,7 @@ import SaturnCore
 extension DaemonWorkspace {
     func rerateRepo(_ chat: Chat) {
         guard let chatID = chat.id else { return }
-        dispatch("Couldn’t re-rate the repo", ChatCommands.RerateRepo(chatID: chatID))
+        dispatch("Couldn’t re-rate the repo", key: ActionKey.rerate(chat), ChatCommands.RerateRepo(chatID: chatID))
         chatRevision += 1
     }
 

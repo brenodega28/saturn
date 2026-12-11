@@ -19,7 +19,7 @@ struct ChatSidebar: View {
             HStack(spacing: 2) {
                 Spacer()
                 AddProjectButton()
-                Button { model.requestNewChat() } label: {
+                NewChatButton {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Tokens.text2)
@@ -355,7 +355,7 @@ struct ClosedChatRow: View {
             }
             .buttonStyle(.plain)
             if isHovered {
-                Button("Reopen") { workspace.reopenChat(summary.chat) }
+                ActionButton("Reopen", key: ActionKey.reopen(summary.chat)) { workspace.reopenChat(summary.chat) }
                     .buttonStyle(.plain)
                     .foregroundStyle(Tokens.link)
             }
@@ -467,7 +467,7 @@ private struct WorkspaceScope: ViewModifier {
 
     func body(content: Content) -> some View {
         if let workspace = daemon.flatMap(model.workspace(for:)) {
-            content.environment(workspace)
+            content.environment(workspace).actionTracker(workspace)
         } else {
             content
         }

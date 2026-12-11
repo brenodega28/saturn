@@ -112,7 +112,7 @@ struct SetupLogSection: View {
                     .help("Output of the project’s setup script for this worktree")
 
                     if session.setupFailed {
-                        Button("Retry Setup") { session.retrySetup() }
+                        ActionButton("Retry Setup", key: ActionKey.retrySetup(agentID: session.id)) { workspace.retrySetup(session) }
                             .buttonStyle(.pill)
                             .help("Run the setup script again in this worktree")
                     }

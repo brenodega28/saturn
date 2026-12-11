@@ -65,10 +65,10 @@ struct PermissionCard: View {
                 }
                 if status == .pending {
                     HStack(spacing: 8) {
-                        Button("Allow in this chat") { workspace.answerPermission(card, decision: .allow) }
+                        ActionButton("Allow in this chat", key: ActionKey.permission(card, .allow), blockedBy: [ActionKey.permissionGroup(card)]) { workspace.answerPermission(card, decision: .allow) }
                             .buttonStyle(PrimaryPillStyle())
                             .help("Let this chat’s agent and its crew run this and similar commands without asking again")
-                        Button("Deny") { workspace.answerPermission(card, decision: .deny) }
+                        ActionButton("Deny", key: ActionKey.permission(card, .deny), blockedBy: [ActionKey.permissionGroup(card)]) { workspace.answerPermission(card, decision: .deny) }
                             .buttonStyle(.plain)
                             .foregroundStyle(Tokens.danger)
                             .font(.system(size: 13.5))

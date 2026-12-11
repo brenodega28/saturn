@@ -7,6 +7,7 @@ struct QuestionFormView<Accessory: View>: View {
     let recipient: String?
     var compact = false
     var quickAnswers = false
+    var keyGroup = ""
     let send: (String) -> Void
     @ViewBuilder let accessory: Accessory
 
@@ -99,7 +100,7 @@ struct QuestionFormView<Accessory: View>: View {
     private func answerButtons(_ options: [String]) -> some View {
         FlowLayout(spacing: 8) {
             ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                Button(option) { send(option) }
+                ActionButton(option, key: keyGroup + option, blockedBy: blockingGroup) { send(option) }
                     .buttonStyle(QuestionOptionStyle(isFirst: index == 0))
                     .help("Answer “\(option)”\(recipient.map { " to \($0)" } ?? "")")
             }
@@ -131,13 +132,15 @@ struct QuestionFormView<Accessory: View>: View {
                     .keyboardShortcut(.leftArrow, modifiers: [.command])
                     .help("Previous question")
             }
-            Button(primaryTitle, action: advance)
+            ActionButton(primaryTitle, key: keyGroup + form.reply(answers), blockedBy: blockingGroup, action: advance)
                 .buttonStyle(PillButtonStyle(.primary, height: height))
                 .disabled(!form.isMultiStep && answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .help(primaryHelp)
             accessory
         }
     }
+
+    private var blockingGroup: [String] { keyGroup.isEmpty ? [] : [keyGroup] }
 
     private var isLastStep: Bool { step >= form.questions.count - 1 }
 

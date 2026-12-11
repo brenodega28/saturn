@@ -60,6 +60,12 @@ extension AppModel {
         }
     }
 
+    var soleNewChatTarget: (workspace: DaemonWorkspace, key: String)? {
+        let projects = allOpenProjects
+        guard projects.count == 1 else { return nil }
+        return (projects[0].workspace, ActionKey.newChat(projects[0].project))
+    }
+
     func attentionCount(_ summaries: [ChatSummary]) -> Int {
         ChatGroup.sidebarRows(summaries, chat: \.chat).count { $0.stage.needsAttention }
     }
@@ -177,7 +183,7 @@ extension DaemonWorkspace {
     func startNewMainChat(in project: Project) {
         guard let id = project.id else { return }
         Task {
-            guard let chat = await command("Couldn’t start a new Commander chat", ChatCommands.NewMainChat(projectID: id)) else { return }
+            guard let chat = await command("Couldn’t start a new Commander chat", key: ActionKey.newChat(project), ChatCommands.NewMainChat(projectID: id)) else { return }
             chatRevision += 1
             openChat(chat)
             composerFocusToken += 1
@@ -203,13 +209,13 @@ extension DaemonWorkspace {
 
     func finishChat(_ chat: Chat) {
         guard let id = chat.id else { return }
-        dispatch("Couldn’t mark the chat as finished", ChatCommands.Finish(chatID: id))
+        dispatch("Couldn’t mark the chat as finished", key: ActionKey.finish(chat), ChatCommands.Finish(chatID: id))
         chatRevision += 1
     }
 
     func reopenChat(_ chat: Chat) {
         guard let id = chat.id else { return }
-        dispatch("Couldn’t reopen the chat", ChatCommands.Reopen(chatID: id))
+        dispatch("Couldn’t reopen the chat", key: ActionKey.reopen(chat), ChatCommands.Reopen(chatID: id))
         chatRevision += 1
     }
 

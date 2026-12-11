@@ -6,7 +6,6 @@ struct ActivityLineRow: View {
     let line: TaskActivityLine
     var appearance: RoleAppearance = .claude
     var initiallyExpanded: Set<String> = []
-    var openTranscript: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -23,10 +22,6 @@ struct ActivityLineRow: View {
                     startsExpanded: initiallyExpanded.contains(action.key)
                 )
             }
-            Button("Open transcript", action: openTranscript)
-                .buttonStyle(.plain)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(Theme.link)
         }
     }
 }

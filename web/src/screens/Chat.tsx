@@ -233,7 +233,7 @@ function ThreadRow({ item, queued, owner }: { item: ThreadItem; queued: Set<numb
 
 const AGENT_KINDS: AgentKind[] = ['general', 'commander', 'pilot', 'builder', 'checker']
 
-export function ActivityLine({ line, agentHref }: { line: TaskActivityLine; agentHref?: string }) {
+export function ActivityLine({ line }: { line: TaskActivityLine }) {
   const kind = AGENT_KINDS.find((candidate) => candidate === line.role) ?? 'builder'
   return (
     <section className="activity-line" aria-label={`${line.agentName} activity`}>
@@ -241,7 +241,6 @@ export function ActivityLine({ line, agentHref }: { line: TaskActivityLine; agen
       {line.actions.map((action) => (
         <ActivityActionRow key={action.key} action={action} tools={line.tools.filter((tool) => tool.actionKeys.includes(action.key))} isRunning={line.isRunning} />
       ))}
-      {agentHref && <a className="activity-transcript" href={agentHref}>Open transcript</a>}
     </section>
   )
 }

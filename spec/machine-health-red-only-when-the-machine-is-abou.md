@@ -1,6 +1,6 @@
 ---
 title: "Machine health: red only when the machine is about to stop working"
-status: in-progress
+status: done
 version: 1
 workflow: small-task
 workers:
@@ -45,10 +45,10 @@ The tooltip keeps listing each problem in plain words. The same rules apply in S
 
 ## Acceptance criteria
 
-- [ ] Unit tests: memory warn → amber, memory critical → red, disk 90% → amber, disk 95% or < 10 GB free → red, load ≥ cores → amber, load > 2× cores for 6 min → amber (not red), offline → red, all normal → green
-- [ ] The row summary shows load as 'Load 14/10' and marks RAM '(pressure)' when pressure is warn or critical, on macOS and in Saturn Remote
-- [ ] Light and dark render-view screenshots of MachinesSection with green, amber (load, pressure warn) and red (pressure critical, disk 96%, offline) fixtures, plus a phone-width web screenshot, are attached
-- [ ] HostHealth suites under timeout, web npm test and npm run build, and the unsigned xcodebuild pass
+- [x] Unit tests: memory warn → amber, memory critical → red, disk 90% → amber, disk 95% or < 10 GB free → red, load ≥ cores → amber, load > 2× cores for 6 min → amber (not red), offline → red, all normal → green
+- [x] The row summary shows load as 'Load 14/10' and marks RAM '(pressure)' when pressure is warn or critical, on macOS and in Saturn Remote
+- [x] Light and dark render-view screenshots of MachinesSection with green, amber (load, pressure warn) and red (pressure critical, disk 96%, offline) fixtures, plus a phone-width web screenshot, are attached
+- [x] HostHealth suites under timeout, web npm test and npm run build, and the unsigned xcodebuild pass
 
 ## Verification
 

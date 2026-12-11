@@ -9,7 +9,7 @@ import { newUUID, toBase64 } from '../protocol'
 import type { LiveState } from '../protocol'
 import type { AgentKind, ChatRequest, ChatMessage, Records } from '../records'
 import { KIND_NAMES, canClear, hasClearedHistory, runHold } from '../records'
-import { selectAttentionCount, selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
+import { isOffline, selectActivity, selectAttentionCount, selectCurrent, selectDiff, selectFocus, selectFocusOffline, selectLive, selectRecords, selectSummaries, useApp, viewName } from '../store'
 import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
 import { chatChecks, chatThread, checksLabel, currentActivity, finishProgressLabel, reviewReady, shownFinishProgress, specTargetLabel, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
@@ -23,7 +23,8 @@ export function ChatScreen({ composing, onComposed }: { composing: boolean; onCo
   const attention = selectAttentionCount(state)
   const records = selectRecords(state)
   const review = summary ? reviewReady(records, summary) : null
-  const showOffline = state.everOnline && state.status !== 'online'
+  const focus = selectFocus(state)
+  const showOffline = !!focus && (focus.primary ? state.everOnline && state.status !== 'online' : focus.status !== 'online' && (focus.everOnline || isOffline(focus.status)))
   return (
     <main className="chat-screen" aria-label="Chat">
       <header className="chat-header">
@@ -52,7 +53,7 @@ export function ChatScreen({ composing, onComposed }: { composing: boolean; onCo
 }
 
 function MergeQueueDock({ summary }: { summary: ChatSummary }) {
-  const entries = useApp((state) => state.live.mergeQueue)
+  const entries = useApp((state) => selectLive(state).mergeQueue)
   const shown = shownMergeQueue(summary.chat, summary.project, entries)
   if (shown.length === 0) return null
   return <div className="merge-queue-dock"><MergeQueueCard entries={shown} /></div>
@@ -61,15 +62,17 @@ function MergeQueueDock({ summary }: { summary: ChatSummary }) {
 const RECONNECT_COOLDOWN_MS = 2000
 
 export function OfflineBanner() {
-  const status = useApp((state) => state.status)
+  const focus = useApp(selectFocus)
+  const status = useApp((state) => (focus && !focus.primary ? focus.status : state.status))
+  const target = focus && !focus.primary ? viewName(focus) : 'Saturn'
   const [runPending, retrying] = usePendingAction()
   const reconnect = () => runPending(async () => {
-    useApp.getState().session?.connection.reconnectNow()
+    selectFocus(useApp.getState())?.connection.reconnectNow()
     await new Promise((resolve) => setTimeout(resolve, RECONNECT_COOLDOWN_MS))
   })
   return (
     <div className="offline-banner" role="status">
-      {status === 'syncing' ? 'Catching up with Saturn…' : 'Offline · reconnecting to Saturn'}
+      {status === 'syncing' ? `Catching up with ${target}…` : `${target === 'Saturn' ? 'Offline' : `${target} offline`} · reconnecting to ${target}`}
       {status === 'offline' && <button type="button" className="button small" disabled={retrying} aria-busy={retrying} onClick={reconnect}>Retry</button>}
     </div>
   )
@@ -87,7 +90,7 @@ function ChatHeading({ summary }: { summary: ChatSummary }) {
       <span className="chat-subtitle">
         <span className="owner-tier">{ownerTitle(summary)}</span> ·
         <ProjectTile name={projectLabel(summary)} size={12} />
-        {projectLabel(summary)} · {hostTitle(summary.project.host)}
+        {projectLabel(summary)} · {summary.machine ?? hostTitle(summary.project.host)}
         {summary.costUSD > 0 && <> · <span className="mono">{formatCost(summary.costUSD)}</span></>}
       </span>
     </div>
@@ -117,16 +120,18 @@ function ChatLog({ summary }: { summary: ChatSummary }) {
   const state = useApp()
   const records = selectRecords(state)
   const review = reviewReady(records, summary)
-  const lines = state.activity[summary.chat.id]
+  const lines = selectActivity(state)[summary.chat.id]
+  const online = selectFocus(state)?.status === 'online'
+  const live = selectLive(state)
   useEffect(() => {
-    if (!lines && state.status === 'online') state.loadActivity(summary.chat.id)
-  }, [lines, state.status, summary.chat.id])
+    if (!lines && online) state.loadActivity(summary.chat.id)
+  }, [lines, online, summary.chat.id])
   const items = useMemo(
     () => chatThread(records, summary.chat.id, lines).filter((item) => !(item.type === 'approval' && item.request.id === review?.requestID)),
     [records, summary.chat.id, lines, review?.requestID],
   )
-  const activity = currentActivity(records, summary, state.live)
-  const queued = queuedMessageIDs(records, summary.chat.id, state.live)
+  const activity = currentActivity(records, summary, live)
+  const queued = queuedMessageIDs(records, summary.chat.id, live)
   const ref = useStickToBottom(`${summary.chat.id}-${items.length}-${activity?.text}-${review?.run.id}`)
   return (
     <div className="chat-log" role="log" aria-label={`Chat with the ${owner}`} ref={ref}>
@@ -309,7 +314,7 @@ const SPEC_STATUS: Record<string, [string, string]> = {
 function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
   const { criteria, version } = info
   const run = useApp((state) => state.run)
-  const session = useApp((state) => state.session)
+  const session = useApp(selectFocus)
   const [text, setText] = useState<string | null>(null)
   const [runPending, busy] = usePendingAction()
   const [label, tone] = SPEC_STATUS[message.status ?? 'open'] ?? SPEC_STATUS.open
@@ -476,7 +481,7 @@ function ApprovalCard({ request }: { request: ChatRequest }) {
   const target = selectRecords(state).runs.find((candidate) => candidate.id === request.runId)
   const [approvedState, setApprovedState] = useState<string | null>(null)
   const approving = approvedState !== null && approvedState === (target?.engineState ?? '')
-  const finishing = approving ? preparing(request.runId!) : request.status !== 'open' && target ? shownFinishProgress(target, runHold(target), state.live) : null
+  const finishing = approving ? preparing(request.runId!) : request.status !== 'open' && target ? shownFinishProgress(target, runHold(target), selectLive(state)) : null
   const failed = finishing?.phase === 'failed'
   const open = (request.status === 'open' && request.runId !== null && !approving) || failed
   const resolve = async (approved: boolean) => {
@@ -529,7 +534,7 @@ export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
     <button type="button" className="text-link" onClick={() => state.openChat(approval.taskId)}>Open task</button>
   )
   const approving = approvedState === run.engineState
-  const finishing = approving ? preparing(run.id) : shownFinishProgress(run, runHold(run), state.live)
+  const finishing = approving ? preparing(run.id) : shownFinishProgress(run, runHold(run), selectLive(state))
   const failed = finishing?.phase === 'failed'
   if (outcome.kind !== 'waiting' && !failed && !approving) {
     const [tone, icon, label] = outcome.kind === 'changesRequested' ? ['idle', '↩', 'Changes requested']
@@ -629,7 +634,7 @@ function ReviewCard({ summary }: { summary: ChatSummary }) {
   const state = useApp()
   const records = selectRecords(state)
   const review = reviewReady(records, summary)!
-  const diff = state.diffs[review.run.id]
+  const diff = selectDiff(state, review.run.id)
   useEffect(() => state.loadDiff(review.run.id), [review.run.id])
   const checks = chatChecks(review.run, records.steps, summary.hold, summary.workers.length > 0)
   const files = diff?.status === 'ready' ? diff.diff.paths.length : review.run.filesChanged ?? 0
@@ -666,7 +671,7 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
   const suggestions = slashSuggestions(text, summary ? canClear(summary.chat) : false)
   const records = selectRecords(state)
   const projectID = summary?.project.id ?? state.composingProjectID ?? state.projectFilter ?? visibleProjects(records)[0]?.id ?? null
-  const canSend = (text.trim().length > 0 || attachments.length > 0) && !busy && projectID !== null
+  const canSend = (text.trim().length > 0 || attachments.length > 0) && !busy && projectID !== null && !selectFocusOffline(state)
 
   const send = async () => {
     if (!canSend) return
@@ -681,7 +686,7 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
       } else if (summary) {
         await commands.sendChat(summary.chat.id, message, attachments)
       } else {
-        const chat = await state.session!.connection.send<{ id: number }>('chat.create', { projectID, text: message, attachments })
+        const chat = await selectFocus(state)!.connection.send<{ id: number }>('chat.create', { projectID, text: message, attachments })
         if (chat?.id) state.openChat(chat.id)
         onComposed()
       }
@@ -793,7 +798,7 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
         <div className="composer-meta">
           <span><Icon name="workflow" size={13} />{workflowTitle(chat?.workflow ?? summary?.latestRun?.workflow)}</span>
           <span>
-            {modelTitle(chat?.chatModel, state.live.agyModels)}
+            {modelTitle(chat?.chatModel, selectLive(state).agyModels)}
             {modelSupportsEffort(chat?.chatModel) && <> · {effortTitle(chat?.chatEffort)}</>}
           </span>
         </div>

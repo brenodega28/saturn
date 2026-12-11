@@ -261,6 +261,10 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .project-chevron[aria-expanded='false'] .icon { transform: rotate(-90deg); }
 .task-list { list-style: none; margin: 0 0 4px 18px; padding: 0 0 0 6px; border-left: 1px solid var(--hair2); }
 .task-chat { display: flex; flex-direction: column; }
+.project.offline { opacity: .5; }
+.project.offline .project-sub { color: var(--danger); }
+.machine-offline { margin: 4px 10px; min-height: 32px; display: flex; align-items: center; font-size: 13px; color: var(--text3); }
+.link-button:disabled { color: var(--text3); cursor: default; text-decoration: none; }
 .no-active { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 10px; font-size: 13px; color: var(--text3); }
 .link-button { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; }
 .stage-glyph { flex: none; margin-top: 2px; }

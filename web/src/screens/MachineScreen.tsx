@@ -157,7 +157,7 @@ export function MachineScreen() {
 
   const openProject = (project: MachineProject) => {
     close()
-    void state.openCommanderChat(project.id)
+    void state.openCommanderChat(project.id, state.daemonID)
   }
   const addProject = () => {
     close()

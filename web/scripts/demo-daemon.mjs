@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// A stand-in daemon for trying the client without saturnd: replays fixtures/mobile-v6.jsonl over /ws
-// and accepts the pairing code 123456 on POST /pair.
+// A stand-in daemon for trying the client without saturnd: replays fixtures/mobile-v6.jsonl over /ws,
+// serves a second fleet machine on /ws/fleet/<id> and accepts the pairing code 123456 on POST /pair.
 // Usage: node scripts/demo-daemon.mjs [--port 7979], then SATURN_REMOTE_URL=http://127.0.0.1:7979 npm run dev
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -152,7 +152,51 @@ function withHostHealth(line) {
   message.live._0.hostHealth = { ...HOST_HEALTH, sampledAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z') }
   return JSON.stringify(message)
 }
-const ANSWERS = { 'chat.clearedHistory': CLEARED_HISTORY, 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'run.push': 'Pushed.', 'chat.repoRating': RATING_DETAIL }
+const PRIMARY_ID = JSON.parse(lines[0]).welcome._0.daemon.id
+const FLEET_ID = '7A11CE00-0000-4000-8000-0000000000F1'
+const FLEET_LIST = [
+  { destination: 'local', daemon: PRIMARY_ID, state: 'connected' },
+  { destination: 'dev@macserver', name: 'macserver', daemon: FLEET_ID, state: 'connected' },
+]
+const FLEET_HEALTH = { ...HOST_HEALTH, cpuPercent: 22, load1: 3.1, load5: 2.8, memoryPercent: 41, memoryPressure: 'normal', diskPercent: 37, level: 'green', problems: [] }
+
+function fleetLine(line) {
+  const message = JSON.parse(line)
+  if (message.welcome) message.welcome._0.daemon = { ...message.welcome._0.daemon, id: FLEET_ID, name: 'macserver' }
+  if (message.live) {
+    message.live._0.environment = { ...message.live._0.environment, hostName: 'macserver.local' }
+    message.live._0.hostHealth = { ...FLEET_HEALTH, sampledAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z') }
+  }
+  return JSON.stringify(message)
+}
+
+function fleetBatch(seq) {
+  const project = (id, name) => row('project', id, { name, path: `/Users/dev/code/${name}`, host: null, isOpen: 1, createdAt: '2026-11-01 09:00:00.000', lastOpenedAt: '2026-11-25 09:00:00.000', settings: '{}' })
+  const task = (id, projectId, title, kind, status, updatedAt) => row('task', id, {
+    projectId, title, body: '', source: 'chat', status, kind, chatModel: 'opus', chatEffort: 'high', createdAt: '2026-11-25 09:00:00.000', updatedAt, viewedAt: '2026-11-25 09:00:00.000',
+  })
+  const message = (id, taskId, kind, text, createdAt) => row('chatMessage', id, { projectId: taskId === 43 ? 3 : 2, taskId, kind, text, createdAt })
+  const changes = [
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((id) => ({ table: 'task', op: 'delete', rowID: id })),
+    { table: 'project', op: 'delete', rowID: 1 }, { table: 'project', op: 'delete', rowID: 4 },
+    project(2, 'render-farm'), project(3, 'telemetry'),
+    task(40, 2, 'Commander', 'chat', 'incoming', '2026-11-25 14:30:00.000'),
+    task(41, 2, 'Move the GPU queue to the new scheduler', 'task', 'waitingOnYou', '2026-11-25 14:48:00.000'),
+    task(42, 3, 'Commander', 'chat', 'incoming', '2026-11-25 12:00:00.000'),
+    task(43, 3, 'Sample traces at 10% in production', 'task', 'incoming', '2026-11-25 13:10:00.000'),
+    message(400, 41, 'user', 'Move the GPU render queue onto the new scheduler and keep the old one as a fallback.', '2026-11-25 14:20:00.000'),
+    message(401, 41, 'agent', 'The scheduler is wired in behind a flag. Before I switch it on: should long renders keep their current priority?', '2026-11-25 14:48:00.000'),
+    message(402, 43, 'user', 'Sample traces at 10% in production', '2026-11-25 13:00:00.000'),
+    row('chatRequest', 400, {
+      projectId: 2, taskId: 41, kind: 'question', title: 'Long renders', body: '', status: 'open', createdAt: '2026-11-25 14:48:00.000',
+      questions: JSON.stringify([{ question: 'Should long renders keep their current priority?', options: ['Keep priority', 'Queue like the rest'] }]),
+    }),
+    message(403, 43, 'agent', 'Done: the sampler reads TRACE_SAMPLE_RATE and defaults to 0.1.', '2026-11-25 13:10:00.000'),
+  ].map((change, index) => ({ ...change, seq: seq + index + 1 }))
+  return JSON.stringify({ changes: { _0: { changes, seq: seq + changes.length } } })
+}
+
+const ANSWERS = { 'fleet.list': FLEET_LIST, 'chat.clearedHistory': CLEARED_HISTORY, 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'run.push': 'Pushed.', 'chat.repoRating': RATING_DETAIL }
 
 const STEP_MS = Number(process.env.DEMO_DIAGNOSTICS_STEP_MS ?? 1500)
 const machineOverrides = {}
@@ -191,17 +235,27 @@ const server = createServer((request, response) => {
   response.end()
 })
 
-const sockets = new WebSocketServer({ server, path: '/ws' })
+const sockets = new WebSocketServer({ server })
 sockets.on('connection', (socket, request) => {
-  if (new URL(request.url ?? '', 'http://localhost').searchParams.get('token') !== TOKEN) {
+  const url = new URL(request.url ?? '', 'http://localhost')
+  if (url.searchParams.get('token') !== TOKEN) {
     socket.close(4401, 'unauthorized')
+    return
+  }
+  const fleet = url.pathname.startsWith('/ws/fleet/')
+  if (url.pathname !== '/ws' && url.pathname !== `/ws/fleet/${FLEET_ID}`) {
+    socket.close(4404, 'Unknown machine')
     return
   }
   socket.on('message', (data) => {
     const message = JSON.parse(data.toString())
-    if (message.hello) {
+    const seq = JSON.parse(lines[1]).snapshotBegin._0.seq
+    if (message.hello && fleet) {
+      for (const line of lines) socket.send(fleetLine(line))
+      socket.send(fleetBatch(seq))
+    } else if (message.hello) {
       for (const line of lines) socket.send(withHostHealth(line))
-      socket.send(demoBatch(JSON.parse(lines[1]).snapshotBegin._0.seq))
+      socket.send(demoBatch(seq))
     } else if (message.command) {
       const { id, name, args } = message.command._0
       const parsed = JSON.parse(Buffer.from(args, 'base64').toString())

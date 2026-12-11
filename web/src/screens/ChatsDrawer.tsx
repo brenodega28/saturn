@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
 import type { CommanderBadge } from '../chats'
-import { commanderBadge, filterChats, generalChat, groupChats, historyCounts, projectSections, visibleProjects, withoutGlobal } from '../chats'
+import { commanderBadge, filterChats, generalChat, groupChats, historyCounts, withoutGlobal } from '../chats'
 import { MachinesStrip } from '../components/MachinesStrip'
 import { NeedsYouToggle } from '../components/NeedsYouToggle'
 import { ProjectRow, TaskChatRow } from '../components/ProjectRow'
+import type { MachineProjectEntry } from '../fleet'
+import { chatKey, mergeProjectSections } from '../fleet'
 import { formatCost } from '../format'
-import { selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
+import { isSameChat, selectAllSummaries, selectCurrent, selectRecords, selectSlices, useApp } from '../store'
 import { readStored, writeStored } from '../storage'
 import { Icon, IconButton, usePendingAction } from '../ui'
 import { SpendLimitsPanel, replicaMonthSpend, replicaWeekSpend } from './SpendLimitsPanel'
@@ -20,9 +22,9 @@ function readOpen(key: string): boolean | null {
 
 export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
   const state = useApp()
-  const summaries = selectSummaries(state)
-  const records = selectRecords(state)
-  const projects = visibleProjects(records)
+  const summaries = selectAllSummaries(state)
+  const slices = selectSlices(state)
+  const records = slices[0].records
   const global = generalChat(records)
   const current = selectCurrent(state)
   const [needsYouOnly, setNeedsYouOnly] = useState(() => readStored(NEEDS_YOU_KEY) === 'true')
@@ -33,36 +35,38 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
   const grouped = useMemo(() => groupChats(allOpen), [allOpen])
   const openChats = useMemo(() => allOpen.filter((summary) => !grouped.mergeQueue.includes(summary)), [allOpen, grouped])
   const sidebar = useMemo(() => {
-    const result = projectSections(projects, openChats, needsYouOnly)
+    const result = mergeProjectSections(slices, openChats, needsYouOnly)
     if (!search) return result
     return { ...result, projects: result.projects.filter((entry) => entry.project.name.toLowerCase().includes(search) || entry.chats.length > 0 || entry.commander) }
-  }, [projects, openChats, needsYouOnly, search])
-  const needsYouTotal = useMemo(() => projectSections(projects, withoutGlobal(summaries.open), false).needsYouTotal, [projects, summaries])
+  }, [slices, openChats, needsYouOnly, search])
+  const needsYouTotal = useMemo(() => mergeProjectSections(slices, withoutGlobal(summaries.open), false).needsYouTotal, [slices, summaries])
   const queued = grouped.mergeQueue
   const ready = grouped.readyToMerge
   const history = useMemo(() => [...withoutGlobal(summaries.open).filter((summary) => summary.stage === 'finished'), ...withoutGlobal(summaries.closed)], [summaries])
   const counts = historyCounts(history)
-  const daemonID = state.daemonID || 'daemon'
+  const primaryKey = state.daemonID || 'daemon'
 
   const toggleNeedsYou = () => {
     setNeedsYouOnly(!needsYouOnly)
     writeStored(NEEDS_YOU_KEY, String(!needsYouOnly))
   }
-  const isOpen = (projectID: number, rank: number) => {
+  const openKey = (entry: MachineProjectEntry) => projectOpenKey(entry.primary ? primaryKey : entry.daemonID, entry.projectId)
+  const isOpen = (entry: MachineProjectEntry) => {
     if (needsYouOnly || search) return true
-    const key = projectOpenKey(daemonID, projectID)
-    return openOverrides[key] ?? readOpen(key) ?? rank < 2
+    const key = openKey(entry)
+    return openOverrides[key] ?? readOpen(key) ?? entry.rank < 2
   }
-  const toggleOpen = (projectID: number, rank: number) => {
-    const key = projectOpenKey(daemonID, projectID)
-    const next = !isOpen(projectID, rank)
+  const toggleOpen = (entry: MachineProjectEntry) => {
+    const key = openKey(entry)
+    const next = !isOpen(entry)
     setOpenOverrides((overrides) => ({ ...overrides, [key]: next }))
     writeStored(key, String(next))
   }
-  const openCommander = (entry: (typeof sidebar.projects)[number]) => {
-    if (entry.commander) state.openChat(entry.commander.chat.id)
-    else void state.openCommanderChat(entry.projectId)
+  const openCommander = (entry: MachineProjectEntry) => {
+    if (entry.commander) state.openChat(entry.commander.chat.id, entry.daemonID)
+    else void state.openCommanderChat(entry.projectId, entry.daemonID)
   }
+  const openSummary = (summary: { chat: { id: number }; daemonID?: string }) => state.openChat(summary.chat.id, summary.daemonID)
 
   return (
     <nav className="drawer left" aria-label="Chats">
@@ -81,13 +85,13 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
         </div>
       </div>
       <div className="drawer-body">
-        <GeneralRow badge={global ? commanderBadge(records, global) : 'none'} current={current !== null && current.chat.id === global?.id} />
+        <GeneralRow badge={global ? commanderBadge(records, global) : 'none'} current={current !== null && current.daemonID === state.daemonID && current.chat.id === global?.id} />
         {queued.length > 0 && (
           <section aria-label="Merge Queue">
             <h3 className="section-head ready">Merge Queue<span className="count">{queued.length}</span></h3>
             <ul className="group-list">
               {queued.map((summary) => (
-                <li key={summary.chat.id}><TaskChatRow summary={summary} current={current?.chat.id === summary.chat.id} onOpen={() => state.openChat(summary.chat.id)} /></li>
+                <li key={chatKey(summary)}><TaskChatRow summary={summary} current={isSameChat(current, summary)} onOpen={() => openSummary(summary)} /></li>
               ))}
             </ul>
           </section>
@@ -97,7 +101,7 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
             <h3 className="section-head ready">Ready to merge<span className="count">{ready.length}</span></h3>
             <ul className="group-list">
               {ready.map((summary) => (
-                <li key={summary.chat.id}><TaskChatRow summary={summary} current={current?.chat.id === summary.chat.id} onOpen={() => state.openChat(summary.chat.id)} /></li>
+                <li key={chatKey(summary)}><TaskChatRow summary={summary} current={isSameChat(current, summary)} onOpen={() => openSummary(summary)} /></li>
               ))}
             </ul>
           </section>
@@ -111,9 +115,12 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
             <p className="drawer-empty">{needsYouOnly ? 'Nothing needs you.' : search ? 'No chats match.' : 'No projects yet.'}</p>
           )}
           {sidebar.projects.map((entry) => (
-            <ProjectRow key={entry.projectId} entry={entry} open={isOpen(entry.projectId, entry.rank)} current={current?.chat.id ?? null}
-              onToggle={() => toggleOpen(entry.projectId, entry.rank)} onOpenCommander={() => openCommander(entry)}
-              onNewChat={() => state.setComposing(true, entry.projectId)} onOpenChat={state.openChat} />
+            <ProjectRow key={`${entry.daemonID}:${entry.projectId}`} entry={entry} open={isOpen(entry)} current={current}
+              onToggle={() => toggleOpen(entry)} onOpenCommander={() => openCommander(entry)}
+              onNewChat={() => state.setComposing(true, entry.projectId, entry.daemonID)} onOpenChat={openSummary} />
+          ))}
+          {sidebar.offlineMachines.map((machine) => (
+            <p key={machine} className="machine-offline" role="status">{machine} offline</p>
           ))}
         </section>
         {!needsYouOnly && history.length > 0 && (
@@ -125,7 +132,7 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
             {historyOpen && (
               <ul className="group-list">
                 {history.map((summary) => (
-                  <li key={summary.chat.id}><TaskChatRow summary={summary} current={current?.chat.id === summary.chat.id} onOpen={() => state.openChat(summary.chat.id)} /></li>
+                  <li key={chatKey(summary)}><TaskChatRow summary={summary} current={isSameChat(current, summary)} onOpen={() => openSummary(summary)} /></li>
                 ))}
               </ul>
             )}
@@ -163,7 +170,7 @@ export function GeneralRow({ badge, current }: { badge: CommanderBadge; current:
 
 function WeekSpend() {
   const state = useApp()
-  const records = selectRecords(state)
+  const records = selectRecords({ ...state, chatDaemonID: null })
   const [open, setOpen] = useState(false)
   const spent = state.live.spend?.weekUSD ?? replicaWeekSpend(records.usage)
   const name = state.daemonName || 'Saturn'

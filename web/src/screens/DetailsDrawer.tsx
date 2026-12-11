@@ -4,7 +4,7 @@ import { STAGE_TITLES, STAGE_TONE } from '../chats'
 import { clockTime, duration, elapsed, hostTitle, modelTitle, plural, shortTime } from '../format'
 import { agentKind, KIND_NAMES } from '../records'
 import type { DetailsTab } from '../store'
-import { selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
+import { selectCurrent, selectRecords, selectSummaries, useApp, selectDiff, selectLive } from '../store'
 import type { ChatChecks } from '../thread'
 import {
   STAGE_NAMES, WORKER_LABEL, WORKER_TONE, chatBranch, chatChecks, chatLog, checksLabel, firstLine, isRunActive, projectAgents, projectStats,
@@ -54,7 +54,7 @@ function TaskPane({ summary }: { summary: ChatSummary }) {
   useEffect(() => {
     if (run) state.loadDiff(run.id, isRunActive(run))
   }, [run?.id, run?.status, run?.linesChanged])
-  const diff = run ? state.diffs[run.id] : undefined
+  const diff = run ? selectDiff(state, run.id) : undefined
   const current = stageIndex(summary.stage, run !== null)
   const tone = STAGE_TONE[summary.stage]
   const checks = chatChecks(run, records.steps, summary.hold, summary.workers.length > 0)
@@ -129,13 +129,13 @@ function TaskPane({ summary }: { summary: ChatSummary }) {
         <h3>Workers{summary.workers.length > 0 && <span className="aside">{summary.workers.length}</span>}</h3>
         {summary.workers.length === 0 && <p className="muted-text">No workers on this chat yet.</p>}
         {summary.workers.map((agent) => {
-          const worker = workerState(agent, state.live)
+          const worker = workerState(agent, selectLive(state))
           return (
             <div key={agent.id} className="person">
               <Avatar kind={agentKind(agent)} name={agent.name} size={34} busy={worker === 'working'} />
               <span className="body">
                 <span className="name">{agent.name}</span>
-                <span className="sub">{firstLine(agent.task) || agent.branch || modelTitle(agent.model, state.live.agyModels)}</span>
+                <span className="sub">{firstLine(agent.task) || agent.branch || modelTitle(agent.model, selectLive(state).agyModels)}</span>
               </span>
               <span className={`state tone-${WORKER_TONE[worker]}`}>{WORKER_LABEL[worker]}</span>
             </div>
@@ -197,7 +197,7 @@ function ProjectPane({ summary }: { summary: ChatSummary }) {
   const records = selectRecords(state)
   const summaries = selectSummaries(state)
   const project = summary.project
-  const stats = projectStats(summaries, records, state.live, project.id)
+  const stats = projectStats(summaries, records, selectLive(state), project.id)
   const agents = projectAgents(records, project.id)
   const chats = [...summaries.open, ...summaries.closed].filter((candidate) => candidate.project.id === project.id)
   const runs = records.runs.filter((run) => run.projectId === project.id)
@@ -229,14 +229,14 @@ function ProjectPane({ summary }: { summary: ChatSummary }) {
         <h3>Agents<span className="aside">{agents.length}</span></h3>
         {agents.length === 0 && <p className="muted-text">No agents yet.</p>}
         {agents.map((agent) => {
-          const worker = workerState(agent, state.live)
+          const worker = workerState(agent, selectLive(state))
           const tone = WORKER_TONE[worker]
           return (
             <div key={agent.id} className="person" style={{ minHeight: 52 }}>
               <Avatar kind={agentKind(agent)} name={agent.name} size={36} busy={worker === 'working'} />
               <span className="body">
                 <span className="name" style={{ fontWeight: 600 }}>{agent.name}</span>
-                <span className="sub">{modelTitle(agent.model, state.live.agyModels)} · {KIND_NAMES[agentKind(agent)]}</span>
+                <span className="sub">{modelTitle(agent.model, selectLive(state).agyModels)} · {KIND_NAMES[agentKind(agent)]}</span>
               </span>
               <span className={`state tone-${tone}`}><span className={`fill-${tone}`} aria-hidden="true" />{WORKER_LABEL[worker]}</span>
             </div>
@@ -264,7 +264,7 @@ const TAG_TONES: Record<string, [string, string]> = {
 function LogPane({ summary }: { summary: ChatSummary }) {
   const state = useApp()
   const records = selectRecords(state)
-  const entries = useMemo(() => chatLog(records, summary, state.live), [records, summary, state.live])
+  const entries = useMemo(() => chatLog(records, summary, selectLive(state)), [records, summary, selectLive(state)])
   return (
     <ol className="timeline" role="log" aria-label="Chat progress">
       {entries.map((entry) => {

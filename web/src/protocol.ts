@@ -189,6 +189,10 @@ export interface RepoRatingDetail extends Omit<RepoRatingPayload, 'fixes'> {
 export const FLEET_REGISTER = 'fleet.register'
 export const FLEET_UNREGISTER = 'fleet.unregister'
 export const FLEET_LIST = 'fleet.list'
+
+export const UNAUTHORIZED_CLOSE = 4401
+export const UNKNOWN_MACHINE_CLOSE = 4404
+export const UNREACHABLE_CLOSE = 4502
 export const CREATE_TASK_FROM_SPEC = 'chat.createTaskFromSpec'
 export const TASK_SUMMARIES = 'chat.taskSummaries'
 export const MESSAGE_TASK = 'chat.messageTask'

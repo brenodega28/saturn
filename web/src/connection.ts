@@ -1,11 +1,11 @@
 import type { CommandFailure, DaemonEvent, FileKind, LiveState, ResultEnvelope, Welcome } from './protocol'
-import { decodeJSONData, decodeLive, decodeMessage, encodeJSONData, encodeMessage, fromBase64, newUUID, PROTOCOL_VERSION } from './protocol'
+import { UNAUTHORIZED_CLOSE, UNKNOWN_MACHINE_CLOSE, UNREACHABLE_CLOSE, decodeJSONData, decodeLive, decodeMessage, encodeJSONData, encodeMessage, fromBase64, newUUID, PROTOCOL_VERSION } from './protocol'
 import type { Replica } from './replica'
 import { readStored, writeStored } from './storage'
 
 export type ConnectionStatus = 'connecting' | 'syncing' | 'online' | 'offline' | 'unauthorized' | 'refused'
 
-export const UNAUTHORIZED_CLOSE = 4401
+export { UNAUTHORIZED_CLOSE }
 export const CLIENT_ID_KEY = 'saturn.clientID'
 export const RECONNECT_DELAYS = [500, 1000, 2000, 4000, 8000, 15000]
 
@@ -40,9 +40,16 @@ interface PendingFile {
   reject: (error: Error) => void
 }
 
-export function socketURL(location: { protocol: string; host: string; pathname?: string }, token: string): string {
+export function socketURL(location: { protocol: string; host: string; pathname?: string }, token: string, daemonID?: string): string {
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${scheme}//${location.host}/ws?token=${encodeURIComponent(token)}`
+  const path = daemonID ? `/ws/fleet/${encodeURIComponent(daemonID)}` : '/ws'
+  return `${scheme}//${location.host}${path}?token=${encodeURIComponent(token)}`
+}
+
+function closeDetail(code: number, reason?: string): string | undefined {
+  if (code === UNREACHABLE_CLOSE) return reason || 'The machine is unreachable.'
+  if (code === UNKNOWN_MACHINE_CLOSE) return reason || 'Unknown machine.'
+  return undefined
 }
 
 export function clientID(): string {
@@ -138,7 +145,7 @@ export class Connection {
       const text = typeof event.data === 'string' ? event.data : new TextDecoder().decode(event.data as ArrayBuffer)
       this.queue = this.queue.then(() => this.receive(text)).catch(() => socket.close())
     }
-    socket.onclose = (event) => this.closed(socket, event.code)
+    socket.onclose = (event) => this.closed(socket, event.code, event.reason)
     socket.onerror = () => undefined
   }
 
@@ -152,7 +159,7 @@ export class Connection {
     }))
   }
 
-  private closed(socket: WebSocket, code: number): void {
+  private closed(socket: WebSocket, code: number, reason?: string): void {
     if (this.socket !== socket) return
     this.socket = null
     this.failPending('The connection dropped before Saturn answered.')
@@ -163,7 +170,7 @@ export class Connection {
       return
     }
     if (this.status === 'refused') return
-    this.setStatus('offline')
+    this.setStatus('offline', closeDetail(code, reason))
     this.scheduleReconnect()
   }
 

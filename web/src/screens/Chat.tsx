@@ -229,46 +229,46 @@ function ThreadRow({ item, queued, owner }: { item: ThreadItem; queued: Set<numb
   }
 }
 
+const AGENT_KINDS: AgentKind[] = ['general', 'commander', 'pilot', 'builder', 'checker']
+
 export function ActivityLine({ line, agentHref }: { line: TaskActivityLine; agentHref?: string }) {
-  const [expanded, setExpanded] = useState(false)
-  const summary = line.actions.map((action) => action.label).join(' · ')
-  const detailsID = `activity-details-${line.id}`
+  const kind = AGENT_KINDS.find((candidate) => candidate === line.role) ?? 'builder'
   return (
-    <section className={`activity-line${expanded ? ' expanded' : ''}`} aria-label={`${line.agentName} activity`}>
-      <button type="button" className="activity-toggle" aria-expanded={expanded} aria-controls={detailsID} onClick={() => setExpanded(!expanded)}>
-        {line.isRunning
-          ? <span className="activity-status running" role="img" aria-label="Working" />
-          : <span className="activity-status done" role="img" aria-label="Done">✓</span>}
-        <span className="activity-text">
-          <b>{line.agentName}</b>
-          {summary && <span className="activity-summary"> · {summary}</span>}
-        </span>
-        {line.failureCount > 0 && <span className="activity-failures" aria-label={`${line.failureCount} failed`}>✕ {line.failureCount}</span>}
-        <span className="activity-chevron" aria-hidden="true">›</span>
-      </button>
-      {expanded && (
-        <div className="activity-details" id={detailsID}>
-          {line.actions.map((action) => <ActivityGroup key={action.key} action={action} line={line} />)}
-          {agentHref && <a className="activity-transcript" href={agentHref}>Open transcript</a>}
-        </div>
-      )}
+    <section className="activity-line" aria-label={`${line.agentName} activity`}>
+      <span className="activity-agent"><Avatar kind={kind} name={line.agentName} size={18} />{line.agentName}</span>
+      {line.actions.map((action) => (
+        <ActivityActionRow key={action.key} action={action} tools={line.tools.filter((tool) => tool.actionKeys.includes(action.key))} isRunning={line.isRunning} />
+      ))}
+      {agentHref && <a className="activity-transcript" href={agentHref}>Open transcript</a>}
     </section>
   )
 }
 
-function ActivityGroup({ action, line }: { action: ActivityAction; line: TaskActivityLine }) {
-  const tools = line.tools.filter((tool) => tool.actionKeys.includes(action.key))
+export function ActivityActionRow({ action, tools, isRunning }: { action: ActivityAction; tools: TaskActivityLine['tools']; isRunning: boolean }) {
+  const [expanded, setExpanded] = useState(false)
+  const detailsID = useId()
+  const failures = tools.filter((tool) => tool.isError).length
+  const working = isRunning && tools.some((tool) => !tool.isFinished)
+  const state = failures > 0 ? `${failures} failed` : working ? 'working' : 'done'
   return (
-    <div className="activity-group">
-      <span className="activity-group-title">{action.label}</span>
-      <ul>
-        {tools.map((tool) => (
-          <li key={`${action.key}-${tool.id}`} className={tool.isError ? 'failed' : undefined}>
-            {tool.isError && <span className="sr-only">Failed: </span>}
-            <code>{tool.target || tool.name}</code>
-          </li>
-        ))}
-      </ul>
+    <div className={`activity-action${expanded ? ' expanded' : ''}`}>
+      <button type="button" className="activity-toggle" aria-expanded={expanded} aria-controls={detailsID} aria-label={`${action.label}, ${state}`} onClick={() => setExpanded(!expanded)}>
+        <span className="activity-status" aria-hidden="true">
+          {failures > 0 ? <span className="activity-failures">✕ {failures}</span> : working ? <span className="activity-spinner" /> : <span className="activity-check">✓</span>}
+        </span>
+        <span className="activity-label">{action.label}</span>
+        <span className="activity-chevron" aria-hidden="true">›</span>
+      </button>
+      {expanded && (
+        <ul className="activity-tools" id={detailsID}>
+          {tools.map((tool) => (
+            <li key={tool.id} className={tool.isError ? 'failed' : undefined}>
+              {tool.isError && <span className="sr-only">Failed: </span>}
+              <code>{tool.target || tool.name}</code>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

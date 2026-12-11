@@ -87,7 +87,7 @@ import Testing
         #expect(try setup.harness.database.tasks(parentChatId: main.id!).isEmpty)
     }
 
-    @Test func approvingAMainChatSpecCreatesATaskWhoseRunStartsWithoutASecondApproval() async throws {
+    @Test func approvingAMainChatSpecCreatesATaskWhoseRunPlansAndWaitsForTheModelOK() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let (main, lead) = try await mainChat(setup, chat)
@@ -112,8 +112,8 @@ import Testing
         #expect(try store.draft(projectId: main.projectId, taskId: main.id!, draftId: "alpha") == nil)
         #expect(try store.draft(projectId: main.projectId, taskId: task.id!)?.status == .inProgress)
 
-        try await waitUntil(timeout: .seconds(30)) { (try? database.runSteps(runId: run.id!))?.contains { $0.stepId == "build" } == true }
-        #expect(try database.chatRequests(runId: run.id!).allSatisfy { $0.kind != .planApproval })
+        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        #expect(try database.chatRequests(runId: run.id!).contains { $0.kind == .planApproval && $0.taskId == task.id })
         #expect(try database.chatRequests(taskId: main.id!).isEmpty)
         try await setup.engine.cancel(try #require(try database.run(id: run.id!)))
     }
@@ -129,7 +129,7 @@ import Testing
         let database = setup.harness.database
         let run = try #require(try database.runs(taskId: task.id!).first)
         let subLead = try #require(try database.leadAgent(taskId: task.id!))
-        try await waitUntil(timeout: .seconds(30)) { (try? database.runSteps(runId: run.id!))?.contains { $0.stepId == "build" } == true }
+        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
         let launches = setup.harness.launches().filter { $0.contains("/mcp-agent-\(subLead.id!).json") }
         #expect(!launches.isEmpty)
         #expect(launches.allSatisfy { $0.contains(HandoffTool.submitPlan.qualifiedName) })

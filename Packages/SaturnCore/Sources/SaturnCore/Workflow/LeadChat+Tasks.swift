@@ -22,6 +22,9 @@ extension LeadChat: TaskHost {
         guard let chat = try database.task(id: chatId), chat.isMainChat, let home = try database.project(id: chat.projectId) else {
             throw HandoffError.notAllowed("Tasks are created from a project’s Lead chat.")
         }
+        if home.isGlobal, let remote = try database.remoteDraftTarget(chatId: chatId, draftId: draftId) {
+            return try await createRemoteTask(fromDraft: draftId, in: chat, target: remote)
+        }
         let project = home.isGlobal ? try globalTarget(chatId: chatId, draftId: draftId) : home
         guard let projectId = project.id else { throw HandoffError.notAllowed("The task’s project is gone.") }
         let store = SpecStore(paths: runtime.paths, database: database)
@@ -41,7 +44,7 @@ extension LeadChat: TaskHost {
         let brief = Self.brief(for: document)
         let task = try database.insert(Chat(
             projectId: projectId, title: document.title, body: brief, source: .chat, workflow: workflowId, status: .incoming,
-            leadModel: chat.leadModel, leadEffort: chat.leadEffort, kind: .task, parentChatId: chatId, createdAt: now, updatedAt: now
+            leadModel: Self.taskLeadModel(parent: chat), leadEffort: .medium, kind: .task, parentChatId: chatId, createdAt: now, updatedAt: now
         ))
         guard let taskId = task.id else { throw RunEngineError.invalidState("The task has no id.") }
         try store.write(document, to: store.draftURL(projectId: projectId, taskId: taskId))
@@ -83,18 +86,25 @@ extension LeadChat: TaskHost {
     @discardableResult
     func createFixTask(_ prompt: String, parentChatId: Int64, in project: Project, now: Date = .now) async throws -> Chat {
         guard let projectId = project.id else { throw AgentError.emptyTask }
-        let parent = try database.task(id: parentChatId).flatMap { $0.isMainChat ? $0.id : nil } ?? database.ensureMainChat(projectId: projectId).id
+        let parentChat = try database.task(id: parentChatId).flatMap { $0.isMainChat ? $0 : nil } ?? database.ensureMainChat(projectId: projectId)
         let task = try database.insert(Chat(
             projectId: projectId, title: LeadRequest.title(for: prompt), body: "", source: .chat, status: .incoming,
-            kind: .task, parentChatId: parent, createdAt: now, updatedAt: now
+            leadModel: Self.taskLeadModel(parent: parentChat), leadEffort: .medium,
+            kind: .task, parentChatId: parentChat.id, createdAt: now, updatedAt: now
         ))
         try await send(prompt, to: task, in: project, now: now)
         return task
     }
 
+    static func taskLeadModel(parent: Chat) -> String {
+        ModelCatalog.midModel(for: ModelCatalog.agentProvider(for: parent.leadModel ?? AgentModel.opus.rawValue))
+    }
+
     func seedPrompt(for task: Chat) -> String? {
-        guard task.isTask, task.parentChatId != nil, let taskId = task.id, !task.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        let parent = task.parentChatId.flatMap { try? database.task(id: $0) }?.title
+        guard task.isTask, let taskId = task.id, !task.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let origin = task.parentChatId == nil ? try? database.taskOrigin(taskId: taskId) : nil
+        guard task.parentChatId != nil || origin != nil else { return nil }
+        let parent = task.parentChatId.flatMap { try? database.task(id: $0) }?.title ?? origin.map(TaskSeed.originTitle)
         let store = SpecStore(paths: runtime.paths, database: database)
         let path = ((try? database.runs(taskId: taskId)) ?? []).reversed().lazy.compactMap { $0.id.flatMap(store.link(runId:))?.path }.first
         return TaskSeed.prompt(for: task, parentTitle: parent, specPath: path)

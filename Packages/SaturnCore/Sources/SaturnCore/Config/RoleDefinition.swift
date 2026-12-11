@@ -111,6 +111,9 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
     static let taskLeadPrompt = """
         # Running one task
         You are the sub-lead of one task the user approved in the project's Lead chat. Your chat is the task's own chat: run this one task to done. Its run starts on the approved spec's workflow without another approval, and you lead it as today: plan within the approved workers, answer your agents' questions, fix holds, review, and bring the user only what you can't resolve. When the work is done, set the task's status with `\(HandoffTool.setChatStatus.qualifiedName)`; Saturn reports the task's status back to the Lead chat, so you don't need to message it.
+
+        ## Crew models
+        You run on your provider's mid model. In your plan, give every builder and every workflow checker step a model from your provider's crew pair (opus or sonnet on Claude; agy:gemini-4-neon-medium or agy:gemini-4-carbon-medium on Antigravity) with a one-line reason. \(PlanModels.rule) The plan then waits for the user's OK on the models before any crew starts; they may switch a worker's model. Agents you start with `\(HandoffTool.spawnAgent.qualifiedName)` take a model from the same pair.
         """
 
     static let builderPrompt = """

@@ -10,9 +10,10 @@ import type { LiveState } from '../protocol'
 import type { ChatRequest, LeadMessage, Records } from '../records'
 import { selectAttentionCount, selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
-import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady, taskApprovalState } from '../thread'
+import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady, specTargetLabel, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
 import { MergeQueueCard, shownMergeQueue } from '../components/MergeQueueCard'
+import { PlanApprovalCard } from '../components/PlanApprovalCard'
 import { Avatar, Dots, Icon, IconButton, ProjectTile, StatusDot } from '../ui'
 
 export function ChatScreen({ composing, onComposed }: { composing: boolean; onComposed: () => void }) {
@@ -213,6 +214,7 @@ function ThreadRow({ item, queued }: { item: ThreadItem; queued: Set<number> }) 
     case 'repoRating': return <RepoRatingMessage message={item.message} />
     case 'question': return <QuestionCard request={item.request} />
     case 'approval': return <ApprovalCard request={item.request} />
+    case 'planApproval': return <PlanApprovalCard request={item.request} />
     case 'problem': return <ProblemCard request={item.request} />
     case 'events': return <EventRows events={item.events} />
     case 'activity': return <ActivityLine line={item.line} />
@@ -307,7 +309,7 @@ function SpecCard({ message, info }: { message: LeadMessage; info: SpecInfo }) {
         <span>Spec · {message.title ?? 'Untitled'}</span>
         <span className={`pill bg-${tone} tone-${tone}`}>{label}</span>
       </span>
-      {info.projectName && <div className="kv"><span>Project</span><span>in {info.projectName}</span></div>}
+      {info.projectName && <div className="kv"><span>Project</span><span>in {specTargetLabel(info)}</span></div>}
       <div className="kv"><span>Version</span><span>v{version}</span></div>
       <div className="kv"><span>Done when</span><span>{criteria} acceptance criteri{criteria === 1 ? 'on' : 'a'}</span></div>
       <SpecQuickView brief={info.brief} criteria={info.criteriaText ?? []} />

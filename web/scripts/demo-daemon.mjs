@@ -16,6 +16,38 @@ const TOKEN = 'demo-token'
 const DIFF = { paths: ['src/Hamburger.tsx', 'src/MobileMenu.tsx', 'src/nav.module.css', 'src/nav.spec.ts', 'src/App.tsx', 'src/index.css', 'e2e/menu.spec.ts'], added: 186, deleted: 24 }
 const RATING = JSON.parse(readFileSync(resolve(root, 'fixtures/repo-rating.json'), 'utf8'))
 const RATING_DETAIL = { ...RATING.payload, report: RATING.report, fixes: RATING.payload.fixes.map((fix) => ({ ...fix, prompt: RATING.prompts[fix.id] })) }
+const PLAN = {
+  summary: 'Split the footer work: data in the engine, the card in the app.',
+  tasks: [
+    { id: 'engine', title: 'Footer links in the engine', agent: 'builder', skills: [], files: ['Sources/Footer.swift'], model: 'opus', model_reason: 'Changes the daemon protocol' },
+    { id: 'card', title: 'Footer card', agent: 'builder', skills: [], files: ['web/src/Footer.tsx'], model: 'sonnet', model_reason: 'UI tweak in two files' },
+  ],
+  checkers: [{ step: 'review', model: 'sonnet', model_reason: 'Reads a small diff' }],
+}
+const PLAN_WORKFLOW = 'name: Delivery\nsteps:\n  - id: plan\n    type: agent\n    agent: lead\n  - id: build\n    type: spawn\n    agent: builder\n  - id: review\n    type: agent\n    agent: checker\n'
+
+function row(table, id, values) {
+  const encoded = {}
+  for (const [key, value] of Object.entries({ id, ...values })) {
+    encoded[key] = value === null ? null : typeof value === 'number' ? (Number.isInteger(value) ? { i: value } : { r: value }) : { t: String(value) }
+  }
+  return { table, op: 'upsert', rowID: id, row: encoded }
+}
+
+function planApprovalBatch(seq) {
+  const changes = [
+    row('task', 20, { projectId: 1, title: 'Tidy the footer', body: '', source: 'chat', status: 'running', kind: 'task', parentChatId: 1, leadModel: 'opus', leadEffort: 'medium', createdAt: '2026-11-25 14:40:00.000', updatedAt: '2026-11-25 14:45:00.000' }),
+    row('run', 20, {
+      projectId: 1, taskId: 20, workflow: 'delivery', currentStep: 'plan', status: 'waitingOnYou', costUSD: 0.4, startedAt: '2026-11-25 14:41:00.000', title: 'Tidy the footer', workflowSnapshot: PLAN_WORKFLOW,
+      engineState: JSON.stringify({ hold: { reason: 'plan_approval', stepId: 'plan', runStepId: 200, requestId: 200, message: 'Approve the plan for “Tidy the footer”' } }),
+    }),
+    row('runStep', 200, { runId: 20, stepId: 'plan', iteration: 1, status: 'waitingOnYou', outcome: 'done', output: JSON.stringify({ plan: PLAN, summary: PLAN.summary }), costUSD: 0.4, startedAt: '2026-11-25 14:41:00.000' }),
+    row('leadMessage', 200, { projectId: 1, taskId: 20, kind: 'lead', text: 'Two builders and a review. The plan waits for your OK on each worker’s model.', createdAt: '2026-11-25 14:44:00.000' }),
+    row('chatRequest', 200, { projectId: 1, taskId: 20, runId: 20, kind: 'plan_approval', title: 'Approve the plan for “Tidy the footer”', body: PLAN.summary, status: 'open', createdAt: '2026-11-25 14:45:00.000' }),
+  ].map((change, index) => ({ ...change, seq: seq + index + 1 }))
+  return JSON.stringify({ changes: { _0: { changes, seq: seq + changes.length } } })
+}
+
 const tool = (id, name, target, actionKeys, isError = false) => ({ id, name, target, isError, isFinished: true, actionKeys })
 const ACTIVITY = [
   { id: 'activity-3-2', agentId: 3, agentName: 'Lead', role: 'lead', startedAt: '2026-11-25T13:44:10Z', updatedAt: '2026-11-25T13:44:40Z', isRunning: false, failureCount: 0,
@@ -79,6 +111,7 @@ sockets.on('connection', (socket, request) => {
     const message = JSON.parse(data.toString())
     if (message.hello) {
       for (const line of lines) socket.send(withHostHealth(line))
+      socket.send(planApprovalBatch(JSON.parse(lines[1]).snapshotBegin._0.seq))
     } else if (message.command) {
       const { id, name, args } = message.command._0
       const parsed = JSON.parse(Buffer.from(args, 'base64').toString())

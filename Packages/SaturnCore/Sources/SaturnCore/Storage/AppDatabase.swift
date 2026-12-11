@@ -488,6 +488,7 @@ public final class AppDatabase: Sendable {
                 t.column("updatedAt", .datetime).notNull()
             }
         }
+        migrator.registerMigration("v36-fleet", migrate: createFleetTables)
 
         return migrator
     }

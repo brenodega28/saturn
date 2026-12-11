@@ -1,4 +1,5 @@
-import type { LiveState, SpecDraftInfo, TaskActivityLine } from './protocol'
+import type { LiveState, Plan, SpecDraftInfo, TaskActivityLine } from './protocol'
+import { CREW_MODELS } from './protocol'
 import type { ChatStage, ChatSummary } from './chats'
 import { chatOfAgent, leadAgent, needsAttention } from './chats'
 import type { Agent, ChatRequest, LeadMessage, Records, Run, RunHold, RunStep, Workflow } from './records'
@@ -6,7 +7,7 @@ import { agentKind, isActiveRun, runWorkflow } from './records'
 
 export type Tone = 'need' | 'stuck' | 'build' | 'review' | 'done' | 'idle'
 
-export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText' | 'draftId' | 'projectName'>
+export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText' | 'draftId' | 'projectName' | 'host'>
 
 export type ThreadItem =
   | { type: 'user'; id: string; at: Date; message: LeadMessage }
@@ -18,6 +19,7 @@ export type ThreadItem =
   | { type: 'repoRating'; id: string; at: Date; message: LeadMessage }
   | { type: 'question'; id: string; at: Date; request: ChatRequest }
   | { type: 'approval'; id: string; at: Date; request: ChatRequest }
+  | { type: 'planApproval'; id: string; at: Date; request: ChatRequest }
   | { type: 'problem'; id: string; at: Date; request: ChatRequest }
   | { type: 'events'; id: string; at: Date; run: Run; events: RunEvent[] }
   | { type: 'activity'; id: string; at: Date; line: TaskActivityLine }
@@ -106,6 +108,11 @@ export function stepSummary(step: RunStep): string | undefined {
   }
 }
 
+export function specTargetLabel(info: Pick<SpecInfo, 'projectName' | 'host'>): string | undefined {
+  if (!info.projectName) return undefined
+  return info.host ? `${info.projectName} · SSH · ${info.host.replace(/^ssh:\/\//, '')}` : info.projectName
+}
+
 function specInfo(message: LeadMessage): SpecInfo {
   try {
     const info = JSON.parse(message.text) as Partial<SpecInfo>
@@ -114,7 +121,7 @@ function specInfo(message: LeadMessage): SpecInfo {
       version: info.version ?? 1, criteria: info.criteria ?? 0, url: info.url,
       brief: typeof info.brief === 'string' && info.brief.trim() ? info.brief : undefined,
       criteriaText: criteriaText.length > 0 ? criteriaText : undefined,
-      draftId: info.draftId, projectName: info.projectName,
+      draftId: info.draftId, projectName: info.projectName, host: info.host,
     }
   } catch {
     return { version: 1, criteria: 0 }
@@ -183,7 +190,8 @@ export function chatThread(records: Records, chatID: number, activity: TaskActiv
     if (request.taskId !== chatID) continue
     const base = { id: `r-${request.id}`, at: request.createdAt, request }
     if (request.kind === 'question') items.push({ type: 'question', ...base })
-    else if (request.kind === 'approval' || request.kind === 'plan_approval' || request.kind === 'gate') items.push({ type: 'approval', ...base })
+    else if (request.kind === 'plan_approval') items.push({ type: 'planApproval', ...base })
+    else if (request.kind === 'approval' || request.kind === 'gate') items.push({ type: 'approval', ...base })
     else if (request.kind === 'failure' || request.kind === 'loop_limit') items.push({ type: 'problem', ...base })
     else if (request.kind === 'notice' && request.status === 'open') items.push({ type: 'note', id: base.id, at: base.at, text: request.title })
   }
@@ -472,3 +480,49 @@ export function isRunActive(run: Run | null): boolean {
 }
 
 export { chatOfAgent }
+
+export interface PlanWorker {
+  id: string
+  kind: 'builder' | 'checker'
+  title: string
+  model?: string
+  reason?: string
+}
+
+export function heldPlan(steps: RunStep[], runID: number): Plan | null {
+  const candidates = steps.filter((step) => step.runId === runID && step.output).sort((a, b) => b.id - a.id)
+  for (const step of candidates) {
+    try {
+      const plan = (JSON.parse(step.output!) as { plan?: Plan }).plan
+      if (plan && Array.isArray(plan.tasks)) return plan
+    } catch {
+      continue
+    }
+  }
+  return null
+}
+
+export function planWorkers(plan: Plan): PlanWorker[] {
+  return [
+    ...plan.tasks.map((task): PlanWorker => ({ id: task.id, kind: 'builder', title: task.title, model: task.model, reason: task.model_reason })),
+    ...(plan.checkers ?? []).map((checker): PlanWorker => ({ id: checker.step, kind: 'checker', title: `Step “${checker.step}”`, model: checker.model, reason: checker.model_reason })),
+  ]
+}
+
+export function crewChoices(plan: Plan): string[] {
+  const model = planWorkers(plan).find((worker) => worker.model)?.model
+  if (!model) return []
+  return model.startsWith('agy:') || model.startsWith('gemini-') ? CREW_MODELS.antigravity : CREW_MODELS.claude
+}
+
+export function withModels(plan: Plan, models: Record<string, string>): Plan {
+  return {
+    ...plan,
+    tasks: plan.tasks.map((task) => (models[task.id] ? { ...task, model: models[task.id] } : task)),
+    ...(plan.checkers ? { checkers: plan.checkers.map((checker) => (models[checker.step] ? { ...checker, model: models[checker.step] } : checker)) } : {}),
+  }
+}
+
+export function planModels(plan: Plan): Record<string, string> {
+  return Object.fromEntries(planWorkers(plan).flatMap((worker) => (worker.model ? [[worker.id, worker.model]] : [])))
+}

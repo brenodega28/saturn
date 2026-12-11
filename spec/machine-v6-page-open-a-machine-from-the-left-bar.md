@@ -1,6 +1,6 @@
 ---
 title: "Machine v6 page: open a machine from the left bar"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Core and macOS Dev, reason: "Owns SaturnCore (history, diagnostics, fixes, protocol) and the macOS page; the app renders what the daemon serves, so they belong together", model: opus, model_reason: Engine and daemon protocol work plus a large SwiftUI page}
@@ -67,19 +67,19 @@ Builder 2 builds against the exact JSON shapes below, using mocked data and demo
 
 ## Acceptance criteria
 
-- [ ] Clicking a machine in the macOS left bar opens its Machine page as a page tab; the close button and tab close it; clicking it again focuses the existing tab
-- [ ] Tapping a machine on mobile opens the Machine screen at phone width, with sections stacked in one column
-- [ ] The header shows the real name, icon, status, connection, model, OS, uptime and Saturn version or SSH latency for this Mac and for an SSH machine
-- [ ] Resources show live CPU, memory, disk and network values, coloured at 55% and 80%, with sparklines built from the daemon's last hour of samples; history survives a daemon restart
-- [ ] Projects on this machine lists every project on that daemon with branch, active chats, working crew and size on disk; a row opens the project page, and Add a project here opens the add-project flow for that machine
-- [ ] Running now lists the Saturn agents running on that machine with CPU, memory and running time, shows the empty message when none run, and has no Stop button
-- [ ] Run diagnostics runs the 9 checks in order with live progress on both clients; a warning shows its note and fix; Show top apps lists the top memory users; Open Docker starts Docker Desktop; Copy report copies the plain-text report
-- [ ] Diagnostics never change the machine; only the fix buttons do
-- [ ] Installed tools show versions, with missing or not-running tools in amber
-- [ ] Terminal opens a terminal on that machine (macOS); More offers Disconnect and Remove, and This Mac can't be removed
-- [ ] An offline machine's page shows Offline with the last-known facts and disables Run diagnostics
-- [ ] Unit tests cover the history ring buffer and its persistence, each diagnostic check (pass/warn), the fixes, MachineDetail building, and the web screen and protocol handling
-- [ ] Screenshots: macOS light and dark for idle, running and done-with-warnings states via scripts/render-view; web at phone width for the same three
+- [x] Clicking a machine in the macOS left bar opens its Machine page as a page tab; the close button and tab close it; clicking it again focuses the existing tab
+- [x] Tapping a machine on mobile opens the Machine screen at phone width, with sections stacked in one column
+- [x] The header shows the real name, icon, status, connection, model, OS, uptime and Saturn version or SSH latency for this Mac and for an SSH machine
+- [x] Resources show live CPU, memory, disk and network values, coloured at 55% and 80%, with sparklines built from the daemon's last hour of samples; history survives a daemon restart
+- [x] Projects on this machine lists every project on that daemon with branch, active chats, working crew and size on disk; a row opens the project page, and Add a project here opens the add-project flow for that machine
+- [x] Running now lists the Saturn agents running on that machine with CPU, memory and running time, shows the empty message when none run, and has no Stop button
+- [x] Run diagnostics runs the 9 checks in order with live progress on both clients; a warning shows its note and fix; Show top apps lists the top memory users; Open Docker starts Docker Desktop; Copy report copies the plain-text report
+- [x] Diagnostics never change the machine; only the fix buttons do
+- [x] Installed tools show versions, with missing or not-running tools in amber
+- [x] Terminal opens a terminal on that machine (macOS); More offers Disconnect and Remove, and This Mac can't be removed
+- [x] An offline machine's page shows Offline with the last-known facts and disables Run diagnostics
+- [x] Unit tests cover the history ring buffer and its persistence, each diagnostic check (pass/warn), the fixes, MachineDetail building, and the web screen and protocol handling
+- [x] Screenshots: macOS light and dark for idle, running and done-with-warnings states via scripts/render-view; web at phone width for the same three
 
 ## Verification
 

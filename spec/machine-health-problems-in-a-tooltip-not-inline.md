@@ -1,6 +1,6 @@
 ---
 title: "Machine health problems in a tooltip, not inline on hover"
-status: in-progress
+status: done
 version: 1
 workflow: small-task
 workers:
@@ -28,9 +28,9 @@ In the macOS sidebar's Machines list, hovering a row expands it inline with the 
 
 ## Acceptance criteria
 
-- [ ] Hovering a machine row in the macOS sidebar no longer changes its height or shows inline problem lines; the native tooltip shows the same lines ('Healthy', or each problem)
-- [ ] `showsProblems` and `expandedIDs` no longer exist; the VoiceOver label and value still include the problems
-- [ ] Light and dark render-view screenshots of MachinesSection show compact rows; the unsigned xcodebuild passes
+- [x] Hovering a machine row in the macOS sidebar no longer changes its height or shows inline problem lines; the native tooltip shows the same lines ('Healthy', or each problem)
+- [x] `showsProblems` and `expandedIDs` no longer exist; the VoiceOver label and value still include the problems
+- [x] Light and dark render-view screenshots of MachinesSection show compact rows; the unsigned xcodebuild passes
 
 ## Verification
 

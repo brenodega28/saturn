@@ -794,10 +794,22 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     private func updateMemoriesInBackground(after run: Run, cleanUp: Bool, project: Project, git: GitClient) {
         guard let runId = run.id else { return }
         let updater = memoryUpdater
-        memoryUpdates[runId] = Task { [weak self] in
+        enqueueBackgroundWork(runId: runId) { [weak self] in
             await updater?.updateMemories(after: run)
             if cleanUp { await self?.cleanUp(runId: runId, project: project, git: git) }
-            self?.memoryUpdates[runId] = nil
+        }
+    }
+
+    private func enqueueBackgroundWork(runId: Int64, _ work: @escaping @MainActor () async -> Void) {
+        let previous = memoryUpdates[runId]
+        let task = Task { @MainActor in
+            await previous?.value
+            await work()
+        }
+        memoryUpdates[runId] = task
+        Task { [weak self] in
+            await task.value
+            if self?.memoryUpdates[runId] == task { self?.memoryUpdates[runId] = nil }
         }
     }
 
@@ -824,9 +836,14 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     func cleanUpAfterMerge(_ run: Run, project: Project, git: GitClient) async {
         guard let runId = run.id else { return }
         settleFinish(runId: runId)
-        await backgroundWork(runId: runId)
         guard workflowSnapshot(run)?.end.cleanUpWorktrees ?? true else { return }
-        await cleanUp(runId: runId, project: project, git: git)
+        guard memoryUpdates[runId] != nil else {
+            await cleanUp(runId: runId, project: project, git: git)
+            return
+        }
+        enqueueBackgroundWork(runId: runId) { [weak self] in
+            await self?.cleanUp(runId: runId, project: project, git: git)
+        }
     }
 
     public func cancel(_ run: Run) async {

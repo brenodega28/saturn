@@ -45,13 +45,17 @@ export function taskReportApproval(title: string | null): TaskApprovalRef | null
 export function taskApprovalState(run: Run, steps: RunStep[], stepId: number): TaskApprovalState {
   const step = steps.find((candidate) => candidate.id === stepId)
   if (!step || (step.status === 'waitingOnYou' && isActiveRun(run))) return { kind: 'waiting' }
-  if (step.outcome !== 'approved') return { kind: 'changesRequested' }
+  if (step.outcome !== 'approved' || isSentBackAfterApproval(run, step)) return { kind: 'changesRequested' }
   if (run.status === 'succeeded') return { kind: 'approved', merged: true, error: null }
   const finish = steps.filter((candidate) => candidate.runId === run.id && candidate.id > stepId && candidate.stepId === 'end').at(-1)
   if (finish?.status === 'failed' || !isActiveRun(run)) {
     return { kind: 'approved', merged: false, error: (finish && stepSummary(finish)) ?? run.lastError ?? 'The run stopped before merging.' }
   }
   return { kind: 'approved', merged: false, error: null }
+}
+
+function isSentBackAfterApproval(run: Run, step: RunStep): boolean {
+  return isActiveRun(run) && run.status !== 'queuedToMerge' && run.currentStep !== null && run.currentStep !== 'end' && run.currentStep !== step.stepId
 }
 
 export function isFailedFinish(hold: RunHold | null): boolean {

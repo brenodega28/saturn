@@ -149,4 +149,50 @@ describe('Task approval card in the Lead chat', () => {
     expect(failed && finishProgressLabel(failed)).toBe('Merge conflict')
     expect(shownFinishProgress(base, { reason: 'approval', stepId: 'approve', message: 'You approve' }, empty)).toBeNull()
   })
+
+  describe('after a failed Finish', () => {
+    const FAILED = JSON.stringify({ hold: { reason: 'step_failed', stepId: 'end', message: 'End failed', handledBy: 'user' } })
+
+    async function failFinish() {
+      await showWaitingCard({ 'run.resolveApproval': () => ({}) })
+      server!.pushChanges([
+        approvalStep('succeeded', 'approved'),
+        upsert('chatRequest', 950, { projectId: 1, taskId: 70, runId: 77, kind: 'approval', title: 'You approve', body: 'Merge the footer tidy-up?', status: 'answered', response: 'approved', createdAt: '2026-11-25 15:05:00.000' }),
+        run('waitingOnYou', { currentStep: 'end', engineState: FAILED, lastError: 'Merge conflict in footer.css' }),
+      ])
+    }
+
+    it('shows the error with Approve to retry and Request changes', async () => {
+      await failFinish()
+      const card = await screen.findByRole('region', { name: 'Approval for Tidy the footer' })
+      await waitFor(() => expect(within(card).getByRole('status')).toHaveTextContent('Merge conflict in footer.css'))
+      expect(card).toHaveTextContent('Couldn’t merge')
+      const user = userEvent.setup()
+      await user.click(within(card).getByRole('button', { name: 'Approve & merge into main' }))
+      await waitFor(() => expect(lastCommand('run.resolveApproval')?.args).toMatchObject({ runID: 77, approved: true }))
+      await waitFor(() => expect(within(card).getByRole('status')).toHaveTextContent('Preparing the delivery branch…'))
+    })
+
+    it('sends the work back with a note', async () => {
+      await failFinish()
+      const card = await screen.findByRole('region', { name: 'Approval for Tidy the footer' })
+      const user = userEvent.setup()
+      await user.click(await within(card).findByRole('button', { name: 'Request changes' }))
+      await user.type(within(card).getByRole('textbox', { name: 'What should change?' }), 'Rebase on main')
+      await user.click(within(card).getByRole('button', { name: 'Request changes' }))
+      await waitFor(() => expect(lastCommand('run.resolveApproval')?.args).toMatchObject({ runID: 77, approved: false, note: 'Rebase on main' }))
+      server!.pushChanges([run('running', { currentStep: 'build', engineState: '{}' })])
+      await waitFor(() => expect(screen.getByRole('region', { name: 'Approval for Tidy the footer' })).toHaveTextContent('Changes requested'))
+    })
+
+    it('brings the buttons back on the task chat approval card', async () => {
+      await failFinish()
+      useApp.getState().openChat(70)
+      const card = await screen.findByRole('region', { name: 'Approval' })
+      await waitFor(() => expect(within(card).getByRole('status')).toHaveTextContent('Merge conflict in footer.css'))
+      await userEvent.setup().click(within(card).getByRole('button', { name: 'Approve' }))
+      await waitFor(() => expect(lastCommand('run.resolveApproval')?.args).toMatchObject({ runID: 77, approved: true }))
+      await waitFor(() => expect(within(card).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument())
+    })
+  })
 })

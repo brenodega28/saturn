@@ -4,15 +4,16 @@ import Testing
 
 @MainActor final class GatedMemoryUpdater: MemoryUpdating {
     var updatingAgentIDs: Set<Int64> = []
-    private(set) var gate: CheckedContinuation<Void, Never>?
+    private var gates: [CheckedContinuation<Void, Never>] = []
+    var waiting: Int { gates.count }
 
     func updateMemories(after run: Run) async {
-        await withCheckedContinuation { gate = $0 }
+        await withCheckedContinuation { gates.append($0) }
     }
 
     func release() {
-        gate?.resume()
-        gate = nil
+        gates.forEach { $0.resume() }
+        gates = []
     }
 }
 
@@ -56,9 +57,7 @@ import Testing
         #expect(decoded.finishProgress == live.finishProgress)
     }
 
-    @Test func approvingReportsEachPhaseAndQueuesWithoutWaitingForMemories() async throws {
-        let harness = try await AgentHarness.make(mode: "workflow")
-        defer { harness.cleanUp() }
+    func makeWorkflowFixture(_ harness: AgentHarness) async throws -> (MergeQueueTests.Fixture, ProjectConfig, GatedMemoryUpdater) {
         try ProjectConfigLoader.installDefaults(repository: harness.repo.root)
         try LegacyWorkflows.install(repository: harness.repo.root)
         let config = ProjectConfigLoader.load(repository: harness.repo.root)
@@ -68,22 +67,57 @@ import Testing
         fixture.driver.pollInterval = .milliseconds(20)
         let memories = GatedMemoryUpdater()
         fixture.driver.memoryUpdater = memories
+        return (fixture, config, memories)
+    }
+
+    func startRun(_ title: String, fixture: MergeQueueTests.Fixture, config: ProjectConfig) throws -> Run {
+        let now = Date()
+        let task = try fixture.harness.database.insert(Chat(
+            projectId: fixture.projectId, title: title, body: "One file.", source: .chat, status: .incoming, kind: .task,
+            parentChatId: fixture.mainChat.id, createdAt: now, updatedAt: now
+        ))
+        let project = try #require(try fixture.harness.database.project(id: fixture.projectId))
+        return try fixture.engine.start(task: task, workflow: try #require(config.workflow("small-task")), project: project)
+    }
+
+    @Test func aSlowMemoryUpdateDoesNotHoldBackTheNextMergeInTheQueue() async throws {
+        let harness = try await AgentHarness.make(mode: "workflow")
+        defer { harness.cleanUp() }
+        let (fixture, config, memories) = try await makeWorkflowFixture(harness)
+        let first = try startRun("Add gamma", fixture: fixture, config: config)
+        try await waitUntil(timeout: .seconds(60)) { fixture.engine.holds[first.id!]?.reason == .approval }
+        try fixture.engine.resolveApproval(first, approved: true)
+        try await waitUntil(timeout: .seconds(60)) { (try? harness.database.run(id: first.id!))??.status == .succeeded }
+
+        let second = try startRun("Add delta", fixture: fixture, config: config)
+        try await waitUntil(timeout: .seconds(60)) { fixture.engine.holds[second.id!]?.reason == .approval }
+        try fixture.engine.resolveApproval(second, approved: true)
+        try await waitUntil(timeout: .seconds(60)) { (try? harness.database.run(id: second.id!))??.status == .succeeded }
+        #expect(memories.waiting == 2)
+        #expect(try fixture.state(of: first) == .merged)
+        #expect(try fixture.state(of: second) == .merged)
+        #expect(try await !harness.repo.manager.list().isEmpty)
+
+        memories.release()
+        await fixture.driver.backgroundWork(runId: first.id!)
+        await fixture.driver.backgroundWork(runId: second.id!)
+        #expect(try await harness.repo.manager.list().isEmpty)
+    }
+
+    @Test func approvingReportsEachPhaseAndQueuesWithoutWaitingForMemories() async throws {
+        let harness = try await AgentHarness.make(mode: "workflow")
+        defer { harness.cleanUp() }
+        let (fixture, config, memories) = try await makeWorkflowFixture(harness)
         var phases: [FinishPhase] = []
         fixture.driver.onFinishProgress = {
             let phase = fixture.driver.finishProgress.values.first?.phase
             if let phase, phases.last != phase { phases.append(phase) }
         }
-        let now = Date()
-        let task = try harness.database.insert(Chat(
-            projectId: fixture.projectId, title: "Add gamma", body: "One file.", source: .chat, status: .incoming, kind: .task,
-            parentChatId: fixture.mainChat.id, createdAt: now, updatedAt: now
-        ))
-        let project = try #require(try harness.database.project(id: fixture.projectId))
-        let run = try fixture.engine.start(task: task, workflow: try #require(config.workflow("small-task")), project: project)
+        let run = try startRun("Add gamma", fixture: fixture, config: config)
         try await waitUntil(timeout: .seconds(30)) { fixture.engine.holds[run.id!]?.reason == .approval }
 
         try fixture.engine.resolveApproval(run, approved: true)
-        try await waitUntil(timeout: .seconds(30)) { memories.gate != nil && phases.last == .queued }
+        try await waitUntil(timeout: .seconds(30)) { memories.waiting == 1 && phases.last == .queued }
         #expect(phases == [.preparingDelivery, .queueing, .queued])
 
         memories.release()

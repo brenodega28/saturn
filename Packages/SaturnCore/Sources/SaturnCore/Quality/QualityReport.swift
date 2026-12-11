@@ -1,6 +1,5 @@
 import Foundation
 import GRDB
-import Yams
 
 public struct QualityWeek: Sendable, Hashable, Identifiable {
     public var start: Date
@@ -93,11 +92,11 @@ extension AppDatabase {
 
         for run in runs {
             guard let id = run.id else { continue }
-            let workflow = try? YAMLDecoder().decode(WorkflowDefinition.self, from: run.workflowSnapshot)
+            let pipeline = RunEngine.pipeline(for: run, crew: nil)
             let runSteps = stepsByRun[id] ?? []
             if [.succeeded, .failed, .cancelled].contains(run.status), let index = bucket(run.endedAt) {
                 weeks[index].finishedRuns += 1
-                let reworked = runSteps.contains { $0.outcome == StepOutcome.changesRequested && workflow?.step($0.stepId)?.type != .agent }
+                let reworked = runSteps.contains { $0.outcome == StepOutcome.changesRequested && pipeline.step($0.stepId)?.kind == .approve }
                 if reworked { weeks[index].reworkedRuns += 1 }
                 if run.status == .succeeded {
                     weeks[index].approvedChanges += 1
@@ -106,11 +105,9 @@ extension AppDatabase {
                 }
             }
             for step in runSteps {
-                guard let type = workflow?.step(step.stepId)?.type, let index = bucket(step.endedAt ?? step.startedAt) else { continue }
-                switch type {
-                case .check:
-                    guard [.succeeded, .failed].contains(step.status) else { continue }
-                    let reports = output(step)?.checks ?? []
+                guard let index = bucket(step.endedAt ?? step.startedAt) else { continue }
+                let stepOutput = output(step)
+                if let reports = stepOutput?.checks, !reports.isEmpty, [.succeeded, .failed].contains(step.status) {
                     let rounds = reports.map(\.round).max() ?? 1
                     weeks[index].checkRuns += 1
                     if rounds > 1 || step.status == .failed { weeks[index].checkRunsFailingFirst += 1 }
@@ -121,16 +118,14 @@ extension AppDatabase {
                     if step.status == .failed {
                         for name in failingCheckNames(in: step.output) { weeks[index].failingChecks[name, default: 0] += 1 }
                     }
-                case .gates:
-                    let warnings = output(step)?.gates?.warnings ?? []
+                }
+                if let warnings = stepOutput?.gates?.warnings {
                     weeks[index].duplicationWarnings += warnings.count { $0.kind == .duplication }
                     weeks[index].complexityWarnings += warnings.count { $0.kind == .complexity }
-                case .approval:
-                    guard step.status == .succeeded else { continue }
+                }
+                if pipeline.step(step.stepId)?.kind == .approve, step.status == .succeeded {
                     weeks[index].approvals += 1
                     if step.outcome == StepOutcome.changesRequested { weeks[index].sentBack += 1 }
-                default:
-                    continue
                 }
             }
         }

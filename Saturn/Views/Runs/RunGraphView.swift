@@ -5,21 +5,21 @@ import SwiftUI
 struct RunGraphCard: View {
     let graph: RunGraph
     let roles: [RoleDefinition]
-    let workflowName: String?
+    let isLegacy: Bool
 
     var body: some View {
         let loops = graph.edges.filter(\.isLoopBack)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Workflow").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.secondaryText)
+                Text("Pipeline").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.secondaryText)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                if let workflowName {
-                    Text(workflowName)
+                if isLegacy {
+                    Text("Older workflow")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.tertiaryText)
                         .lineLimit(1)
-                        .help("The workflow version this run started with")
+                        .help("This run started before the fixed delivery pipeline and shows its original steps")
                 }
             }
             ScrollView(.horizontal) {
@@ -156,7 +156,7 @@ struct RunGraphView: View {
         }
         .frame(width: geometry.size.width, height: geometry.size.height)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Workflow graph")
+        .accessibilityLabel("Pipeline graph")
     }
 
     private func draw(_ edge: RunGraph.Edge, points: [CGPoint], in context: inout GraphicsContext) {
@@ -199,7 +199,7 @@ private struct RunGraphNode: View {
     var body: some View {
         let color = node.state.color
         HStack(spacing: 8) {
-            StepGlyph(type: node.type, role: role, size: 24)
+            StepGlyph(kind: node.kind, role: role, size: 24)
             Text(node.title)
                 .font(.system(size: 12, weight: node.state.isLive ? .semibold : .medium))
                 .foregroundStyle(node.state == .upcoming ? Theme.secondaryText : Theme.primaryText)

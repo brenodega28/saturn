@@ -36,19 +36,12 @@ import Testing
         #expect(onAntigravity.first?.contains("\(neon) or \(carbon) (this task runs on Antigravity)") == true)
 
         let unknown = PlanModels.problems(in: plan(["opus"], checkers: [PlanChecker(step: "build", model: "opus")]), provider: .claude, checkerSteps: ["qa"])
-        #expect(unknown.contains { $0.contains("checkers names steps that don’t run a checker in this workflow: build") })
+        #expect(unknown.contains { $0.contains("checkers names steps that don’t run a checker in this run: build") })
     }
 
-    @Test func checkerStepsAreAgentStepsThatResolveToACheckerOrItsProfile() {
-        let workflow = WorkflowDefinition(id: "w", name: "W", description: "", steps: [
-            WorkflowStep(id: "plan", type: .agent, agent: .pilot, next: "build"),
-            WorkflowStep(id: "build", type: .spawn, agent: .builder, next: "review"),
-            WorkflowStep(id: "review", type: .agent, agent: .checker, next: "qa"),
-            WorkflowStep(id: "qa", type: .agent, profile: "qa-tester", next: "approve"),
-            WorkflowStep(id: "approve", type: .approval),
-        ])
-        let config = ProjectConfig(agents: [AgentProfile(id: "qa-tester", name: "QA Tester", kind: .checker)])
-        #expect(PlanModels.checkerSteps(in: workflow, config: config) == ["review", "qa"])
+    @Test func checkerStepsAreTheSpecCheckersInOrder() {
+        let crew = PipelineCrew(checkers: [PipelineChecker(name: "Reviewer", role: "checker"), PipelineChecker(name: "QA", role: "qa-tester")])
+        #expect(PlanModels.checkerSteps(in: DeliveryPipeline(crew: crew)) == ["check:Reviewer", "check:QA"])
     }
 
     let approvedCrew = [
@@ -130,14 +123,6 @@ import Testing
         try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id && $0.kind != .pilot }
     }
 
-    func useCheckerReview(_ setup: Setup) async throws {
-        var feature = try #require(setup.config.workflow("feature-delivery"))
-        let index = try #require(feature.steps.firstIndex { $0.id == "review" })
-        feature.steps[index].agent = .checker
-        try ProjectConfigLoader.write(feature, repository: setup.harness.repo.root)
-        try await setup.harness.repo.git.run(["commit", "-am", "Checker review"], in: setup.harness.repo.root)
-    }
-
     func spec(_ builderModel: String = "sonnet") -> SpecDraftRequest {
         var request = MainChatTaskTests().spec("Alpha and beta", draftId: "alpha")
         request.workers = [
@@ -153,7 +138,6 @@ import Testing
         let main = MainChatTaskTests()
         let (setup, chat, reviews, _) = try await main.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        try await useCheckerReview(setup)
         let database = setup.harness.database
         let (parent, commander) = try await main.mainChat(setup, chat)
         _ = try await setup.driver.receive(.draftSpec(spec()), from: commander.id!)
@@ -164,7 +148,7 @@ import Testing
         try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(120))
 
         let steps = try database.runSteps(runId: run.id!)
-        #expect(steps.map(\.stepId) == ["plan", "build", "review", "qa", "approve"])
+        #expect(steps.map(\.stepId) == ["plan", "build", "check:Reviewer", "check:QA", "approve"])
         #expect(try database.chatRequests(runId: run.id!).map(\.kind) == [.approval])
         #expect(main.sent(setup, to: pilot).contains { $0.contains("## Crew models") && $0.contains(AgentWorkflowDriver.specModelsGuide) })
         let agents = try crew(setup, run: run)
@@ -173,8 +157,8 @@ import Testing
             let ids = Set(steps.filter { $0.stepId == stepId }.compactMap(\.id))
             return agents.first { $0.kind == .checker && $0.runStepId.map(ids.contains) == true }?.model
         }
-        #expect(checkerModel("review") == "sonnet")
-        #expect(checkerModel("qa") == "opus")
+        #expect(checkerModel("check:Reviewer") == "sonnet")
+        #expect(checkerModel("check:QA") == "opus")
         try await setup.engine.cancel(try #require(try database.run(id: run.id!)))
     }
 
@@ -196,7 +180,7 @@ import Testing
             _ = try await setup.driver.receive(.plan(plan), from: pilot.id!)
             Issue.record("A plan with an unapproved model was accepted")
         } catch {
-            #expect(error.localizedDescription.contains("Use only the models approved in the spec (builders: sonnet; qa: opus). Not allowed: Add alpha (opus)."))
+            #expect(error.localizedDescription.contains("Use only the models approved in the spec (builders: sonnet; QA: opus; Reviewer: sonnet). Not allowed: Add alpha (opus)."))
         }
         #expect(try crew(setup, run: run).isEmpty)
         try await setup.engine.cancel(try #require(try database.run(id: run.id!)))

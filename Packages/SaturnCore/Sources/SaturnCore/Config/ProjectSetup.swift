@@ -142,9 +142,6 @@ public struct ProjectSetupPlan: Sendable, Hashable {
     public var baseBranch: String
     public var branchPrefix: String
     public var skills: [String]
-    public var workflows: [WorkflowDefinition]
-    public var defaultWorkflow: String
-    public var endAction: EndAction
     public var checks: ChecksConfig?
     public var maxConcurrentAgents: Int
     public var testsWithoutAsking: Bool
@@ -154,17 +151,12 @@ public struct ProjectSetupPlan: Sendable, Hashable {
 
     public init(
         baseBranch: String = "main", branchPrefix: String = ProjectPreferences.defaultBranchPrefix,
-        skills: [String] = [], workflows: [WorkflowDefinition] = [], defaultWorkflow: String = "feature-delivery",
-        endAction: EndAction = .merge, checks: ChecksConfig? = nil,
-        maxConcurrentAgents: Int = 4,
+        skills: [String] = [], checks: ChecksConfig? = nil, maxConcurrentAgents: Int = 4,
         testsWithoutAsking: Bool = true, networkWithoutAsking: Bool = false, installsWithoutAsking: Bool = false, docs: [String] = []
     ) {
         self.baseBranch = baseBranch
         self.branchPrefix = branchPrefix
         self.skills = skills
-        self.workflows = workflows
-        self.defaultWorkflow = defaultWorkflow
-        self.endAction = endAction
         self.checks = checks
         self.maxConcurrentAgents = maxConcurrentAgents
         self.testsWithoutAsking = testsWithoutAsking
@@ -177,7 +169,6 @@ public struct ProjectSetupPlan: Sendable, Hashable {
         ProjectSetupPlan(
             baseBranch: scan.baseBranch ?? "main",
             skills: scan.suggestedSkills,
-            workflows: ProjectSetup.workflowCatalog,
             checks: scan.checks.checks.isEmpty ? nil : scan.checks.config,
             docs: scan.docs.filter { $0 != "CLAUDE.md" && $0 != "README.md" }
         )
@@ -195,8 +186,7 @@ public struct ProjectSetupPlan: Sendable, Hashable {
 
     public var preferences: ProjectPreferences {
         ProjectPreferences(
-            baseBranch: baseBranch.nilIfBlank, branchPrefix: ProjectPreferences.cleanPrefix(branchPrefix),
-            defaultWorkflow: defaultWorkflow
+            baseBranch: baseBranch.nilIfBlank, branchPrefix: ProjectPreferences.cleanPrefix(branchPrefix)
         )
     }
 
@@ -206,17 +196,9 @@ public struct ProjectSetupPlan: Sendable, Hashable {
         return settings
     }
 
-    public func installedWorkflows() -> [WorkflowDefinition] {
-        workflows.map { workflow in
-            var workflow = workflow
-            workflow.end.action = endAction
-            return workflow
-        }
-    }
-
     public func apply(to repository: URL) throws {
         let root = ProjectConfig.directory(in: repository)
-        try FileManager.default.createDirectory(at: root.appending(path: "workflows"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let ignore = root.appending(path: ".gitignore")
         if !FileManager.default.fileExists(atPath: ignore.path) {
             try "memory/\nlocal.yaml\n".write(to: ignore, atomically: true, encoding: .utf8)
@@ -224,7 +206,6 @@ public struct ProjectSetupPlan: Sendable, Hashable {
         for skill in ProjectSetup.skillCatalog where skills.contains(skill.name) {
             _ = try skill.install(in: repository)
         }
-        for workflow in installedWorkflows() { try ProjectConfigLoader.write(workflow, repository: repository) }
         if let checks { try ProjectConfigLoader.write(checks, repository: repository) }
         try ProjectConfigLoader.write(permissions, repository: repository)
         try ProjectConfigLoader.write(preferences, repository: repository)
@@ -255,58 +236,5 @@ public enum ProjectSetup {
             skills.append(skill)
         }
         return skills
-    }
-
-    public static var workflowCatalog: [WorkflowDefinition] {
-        let defaults = Bundle.module.url(forResource: "Defaults", withExtension: nil).map { loadWorkflows(in: $0.appending(path: "workflows")) } ?? []
-        let hotfix = (try? YAMLDecoder().decode(WorkflowDefinition.self, from: hotfixYAML)).map { workflow -> WorkflowDefinition in
-            var workflow = workflow
-            workflow.id = "hotfix"
-            return workflow
-        }
-        let order = ["feature-delivery", "small-task", "hotfix"]
-        return (defaults + [hotfix].compactMap(\.self)).sorted { (order.firstIndex(of: $0.id) ?? .max) < (order.firstIndex(of: $1.id) ?? .max) }
-    }
-
-    static let hotfixYAML = """
-    name: Hotfix
-    version: 1
-    description: Smallest path for urgent fixes. One builder fixes it, the checks still have to pass, you approve.
-    trigger:
-      sources: [chat]
-      labels: [hotfix]
-    steps:
-      - id: build
-        type: agent
-        title: Fix
-        agent: builder
-        instructions: Make the smallest change that fixes the problem, add a test that reproduces it, run the tests, and commit.
-        next: checks
-      - id: checks
-        type: check
-        title: Run the checks
-        next: approve
-      - id: approve
-        type: approval
-        title: You approve
-        routes:
-          approved: end
-          changes_requested: build
-    end:
-      action: pull_request
-    """
-
-    static func loadWorkflows(in directory: URL) -> [WorkflowDefinition] {
-        yamlFiles(in: directory).compactMap { file in
-            guard let text = try? String(contentsOf: file, encoding: .utf8), var workflow = try? YAMLDecoder().decode(WorkflowDefinition.self, from: text) else { return nil }
-            workflow.id = file.deletingPathExtension().lastPathComponent
-            return workflow
-        }
-    }
-
-    private static func yamlFiles(in directory: URL) -> [URL] {
-        ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
-            .filter { ["yaml", "yml"].contains($0.pathExtension.lowercased()) }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 }

@@ -107,17 +107,9 @@ public struct SpecStore: Sendable {
 
     public func writePage(_ document: SpecDocument, for draft: URL) throws {
         let page = SpecPageRenderer.pageURL(for: draft)
-        let taskId = SpecKey(stem: draft.deletingPathExtension().lastPathComponent)?.taskId
-        let html = SpecPageRenderer().render(document, workflow: taskId.flatMap { workflow(for: document, taskId: $0) })
+        let html = SpecPageRenderer().render(document)
         guard (try? String(contentsOf: page, encoding: .utf8)) != html else { return }
         try html.write(to: page, atomically: false, encoding: .utf8)
-    }
-
-    public func workflow(for document: SpecDocument, taskId: Int64) -> WorkflowDefinition? {
-        guard let database, let chat = try? database.task(id: taskId), let project = try? database.project(id: chat.projectId) else { return nil }
-        let proposal = (try? database.chatMessages(taskId: taskId))?.last { $0.kind == .proposal && $0.status == .open }?.workflow
-        let id = document.workflow ?? proposal ?? ChatSession.specWorkflow
-        return ProjectConfigLoader.load(repository: project.filesRoot).workflow(id)
     }
 
     public func pageURL(projectId: Int64, taskId: Int64, draftId: String? = nil) -> URL {

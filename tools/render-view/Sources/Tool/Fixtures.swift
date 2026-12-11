@@ -92,7 +92,7 @@ enum FixtureCatalog {
             .padding(16)
         },
         ViewFixture(view: "LegacyAgentNamesHint", name: "default", size: CGSize(width: 460, height: 90)) {
-            LegacyAgentNamesHint(files: ["workflows/feature-delivery.yaml", "agents/lead.md"]) {}
+            LegacyAgentNamesHint(files: ["agents/lead.md"]) {}
                 .padding(16)
         },
         ViewFixture(view: "SpecWorkerTable", name: "default", size: CGSize(width: 560, height: 230)) {
@@ -201,14 +201,13 @@ enum PendingFixtures {
 
     static let proposal = ChatMessage(
         id: 11, projectId: 1, taskId: 4, kind: .proposal, text: "Add a refunds endpoint with tests.",
-        workflow: "feature-delivery", title: "Refunds endpoint", status: .open, createdAt: .now
+        title: "Refunds endpoint", status: .open, createdAt: .now
     )
 
     static var proposalCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("Proposed run").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tokens.text2)
-                Text("Feature delivery").font(.system(size: 12)).foregroundStyle(Tokens.link)
             }
             Text(proposal.title ?? "").font(.system(size: 14, weight: .semibold))
             ProposalActions(proposal: proposal, canStart: true, startHelp: "", dismiss: {}, start: {})

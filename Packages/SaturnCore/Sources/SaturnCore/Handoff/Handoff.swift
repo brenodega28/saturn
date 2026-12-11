@@ -251,20 +251,18 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
     public var acceptanceCriteria: [String]
     public var verification: String
     public var workers: [SpecWorker]
-    public var workflow: String?
     public var draftId: String?
     public var project: String?
 
     public init(
         title: String, owner: String? = nil, summary: String = "", brief: String = "", interfaces: [String] = [], outOfScope: [String] = [],
-        acceptanceCriteria: [String] = [], verification: String = "", workers: [SpecWorker] = [], workflow: String? = nil, draftId: String? = nil,
+        acceptanceCriteria: [String] = [], verification: String = "", workers: [SpecWorker] = [], draftId: String? = nil,
         project: String? = nil
     ) {
         self.draftId = SpecKey.normalized(draftId)
         self.brief = brief.trimmingCharacters(in: .whitespacesAndNewlines)
         self.project = project?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.workers = workers
-        self.workflow = workflow?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.title = title
         self.owner = owner
         self.summary = summary
@@ -275,7 +273,7 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case title, owner, summary, brief, interfaces, verification, workers, workflow, project
+        case title, owner, summary, brief, interfaces, verification, workers, project
         case outOfScope = "out_of_scope"
         case acceptanceCriteria = "acceptance_criteria"
         case draftId = "draft_id"
@@ -296,7 +294,6 @@ public struct SpecDraftRequest: Sendable, Hashable, Codable {
         self.acceptanceCriteria = clean(try container.decodeIfPresent([String].self, forKey: .acceptanceCriteria))
         self.verification = try container.decodeIfPresent(String.self, forKey: .verification)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.workers = (try container.decodeIfPresent([SpecWorker].self, forKey: .workers) ?? []).filter { !$0.name.isEmpty }
-        self.workflow = try container.decodeIfPresent(String.self, forKey: .workflow)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.project = try Self.projectReference(in: container)
     }
 
@@ -583,7 +580,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
     public var description: String {
         switch self {
         case .submitPlan:
-            "Submit your plan: a short summary, the list of tasks with the files each owns and the installed skills its builder should load, and a short spec (interfaces, acceptance criteria, out of scope, verification). Skip the spec only when the request fits in one sentence. With an approved spec, leave model out: Saturn fills in each builder's and checker step's model from the spec and rejects a model it didn't approve, or a plan with more builders than it lists. In a task chat without a spec, give every task a model and a one-line model_reason, and list each workflow checker step (such as review or qa) in checkers with its model and reason. \(PlanModels.rule) Call once when planning is done, then end your turn."
+            "Submit your plan: a short summary, the list of tasks with the files each owns and the installed skills its builder should load, and a short spec (interfaces, acceptance criteria, out of scope, verification). Skip the spec only when the request fits in one sentence. With an approved spec, leave model out: Saturn fills in each builder's and checker step's model from the spec and rejects a model it didn't approve, or a plan with more builders than it lists. In a task chat without a spec, give every task a model and a one-line model_reason, and list each checker step (check:<worker name>, one per checker) in checkers with its model and reason. \(PlanModels.rule) Call once when planning is done, then end your turn."
         case .submitVerdict:
             "Submit your review or test verdict. outcome is approved or changes_requested for reviews, passed or failed for tests. List concrete issues. Then end your turn."
         case .submitResult:
@@ -593,7 +590,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .attachEvidence:
             "Attach evidence for the user to see with your change: a screenshot or recording of UI you changed, or benchmark output for performance work. The file must be in your worktree or a folder you can read; Saturn keeps a copy."
         case .proposeRun:
-            "Propose a workflow run for this request. If the workflow has no planning step, Saturn starts the run right away. Otherwise the user sees it with a Start button; nothing runs until they click it, and if they start it, you plan it. Give the workflow id, a short title and a brief with everything the planner needs from this conversation. Then end your turn."
+            "Propose a run for this request. The user sees it with a Start button; nothing runs until they click it, and if they start it, you plan it. Every run follows the same pipeline: you plan, the builders build, the spec's checkers check, the user approves and it joins the merge queue. Give a short title and a brief with everything the planner needs from this conversation. Then end your turn."
         case .messageAgent:
             "Send an instruction to another agent in this project, by its name. It arrives as that agent's next message. Use it to pass on the user's instructions or to steer the crew you started. An agent a Commander or Pilot started can message only that agent."
         case .listAgents:
@@ -603,7 +600,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .stopAgent:
             "Stop another agent's current turn and drop its queued messages. It keeps its worktree, branch and history and can be messaged again later."
         case .deleteAgent:
-            "Delete another agent: stop it, remove its worktree and history, and delete its branch when delete_branch is true. Agents in a running workflow can't be deleted; stop them instead."
+            "Delete another agent: stop it, remove its worktree and history, and delete its branch when delete_branch is true. Agents in a running run can't be deleted; stop them instead."
         case .openWorktree:
             "Get your own git worktree and branch so you can change code yourself. Call it only when you must edit files, then end your turn; your next turn runs inside the worktree with write access."
         case .askHuman:
@@ -611,17 +608,17 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .readChat:
             "Read a Saturn request chat from any project: its messages, runs, run step history and agent transcripts. A link saturn://chat/<request_id>?message=<message_id> maps to request_id and message_id, and its ?daemon=<uuid> maps to daemon; call this tool whenever a message contains such a link. Start with the overview section, then page with offset and limit or pull the messages, run or transcript section."
         case .draftSpec:
-            "Create or replace this request’s spec draft: a summary, a brief of one or two plain sentences for the spec card’s quick view, interfaces, out of scope, checkable acceptance criteria, how to verify the whole change, the workflow the run will use, and every worker the run will need (builders you will start and the checkers its review and QA steps run), in start order, each with a one-line reason, its skills, and its model with a one-line model_reason. Builders and checkers take a model from your provider's crew pair: \(PlanModels.rule) You propose the agent count; the user confirms it by approving the spec. Split builders only where tasks own distinct files and none needs another's output. Saturn renders it as a review page the user annotates in Lavish, with the workflow, the worker table, the total agent count and an Approve & start button; their notes arrive as chat messages tagged as spec feedback. Send the complete spec each time. Draft a spec before proposing a run for any non-trivial request; starting the run commits it. Approving the spec is the user’s go-ahead for the plan, the workflow and the agent count: once approved, don’t ask again for approval of the plan or how many agents to start. Approving the spec also approves each worker's model. Saturn rejects a plan that needs more builders or a new role than the spec lists."
+            "Create or replace this request’s spec draft: a summary, a brief of one or two plain sentences for the spec card’s quick view, interfaces, out of scope, checkable acceptance criteria, how to verify the whole change, and every worker the run will need (builders you will start and the checkers, such as a code reviewer and a QA tester, that check the build in the order listed), each with a one-line reason, its skills, and its model with a one-line model_reason. Builders and checkers take a model from your provider's crew pair: \(PlanModels.rule) You propose the agent count; the user confirms it by approving the spec. Split builders only where tasks own distinct files and none needs another's output. Saturn renders it as a review page the user annotates in Lavish, with the worker table, the total agent count and an Approve & start button; their notes arrive as chat messages tagged as spec feedback. Send the complete spec each time. Draft a spec before proposing a run for any non-trivial request; starting the run commits it. Approving the spec is the user’s go-ahead for the plan and the agent count: once approved, don’t ask again for approval of the plan or how many agents to start. Approving the spec also approves each worker's model. Saturn rejects a plan that needs more builders or a new role than the spec lists."
         case .replySpec:
             "Answer the user on this request’s spec review page in Lavish, after you handled their spec feedback. The reply shows in the page’s conversation panel and marks the notes you received as done. Keep it short."
         case .proposeSetup:
-            "Propose this project's Saturn setup at the end of onboarding: the mission (markdown), where specs live (spec or .saturn/specs), the agent profiles (exactly one builder, with the id developer, plus checkers such as review and QA), a custom workflow that uses them and builds with developer (same shape as a .saturn/workflows YAML file, plus its id), whether it becomes the default, the Commands, Stack, Purpose and Testing sections for AGENTS.md plus optional Conventions and Gotchas (agents_md), nested AGENTS.md files with each area's rules (area_docs), and the agreed testing expectations (testing, written to .saturn/testing.yaml; an empty list means yolo). Saturn merges those sections into the existing AGENTS.md and keeps everything else in it. Saturn checks it and returns any problems for you to fix. A valid setup shows the user a card listing every file Saturn will write; nothing is written until they click Apply. Then end your turn."
+            "Propose this project's Saturn setup at the end of onboarding: the mission (markdown), where specs live (spec or .saturn/specs), the agent profiles (exactly one builder, with the id developer, plus checkers such as review and QA), the Commands, Stack, Purpose and Testing sections for AGENTS.md plus optional Conventions and Gotchas (agents_md), nested AGENTS.md files with each area's rules (area_docs), and the agreed testing expectations (testing, written to .saturn/testing.yaml; an empty list means yolo). Saturn merges those sections into the existing AGENTS.md and keeps everything else in it. Saturn checks it and returns any problems for you to fix. A valid setup shows the user a card listing every file Saturn will write; nothing is written until they click Apply. Then end your turn."
         case .setChatStatus:
             "Set this task’s status. finished: the work is done and waits on the user; agents, worktrees and branches stay. resolved: the user confirmed the goal is met. closed: the user abandoned it. Resolving or closing deletes the task’s agents, worktrees and branches after your turn ends. open: work resumes. Only open works while a run is going."
         case .postRepoRating:
             "Post this repo's agent-readiness rating as a card in the chat, at the end of the rate-repo skill. Give points for all six rubric categories (\(RepoRubric.categories.map { "\($0.id) 0–\($0.max)" }.joined(separator: ", "))), the fixes that would raise the score (each with a prompt a fresh Commander chat can act on alone, and points no higher than its category is missing), a markdown report and a one-line summary. Saturn checks it, fills in the branch, commit and duration, stores it and returns any problems for you to fix. Then end your turn."
         case .createTask:
-            "Create a task from an approved spec draft in this Commander chat. Pass the draft_id you gave draft_spec (leave it out for the draft without one). Saturn refuses drafts the user hasn't approved. The task gets its own Pilot chat seeded with the spec and brief, and its run starts on the spec's workflow without another approval. The task reports back here when it finishes, needs the user or fails. Then end your turn."
+            "Create a task from an approved spec draft in this Commander chat. Pass the draft_id you gave draft_spec (leave it out for the draft without one). Saturn refuses drafts the user hasn't approved. The task gets its own Pilot chat seeded with the spec and brief, and its run starts on the fixed pipeline (plan, build, the spec's checkers, approve, merge queue) without another approval. The task reports back here when it finishes, needs the user or fails. Then end your turn."
         case .listTasks:
             "List the tasks this Commander chat created, with each task's id, title, status, stage, current run step and cost. Tasks on SSH hosts show their host and daemon id."
         case .listProjects:
@@ -663,7 +660,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                     "details": string("What to build, constraints, and how to verify it"),
                     "agent": .object([
                         "type": .string("string"), "enum": .array([.string(AgentKind.builder.rawValue)]),
-                        "description": .string("Who builds this task: always builder. Reviews and tests run in the workflow's own steps after the build."),
+                        "description": .string("Who builds this task: always builder. Reviews and tests run in the spec's checker steps after the build."),
                     ]),
                     "skills": array(string("An installed skill the builder should load for this task")),
                     "files": array(string("A file or folder this task owns")),
@@ -671,7 +668,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                     "model_reason": string("One line on why this model fits the task"),
                 ], required: ["title"])),
                 "checkers": array(object([
-                    "step": string("The workflow step id that runs the checker, such as review or qa"),
+                    "step": string("The checker step id: check:<worker name>, such as check:Code Reviewer"),
                     "model": string("The checker’s model, from the same crew pair as the builders. Leave it out with an approved spec"),
                     "model_reason": string("One line on why this model fits the check"),
                 ], required: ["step"])),
@@ -719,10 +716,9 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             ], required: ["kind", "file", "title"])
         case .proposeRun:
             return object([
-                "workflow": string("Workflow id from the list in your instructions"),
                 "title": string("Short imperative title for the run"),
                 "brief": string("What to build and every decision the user made in this conversation"),
-            ], required: ["workflow", "title", "brief"])
+            ], required: ["title", "brief"])
         case .messageAgent:
             return object([
                 "agent": string("The agent's name, as shown in the run status"),
@@ -784,7 +780,6 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                 "out_of_scope": array(string("Something this work deliberately doesn't do")),
                 "acceptance_criteria": array(string("A checkable statement that is true when the work is done")),
                 "verification": string("How to verify the whole change end to end"),
-                "workflow": string("The workflow id the run uses, such as feature-delivery; defaults to the open proposal's workflow or feature-delivery"),
                 "draft_id": string("In the Commander chat: a short kebab-case id naming this draft, one per prospective task, so several specs can be drafted side by side. Reuse it to revise that draft"),
                 "project": string("In the General chat (required there): the name or id of the open project the task runs in, from list_projects; for a project on an SSH host pass name@host, such as api@build-box. Leave it out in a project's chat"),
                 "workers": array(object([
@@ -812,12 +807,6 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                     "description": string("One line on what this agent does"),
                     "instructions": string("Instructions written for this agent; Saturn puts them before its task"),
                 ], required: ["id", "name", "kind", "description", "instructions"])),
-                "workflow": .object([
-                    "type": .string("object"),
-                    "description": .string("The workflow, shaped like a .saturn/workflows YAML file as JSON, plus id (lowercase kebab-case). A step's agent can be pilot, builder, checker or one of the agent profile ids above"),
-                    "required": .array(["id", "name", "steps"].map(JSONValue.string)),
-                ]),
-                "make_default": .object(["type": .string("boolean"), "description": .string("Make this workflow the project's default")]),
                 "agents_md": object([
                     "commands": string("Markdown body of AGENTS.md's ## Commands section: the exact build, lint and test commands you ran and saw work, one per line"),
                     "stack": string("Markdown body of AGENTS.md's ## Stack section: languages, frameworks and the kind of app"),
@@ -838,7 +827,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                     ]),
                     "notes": string("Optional extra guidance for builders and checkers"),
                 ], required: ["expectations"]),
-            ], required: ["mission", "spec_folder", "agents", "workflow", "make_default", "agents_md", "testing"])
+            ], required: ["mission", "spec_folder", "agents", "agents_md", "testing"])
         case .replySpec:
             return object([
                 "text": string("Your answer to the user's spec feedback, shown on the review page"),
@@ -929,7 +918,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             return .result(summary)
         case .proposeRun:
             let proposal = try decoder.decode(RunProposal.self, from: data)
-            for (field, value) in [("workflow", proposal.workflow), ("title", proposal.title), ("brief", proposal.brief)]
+            for (field, value) in [("title", proposal.title), ("brief", proposal.brief)]
             where value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 throw HandoffError.missing(field)
             }

@@ -46,7 +46,6 @@ import Testing
         var plan = ProjectSetupPlan.recommended(for: ProjectScanner.scanFiles(repository: root))
         plan.baseBranch = "develop"
         plan.branchPrefix = "agents/"
-        plan.endAction = .push
         plan.networkWithoutAsking = true
 
         try plan.apply(to: root)
@@ -56,16 +55,15 @@ import Testing
         #expect(config.roles.map(\.id) == ["commander", "pilot", "builder", "checker"])
         #expect(!FileManager.default.fileExists(atPath: root.appending(path: ".saturn/roles").path))
         #expect(SkillLibrary.installedSkills(in: root, home: root).isSuperset(of: ["django-developer", "react-developer"]))
-        #expect(config.workflows.map(\.id).sorted() == ["feature-delivery", "hotfix", "small-task"])
-        #expect(config.workflows.allSatisfy { $0.end.action == .push })
-        #expect(config.preferences == ProjectPreferences(baseBranch: "develop", branchPrefix: "agents", defaultWorkflow: "feature-delivery"))
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: ".saturn/workflows").path))
+        #expect(config.preferences == ProjectPreferences(baseBranch: "develop", branchPrefix: "agents"))
         #expect(config.permissions.profile("developer")?.level(.network) == .allow)
         #expect(config.permissions.profile("developer")?.level(.installPackages) == .ask)
         #expect(config.checks?.checks.contains { $0.kind == .test } == true)
         #expect(config.docs.docs.compactMap(\.path) == ["AGENTS.md", "docs/ROADMAP.md"])
     }
 
-    @Test func setupInstallsOnlyTheSkillsYouKeepAndWorkflowsUseKinds() throws {
+    @Test func setupInstallsOnlyTheSkillsYouKeep() throws {
         let root = try djangoReactRepository()
         defer { try? FileManager.default.removeItem(at: root) }
         let existing = root.appending(path: ".claude/skills/react-developer")
@@ -80,11 +78,6 @@ import Testing
         #expect(config.issues.isEmpty, "\(config.issues)")
         #expect(SkillLibrary.installedSkills(in: root, home: root) == ["react-developer"])
         #expect(try String(contentsOf: existing.appending(path: "notes.md"), encoding: .utf8) == "mine")
-        let feature = try #require(config.workflow("feature-delivery"))
-        #expect(feature.step("plan")?.agent == .pilot)
-        #expect(feature.step("build")?.agent == .builder)
-        #expect(try #require(config.workflow("small-task")).step("review")?.agent == .checker)
-        #expect(try #require(config.workflow("hotfix")).step("build")?.agent == .builder)
     }
 
     @Test func agentsBranchFromThePreferredBaseWithThePrefix() async throws {
@@ -100,27 +93,10 @@ import Testing
         try ProjectConfigLoader.write(ProjectPreferences(baseBranch: "gone"), repository: repo.root)
         #expect(try await repo.git.baseBranch(of: repo.root) == repo.git.currentBranch(in: repo.root))
     }
-
-    @Test func pilotGuideMarksTheDefaultWorkflow() {
-        let workflows = ProjectSetup.workflowCatalog
-        let guide = AgentRuntime.chatGuide(workflows: workflows, defaultWorkflow: "small-task")
-        #expect(guide.contains("- `small-task`: Small task v3 (the default"))
-        #expect(!guide.contains("- `hotfix`: Hotfix v1 (the default"))
-    }
 }
 
 extension ProjectSetupTests {
-    @Test func unknownDefaultsAreReported() throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "saturn-prefs-\(UUID().uuidString)", directoryHint: .isDirectory)
-        defer { try? FileManager.default.removeItem(at: root) }
-        try ProjectConfigLoader.installDefaults(repository: root)
-        try ProjectConfigLoader.write(ProjectPreferences(defaultWorkflow: "nope"), repository: root)
-
-        let messages = ProjectConfigLoader.load(repository: root).issues.map(\.message)
-        #expect(messages == ["default workflow “nope” doesn’t exist"])
-    }
-
-    @Test func templatesShipWorkflowsAndRecommendedSkillsWithoutRoles() throws {
+    @Test func templatesShipRecommendedSkillsWithoutRolesOrWorkflows() throws {
         let templates = CrewTemplates.bundled
         #expect(Set(templates.map(\.id)) == ["django-react", "led-squad", "solo-with-review"])
         let django = try #require(CrewTemplates.template("django-react"))
@@ -136,8 +112,7 @@ extension ProjectSetupTests {
             #expect(config.issues.isEmpty, "\(template.id): \(config.issues)")
             #expect(config.migrationNotices.isEmpty, "\(template.id)")
             #expect(!FileManager.default.fileExists(atPath: root.appending(path: ".saturn/roles").path))
-            #expect(config.workflows.map(\.id) == template.workflows)
-            #expect(config.workflows.flatMap(\.steps).filter { $0.type == .agent || $0.type == .spawn }.allSatisfy { $0.agent != nil && $0.model != nil })
+            #expect(!FileManager.default.fileExists(atPath: root.appending(path: ".saturn/workflows").path))
             #expect(SkillLibrary.installedSkills(in: root, home: root) == Set(template.bundledSkills.map(\.name)))
         }
     }

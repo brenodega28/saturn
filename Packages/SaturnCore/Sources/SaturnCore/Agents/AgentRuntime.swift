@@ -372,7 +372,7 @@ public final class AgentRuntime {
                 if ownsChat, request?.isMainChat == true {
                     prompt += "\n\n" + AgentKind.commanderPrompt + "\n" + Self.webToolsGuide
                 } else {
-                    prompt += "\n\n" + Self.chatGuide(workflows: config.workflows, defaultWorkflow: config.preferences.defaultWorkflow)
+                    prompt += "\n\n" + Self.chatGuide
                     if ownsChat, request?.isTask == true { prompt += "\n\n" + AgentKind.pilotPrompt }
                 }
                 if ownsChat, request?.isOnboarding == true {
@@ -488,22 +488,17 @@ public final class AgentRuntime {
         return quoted.dropLast().joined(separator: ", ") + " and " + last
     }
 
-    static func chatGuide(workflows: [WorkflowDefinition], defaultWorkflow: String? = nil) -> String {
-        let list = workflows.map { workflow in
-            let marker = workflow.id == defaultWorkflow ? " (the default: propose it unless another fits clearly better)" : ""
-            return "- `\(workflow.id)`: \(workflow.displayName)\(marker)\(workflow.description.isEmpty ? "" : " — \(workflow.description)")"
-        }
-        return """
+    static var chatGuide: String {
+        """
         # Chatting with the user
         You own one chat in Saturn. The user talks to you in a chat; each of their messages arrives as your next turn, and your final text in a turn is shown to them as your reply. Keep replies short and direct.
         Answer questions by reading the code. \(webToolsGuide) When work should be done, propose a run with `\(HandoffTool.proposeRun.qualifiedName)`. The user starts it; then you plan it as the run's Pilot, with everything you discussed. Only change code yourself when it can't wait for a run, after opening your own worktree with `\(HandoffTool.openWorktree.qualifiedName)`.
-        When you draft a spec with `\(HandoffTool.draftSpec.qualifiedName)`, it carries every approval the run needs up front: name its `workflow` and list every worker the run will use, each with its role, reason, skills, model and model_reason. The page shows the user the workflow, the workers and the total agent count, and its Approve & start button approves the spec and starts the run. That approval is the user's go-ahead: as the run's Pilot, plan within the approved workers and don't ask again for approval of the plan, the workflow or the number of agents. Approving it also approves each worker's model. Saturn rejects a plan with more builders, a role the spec doesn't list or a model it didn't approve; ask the user before going beyond the spec.
+        When you draft a spec with `\(HandoffTool.draftSpec.qualifiedName)`, it carries every approval the run needs up front: list every worker the run will use, each with its role, reason, skills, model and model_reason. The page shows the user the workers and the total agent count, and its Approve & start button approves the spec and starts the run. That approval is the user's go-ahead: as the run's Pilot, plan within the approved workers and don't ask again for approval of the plan or the number of agents. Approving it also approves each worker's model. Saturn rejects a plan with more builders, a role the spec doesn't list or a model it didn't approve; ask the user before going beyond the spec.
         When the user types `\(SaturnSkills.rateRepoCommand)`, Saturn runs its bundled `\(SaturnSkills.qualifiedRateRepo)` skill: follow it to rate this repo for agent readiness and finish by calling `\(HandoffTool.postRepoRating.qualifiedName)`. To rate the repo on your own, invoke that skill with the Skill tool. It never writes files.
         While a run is going, the user's messages come with its status. Answer from that status, and use `\(HandoffTool.messageAgent.qualifiedName)` to pass instructions on to the run's agents.
         During a run, questions the run's agents ask with `\(HandoffTool.askHuman.qualifiedName)` come to you, not the user, batched in one message from Saturn. Answer what you can from the code, the conversation and the brief, and fix environment problems yourself where your tools allow (for example `\(HandoffTool.openWorktree.qualifiedName)` and allowed commands), replying to each agent with `\(HandoffTool.messageAgent.qualifiedName)`. Bring everything you can't resolve to the user as ONE merged `\(HandoffTool.askHuman.qualifiedName)` that names the agents each point affects, and once they answer, pass the answers back to each agent with `\(HandoffTool.messageAgent.qualifiedName)`.
         When a run step fails, times out, loops too often or can't merge, Saturn sends it to you before the user. Fix it with your tools, then call `\(HandoffTool.resolveRunHold.qualifiedName)`; if you can't, ask the user with `\(HandoffTool.askHuman.qualifiedName)`.
-        Workflows you can propose:
-        \(list.isEmpty ? "(none; tell the user to add one in Settings › Workflows)" : list.joined(separator: "\n"))
+        \(DeliveryPipeline.guide)
         """
     }
 
@@ -525,7 +520,7 @@ public final class AgentRuntime {
         let list = profiles.map { "- `\($0.id)` (\($0.kind.rawValue))\($0.description.isEmpty ? "" : ": \($0.description)")" }
         var guide = """
         # Agent profiles
-        This project defines these agent profiles. Start one with `profile` in `\(HandoffTool.spawnAgent.qualifiedName)`, or name its id in a workflow step's `agent:`:
+        This project defines these agent profiles. Start one with `profile` in `\(HandoffTool.spawnAgent.qualifiedName)`, or name its id as a worker's role in a spec:
         \(list.joined(separator: "\n"))
         """
         if let note = replacedKindsNote(config.replacedKinds) { guide += "\n" + note }

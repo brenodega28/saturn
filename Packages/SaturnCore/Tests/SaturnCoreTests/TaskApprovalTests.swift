@@ -16,10 +16,10 @@ import Testing
         ChatMessage(id: id, projectId: 1, taskId: 1, kind: .note, text: "Task “Ship” is ready to merge — saturn://chat/5", title: title, createdAt: at(minutes))
     }
 
-    let workflow = WorkflowDefinition(id: "w", name: "W", steps: [WorkflowStep(id: "approve", type: .approval)])
+    let pipeline = DeliveryPipeline(steps: [PipelineStep(id: "approve", kind: .approve, title: "You approve")])
 
     func timeline(_ run: Run, _ steps: [RunStep], hold: RunHold? = nil) -> RunTimeline {
-        RunTimeline(run: run, workflow: workflow, steps: steps, hold: hold)
+        RunTimeline(run: run, pipeline: pipeline, steps: steps, hold: hold)
     }
 
     func approvalStep(_ status: RunStepStatus, outcome: String? = nil) -> RunStep {
@@ -82,7 +82,7 @@ import Testing
 
     @Test func approvalStateIsApprovedAndMergedWhenTheRunSucceeds() {
         let run = Run(id: 7, projectId: 1, taskId: 5, workflow: "w", status: .succeeded, startedAt: at(0), endedAt: at(3))
-        let finish = RunStep(id: 31, runId: 7, stepId: WorkflowDefinition.endStepID, status: .succeeded, outcome: "done", startedAt: at(2), endedAt: at(3))
+        let finish = RunStep(id: 31, runId: 7, stepId: DeliveryPipeline.mergeID, status: .succeeded, outcome: "done", startedAt: at(2), endedAt: at(3))
         let steps = [approvalStep(.succeeded, outcome: StepOutcome.approved), finish]
         #expect(TaskApprovalState.of(run: run, hold: nil, timeline: timeline(run, steps), stepId: 30) == .approved(merged: true, error: nil))
     }
@@ -90,8 +90,8 @@ import Testing
     @Test func approvalStateShowsAMergeFailureWithItsError() {
         var run = Run(id: 7, projectId: 1, taskId: 5, workflow: "w", status: .waitingOnYou, startedAt: at(0))
         run.lastError = "Merge conflict"
-        let finish = RunStep(id: 31, runId: 7, stepId: WorkflowDefinition.endStepID, status: .failed, output: #"{"summary":"Merge conflict in a.swift"}"#, startedAt: at(2), endedAt: at(3))
-        let failedHold = RunHold(reason: .stepFailed, stepId: WorkflowDefinition.endStepID, runStepId: 31, message: "“Finish” failed")
+        let finish = RunStep(id: 31, runId: 7, stepId: DeliveryPipeline.mergeID, status: .failed, output: #"{"summary":"Merge conflict in a.swift"}"#, startedAt: at(2), endedAt: at(3))
+        let failedHold = RunHold(reason: .stepFailed, stepId: DeliveryPipeline.mergeID, runStepId: 31, message: "“Finish” failed")
         let steps = [approvalStep(.succeeded, outcome: StepOutcome.approved), finish]
         #expect(TaskApprovalState.of(run: run, hold: failedHold, timeline: timeline(run, steps, hold: failedHold), stepId: 30) == .approved(merged: false, error: "Merge conflict in a.swift"))
 

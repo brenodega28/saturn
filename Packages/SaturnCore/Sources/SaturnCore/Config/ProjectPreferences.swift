@@ -7,18 +7,15 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
 
     public var baseBranch: String?
     public var branchPrefix: String
-    public var defaultWorkflow: String?
     public var roleModels: [String: String]
     public var rolePermissionModes: [String: PermissionMode]
 
     public init(
         baseBranch: String? = nil, branchPrefix: String = ProjectPreferences.defaultBranchPrefix,
-        defaultWorkflow: String? = nil, roleModels: [String: String] = [:],
-        rolePermissionModes: [String: PermissionMode] = [:]
+        roleModels: [String: String] = [:], rolePermissionModes: [String: PermissionMode] = [:]
     ) {
         self.baseBranch = baseBranch
         self.branchPrefix = branchPrefix
-        self.defaultWorkflow = defaultWorkflow
         self.roleModels = Self.cleanRoleModels(roleModels)
         self.rolePermissionModes = rolePermissionModes
     }
@@ -26,7 +23,6 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
     enum CodingKeys: String, CodingKey {
         case baseBranch = "base_branch"
         case branchPrefix = "branch_prefix"
-        case defaultWorkflow = "default_workflow"
         case roleModels = "role_models"
         case rolePermissionModes = "role_permission_modes"
     }
@@ -35,7 +31,6 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.baseBranch = try container.decodeIfPresent(String.self, forKey: .baseBranch)?.nilIfBlank
         self.branchPrefix = Self.cleanPrefix(try container.decodeIfPresent(String.self, forKey: .branchPrefix))
-        self.defaultWorkflow = try container.decodeIfPresent(String.self, forKey: .defaultWorkflow)?.nilIfBlank
         self.roleModels = Self.cleanRoleModels((try? container.decodeIfPresent([String: String].self, forKey: .roleModels)) ?? [:])
         let modes = (try? container.decodeIfPresent([String: String].self, forKey: .rolePermissionModes)) ?? [:]
         self.rolePermissionModes = modes.compactMapValues(PermissionMode.init(rawValue:))
@@ -45,7 +40,6 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(baseBranch, forKey: .baseBranch)
         try container.encode(branchPrefix, forKey: .branchPrefix)
-        try container.encodeIfPresent(defaultWorkflow, forKey: .defaultWorkflow)
         if !roleModels.isEmpty { try container.encode(roleModels, forKey: .roleModels) }
         if !rolePermissionModes.isEmpty { try container.encode(rolePermissionModes.mapValues(\.rawValue), forKey: .rolePermissionModes) }
     }

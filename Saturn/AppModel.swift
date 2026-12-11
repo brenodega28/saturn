@@ -19,7 +19,6 @@ enum ProjectTab: String, CaseIterable, Identifiable, Codable {
     case chat
     case agents
     case changes
-    case workflows
     case settings
     case code
 
@@ -35,7 +34,6 @@ enum ProjectTab: String, CaseIterable, Identifiable, Codable {
         case .chat: "Chat"
         case .agents: "Agents"
         case .changes: "Changes"
-        case .workflows: "Workflows"
         case .settings: "Settings"
         case .code: "Code"
         }
@@ -46,7 +44,6 @@ enum ProjectTab: String, CaseIterable, Identifiable, Codable {
         case .chat: "bubble.left"
         case .agents: "person.2"
         case .changes: "plus.forwardslash.minus"
-        case .workflows: "flowchart"
         case .settings: "gearshape"
         case .code: "chevron.left.forwardslash.chevron.right"
         }
@@ -86,7 +83,6 @@ final class AppModel {
     var composerFocusToken = 0
     var paletteMode: PaletteMode = .everything
     var paletteEntrance: PaletteEntrance = .instant
-    var testRunRequest: TestRunRequest?
     let activityLog = ActivityLog()
     var isRunMenuOpen = false
     var isNewChatPickerShown = false
@@ -98,7 +94,6 @@ final class AppModel {
     var isOffline = false
     var problemCursor = -1
     var pinPrompt: PinPrompt?
-    var workflowMenuAction: WorkflowMenuAction?
     let pages: MainPages
     let terminals = TerminalStore()
     @ObservationIgnored var codePages: [UUID: CodeBrowser] = [:]

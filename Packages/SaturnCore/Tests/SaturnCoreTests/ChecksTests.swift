@@ -39,31 +39,19 @@ import Testing
         #expect(ProjectConfigLoader.load(repository: repo).checks == config)
     }
 
-    @Test func reportsProblemsInChecksAndCheckSteps() throws {
+    @Test func reportsProblemsInChecks() throws {
         let repo = FileManager.default.temporaryDirectory.appending(path: "checks-config-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: repo) }
         try ProjectConfigLoader.write(ChecksConfig(
             checks: [CheckDefinition(name: "lint", kind: .lint, command: "make lint"), CheckDefinition(name: "lint", kind: .lint, command: " ")],
             protectedPaths: ["/abs/**"], maxRounds: 0
         ), repository: repo)
-        try ProjectConfigLoader.write(WorkflowDefinition(id: "checked", name: "Checked", steps: [
-            WorkflowStep(id: "verify", type: .check, checks: ["ghost"], testFirst: true),
-        ]), repository: repo)
 
         let messages = ProjectConfigLoader.load(repository: repo).issues.map { "\($0.file): \($0.message)" }
         #expect(messages.contains(".saturn/checks.yaml: checks[1]: the name “lint” is used twice"))
         #expect(messages.contains(".saturn/checks.yaml: checks[1]: needs a command"))
         #expect(messages.contains(".saturn/checks.yaml: max_rounds must be at least 1"))
         #expect(messages.contains(".saturn/checks.yaml: protected_paths: “/abs/**” must be a relative glob such as tests/**"))
-        #expect(messages.contains(".saturn/workflows/checked.yaml: steps.verify: check “ghost” doesn’t exist"))
-        #expect(messages.contains(".saturn/workflows/checked.yaml: steps.verify: test_first needs a check of kind test"))
-    }
-
-    @Test func aCheckStepWithoutChecksIsOnlyReportedWhenItNamesChecks() throws {
-        let plain = ProjectConfig(workflows: [WorkflowDefinition(id: "w", name: "W", steps: [WorkflowStep(id: "verify", type: .check)])])
-        #expect(ConfigValidator.validate(plain).isEmpty)
-        let named = ProjectConfig(workflows: [WorkflowDefinition(id: "w", name: "W", steps: [WorkflowStep(id: "verify", type: .check, checks: ["unit"])])])
-        #expect(ConfigValidator.validate(named).map(\.message) == ["steps.verify: needs checks in .saturn/checks.yaml"])
     }
 
     @Test func hookSettingsCoverOnlyWhatIsConfigured() throws {
@@ -185,7 +173,7 @@ import Testing
         defer { harness.cleanUp() }
         #expect(try CheckSetupNotice.postIfNeeded(for: harness.project, config: ProjectConfig(), database: harness.database) == nil)
 
-        try ProjectConfigLoader.installDefaults(repository: harness.repo.root)
+        try FileManager.default.createDirectory(at: ProjectConfig.directory(in: harness.repo.root), withIntermediateDirectories: true)
         try #"{"scripts":{"lint":"eslint ."}}"#.write(to: harness.repo.root.appending(path: "package.json"), atomically: true, encoding: .utf8)
         let config = ProjectConfigLoader.load(repository: harness.repo.root)
         let notice = try #require(try CheckSetupNotice.postIfNeeded(for: harness.project, config: config, database: harness.database))

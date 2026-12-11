@@ -119,7 +119,6 @@ struct ChatComposer: View {
                 .help("Attach images or text files")
                 .accessibilityLabel("Attach")
                 Spacer()
-                WorkflowMenu(project: project, chat: request)
                 ChatModelPicker(project: project, chat: request)
                 if isBusy, let request {
                     Button { workspace.stopOwner(request) } label: {
@@ -236,35 +235,6 @@ private struct SuggestionList: View {
         .background(Tokens.menu, in: .rect(cornerRadius: Tokens.Radius.popover, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.popover, style: .continuous).strokeBorder(Tokens.hair2))
         .frame(maxWidth: 520, alignment: .leading)
-    }
-}
-
-private struct WorkflowMenu: View {
-    @Environment(AppModel.self) private var model
-    @Environment(DaemonWorkspace.self) private var workspace
-    let project: Project
-    let chat: Chat?
-
-    var body: some View {
-        let workflows = workspace.config(for: project).workflows
-        let current = workspace.chatWorkflow(for: chat, in: project)
-        Menu {
-            Section("Workflow for this chat") {
-                ForEach(workflows) { workflow in
-                    Button {
-                        workspace.setWorkflow(workflow.id, for: chat, in: project)
-                    } label: {
-                        if workflow.id == current { Label(workflow.displayName, systemImage: "checkmark") } else { Text(workflow.displayName) }
-                    }
-                }
-            }
-        } label: {
-            Text(workflows.first { $0.id == current }?.displayName ?? "Workflow").foregroundStyle(Tokens.text2)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .fixedSize()
-        .help("Workflow for this chat")
     }
 }
 

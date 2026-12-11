@@ -31,7 +31,7 @@ CREATE TABLE "changeLog" ("seq" INTEGER PRIMARY KEY AUTOINCREMENT, "tableName" T
 const DAY = '2026-11-25'
 const at = (time, day = DAY) => `${day} ${time}.000`
 
-const WORKFLOW = `name: Feature delivery
+const LEGACY_WORKFLOW = `name: Feature delivery
 version: 1
 steps:
   - id: build
@@ -51,10 +51,11 @@ steps:
     title: Your approval
 end: {}
 `
+const CREW = { checkers: [{ name: 'Reviewer', role: 'reviewer' }] }
 
 const checkResult = (name, durationSeconds) => ({ name, kind: 'test', command: name.toLowerCase(), status: 'passed', durationSeconds, output: '' })
 const CHECKS = JSON.stringify({
-  taskResults: [], branchHeads: {},
+  summary: 'Built the menu and the focus trap', taskResults: [], branchHeads: {},
   checks: [{ agentName: 'Front-end Dev', round: 1, notes: [], results: [
     checkResult('Typecheck', 8), checkResult('Lint', 4), checkResult('Unit tests', 21), checkResult('E2E · mobile', 72), checkResult('Accessibility', 9),
   ] }],
@@ -71,7 +72,7 @@ const rows = {
   task: [
     { id: 1, projectId: 1, title: 'Rate-limit the public API before the launch', source: 'chat', status: 'waitingOnYou', createdAt: at('13:30:00'), updatedAt: at('13:40:00'), viewedAt: at('13:31:00'), chatModel: 'opus', chatEffort: 'high' },
     { id: 2, kind: 'task', projectId: 3, title: 'Let’s work on phase 1', source: 'chat', status: 'failed', createdAt: at('10:00:00', '2026-11-01'), updatedAt: at('11:00:00', '2026-11-01') },
-    { id: 3, kind: 'task', projectId: 1, title: 'Hamburger menu for mobile', source: 'chat', workflow: 'feature-delivery', status: 'waitingOnYou', createdAt: at('13:43:00'), updatedAt: at('14:22:00'), viewedAt: at('14:22:00'), chatModel: 'opus', chatEffort: 'medium' },
+    { id: 3, kind: 'task', projectId: 1, title: 'Hamburger menu for mobile', source: 'chat', status: 'waitingOnYou', createdAt: at('13:43:00'), updatedAt: at('14:22:00'), viewedAt: at('14:22:00'), chatModel: 'opus', chatEffort: 'medium' },
     { id: 4, kind: 'task', projectId: 2, title: 'Check the deploy script on the build box', source: 'chat', status: 'running', createdAt: at('13:20:00'), updatedAt: at('13:32:00') },
     { id: 5, projectId: 1, title: 'Verify if there’s an e2e test for the complete flow', source: 'chat', status: 'incoming', createdAt: at('16:00:00', '2026-11-24'), updatedAt: at('16:05:00', '2026-11-24'), viewedAt: at('16:10:00', '2026-11-24') },
     { id: 6, projectId: 2, title: 'Analyze t3code and list what we could borrow', source: 'chat', status: 'incoming', createdAt: at('10:00:00', '2026-11-22'), updatedAt: at('10:00:00', '2026-11-22'), viewedAt: at('11:00:00', '2026-11-22') },
@@ -82,18 +83,17 @@ const rows = {
     { id: 11, projectId: 1, title: 'Rate the repo', source: 'chat', status: 'incoming', createdAt: at('14:30:00'), updatedAt: at('14:31:00'), viewedAt: at('14:32:00') },
   ],
   run: [
-    { id: 2, projectId: 3, taskId: 2, workflow: 'feature-delivery', currentStep: 'build', status: 'failed', costUSD: 7.8, startedAt: at('10:10:00', '2026-11-01'), endedAt: at('11:00:00', '2026-11-01'), title: 'Phase 1', workflowSnapshot: WORKFLOW, lastError: 'The build step failed twice.', engineState: '{}' },
-    { id: 3, projectId: 1, taskId: 3, workflow: 'feature-delivery', currentStep: 'approve', status: 'waitingOnYou', costUSD: 4.15, startedAt: at('13:44:00'), title: 'Hamburger menu for mobile', workflowSnapshot: WORKFLOW,
-      engineState: JSON.stringify({ hold: { reason: 'approval', stepId: 'approve', requestId: 31, message: 'Approve the hamburger menu' }, loopCounts: {}, extraLoops: {}, reviewNotes: [] }),
+    { id: 2, projectId: 3, taskId: 2, workflow: 'delivery', currentStep: 'build', status: 'failed', costUSD: 7.8, startedAt: at('10:10:00', '2026-11-01'), endedAt: at('11:00:00', '2026-11-01'), title: 'Phase 1', workflowSnapshot: '', lastError: 'The build step failed twice.', engineState: JSON.stringify({ crew: CREW }) },
+    { id: 3, projectId: 1, taskId: 3, workflow: 'delivery', currentStep: 'approve', status: 'waitingOnYou', costUSD: 4.15, startedAt: at('13:44:00'), title: 'Hamburger menu for mobile', workflowSnapshot: '',
+      engineState: JSON.stringify({ hold: { reason: 'approval', stepId: 'approve', requestId: 31, message: 'Approve the hamburger menu' }, loopCounts: {}, extraLoops: {}, reviewNotes: [], crew: CREW }),
       deliveryBranch: 'saturn/hamburger-menu', baseBranch: 'main', linesChanged: 210, filesChanged: 7 },
-    { id: 4, projectId: 2, taskId: 4, workflow: 'feature-delivery', currentStep: 'build', status: 'running', costUSD: 0.62, startedAt: at('13:25:00'), title: 'Check the deploy script', workflowSnapshot: WORKFLOW, engineState: '{}' },
-    { id: 7, projectId: 1, taskId: 7, workflow: 'feature-delivery', currentStep: null, status: 'succeeded', costUSD: 6.4, startedAt: at('09:10:00', '2026-11-24'), endedAt: at('11:50:00', '2026-11-24'), title: 'Checkout copy', workflowSnapshot: WORKFLOW, engineState: '{}', deliveryBranch: 'saturn/checkout-copy', baseBranch: 'main', mergedAt: at('11:55:00', '2026-11-24'), linesChanged: 40, filesChanged: 3 },
+    { id: 4, projectId: 2, taskId: 4, workflow: 'delivery', currentStep: 'build', status: 'running', costUSD: 0.62, startedAt: at('13:25:00'), title: 'Check the deploy script', workflowSnapshot: '', engineState: JSON.stringify({ crew: CREW }) },
+    { id: 7, projectId: 1, taskId: 7, workflow: 'feature-delivery', currentStep: null, status: 'succeeded', costUSD: 6.4, startedAt: at('09:10:00', '2026-11-24'), endedAt: at('11:50:00', '2026-11-24'), title: 'Checkout copy', workflowSnapshot: LEGACY_WORKFLOW, engineState: '{}', deliveryBranch: 'saturn/checkout-copy', baseBranch: 'main', mergedAt: at('11:55:00', '2026-11-24'), linesChanged: 40, filesChanged: 3 },
   ],
   runStep: [
     { id: 20, runId: 2, stepId: 'build', iteration: 1, status: 'failed', outcome: null, output: '{"summary":"The migration script couldn’t reach the database."}', startedAt: at('10:10:00', '2026-11-01'), endedAt: at('11:00:00', '2026-11-01') },
-    { id: 30, runId: 3, stepId: 'build', iteration: 1, status: 'succeeded', outcome: 'done', output: '{"summary":"Built the menu and the focus trap","taskResults":[],"branchHeads":{},"checks":[]}', startedAt: at('13:45:00'), endedAt: at('14:03:00') },
-    { id: 31, runId: 3, stepId: 'checks', iteration: 1, status: 'succeeded', outcome: 'passed', output: CHECKS, startedAt: at('14:03:00'), endedAt: at('14:05:00') },
-    { id: 32, runId: 3, stepId: 'review', iteration: 1, status: 'succeeded', outcome: 'approved', output: JSON.stringify({ summary: REVIEW_SUMMARY }), startedAt: at('14:05:00'), endedAt: at('14:22:00') },
+    { id: 30, runId: 3, stepId: 'build', iteration: 1, status: 'succeeded', outcome: 'done', output: CHECKS, startedAt: at('13:45:00'), endedAt: at('14:03:00') },
+    { id: 32, runId: 3, stepId: 'check:Reviewer', iteration: 1, status: 'succeeded', outcome: 'approved', output: JSON.stringify({ summary: REVIEW_SUMMARY }), startedAt: at('14:05:00'), endedAt: at('14:22:00') },
     { id: 40, runId: 4, stepId: 'build', iteration: 1, status: 'running', startedAt: at('13:26:00') },
     { id: 70, runId: 7, stepId: 'build', iteration: 1, status: 'succeeded', outcome: 'done', output: '{"summary":"Updated the checkout copy"}', startedAt: at('09:10:00', '2026-11-24'), endedAt: at('11:00:00', '2026-11-24') },
   ],

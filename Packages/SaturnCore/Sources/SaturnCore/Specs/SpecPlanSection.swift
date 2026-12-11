@@ -2,50 +2,20 @@ import Foundation
 
 struct SpecPlanSection {
     var document: SpecDocument
-    var workflow: WorkflowDefinition?
 
     static let permissionLine = "Permission prompts for risky commands, such as deleting files, installing packages or using the network"
 
     var agentCount: Int { document.workers.count + 1 }
 
     var html: String {
-        [workflowBlock, workersBlock, totalBlock, remainingBlock, approveBlock].compactMap(\.self).joined(separator: "\n")
+        [workersBlock, totalBlock, remainingBlock, approveBlock].compactMap(\.self).joined(separator: "\n")
     }
 
     var remainingApprovals: [String] {
-        let steps = workflow?.steps ?? []
-        let fromSteps = steps.compactMap { step -> String? in
-            let title = step.displayTitle
-            switch step.type {
-            case .approval: return "\(title): you approve the finished work"
-            case .gates: return "\(title): you decide on blocking findings"
-            default:
-                guard step.routes.keys.contains(where: ["changes_requested", "failed"].contains) else { return nil }
-                return "\(title): may send the work back for changes"
-            }
-        }
-        var lines = fromSteps
-        if workflow?.steps.contains(where: { $0.type == .spawn }) == true {
-            lines.insert("The plan: goes straight to build with the approved workers and models; a plan beyond them is sent back to the Pilot, who asks you", at: 0)
-        }
-        return lines + [Self.permissionLine]
-    }
-
-    private var workflowBlock: String {
-        guard let workflow else {
-            let named = document.workflow.map { " <code>\(SpecPageRenderer.escape($0))</code> isn’t in this project, so its steps aren’t shown." }
-            return "<p class=\"workflow\">Workflow:\(named ?? " not resolved yet.")</p>"
-        }
-        let description = workflow.description.isEmpty ? "" : " · <span class=\"reason\">\(SpecPageRenderer.inline(workflow.description))</span>"
-        let steps = workflow.steps.map { step in
-            "<li>\(SpecPageRenderer.escape(step.displayTitle)) <span class=\"role\">\(step.type.rawValue)</span></li>"
-        }
-        return """
-            <p class="workflow">Workflow: <strong>\(SpecPageRenderer.escape(workflow.displayName))</strong> <code>\(SpecPageRenderer.escape(workflow.id))</code>\(description)</p>
-            <ol class="steps">
-            \(steps.joined(separator: "\n"))
-            </ol>
-            """
+        let pipeline = DeliveryPipeline(crew: PipelineCrew(workers: document.workers))
+        let checks = pipeline.checks.map { "\($0.displayTitle): may send the work back to the builders, up to \(Pipeline.maxRounds) rounds" }
+        return ["The plan: goes straight to build with the approved workers and models; a plan beyond them is sent back to the Pilot, who asks you"]
+            + checks + ["You approve the finished work, then it joins the project’s merge queue", Self.permissionLine]
     }
 
     private var workersBlock: String {
@@ -85,7 +55,7 @@ struct SpecPlanSection {
         let id = SpecFeedback.approveID
         let action = "if(window.lavish){window.lavish.queuePrompt('approve',{element:this,selector:'#\(id)',tag:'button',text:'Approve &amp; start'});window.lavish.sendQueuedPrompts();this.disabled=true;this.textContent='Starting…'}"
         return """
-            <div class="approve"><button id="\(id)" type="button" onclick="\(action)">Approve &amp; start</button><span class="hint">Approves this spec, its workflow and \(agentCount) agents, and starts the run.</span></div>
+            <div class="approve"><button id="\(id)" type="button" onclick="\(action)">Approve &amp; start</button><span class="hint">Approves this spec and its \(agentCount) agents, and starts the run.</span></div>
             """
     }
 }

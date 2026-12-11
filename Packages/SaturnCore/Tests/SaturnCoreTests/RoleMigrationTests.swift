@@ -113,19 +113,13 @@ import Yams
         return root
     }
 
-    @Test func migratesStepsSkillsDocsPermissionsAndMovesRolesAside() throws {
+    @Test func migratesSkillsDocsPermissionsAndMovesRolesAsideLeavingWorkflowsAlone() throws {
         let root = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }
 
         let notices = try RoleMigration.migrate(repository: root)
 
-        let workflow = try YAMLDecoder().decode(WorkflowDefinition.self, from: try read(".saturn/workflows/feature-delivery.yaml", in: root))
-        #expect(workflow.steps.map(\.agent) == [.pilot, .builder, .builder, .checker, .checker])
-        #expect(workflow.steps.map(\.model) == ["opus", "opus", "claude-sonnet-5-5", nil, nil])
-        #expect(!(try read(".saturn/workflows/feature-delivery.yaml", in: root)).contains("budget"))
-        #expect(workflow.steps.allSatisfy { $0.legacyRole == nil })
-        let yaml = try read(".saturn/workflows/feature-delivery.yaml", in: root)
-        #expect(!yaml.contains("role:"))
+        #expect(try read(".saturn/workflows/feature-delivery.yaml", in: root) == Self.workflow)
 
         let skill = try read(".claude/skills/payments/SKILL.md", in: root)
         #expect(skill.hasPrefix("---\nname: payments\ndescription: \"Knows the Stripe integration\"\n---\n\n# Payments Specialist\n\n"))
@@ -148,9 +142,7 @@ import Yams
         #expect(permissions.profile("reviewer")?.extraCommands == [])
 
         let messages = notices.map { "\($0.file): \($0.message)" }
-        #expect(messages.contains(".saturn/workflows/feature-delivery.yaml: steps.review: role “pr-reviewer” has no file, so it became a Checker by its name"))
-        #expect(messages.contains(".saturn/workflows/feature-delivery.yaml: steps.qa: role “qa-engineer” has no file, so it became a Checker by its name"))
-        #expect(messages.contains(".saturn/workflows/feature-delivery.yaml: steps.plan: role “tech-lead” is now agent pilot on opus"))
+        #expect(!messages.contains { $0.hasPrefix(".saturn/workflows/") })
         #expect(messages.contains { $0.hasPrefix(".claude/skills/payments/SKILL.md: made from role “payments”") })
         #expect(messages.contains { $0.hasPrefix(".saturn/roles: moved to .saturn/legacy-roles") })
     }
@@ -209,7 +201,7 @@ import Yams
 
     static let claudeCodePrompt = "You are a careful software engineer. Build exactly the task you were given, follow the conventions you see\nin the codebase, add or update tests, run them, and commit your work to your branch.\n"
 
-    @Test func workflowsWithoutARolesFolderStillMigrateByName() throws {
+    @Test func leftoverWorkflowsWithoutARolesFolderNeedNoMigration() throws {
         let root = try makeRepository()
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.removeItem(at: root.appending(path: ".saturn/roles"))
@@ -218,11 +210,10 @@ import Yams
         let config = ProjectConfigLoader.load(repository: root)
 
         #expect(config.issues.isEmpty, "\(config.issues)")
-        #expect(config.workflow("feature-delivery")?.steps.map(\.agent) == [.pilot, .builder, .builder, .checker, .checker])
         #expect(!exists(".saturn/legacy-roles", in: root))
         #expect(!exists(".claude/skills", in: root))
-        #expect(!config.migrationNotices.isEmpty)
-        #expect(ProjectConfigLoader.load(repository: root).migrationNotices.isEmpty)
+        #expect(config.migrationNotices.isEmpty)
+        #expect(try read(".saturn/workflows/feature-delivery.yaml", in: root) == Self.workflow)
     }
 
     @Test func anExistingLegacyFolderKeepsBothCopies() throws {
@@ -248,10 +239,6 @@ import Yams
         let first = ProjectConfigLoader.load(repository: root)
         #expect(first.issues.isEmpty, "\(first.issues)")
         #expect(!first.migrationNotices.isEmpty)
-        let feature = try #require(first.workflow("feature-delivery"))
-        #expect(feature.steps.map(\.agent) == [.pilot, .builder, .pilot, .checker, nil])
-        #expect(feature.steps.compactMap(\.model) == ["opus", "opus", "opus", "opus"])
-        #expect(try #require(first.workflow("small-task")).steps.map(\.agent) == [.builder, .checker, nil])
         #expect(Set(try FileManager.default.contentsOfDirectory(atPath: root.appending(path: ".claude/skills").path)) == ["payments", "qa-engineer"])
         #expect(try read(".claude/skills/qa-engineer/SKILL.md", in: root).contains("run the app to make sure it’s working"))
 
@@ -259,15 +246,11 @@ import Yams
         let second = ProjectConfigLoader.load(repository: root)
         #expect(second.issues.isEmpty)
         #expect(second.migrationNotices.isEmpty)
-        #expect(second.workflows == first.workflows)
         #expect(try FileManager.default.subpathsOfDirectory(atPath: root.path).sorted() == snapshot)
 
-        for workflow in second.workflows {
-            let report = try await DryRun.run(workflow, script: DryRunScript.happyPath(for: workflow))
-            #expect(report.status == .succeeded, "\(workflow.id)")
-            let visited = report.steps.compactMap { workflow.step($0.stepId) }.filter { $0.type == .agent || $0.type == .spawn }
-            #expect(visited.allSatisfy { $0.agent != nil }, "\(workflow.id)")
-        }
+        let report = try await DryRun.run(crew: WorkflowHarness.crew, script: DryRunScript())
+        #expect(report.status == .succeeded)
+        #expect(report.steps.map(\.stepId) == ["plan", "build", "check:reviewer", "check:qa", "approve", "merge"])
     }
 }
 

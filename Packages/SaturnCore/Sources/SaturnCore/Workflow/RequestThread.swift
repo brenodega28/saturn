@@ -113,7 +113,7 @@ public struct RequestThread: Sendable, Hashable {
     }
 
     public static func isDeliveringApproval(_ run: Run, timeline: RunTimeline?) -> Bool {
-        let finishing = run.status == .queuedToMerge || (run.status == .running && run.currentStep == WorkflowDefinition.endStepID)
+        let finishing = run.status == .queuedToMerge || (run.status == .running && DeliveryPipeline.isMerge(run.currentStep))
         return finishing && timeline?.approvedEntry != nil
     }
 

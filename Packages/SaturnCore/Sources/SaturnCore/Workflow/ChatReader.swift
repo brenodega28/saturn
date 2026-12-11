@@ -127,7 +127,6 @@ public struct ChatReader {
 
     private func render(_ message: ChatMessage, referenced: Bool) -> String {
         var fields = ["[message \(message.id.map(String.init) ?? "?")] \(message.kind.rawValue)", Self.timestamp(message.createdAt)]
-        if let workflow = message.workflow { fields.append("workflow \(workflow)") }
         if let status = message.status { fields.append("status \(status.rawValue)") }
         if let runId = message.runId { fields.append("run \(runId)") }
         var lines = [fields.joined(separator: " · ")]
@@ -145,7 +144,7 @@ public struct ChatReader {
     }
 
     private func runLine(_ run: Run, agents: [Agent], config: ProjectConfig?) -> String {
-        var fields = ["- run \(run.id.map(String.init) ?? "?")", "workflow \(run.workflow)", "status \(run.status.rawValue)"]
+        var fields = ["- run \(run.id.map(String.init) ?? "?")", "status \(run.status.rawValue)"]
         fields.append("step \(run.currentStep ?? "none")")
         fields.append("started \(Self.timestamp(run.startedAt))")
         fields.append("ended \(run.endedAt.map(Self.timestamp) ?? "not yet")")
@@ -165,13 +164,12 @@ public struct ChatReader {
     private func runSection(taskID: Int64, request: ChatReadRequest, config: ProjectConfig?) throws -> String {
         guard let runID = request.runID else { throw HandoffError.missing("run_id") }
         let run = try requireRun(runID, taskID: taskID)
-        let workflow = (try? YAMLWorkflow.decode(run.workflowSnapshot)) ?? WorkflowDefinition(id: run.workflow, name: run.workflow, steps: [])
         let agents = try database.agents(inRun: runID)
-        let history = RunHistory(workflow: workflow, steps: try database.runSteps(runId: runID), agents: agents)
+        let history = RunHistory(pipeline: database.pipeline(for: run), steps: try database.runSteps(runId: runID), agents: agents)
         let names = Dictionary(agents.compactMap { agent in agent.id.map { ($0, AgentNaming.displayName(of: agent, config: config)) } }, uniquingKeysWith: { first, _ in first })
 
         var lines = ["Run \(runID) of request \(taskID)" + (run.title.isEmpty ? "" : ": \(run.title)")]
-        var summary = ["Workflow \(run.workflow)\(run.workflowVersion.map { " v\($0)" } ?? "")", "status \(run.status.rawValue)"]
+        var summary = ["status \(run.status.rawValue)"]
         if let outcome = run.outcome { summary.append("outcome \(outcome)") }
         summary.append("cost \(Self.cost(run.costUSD))")
         lines.append(summary.joined(separator: " · "))
@@ -192,7 +190,7 @@ public struct ChatReader {
     }
 
     private func render(_ entry: RunHistory.Entry, number: Int, names: [Int64: String]) -> String {
-        var fields = ["[step \(number)] \(entry.title) (\(entry.stepId)\(entry.type.map { ", \($0.rawValue)" } ?? ""))"]
+        var fields = ["[step \(number)] \(entry.title) (\(entry.stepId)\(entry.kind.map { ", \($0.rawValue)" } ?? ""))"]
         fields.append("iteration \(entry.iteration)")
         fields.append(entry.status.rawValue)
         if let outcome = entry.outcome { fields.append("outcome \(outcome)") }

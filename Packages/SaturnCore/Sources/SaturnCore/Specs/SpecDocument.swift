@@ -98,7 +98,6 @@ public struct SpecDocument: Sendable, Hashable {
     public var status: SpecStatus
     public var version: Int
     public var workers: [SpecWorker]
-    public var workflow: String?
     public var owner: String
     public var linkedRuns: [Int64]
     public var created: Date
@@ -113,7 +112,7 @@ public struct SpecDocument: Sendable, Hashable {
     public var extraFrontMatter: String
 
     public init(
-        title: String, status: SpecStatus = .draft, version: Int = 1, workers: [SpecWorker] = [], workflow: String? = nil, owner: String = "", linkedRuns: [Int64] = [], created: Date = .now,
+        title: String, status: SpecStatus = .draft, version: Int = 1, workers: [SpecWorker] = [], owner: String = "", linkedRuns: [Int64] = [], created: Date = .now,
         summary: String = "", brief: String = "", interfaces: [String] = [], outOfScope: [String] = [], acceptanceCriteria: [SpecCriterion] = [],
         verification: String = "", preamble: String = "", extraSections: [SpecSection] = [], extraFrontMatter: String = ""
     ) {
@@ -121,7 +120,6 @@ public struct SpecDocument: Sendable, Hashable {
         self.status = status
         self.version = max(1, version)
         self.workers = workers
-        self.workflow = workflow?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.owner = owner
         self.linkedRuns = linkedRuns
         self.created = Self.day(of: created)
@@ -186,7 +184,6 @@ public struct SpecDocument: Sendable, Hashable {
             status: Self.string(fields["status"]).map(SpecStatus.init(lenient:)) ?? .draft,
             version: Self.string(fields["version"]).flatMap { Int($0) } ?? 1,
             workers: Self.workers(fields["workers"]),
-            workflow: Self.string(fields["workflow"]),
             owner: Self.string(fields["owner"]) ?? "",
             linkedRuns: Self.runIDs(fields["linked_runs"]),
             created: Self.date(fields["created"]) ?? Self.day(of: .now),
@@ -221,7 +218,6 @@ public struct SpecDocument: Sendable, Hashable {
             }
             front.insert(contentsOf: lines, at: 3)
         }
-        if let workflow { front.insert("workflow: \(Self.yamlScalar(workflow))", at: 3) }
         if !brief.isEmpty { front.append("brief: \(Self.yamlScalar(brief))") }
         let extraFront = extraFrontMatter.trimmingCharacters(in: .newlines)
         if !extraFront.isEmpty { front.append(extraFront) }

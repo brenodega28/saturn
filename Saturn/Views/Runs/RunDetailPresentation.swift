@@ -64,18 +64,18 @@ extension RunGraph.NodeState {
     var isLive: Bool { self != .upcoming && self != .visited }
 }
 
-extension StepType {
+extension StepKind {
     var runSymbol: String {
         switch self {
-        case .agent: "person.crop.square"
-        case .spawn: "arrow.triangle.branch"
-        case .condition: "diamond"
-        case .approval: "person.fill.checkmark"
-        case .notify: "bell"
+        case .plan: "person.crop.square"
+        case .build: "arrow.triangle.branch"
         case .check: "checkmark.shield"
-        case .gates: "exclamationmark.shield"
+        case .approve: "person.fill.checkmark"
+        case .merge: "arrow.triangle.merge"
         }
     }
+
+    var isAgent: Bool { self == .plan || self == .build || self == .check }
 }
 
 extension ChatRequestState {
@@ -104,15 +104,15 @@ extension HoldReason {
 }
 
 struct StepGlyph: View {
-    let type: StepType?
+    let kind: StepKind?
     let role: RoleDefinition?
     var size: CGFloat = 22
 
     var body: some View {
-        if let type, type == .agent || type == .spawn {
+        if kind?.isAgent == true {
             AgentAvatar(size: size, appearance: RoleAppearance(role: role))
         } else {
-            Image(systemName: type?.runSymbol ?? "flag.checkered")
+            Image(systemName: kind?.runSymbol ?? "flag.checkered")
                 .font(.system(size: size * 0.45, weight: .semibold))
                 .foregroundStyle(Tokens.text)
                 .frame(width: size, height: size)

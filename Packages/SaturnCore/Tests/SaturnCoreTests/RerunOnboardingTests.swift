@@ -143,7 +143,7 @@ import Testing
             let (scan, settings) = try await ProjectSetup.run(for: project, git: h.repo.git)
 
             #expect(ProjectConfigLoader.hasConfig(repository: h.repo.root))
-            #expect(ProjectConfigLoader.load(repository: h.repo.root).workflow("feature-delivery") != nil)
+            #expect(!FileManager.default.fileExists(atPath: ProjectConfig.directory(in: h.repo.root).appending(path: "workflows").path))
             #expect(scan.baseBranch != nil)
             #expect(settings.maxConcurrentAgents == 4)
             #expect(try h.host.database.project(id: project.id!)?.settings == project.settings)

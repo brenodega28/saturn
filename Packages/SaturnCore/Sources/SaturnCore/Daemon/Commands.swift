@@ -150,12 +150,6 @@ public enum ProjectCommands {
         public init(projectID: Int64) { self.projectID = projectID }
     }
 
-    public struct InstallDefaults: DaemonCommand {
-        public static let name = "project.installDefaults"
-        public var projectID: Int64
-        public init(projectID: Int64) { self.projectID = projectID }
-    }
-
     public struct CreateWorktree: DaemonCommand {
         public static let name = "project.createWorktree"
         public var projectID: Int64
@@ -200,20 +194,18 @@ public enum ChatCommands {
         public var projectID: Int64
         public var text: String
         public var attachments: [ChatAttachment]
-        public var workflow: String?
         public var chatModel: String?
         public var chatEffort: ChatEffort?
-        public init(projectID: Int64, text: String, attachments: [ChatAttachment] = [], workflow: String? = nil, chatModel: String? = nil, chatEffort: ChatEffort? = nil) {
+        public init(projectID: Int64, text: String, attachments: [ChatAttachment] = [], chatModel: String? = nil, chatEffort: ChatEffort? = nil) {
             self.projectID = projectID
             self.text = text
             self.attachments = attachments
-            self.workflow = workflow
             self.chatModel = chatModel
             self.chatEffort = chatEffort
         }
 
         enum CodingKeys: String, CodingKey {
-            case projectID, text, attachments, workflow, chatModel, chatEffort
+            case projectID, text, attachments, chatModel, chatEffort
             case leadModel, leadEffort
         }
 
@@ -222,7 +214,6 @@ public enum ChatCommands {
             projectID = try container.decode(Int64.self, forKey: .projectID)
             text = try container.decode(String.self, forKey: .text)
             attachments = try container.decodeIfPresent([ChatAttachment].self, forKey: .attachments) ?? []
-            workflow = try container.decodeIfPresent(String.self, forKey: .workflow)
             chatModel = try container.decodeIfPresent(String.self, forKey: .chatModel) ?? container.decodeIfPresent(String.self, forKey: .leadModel)
             chatEffort = try container.decodeIfPresent(ChatEffort.self, forKey: .chatEffort) ?? container.decodeIfPresent(ChatEffort.self, forKey: .leadEffort)
         }
@@ -232,7 +223,6 @@ public enum ChatCommands {
             try container.encode(projectID, forKey: .projectID)
             try container.encode(text, forKey: .text)
             try container.encode(attachments, forKey: .attachments)
-            try container.encodeIfPresent(workflow, forKey: .workflow)
             try container.encodeIfPresent(chatModel, forKey: .chatModel)
             try container.encodeIfPresent(chatEffort, forKey: .chatEffort)
         }
@@ -390,16 +380,6 @@ public enum ChatCommands {
         }
     }
 
-    public struct SetWorkflow: DaemonCommand {
-        public static let name = "chat.setWorkflow"
-        public var chatID: Int64
-        public var workflow: String?
-        public init(chatID: Int64, workflow: String?) {
-            self.chatID = chatID
-            self.workflow = workflow
-        }
-    }
-
     public struct StartProposal: DaemonCommand {
         public static let name = "chat.startProposal"
         public typealias Response = Run
@@ -526,12 +506,10 @@ public enum RunCommands {
         public static let name = "run.start"
         public typealias Response = Run
         public var chatID: Int64
-        public var workflow: String
         public var title: String?
         public var brief: String?
-        public init(chatID: Int64, workflow: String, title: String? = nil, brief: String? = nil) {
+        public init(chatID: Int64, title: String? = nil, brief: String? = nil) {
             self.chatID = chatID
-            self.workflow = workflow
             self.title = title
             self.brief = brief
         }
@@ -546,20 +524,6 @@ public enum RunCommands {
         public init(runID: Int64, approved: Bool, note: String? = nil, requestID: Int64? = nil) {
             self.runID = runID
             self.approved = approved
-            self.note = note
-            self.requestID = requestID
-        }
-    }
-
-    public struct ResolveGates: DaemonCommand {
-        public static let name = "run.resolveGates"
-        public var runID: Int64
-        public var proceed: Bool
-        public var note: String?
-        public var requestID: Int64?
-        public init(runID: Int64, proceed: Bool, note: String? = nil, requestID: Int64? = nil) {
-            self.runID = runID
-            self.proceed = proceed
             self.note = note
             self.requestID = requestID
         }
@@ -621,13 +585,6 @@ public enum RunCommands {
             self.runID = runID
             self.method = method
         }
-    }
-
-    public struct Push: DaemonCommand {
-        public static let name = "run.push"
-        public typealias Response = String
-        public var runID: Int64
-        public init(runID: Int64) { self.runID = runID }
     }
 
     public struct DiffSummary: DaemonCommand {
@@ -1203,13 +1160,11 @@ extension ChatCommands {
         public typealias Response = CreatedTask
         public var projectId: Int64
         public var spec: String
-        public var workflow: String?
         public var workers: [SpecWorker]?
         public var origin: TaskOriginRef
-        public init(projectId: Int64, spec: String, workflow: String? = nil, workers: [SpecWorker]? = nil, origin: TaskOriginRef) {
+        public init(projectId: Int64, spec: String, workers: [SpecWorker]? = nil, origin: TaskOriginRef) {
             self.projectId = projectId
             self.spec = spec
-            self.workflow = workflow
             self.workers = workers
             self.origin = origin
         }

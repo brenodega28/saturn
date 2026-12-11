@@ -34,7 +34,7 @@ public struct RunHistory: Sendable, Hashable {
         public var id: Int64
         public var stepId: String
         public var title: String
-        public var type: StepType?
+        public var kind: StepKind?
         public var agent: AgentKind?
         public var iteration: Int
         public var attempts: [Attempt]
@@ -62,10 +62,10 @@ public struct RunHistory: Sendable, Hashable {
 
     public var loops: [Hop] { entries.compactMap(\.hop).filter(\.isLoopBack) }
 
-    public init(workflow: WorkflowDefinition, steps: [RunStep], agents: [Agent] = []) {
+    public init(pipeline: DeliveryPipeline, steps: [RunStep], agents: [Agent] = []) {
         let ordered = steps.filter { $0.id != nil }.sorted { ($0.id ?? 0) < ($1.id ?? 0) }
         let groups = Self.group(ordered)
-        let edges = RunGraph.edges(of: workflow)
+        let edges = RunGraph.edges(of: pipeline)
         var loopCounts: [String: Int] = [:]
         var entries: [Entry] = []
         for (index, group) in groups.enumerated() {
@@ -89,13 +89,13 @@ public struct RunHistory: Sendable, Hashable {
                     loopNumber = loopCounts[edge.id] ?? 0
                 }
                 hop = Hop(
-                    to: next.stepId, toTitle: RunTimeline.title(ofStep: next.stepId, in: workflow), outcome: last.outcome,
+                    to: next.stepId, toTitle: RunTimeline.title(ofStep: next.stepId, in: pipeline), outcome: last.outcome,
                     isLoopBack: edge.isLoopBack, loopNumber: loopNumber, maxLoops: edge.maxLoops
                 )
             }
             entries.append(Entry(
-                id: firstID, stepId: first.stepId, title: RunTimeline.title(ofStep: first.stepId, in: workflow),
-                type: workflow.step(first.stepId)?.type, agent: workflow.step(first.stepId)?.agent,
+                id: firstID, stepId: first.stepId, title: RunTimeline.title(ofStep: first.stepId, in: pipeline),
+                kind: pipeline.step(first.stepId)?.kind, agent: pipeline.step(first.stepId)?.agent,
                 iteration: first.iteration, attempts: attempts,
                 handoff: Handoff(plan: output.plan, verdict: output.verdict, result: output.verdict == nil ? output.summary : nil, taskResults: output.taskResults),
                 feedback: Self.decodeFeedback(first.input), hop: hop,

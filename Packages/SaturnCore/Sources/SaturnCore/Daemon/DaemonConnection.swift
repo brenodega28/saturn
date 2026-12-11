@@ -285,11 +285,8 @@ public final class DaemonConnection: Identifiable {
 
     public func isDriving(runID: Int64) -> Bool { live.drivingRunIDs.contains(runID) }
 
-    public func workflow(for run: Run) throws -> WorkflowDefinition {
-        guard let workflow = run.workflowDefinition else {
-            throw RunEngineError.invalidState("The workflow saved with “\(run.title)” couldn’t be read.")
-        }
-        return workflow
+    public func pipeline(for run: Run) -> DeliveryPipeline {
+        database.pipeline(for: run)
     }
 
     public var usageRevision: Int {

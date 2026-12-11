@@ -142,7 +142,7 @@ describe('Chat screen', () => {
     expect(within(spec).getByText('Approved')).toBeInTheDocument()
     expect(within(spec).getByText('3 acceptance criteria')).toBeInTheDocument()
     expect(within(log).getByRole('button', { name: /Front-end Dev · Build/ })).toHaveTextContent('Built the menu and the focus trap')
-    expect(within(log).getByRole('button', { name: /Reviewer · Review/ })).toBeInTheDocument()
+    expect(within(log).getByRole('button', { name: /^Reviewer/ })).toBeInTheDocument()
 
     const review = within(log).getByRole('region', { name: 'Ready for your review' })
     expect(within(review).getByText(/Focus is trapped while it’s open/)).toBeInTheDocument()
@@ -151,7 +151,7 @@ describe('Chat screen', () => {
     expect(within(review).getByText('checks 5/5 ✓')).toBeInTheDocument()
     expect(within(log).queryByRole('region', { name: 'Approval' })).not.toBeInTheDocument()
 
-    expect(screen.getByText('Feature delivery')).toBeInTheDocument()
+    expect(screen.queryByText('Feature delivery')).not.toBeInTheDocument()
     expect(screen.getByText('Opus · Medium')).toBeInTheDocument()
   })
 
@@ -394,7 +394,7 @@ describe('Details drawer', () => {
     server = await startFixture({ 'run.push': () => 'Pushed saturn/hamburger-menu to origin.' })
     await renderApp(server)
     server.pushChanges([upsert('run', 3, {
-      projectId: 1, taskId: 3, workflow: 'feature-delivery', status: 'succeeded', costUSD: 4.15, startedAt: '2026-11-25 13:44:00.000', endedAt: '2026-11-25 14:30:00.000',
+      projectId: 1, taskId: 3, workflow: 'delivery', status: 'succeeded', costUSD: 4.15, startedAt: '2026-11-25 13:44:00.000', endedAt: '2026-11-25 14:30:00.000',
       title: 'Hamburger menu for mobile', workflowSnapshot: '', engineState: '{}', deliveryBranch: 'saturn/hamburger-menu', baseBranch: 'main', filesChanged: 7, linesChanged: 210,
     })])
     const user = userEvent.setup()
@@ -437,7 +437,7 @@ describe('Details drawer', () => {
     const items = within(log).getAllByRole('listitem').map((item) => item.textContent)
     expect(items[0]).toContain('Chat opened in monorepo')
     expect(items.some((text) => text?.includes('Front-end Dev') && text.includes('Built the menu and the focus trap'))).toBe(true)
-    expect(items.some((text) => text?.includes('Checks ✓') && text.includes('Checks · Passed'))).toBe(true)
+    expect(items.some((text) => text?.includes('Reviewer') && text.includes('Focus is trapped while it’s open'))).toBe(true)
     expect(items.some((text) => text?.includes('Approval') && text.includes('Approve the hamburger menu'))).toBe(true)
   })
 
@@ -446,8 +446,8 @@ describe('Details drawer', () => {
     await renderApp(server)
     expect(screen.getByRole('img', { name: 'Ready to merge' })).toBeInTheDocument()
     server.pushChanges([upsert('run', 3, {
-      projectId: 1, taskId: 3, workflow: 'feature-delivery', currentStep: 'review', status: 'running', startedAt: '2026-11-25 13:44:00.000',
-      title: 'Hamburger menu for mobile', workflowSnapshot: 'name: Feature delivery\nsteps:\n  - id: review\n    type: agent\n    agent: checker\n', engineState: '{}',
+      projectId: 1, taskId: 3, workflow: 'delivery', currentStep: 'check:Reviewer', status: 'running', startedAt: '2026-11-25 13:44:00.000',
+      title: 'Hamburger menu for mobile', workflowSnapshot: '', engineState: JSON.stringify({ crew: { checkers: [{ name: 'Reviewer', role: 'reviewer' }] } }),
     }), upsert('chatRequest', 31, { projectId: 1, taskId: 3, runId: 3, kind: 'approval', title: 'Approve the hamburger menu', status: 'answered', createdAt: '2026-11-25 14:22:00.000' })])
     expect(await screen.findByRole('img', { name: 'In review' })).toBeInTheDocument()
     expect(useApp.getState().version).toBeGreaterThan(1)

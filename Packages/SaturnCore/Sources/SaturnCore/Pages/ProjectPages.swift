@@ -4,7 +4,6 @@ public enum ProjectPageSection: String, Codable, CaseIterable, Sendable {
     case overview
     case chats
     case agents
-    case workflows
     case changes
     case source
     case settings
@@ -13,11 +12,16 @@ public enum ProjectPageSection: String, Codable, CaseIterable, Sendable {
         switch legacyTool {
         case "changes": self = .changes
         case "agents": self = .agents
-        case "workflows": self = .workflows
+        case "workflows": self = .overview
         case "code": self = .source
         case "settings": self = .settings
         default: return nil
         }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: raw) ?? Self(legacyTool: raw) ?? .overview
     }
 }
 

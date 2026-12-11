@@ -194,12 +194,12 @@ import Testing
     func failedBuild(_ h: H) async throws -> (PilotInbox, Int64) {
         let owner = PilotInbox(h)
         h.driver.script("build", .failure("compiler exploded"), H.done())
-        return (owner, try await owner.start(RunEngineTests.oneBuild))
+        return (owner, try await owner.startBuilding(H.buildersOnly))
     }
 
     func facts(_ h: H, _ id: Int64) throws -> ChatStage.Facts {
         let run = try h.run(id)
-        return ChatStage.Facts(latestRun: run, currentStep: RunEngineTests.oneBuild.step("build"), hold: try h.hold(id))
+        return ChatStage.Facts(latestRun: run, currentStep: DeliveryPipeline().step("build"), hold: try h.hold(id))
     }
 
     @Test func aPilotHoldIsWorkSaysPilotIsFixingAndIsNotStuck() async throws {
@@ -208,20 +208,19 @@ import Testing
         let (_, id) = try await failedBuild(h)
 
         #expect(ChatStage.of(try facts(h, id)) == .building)
-        #expect(ChatStage.detail(try facts(h, id)) == "Pilot is fixing: “build” failed")
-        let timeline = try h.database.timeline(for: try h.run(id), workflow: RunEngineTests.oneBuild)
+        #expect(ChatStage.detail(try facts(h, id)) == "Pilot is fixing: “Build the plan” failed")
+        let timeline = try h.database.timeline(for: try h.run(id), pipeline: DeliveryPipeline())
         #expect(timeline.stages.first { $0.id == "build" }?.state == .current)
-        #expect(timeline.pilotFixing == "Pilot is fixing: “build” failed")
+        #expect(timeline.pilotFixing == "Pilot is fixing: “Build the plan” failed")
         #expect(timeline.holdItem == nil)
-        let graph = RunGraph(workflow: RunEngineTests.oneBuild, run: try h.run(id), steps: try h.steps(id), hold: try h.hold(id))
+        let graph = RunGraph(pipeline: DeliveryPipeline(), run: try h.run(id), steps: try h.steps(id), hold: try h.hold(id))
         #expect(graph.node("build")?.state == .running)
-        #expect(try h.hold(id)?.isChecksExhausted(in: RunEngineTests.oneBuild) == false)
 
         try h.engine.escalateToUser(try h.run(id), note: "Which compiler?")
 
         #expect(ChatStage.of(try facts(h, id)) == .stuck)
         #expect(ChatStage.detail(try facts(h, id)) == nil)
-        let escalated = try h.database.timeline(for: try h.run(id), workflow: RunEngineTests.oneBuild)
+        let escalated = try h.database.timeline(for: try h.run(id), pipeline: DeliveryPipeline())
         #expect(escalated.stages.first { $0.id == "build" }?.state == .failed)
         #expect(escalated.holdItem?.body.contains("Which compiler?") == true)
     }
@@ -243,7 +242,7 @@ import Testing
 
         try await waitUntil { !notified.isEmpty }
         #expect(notified.map(\.kind) == [.failure])
-        #expect(notified.first?.title == "“build” failed")
+        #expect(notified.first?.title == "“Build the plan” failed")
     }
 
     @Test func thePilotsReplyWhileFixingSendsNoNotificationUntilItEscalates() async throws {

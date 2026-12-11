@@ -77,9 +77,8 @@ struct RunDetailHeader: View {
     }
 
     private var subtitle: String {
-        let workflow = snapshot.workflow.map { "\($0.name) v\(run.workflowVersion ?? String($0.version))" } ?? run.workflow
         let step = run.isActive ? workspace.currentStepTitle(of: run).map { "at \($0)" } : nil
-        return [workflow, step, "started \(run.startedAt.formatted(date: .abbreviated, time: .shortened))"]
+        return [step, "started \(run.startedAt.formatted(date: .abbreviated, time: .shortened))"]
             .compactMap(\.self).joined(separator: " · ")
     }
 }

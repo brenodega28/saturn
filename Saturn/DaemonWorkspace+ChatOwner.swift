@@ -199,7 +199,7 @@ extension DaemonWorkspace {
                 guard let projectID = project.id else { return false }
                 let options = newChatOptions(for: project)
                 let request = try await send(ChatCommands.Create(
-                    projectID: projectID, text: text, attachments: attachments, workflow: options.workflow, chatModel: options.model, chatEffort: options.effort
+                    projectID: projectID, text: text, attachments: attachments, chatModel: options.model, chatEffort: options.effort
                 ))
                 adoptNewChat(request, fromDraft: draftID)
             }
@@ -331,18 +331,17 @@ extension DaemonWorkspace {
         openAgentSession(agent, in: project)
     }
 
-    func runWorkflow(_ run: Run) -> WorkflowDefinition? {
-        try? connection.workflow(for: run)
+    func runPipeline(_ run: Run) -> DeliveryPipeline {
+        connection.pipeline(for: run)
     }
 
     func timeline(for run: Run) -> RunTimeline? {
-        guard let workflow = runWorkflow(run) else { return nil }
-        return try? database.timeline(for: run, workflow: workflow)
+        try? database.timeline(for: run, pipeline: runPipeline(run))
     }
 
     func currentStepTitle(of run: Run) -> String? {
         guard let step = run.currentStep else { return nil }
-        let title = runWorkflow(run).map { RunTimeline.title(ofStep: step, in: $0) } ?? step
+        let title = RunTimeline.title(ofStep: step, in: runPipeline(run))
         guard let id = run.id, connection.waitingForCapacity.contains(id) else { return title }
         return title + " · waiting for your reviews to clear"
     }
@@ -375,12 +374,5 @@ extension DaemonWorkspace {
         } catch {
             alert = AppAlert(title: failureTitle, message: error.localizedDescription)
         }
-    }
-}
-
-extension DaemonWorkspace {
-    func runGroupDescription(_ run: Run) -> (workflow: String?, step: String?) {
-        let live = run
-        return (runWorkflow(live)?.displayName ?? live.workflow, live.isActive ? currentStepTitle(of: live) : live.status.label)
     }
 }

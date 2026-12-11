@@ -38,7 +38,7 @@ public struct FinishProgress: Codable, Sendable, Hashable {
         guard let runId = run.id else { return nil }
         let reported = live.finishProgress?.first { $0.runId == runId }
         if let hold {
-            guard hold.stepId == WorkflowDefinition.endStepID, hold.reason == .stepFailed || hold.reason == .timedOut else { return nil }
+            guard DeliveryPipeline.isMerge(hold.stepId), hold.reason == .stepFailed || hold.reason == .timedOut else { return nil }
             let error = reported?.phase == .failed ? reported?.error : nil
             return FinishProgress(runId: runId, phase: .failed, error: error ?? run.lastError ?? hold.message)
         }
@@ -47,7 +47,7 @@ public struct FinishProgress: Codable, Sendable, Hashable {
             let place = live.mergeQueue?.first { $0.runId == runId }?.position ?? reported?.position
             return FinishProgress(runId: runId, phase: .queued, position: place)
         case .running, .pending:
-            guard run.currentStep == WorkflowDefinition.endStepID else { return nil }
+            guard DeliveryPipeline.isMerge(run.currentStep) else { return nil }
             if let reported, reported.phase != .failed { return reported }
             return FinishProgress(runId: runId, phase: .preparingDelivery)
         default:

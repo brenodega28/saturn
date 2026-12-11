@@ -325,13 +325,10 @@ private struct GeneralSettings: View {
                 valueRow("Branch", branch ?? "detached", monospaced: true)
                 valueRow("Worktrees", "\(workspace.state(for: project).worktrees.count) in \(WorktreeManager.directoryName)/")
                 valueRow("Config", workspace.hasConfig(project)
-                    ? "\(config.workflows.count) workflows · \(config.docs.docs.count) documents"
+                    ? "\(config.docs.docs.count) documents"
                     : "No \(ProjectConfig.directoryName)/ folder yet")
             }
 
-            if !workspace.hasConfig(project) {
-                InstallDefaultsCard(project: project)
-            }
             if config.usesLegacyAgentNames {
                 LegacyAgentNamesHint(files: config.legacyAgentNameFiles) { workspace.updateAgentNames(in: project) }
             }
@@ -393,7 +390,7 @@ private struct AgentsSettings: View {
                     .help("Changes that may wait for your approval before new runs hold off building; 0 means no limit")
                 }
             }
-            SettingsNote("A role’s model and permission mode apply to agents started from now on. A workflow step or New Agent can still pick its own model. In every mode, git push stays blocked.")
+            SettingsNote("A role’s model and permission mode apply to agents started from now on. A spec or New Agent can still pick its own model. In every mode, git push stays blocked.")
         }
     }
 

@@ -43,7 +43,7 @@ extension SaturnHost {
             guard project.isOpen else { throw CommandFailure(code: .failed, message: "\(project.name) is closed on \(identity.name). Open it there first.") }
             let task: Chat
             do {
-                task = try await chatSession.createTask(fromSpec: command.spec, workflow: command.workflow, workers: command.workers, in: project, origin: command.origin)
+                task = try await chatSession.createTask(fromSpec: command.spec, workers: command.workers, in: project, origin: command.origin)
             } catch let error as HandoffError {
                 throw CommandFailure(code: .failed, message: error.localizedDescription)
             }

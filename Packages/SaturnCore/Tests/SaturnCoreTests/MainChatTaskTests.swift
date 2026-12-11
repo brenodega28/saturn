@@ -95,7 +95,7 @@ import Testing
 
         let task = try await chat.approveMainChatSpec(chatId: main.id!, draftId: "alpha", in: setup.project)
 
-        #expect(task.isTask && task.parentChatId == main.id && task.title == "Alpha and beta" && task.workflow == "feature-delivery")
+        #expect(task.isTask && task.parentChatId == main.id && task.title == "Alpha and beta")
         #expect(task.body.contains("Add two text files."))
         let database = setup.harness.database
         #expect(try database.runs(taskId: main.id!).isEmpty)

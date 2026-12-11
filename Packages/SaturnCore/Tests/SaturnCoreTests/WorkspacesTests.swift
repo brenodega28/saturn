@@ -363,12 +363,8 @@ import Testing
         #expect(templates.map(\.id) == ["django-react", "solo-with-review", "led-squad"])
         let django = try #require(CrewTemplates.template("django-react"))
         #expect(django.recommendedSkills == ["django-developer", "react-developer"])
-        #expect(django.workflows == ["feature-delivery"])
         let solo = try #require(CrewTemplates.template("solo-with-review"))
         #expect(solo.recommendedSkills.isEmpty)
-        #expect(solo.workflows == ["small-task"])
-        let squad = try #require(CrewTemplates.template("led-squad"))
-        #expect(squad.workflows == ["feature-delivery"])
     }
 
     @Test func installedTemplatesLoadWithoutIssues() throws {
@@ -379,22 +375,18 @@ import Testing
             try template.install(in: folder)
             let config = ProjectConfigLoader.load(repository: folder)
             #expect(config.issues.isEmpty, "\(template.id): \(config.issues.map(\.message))")
-            #expect(config.workflows.map(\.id) == template.workflows)
+            #expect(!FileManager.default.fileExists(atPath: ProjectConfig.directory(in: folder).appending(path: "workflows").path))
         }
     }
 
     @Test func installKeepsExistingFiles() throws {
         let folder = makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        var custom = WorkflowDefinition(id: "small-task", name: "Our small task", steps: [WorkflowStep(id: "build", type: .agent, agent: .builder)])
-        custom.description = "Ours"
-        try ProjectConfigLoader.write(custom, repository: folder)
         let skill = SkillLibrary.directory(in: folder).appending(path: "django-developer")
         try FileManager.default.createDirectory(at: skill, withIntermediateDirectories: true)
         try "ours".write(to: skill.appending(path: "SKILL.md"), atomically: true, encoding: .utf8)
         try #require(CrewTemplates.template("solo-with-review")).install(in: folder)
         try #require(CrewTemplates.template("django-react")).install(in: folder)
-        #expect(ProjectConfigLoader.load(repository: folder).workflow("small-task")?.name == "Our small task")
         #expect(try String(contentsOf: skill.appending(path: "SKILL.md"), encoding: .utf8) == "ours")
         #expect(FileManager.default.fileExists(atPath: SkillLibrary.directory(in: folder).appending(path: "react-developer/SKILL.md").path))
     }
@@ -411,7 +403,7 @@ import Testing
         let files = try await scratch.git.run(["ls-files"], in: folder).split(separator: "\n").map(String.init)
         #expect(files.contains("README.md"))
         #expect(!files.contains { $0.hasPrefix(".saturn/roles/") })
-        #expect(files.contains(".saturn/workflows/feature-delivery.yaml"))
+        #expect(!files.contains { $0.hasPrefix(".saturn/workflows/") })
         #expect(files.contains("AGENTS.md") && files.contains("CLAUDE.md"))
         #expect(AgentInstructions.status(repository: folder).isSetUp)
         let status = try await scratch.git.run(["status", "--porcelain"], in: folder)

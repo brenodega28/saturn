@@ -3,110 +3,72 @@ import Foundation
 public struct DryRunScript: Sendable, Hashable {
     public var taskTitle: String
     public var taskBody: String
-    public var labels: [String]
     public var diff: DiffInfo
     public var outcomes: [String: [String]]
 
     public init(
-        taskTitle: String = "Sample task", taskBody: String = "A dry run with every agent stubbed.", labels: [String] = [],
+        taskTitle: String = "Sample task", taskBody: String = "A dry run with every agent stubbed.",
         diff: DiffInfo = DiffInfo(paths: ["src/app.swift"], lines: 40), outcomes: [String: [String]] = [:]
     ) {
         self.taskTitle = taskTitle
         self.taskBody = taskBody
-        self.labels = labels
         self.diff = diff
         self.outcomes = outcomes
     }
 
-    public static func happyPath(for workflow: WorkflowDefinition) -> DryRunScript {
-        DryRunScript(labels: workflow.trigger.labels)
-    }
-
-    public func outcome(for step: WorkflowStep, iteration: Int) -> String {
+    public func outcome(for step: PipelineStep, iteration: Int) -> String {
         let scripted = outcomes[step.id] ?? []
-        let index = iteration - 1
-        if scripted.indices.contains(index) { return scripted[index] }
+        if scripted.indices.contains(iteration - 1) { return scripted[iteration - 1] }
         return Self.happyOutcome(for: step)
     }
 
-    public static func options(for step: WorkflowStep) -> [String] {
-        switch step.type {
-        case .approval:
-            return [StepOutcome.approved, StepOutcome.changesRequested]
-        case .condition:
-            return []
-        case .notify:
-            return [StepOutcome.done]
-        case .check, .gates:
-            return [StepOutcome.passed]
-        case .agent, .spawn:
-            var options = step.routes.keys.sorted()
-            if (step.next != nil || step.routes.isEmpty) && !options.contains(StepOutcome.done) {
-                options.append(StepOutcome.done)
-            }
-            return options
+    public static func options(for step: PipelineStep) -> [String] {
+        switch step.kind {
+        case .check where step.tests: [StepOutcome.passed, StepOutcome.failed]
+        case .check, .approve: [StepOutcome.approved, StepOutcome.changesRequested]
+        case .plan, .build, .merge: [StepOutcome.done]
         }
     }
 
-    public static func happyOutcome(for step: WorkflowStep) -> String {
-        let options = options(for: step)
-        let preferred = [StepOutcome.approved, StepOutcome.passed, StepOutcome.yes, StepOutcome.done]
-        return preferred.first { options.contains($0) } ?? options.first ?? StepOutcome.done
+    public static func happyOutcome(for step: PipelineStep) -> String {
+        options(for: step).first ?? StepOutcome.done
     }
 }
 
 @MainActor
 public final class DryRunDriver: WorkflowDriver {
-    public let workflow: WorkflowDefinition
     public let script: DryRunScript
     public private(set) var calledSteps: [String] = []
-    public private(set) var finishedWith: WorkflowEnd?
+    public private(set) var finished = false
 
-    public init(workflow: WorkflowDefinition, script: DryRunScript) {
-        self.workflow = workflow
+    public init(script: DryRunScript) {
         self.script = script
     }
 
     public func runAgentStep(_ context: StepContext) async throws -> StepResult {
         calledSteps.append(context.step.id)
-        let outcome = script.outcome(for: context.step, iteration: context.iteration)
         let title = context.step.displayTitle
-        if context.inputs.plan == nil, let spawn = spawnStep(after: context.step.id) {
-            let plan = Self.samplePlan(for: spawn)
-            return StepResult(outcome: outcome, output: StepOutput(plan: plan, summary: plan.summary))
+        if context.step.kind == .plan {
+            let plan = Self.samplePlan
+            return StepResult(outcome: StepOutcome.done, output: StepOutput(plan: plan, summary: plan.summary))
         }
-        if outcome == StepOutcome.done {
-            return .done("Dry run: “\(title)” finished.")
-        }
+        let outcome = script.outcome(for: context.step, iteration: context.iteration)
         return .verdict(Verdict(outcome: outcome, summary: "Dry run: “\(title)” answered \(outcome)."))
     }
 
     public func runSpawnStep(_ context: SpawnContext) async throws -> StepResult {
         calledSteps.append(context.step.step.id)
-        let outcome = script.outcome(for: context.step.step, iteration: context.iteration)
         let results = context.plan.tasks.map { TaskResult(planTaskId: $0.id, agentName: "Stub \($0.agent.name)", summary: "Dry run: built “\($0.title)”.") }
-        return StepResult(outcome: outcome, output: StepOutput(summary: "Dry run: \(results.count) stubbed agents finished.", taskResults: results))
-    }
-
-    public func runGateStep(_ context: StepContext) async throws -> StepResult {
-        calledSteps.append(context.step.id)
-        let outcome = script.outcome(for: context.step, iteration: context.iteration)
-        return StepResult(outcome: outcome, output: StepOutput(summary: "Dry run: gates stubbed as passing.", gates: GateReport()))
-    }
-
-    public func runCheckStep(_ context: StepContext) async throws -> StepResult {
-        calledSteps.append(context.step.id)
-        let outcome = script.outcome(for: context.step, iteration: context.iteration)
-        return StepResult(outcome: outcome, output: StepOutput(summary: "Dry run: checks stubbed as passing."))
+        return StepResult(outcome: StepOutcome.done, output: StepOutput(summary: "Dry run: \(results.count) stubbed agents finished.", taskResults: results))
     }
 
     public func diffInfo(_ run: Run) async -> DiffInfo {
         script.diff
     }
 
-    public func finish(_ run: Run, end: WorkflowEnd) async throws -> FinishResult {
-        finishedWith = end
-        return FinishResult(summary: "Dry run: would \(Self.describe(end.action)).")
+    public func finish(_ run: Run) async throws -> FinishResult {
+        finished = true
+        return FinishResult(summary: "Dry run: would queue the work to merge.")
     }
 
     public func cancel(_ run: Run) async {}
@@ -115,30 +77,9 @@ public final class DryRunDriver: WorkflowDriver {
         "Dry run: would \(Self.describe(method)) \(run.deliveryBranch ?? "the delivery branch") into \(run.baseBranch ?? "the base branch")."
     }
 
-    public func pushBase(_ run: Run) async throws -> String {
-        "Dry run: would push \(run.baseBranch ?? "the base branch") to origin."
-    }
-
-    private func spawnStep(after stepID: String) -> WorkflowStep? {
-        guard let index = workflow.index(of: stepID) else { return nil }
-        return workflow.steps[(index + 1)...].first { $0.type == .spawn }
-    }
-
-    static func samplePlan(for spawn: WorkflowStep) -> Plan {
-        let agent = spawn.agent ?? .builder
-        let count = min(max(spawn.maxAgents ?? 2, 1), 2)
-        return Plan(summary: "Dry run plan", tasks: (1...count).map {
-            PlanTask(id: "sample-\($0)", title: "Sample task \($0)", agent: agent)
-        })
-    }
-
-    public static func describe(_ action: EndAction) -> String {
-        switch action {
-        case .merge: "merge into the base branch"
-        case .push: "push the branch"
-        case .leave: "leave the branches as they are"
-        }
-    }
+    static let samplePlan = Plan(summary: "Dry run plan", tasks: (1...2).map {
+        PlanTask(id: "sample-\($0)", title: "Sample task \($0)", agent: .builder)
+    })
 
     public static func describe(_ method: MergeMethod) -> String {
         switch method {
@@ -191,7 +132,7 @@ public struct DryRunReport: Sendable, Hashable {
     }
 
     public var path: [String] {
-        var path = [WorkflowDefinition.triggerNodeID]
+        var path: [String] = []
         for step in steps where path.last != step.stepId {
             path.append(step.stepId)
         }
@@ -212,19 +153,16 @@ public struct DryRunReport: Sendable, Hashable {
 
 @MainActor
 public enum DryRun {
-    public static func run(_ workflow: WorkflowDefinition, script: DryRunScript, maxDecisions: Int = 100) async throws -> DryRunReport {
+    public static func run(crew: PipelineCrew = PipelineCrew(), script: DryRunScript, maxDecisions: Int = 100) async throws -> DryRunReport {
         let database = try AppDatabase.inMemory()
         let project = try database.openProject(at: FileManager.default.temporaryDirectory.appending(path: "saturn-dry-run", directoryHint: .isDirectory))
         guard let projectId = project.id else { throw RunEngineError.invalidState("The dry run couldn’t create a project.") }
         let task = try database.insert(Chat(
-            projectId: projectId, title: script.taskTitle, body: script.taskBody, source: .chat, status: .incoming,
-            labels: script.labels, createdAt: .now, updatedAt: .now
+            projectId: projectId, title: script.taskTitle, body: script.taskBody, source: .chat, status: .incoming, createdAt: .now, updatedAt: .now
         ))
-        let driver = DryRunDriver(workflow: workflow, script: script)
-        let engine = RunEngine(database: database, driver: driver)
-        var dryWorkflow = workflow
-        if dryWorkflow.id.isEmpty { dryWorkflow.id = "dry-run" }
-        let started = try engine.start(task: task, workflow: dryWorkflow, project: project)
+        let engine = RunEngine(database: database, driver: DryRunDriver(script: script))
+        let pipeline = DeliveryPipeline(crew: crew)
+        let started = try engine.start(task: task, project: project, crew: crew)
         guard let runID = started.id else { throw RunEngineError.runNotFound }
         var notes: [String] = []
         var decisions = 0
@@ -241,7 +179,7 @@ public enum DryRun {
                 try await engine.cancel(run)
                 break
             }
-            try resolve(hold, run: run, workflow: dryWorkflow, script: script, engine: engine, database: database, notes: &notes)
+            try resolve(hold, run: run, pipeline: pipeline, script: script, engine: engine, database: database, notes: &notes)
         }
         guard let finished = try database.run(id: runID) else { throw RunEngineError.runNotFound }
         let steps = try database.runSteps(runId: runID).enumerated().map { index, row in
@@ -254,24 +192,21 @@ public enum DryRun {
     }
 
     private static func resolve(
-        _ hold: RunHold, run: Run, workflow: WorkflowDefinition, script: DryRunScript, engine: RunEngine,
+        _ hold: RunHold, run: Run, pipeline: DeliveryPipeline, script: DryRunScript, engine: RunEngine,
         database: AppDatabase, notes: inout [String]
     ) throws {
-        let title = workflow.step(hold.stepId)?.displayTitle ?? hold.stepId
+        let title = RunTimeline.title(ofStep: hold.stepId, in: pipeline)
         switch hold.reason {
         case .approval:
             let iteration = try hold.runStepId.flatMap { try database.runStep(id: $0) }?.iteration ?? 1
-            let outcome = workflow.step(hold.stepId).map { script.outcome(for: $0, iteration: iteration) } ?? StepOutcome.approved
+            let outcome = pipeline.step(hold.stepId).map { script.outcome(for: $0, iteration: iteration) } ?? StepOutcome.approved
             let approved = outcome == StepOutcome.approved
             notes.append("“\(title)” \(approved ? "approved" : "sent back with changes") by the script.")
             try engine.resolveApproval(run, approved: approved, note: "Dry run")
-        case .gates:
-            notes.append("Gate findings on “\(title)” accepted automatically.")
-            try engine.resolveGates(run, proceed: true, note: "Dry run")
         case .loopLimit:
-            notes.append("“\(title)” hit its loop limit; the run stops here.")
+            notes.append("“\(title)” hit the round limit; the run stops here.")
             try engine.resolveLoopLimit(run, continueOnce: false)
-        case .stepFailed, .timedOut:
+        case .stepFailed, .timedOut, .gates:
             notes.append(hold.message)
             try engine.resolveFailure(run, retry: false)
         }

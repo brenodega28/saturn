@@ -24,10 +24,4 @@ struct WorkerStateTests {
         #expect(WorkerState.of(.init(status: .stopped), now: now) == .stopped)
         #expect(WorkerState.of(.init(status: .failed), now: now) == .failed)
     }
-
-    @Test func theStallLimitFollowsTheStepTimeoutUpToTenMinutes() {
-        #expect(WorkerState.stallMinutes(for: nil) == 10)
-        #expect(WorkerState.stallMinutes(for: WorkflowStep(id: "b", type: .agent, timeoutMinutes: 4)) == 4)
-        #expect(WorkerState.stallMinutes(for: WorkflowStep(id: "b", type: .agent, timeoutMinutes: 45)) == 10)
-    }
 }

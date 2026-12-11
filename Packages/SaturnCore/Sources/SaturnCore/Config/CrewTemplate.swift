@@ -39,7 +39,6 @@ public struct CrewTemplate: Sendable, Hashable, Identifiable {
     public let name: String
     public let description: String
     public let order: Int
-    public let workflows: [String]
     public let recommendedSkills: [String]
     public let bundledSkills: [BundledSkill]
     let directory: URL
@@ -82,13 +81,11 @@ public enum CrewTemplates {
         guard let text = try? String(contentsOf: directory.appending(path: manifestName), encoding: .utf8),
               let manifest = try? YAMLDecoder().decode(CrewTemplate.Manifest.self, from: text)
         else { return nil }
-        let workflows = yamlFiles(in: directory.appending(path: "workflows")).map { $0.deletingPathExtension().lastPathComponent }
         return CrewTemplate(
             id: directory.lastPathComponent,
             name: manifest.name,
             description: manifest.description,
             order: manifest.order ?? .max,
-            workflows: workflows,
             recommendedSkills: manifest.recommendedSkills ?? [],
             bundledSkills: BundledSkill.load(in: directory.appending(path: "skills")),
             directory: directory
@@ -113,11 +110,5 @@ public enum CrewTemplates {
         let name = (try? await git.run(["config", "user.name"], in: folder)) ?? ""
         let email = (try? await git.run(["config", "user.email"], in: folder)) ?? ""
         return !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private static func yamlFiles(in directory: URL) -> [URL] {
-        ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
-            .filter { ["yaml", "yml"].contains($0.pathExtension.lowercased()) }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 }

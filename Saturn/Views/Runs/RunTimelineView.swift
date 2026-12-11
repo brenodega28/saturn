@@ -80,7 +80,7 @@ private struct TimelineRow: View {
                 .padding(.leading, 32)
             }
             if isExpanded {
-                TimelineDetails(entry: entry, workflow: snapshot.workflow, needsYou: needsYou)
+                TimelineDetails(entry: entry, pipeline: snapshot.pipeline, needsYou: needsYou)
                     .padding(.leading, 32)
                     .padding(.top, 2)
             }
@@ -90,7 +90,7 @@ private struct TimelineRow: View {
 
     private func header(role: RoleDefinition?) -> some View {
         HStack(alignment: .center, spacing: 8) {
-            StepGlyph(type: entry.type, role: role, size: 24)
+            StepGlyph(kind: entry.kind, role: role, size: 24)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(entry.title)
@@ -199,7 +199,7 @@ struct AgentLink: View {
 
 private struct TimelineDetails: View {
     let entry: RunHistory.Entry
-    let workflow: WorkflowDefinition?
+    let pipeline: DeliveryPipeline
     let needsYou: Bool
 
     var body: some View {
@@ -246,7 +246,7 @@ private struct TimelineDetails: View {
     }
 
     private func stepTitle(_ stepId: String) -> String {
-        workflow.map { RunTimeline.title(ofStep: stepId, in: $0) } ?? stepId
+        RunTimeline.title(ofStep: stepId, in: pipeline)
     }
 
     @ViewBuilder

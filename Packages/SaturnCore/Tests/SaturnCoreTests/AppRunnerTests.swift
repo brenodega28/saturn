@@ -258,7 +258,7 @@ import Testing
         driver.gitProvider = { h.repo.git }
         driver.willRemoveWorktree = hookStoppingRunner(runner) { stoppedWhileWorktreeExisted.append($0) }
 
-        _ = try await driver.finish(run, end: WorkflowEnd(action: .leave, cleanUpWorktrees: true))
+        _ = try await driver.finish(run)
 
         #expect(stoppedWhileWorktreeExisted == [true])
         #expect(runner.state == .stopped(exitCode: nil))

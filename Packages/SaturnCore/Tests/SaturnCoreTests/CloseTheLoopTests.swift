@@ -134,12 +134,14 @@ import Testing
         return calendar
     }()
 
-    let workflow = WorkflowDefinition(id: "w", name: "W", steps: [
-        WorkflowStep(id: "build", type: .agent, agent: .builder, next: "checks"),
-        WorkflowStep(id: "checks", type: .check, next: "gates"),
-        WorkflowStep(id: "gates", type: .gates, next: "approve"),
-        WorkflowStep(id: "approve", type: .approval, routes: [StepOutcome.approved: WorkflowRoute(to: "end"), StepOutcome.changesRequested: WorkflowRoute(to: "build")]),
-    ])
+    let snapshot = """
+        name: W
+        steps:
+          - {id: build, type: agent, agent: builder, next: checks}
+          - {id: checks, type: check, next: gates}
+          - {id: gates, type: gates, next: approve}
+          - {id: approve, type: approval, routes: {approved: end, changes_requested: build}}
+        """
 
     func date(_ text: String) -> Date {
         ISO8601DateFormatter().date(from: text)!
@@ -153,7 +155,7 @@ import Testing
         let task = try database.insert(Chat(projectId: project, title: "T", body: "", source: .chat, status: .done, createdAt: ended, updatedAt: ended))
         let run = try database.insert(Run(
             projectId: project, taskId: try #require(task.id), workflow: "w", status: .succeeded, costUSD: cost, startedAt: ended.addingTimeInterval(-7200),
-            endedAt: ended, title: "T", workflowSnapshot: try ProjectConfigLoader.encodeYAML(workflow), linesChanged: lines, filesChanged: 2
+            endedAt: ended, title: "T", workflowSnapshot: snapshot, linesChanged: lines, filesChanged: 2
         ), state: RunEngineState())
         let runId = try #require(run.id)
         let check = CheckReport(round: checkRounds, results: [CheckResult(name: "unit", kind: .test, command: "pytest", status: .passed)])
@@ -212,7 +214,9 @@ import Testing
         defer { h.cleanUp() }
         h.driver.diff = DiffInfo(paths: ["a.py", "b.py", "c.py"], lines: 42)
         h.driver.script("build", WorkflowHarness.done())
-        let id = try await h.start(WorkflowDefinition(id: "one", name: "One", steps: [WorkflowStep(id: "build", type: .agent, agent: .builder)]))
+        let id = try await h.startBuilding(WorkflowHarness.buildersOnly)
+        try h.engine.resolveApproval(try h.run(id), approved: true)
+        await h.settle(id)
         #expect(try h.run(id).status == .succeeded)
         #expect(try h.run(id).linesChanged == 42)
         #expect(try h.run(id).filesChanged == 3)

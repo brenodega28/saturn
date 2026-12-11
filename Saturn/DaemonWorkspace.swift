@@ -34,7 +34,6 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     var changesRunSelections: [Int64: Int64] = [:]
     var skillPlugins: [Int64: [SkillPlugin]] = [:]
     var settingsSections: [Int64: SettingsSection] = [:]
-    var workflowEditors: [Int64: WorkflowEditor] = [:]
     var appRunners: [Int64: AppRunner] = [:]
     var runTargetSelections: [Int64: String] = [:]
     var newChatOptionsByProject: [Int64: NewChatOptions] = [:]
@@ -342,14 +341,6 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
         guard let id = project.id else { return }
         Task {
             await command("Couldn’t update the .saturn files", ProjectCommands.UpdateAgentNames(projectID: id))
-            reloadConfig(for: project)
-        }
-    }
-
-    func installDefaultConfig(in project: Project) {
-        guard let id = project.id else { return }
-        Task {
-            await command("Couldn’t add the default workflows", ProjectCommands.InstallDefaults(projectID: id))
             reloadConfig(for: project)
         }
     }

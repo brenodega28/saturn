@@ -16,8 +16,8 @@ Saturn is a native macOS ADE (agentic development environment) for solo develope
 - **Protected tests.** Agents can't edit or disable the checks that judge them. Any change to a protected file is pinned for you to review.
 - **AI review that points, not blocks.** Reviewer agents leave pins on the lines you should read. Only you approve.
 - **SSH and many machines.** Open a repository on a remote host over SSH. Each machine runs a Saturn daemon (`saturnd`), so runs keep going when your Mac sleeps, and one app shows chats from every machine side by side.
-- **Guided onboarding.** The Lead reads a new project, writes its mission and vision, and proposes agent profiles and a workflow you apply with one click.
-- **Config in your repo.** Agent profiles, workflows and checks live in `.saturn/`, versioned with your code.
+- **Guided onboarding.** The Lead reads a new project, writes its mission and vision, and proposes agent profiles you apply with one click.
+- **Config in your repo.** Agent profiles, checks and specs live in `.saturn/`, versioned with your code.
 - **Your own Claude account.** Saturn drives the `claude` CLI with your Claude sign-in or your own API key. No reselling.
 - **Local-first.** No GitHub integration: a finished run merges into your base branch on the machine that holds the project. You push from the chat when you choose.
 - **Native macOS.** Dark and light, with keyboard shortcuts and a ⌘K palette.
@@ -49,7 +49,7 @@ Then build and run the **Saturn** scheme in Xcode 26 or later.
 ### How it works
 
 1. **Open a project.** Pick a folder, clone a repository, or open a folder on a remote host over SSH from the Welcome screen.
-2. **Onboard it.** The Lead reads the project and proposes its mission, agent profiles and a workflow. Apply them or ask for changes.
+2. **Onboard it.** The Lead reads the project and proposes its mission and agent profiles. Apply them or ask for changes.
 3. **Start a chat.** Tell the Lead what you want done.
 4. **Review the spec.** The Lead drafts a spec naming the work and the workers, and it opens in Lavish. Annotate it, ask for changes, or approve and start.
 5. **Watch the run.** Builders work in their own worktrees. Saturn runs the checks, and checkers pin what needs your eyes.
@@ -82,7 +82,7 @@ The plan and design live in [spec/mission.md](spec/mission.md) and [spec/roadmap
 
 ```
 Saturn/              macOS app target (SwiftUI)
-Packages/SaturnCore  UI-free engine: daemon and protocol, SSH, git, worktrees, workflows, checks, Lavish, storage
+Packages/SaturnCore  UI-free engine: daemon and protocol, SSH, git, worktrees, the delivery pipeline, checks, Lavish, storage
                      (also builds saturnd, the headless daemon the app talks to)
 Packages/SaturnUI    shared SwiftUI components and theme
 Configs/             build settings (copy Local.xcconfig.example to Local.xcconfig for Sparkle keys)

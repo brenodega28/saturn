@@ -64,7 +64,7 @@ import Testing
         }
         messages.append(try database.insert(ChatMessage(
             projectId: projectA, taskId: taskID, kind: .proposal, text: "Fix the redirect check",
-            workflow: "small-task", title: "Stop the loop", status: .started, createdAt: base.addingTimeInterval(Double(messageCount))
+            title: "Stop the loop", status: .started, createdAt: base.addingTimeInterval(Double(messageCount))
         )))
         let owner = try database.insert(Agent(
             projectId: projectA, role: "tech-lead", name: "Lead", status: .idle, readOnly: true, taskId: taskID, createdAt: base, updatedAt: base

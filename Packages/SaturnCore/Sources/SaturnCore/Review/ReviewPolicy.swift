@@ -35,35 +35,6 @@ public struct ReviewPolicy: Sendable, Hashable, Codable {
         }
     }
 
-    public struct Gates: Sendable, Hashable, Codable {
-        public var secrets: Bool
-        public var dependencies: Bool
-        public var maxDuplicateLines: Int
-        public var maxComplexityIncrease: Int
-
-        public init(secrets: Bool = true, dependencies: Bool = true, maxDuplicateLines: Int = 20, maxComplexityIncrease: Int = 25) {
-            self.secrets = secrets
-            self.dependencies = dependencies
-            self.maxDuplicateLines = maxDuplicateLines
-            self.maxComplexityIncrease = maxComplexityIncrease
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case secrets, dependencies
-            case maxDuplicateLines = "max_duplicate_lines"
-            case maxComplexityIncrease = "max_complexity_increase"
-        }
-
-        public init(from decoder: Decoder) throws {
-            let defaults = Gates()
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            self.secrets = try container.decodeIfPresent(Bool.self, forKey: .secrets) ?? defaults.secrets
-            self.dependencies = try container.decodeIfPresent(Bool.self, forKey: .dependencies) ?? defaults.dependencies
-            self.maxDuplicateLines = try container.decodeIfPresent(Int.self, forKey: .maxDuplicateLines) ?? defaults.maxDuplicateLines
-            self.maxComplexityIncrease = try container.decodeIfPresent(Int.self, forKey: .maxComplexityIncrease) ?? defaults.maxComplexityIncrease
-        }
-    }
-
     public struct RiskTiers: Sendable, Hashable, Codable {
         public static let defaultCore = ["**/auth/**", "**/payments/**", "**/billing/**", "**/security/**", "**/migrations/**", ".github/workflows/**"]
         public static let defaultLow = ["docs/**", "*.md"]
@@ -104,18 +75,15 @@ public struct ReviewPolicy: Sendable, Hashable, Codable {
     public struct Reviewer: Sendable, Hashable, Codable {
         public var minConfidence: Double
         public var suppressedCategories: [String]
-        public var fixRounds: Int
 
-        public init(minConfidence: Double = 0.6, suppressedCategories: [String] = ["style", "nit"], fixRounds: Int = 1) {
+        public init(minConfidence: Double = 0.6, suppressedCategories: [String] = ["style", "nit"]) {
             self.minConfidence = minConfidence
             self.suppressedCategories = suppressedCategories
-            self.fixRounds = fixRounds
         }
 
         enum CodingKeys: String, CodingKey {
             case minConfidence = "min_confidence"
             case suppressedCategories = "suppressed_categories"
-            case fixRounds = "fix_rounds"
         }
 
         public init(from decoder: Decoder) throws {
@@ -123,7 +91,6 @@ public struct ReviewPolicy: Sendable, Hashable, Codable {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.minConfidence = try container.decodeIfPresent(Double.self, forKey: .minConfidence) ?? defaults.minConfidence
             self.suppressedCategories = try container.decodeIfPresent([String].self, forKey: .suppressedCategories) ?? defaults.suppressedCategories
-            self.fixRounds = try container.decodeIfPresent(Int.self, forKey: .fixRounds) ?? defaults.fixRounds
         }
 
         public func hides(confidence: Double?, category: String?) -> Bool {
@@ -158,21 +125,19 @@ public struct ReviewPolicy: Sendable, Hashable, Codable {
     }
 
     public var sizeGuard: SizeGuard
-    public var gates: Gates
     public var riskTiers: RiskTiers
     public var reviewer: Reviewer
     public var evidence: Evidence
 
-    public init(sizeGuard: SizeGuard = SizeGuard(), gates: Gates = Gates(), riskTiers: RiskTiers = RiskTiers(), reviewer: Reviewer = Reviewer(), evidence: Evidence = Evidence()) {
+    public init(sizeGuard: SizeGuard = SizeGuard(), riskTiers: RiskTiers = RiskTiers(), reviewer: Reviewer = Reviewer(), evidence: Evidence = Evidence()) {
         self.sizeGuard = sizeGuard
-        self.gates = gates
         self.riskTiers = riskTiers
         self.reviewer = reviewer
         self.evidence = evidence
     }
 
     enum CodingKeys: String, CodingKey {
-        case gates, reviewer, evidence
+        case reviewer, evidence
         case sizeGuard = "size_guard"
         case riskTiers = "risk_tiers"
     }
@@ -180,7 +145,6 @@ public struct ReviewPolicy: Sendable, Hashable, Codable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.sizeGuard = try container.decodeIfPresent(SizeGuard.self, forKey: .sizeGuard) ?? SizeGuard()
-        self.gates = try container.decodeIfPresent(Gates.self, forKey: .gates) ?? Gates()
         self.riskTiers = try container.decodeIfPresent(RiskTiers.self, forKey: .riskTiers) ?? RiskTiers()
         self.reviewer = try container.decodeIfPresent(Reviewer.self, forKey: .reviewer) ?? Reviewer()
         self.evidence = try container.decodeIfPresent(Evidence.self, forKey: .evidence) ?? Evidence()
@@ -197,9 +161,6 @@ public struct ReviewPolicy: Sendable, Hashable, Codable {
         }
         if !(0...1).contains(policy.reviewer.minConfidence) {
             problems.append("reviewer.min_confidence must be between 0 and 1")
-        }
-        if policy.reviewer.fixRounds < 0 {
-            problems.append("reviewer.fix_rounds can’t be negative")
         }
         return problems
     }

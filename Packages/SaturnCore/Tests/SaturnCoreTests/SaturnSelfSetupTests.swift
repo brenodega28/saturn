@@ -13,9 +13,7 @@ import Testing
         #expect(ConfigValidator.validate(config).isEmpty)
         #expect(config.agents.map(\.id).sorted() == ["code-reviewer", "developer", "qa-tester"])
         #expect(config.agents.filter { $0.kind == .builder }.map(\.id) == ["developer"])
-        let delivery = try #require(config.workflow("saturn-delivery"))
-        #expect(delivery.steps.filter { $0.type == .spawn }.map(\.profile) == ["developer"])
-        #expect(delivery.step("plan")?.instructions.contains("Assign every task to developer") == true)
+        #expect(!FileManager.default.fileExists(atPath: ProjectConfig.directory(in: Self.repository).appending(path: "workflows").path))
     }
 
     @Test func everyAreaHasItsOwnAgentsFile() throws {

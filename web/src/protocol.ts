@@ -479,6 +479,20 @@ export interface PlanLimits {
 
 export type MergeQueueState = 'queued' | 'merging' | 'conflict' | 'resolving' | 'held' | 'merged' | 'failed'
 
+export const MERGE_QUEUE_GROUP_STATES: readonly MergeQueueState[] = ['queued', 'merging', 'conflict', 'resolving', 'held', 'failed']
+
+export const MERGE_QUEUE_STATE_TITLES: Record<MergeQueueState, string> = {
+  queued: 'Queued', merging: 'Merging', conflict: 'Conflict', resolving: 'Resolving', held: 'Held', merged: 'Merged', failed: 'Failed',
+}
+
+export const MERGE_QUEUE_STATE_TONE: Record<MergeQueueState, string> = {
+  queued: 'ready', merging: 'ready', merged: 'ready', resolving: 'need', conflict: 'stuck', failed: 'stuck', held: 'text2',
+}
+
+export type MergeReportState = 'resolved' | 'blocked' | 'needs-user'
+
+export const MERGE_REPORT_MARKER = 'merge-report'
+
 export interface MergeQueueEntry {
   id: number
   projectId: number

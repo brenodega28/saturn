@@ -75,6 +75,9 @@ enum FixtureCatalog {
             }
             .padding(12)
         },
+        ViewFixture(view: "ChatRowContent", name: "merge-queue", size: CGSize(width: Tokens.Size.sidebar, height: 470)) {
+            SidebarFixtures.groups
+        },
         ViewFixture(view: "TaskHeading", name: "pilot", size: CGSize(width: 420, height: 150)) {
             TaskHeading(
                 chat: Chat(projectId: 1, title: "Hamburger menu for mobile", body: "A 3-bar menu that folds into an X, with a focus trap.", source: .chat, status: .running, kind: .task, createdAt: .now.addingTimeInterval(-3600), updatedAt: .now),
@@ -157,6 +160,60 @@ struct ViewFixture {
         self.name = name
         self.size = size
         self.make = { AnyView(make()) }
+    }
+}
+
+enum SidebarFixtures {
+    static let now = Date()
+    static let daemon = DaemonID()
+    static let saturn = Project(id: 1, name: "saturn", path: "/Users/dev/saturn", isOpen: true, createdAt: now, lastOpenedAt: now)
+    static let api = Project(id: 2, name: "api", path: "/srv/api", host: "build-box", isOpen: true, createdAt: now, lastOpenedAt: now)
+
+    static func summary(_ id: Int64, _ title: String, project: Project = saturn, stage: ChatStage, minutesAgo: Double, cost: Double = 0, queue: (MergeQueueState, Int)? = nil) -> ChatSummary {
+        let chat = Chat(id: id, projectId: project.id!, title: title, body: "", source: .chat, status: .running, kind: .task, parentChatId: 1, createdAt: now, updatedAt: now)
+        let entry = queue.map { state, position in
+            MergeQueueEntry(id: id, projectId: project.id!, taskId: id, runId: id, ownerChatId: 1, title: title, state: state, position: position)
+        }
+        return ChatSummary(
+            daemon: daemon, chat: chat, project: project, stage: stage, lastActivity: now.addingTimeInterval(-minutesAgo * 60), workers: [],
+            isUnread: false, costUSD: cost, detail: entry?.state.title, queueEntry: entry
+        )
+    }
+
+    static let rows = [
+        summary(11, "Hidden merge agent per project", stage: .queuedToMerge, minutesAgo: 2, cost: 4.15, queue: (.merging, 1)),
+        summary(12, "Healthz endpoint", project: api, stage: .queuedToMerge, minutesAgo: 6, cost: 1.2, queue: (.resolving, 1)),
+        summary(13, "Machine health list in the sidebar", stage: .queuedToMerge, minutesAgo: 9, cost: 2.6, queue: (.queued, 2)),
+        summary(14, "Show progress while an approved task merges", stage: .queuedToMerge, minutesAgo: 14, cost: 3.05, queue: (.held, 3)),
+        summary(15, "Spend notices only in task chats", stage: .readyToMerge, minutesAgo: 20, cost: 1.9),
+        summary(16, "Rename the agent tiers", stage: .needsYou, minutesAgo: 31, cost: 0.8),
+        summary(17, "Provider-aware model picker", stage: .building, minutesAgo: 3, cost: 0.6),
+    ]
+
+    static var groups: some View {
+        let grouped = ChatGroup.groupedTasks(rows, chat: \.chat, stage: \.stage, lastActivity: \.lastActivity, queueEntry: \.queueEntry)
+        return VStack(alignment: .leading, spacing: 8) {
+            ForEach(ChatGroup.sidebarGroups, id: \.self) { group in
+                if let items = grouped[group] {
+                    VStack(alignment: .leading, spacing: 1) {
+                        GroupHeader(title: group.title, color: group.titleColor, count: items.count, isOpen: true) {}
+                        ForEach(items) { summary in
+                            ChatRowContent(summary: summary) {
+                                ChatRowTitle(summary: summary)
+                            } machine: {
+                                Text(summary.project.host ?? "Local").lineLimit(1)
+                            } workers: {
+                                EmptyView()
+                            }
+                            .padding(EdgeInsets(top: 7, leading: 10, bottom: 7, trailing: 8))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Tokens.side)
     }
 }
 

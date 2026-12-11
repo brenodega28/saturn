@@ -26,10 +26,14 @@ const PLAN_LIMITS = {
   },
   updatedAt: '2026-12-10T12:00:00Z',
 }
+const MERGE_QUEUE = [
+  { id: 1, projectId: 2, taskId: 4, runId: 4, title: 'Check the deploy script on the build box', state: 'resolving', position: 1, conflictFiles: ['deploy.sh'] },
+  { id: 2, projectId: 3, taskId: 9, runId: 9, title: 'Add a CHANGELOG entry for 2.4', state: 'queued', position: 1, conflictFiles: [] },
+]
 function withLimits(line) {
   const message = JSON.parse(line)
   if (!message.live) return line
-  return JSON.stringify({ live: { _0: { ...message.live._0, spend: SPEND, planLimits: PLAN_LIMITS } } })
+  return JSON.stringify({ live: { _0: { ...message.live._0, spend: SPEND, planLimits: PLAN_LIMITS, mergeQueue: MERGE_QUEUE } } })
 }
 const lines = readFileSync(resolve(root, 'fixtures/mobile-v6.jsonl'), 'utf8').split('\n').filter((line) => line.trim()).map(withLimits)
 const TOKEN = 'demo-token'

@@ -12,7 +12,7 @@ struct ChatSidebar: View {
         @Bindable var model = model
         let summaries = model.chatSummaries()
         let filter = ProjectFilterKey.resolve(projectFilter, among: model.allOpenProjects.map { ProjectFilterBar.key($0.workspace, $0.project) })
-        let groups = ChatGroup.groupedTasks(Self.only(filter, summaries.open), chat: \.chat, stage: \.stage, lastActivity: \.lastActivity)
+        let groups = ChatGroup.groupedTasks(Self.only(filter, summaries.open), chat: \.chat, stage: \.stage, lastActivity: \.lastActivity, queueEntry: \.queueEntry)
         let closedTasks = ChatGroup.sidebarRows(Self.only(filter, summaries.closed), chat: \.chat)
         let drafts = model.draftSummaries().sorted { ($0.draft.updatedAt, $0.id) > ($1.draft.updatedAt, $1.id) }
         VStack(alignment: .leading, spacing: 10) {
@@ -120,7 +120,7 @@ private struct ChatList: View {
             }
         } else {
             LazyVStack(alignment: .leading, spacing: 8) {
-                ForEach([ChatGroup.readyToMerge, .needsYou, .inProgress, .notStarted], id: \.self) { group in
+                ForEach(ChatGroup.sidebarGroups, id: \.self) { group in
                     StatusGroup(group: group, summaries: groups[group] ?? [], drafts: group == .notStarted ? drafts : [])
                 }
             }
@@ -163,49 +163,21 @@ struct ChatRow: View {
     @ViewBuilder private var row: some View {
         let isSelected = summary.chat.id.map { model.activePage?.kind.shows(chat: $0, on: summary.daemon) == true } ?? false
         Button { workspace.openChat(summary.chat) } label: {
-            HStack(alignment: .top, spacing: 9) {
-                StageGlyph(stage: summary.stage).padding(.top, 2)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if summary.isUnread {
-                            Circle().fill(Tokens.accent).frame(width: 7, height: 7).accessibilityLabel("New activity")
-                        }
-                        if isRenaming {
-                            TextField("Chat name", text: $draftTitle)
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .focused($renameFocused)
-                                .onSubmit(commitRename)
-                                .onExitCommand { isRenaming = false }
-                        } else {
-                            Text(summary.chat.title)
-                                .font(.system(size: 13.5, weight: titleWeight))
-                                .foregroundStyle(Tokens.text)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        Text(ChatTime.label(summary.lastActivity))
-                            .font(.system(size: 11))
-                            .foregroundStyle(Tokens.text3)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    HStack(spacing: 6) {
-                        ProjectTile(project: summary.project, size: 13)
-                        Text(summary.project.name).lineLimit(1).layoutPriority(1)
-                        Text("·").foregroundStyle(Tokens.text3)
-                        if let cost = ChatCost.label(summary.costUSD) {
-                            Text(cost).font(Tokens.mono(11)).foregroundStyle(Tokens.text2).fixedSize()
-                            Text("·").foregroundStyle(Tokens.text3)
-                        }
-                        MachineLabel(workspace: workspace, size: 12, showsLocal: true)
-                        Spacer(minLength: 4)
-                        WorkerStack(workers: summary.workers, project: summary.project, size: 16)
-                    }
-                    .font(.system(size: 12))
-                    .foregroundStyle(Tokens.text2)
+            ChatRowContent(summary: summary) {
+                if isRenaming {
+                    TextField("Chat name", text: $draftTitle)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .focused($renameFocused)
+                        .onSubmit(commitRename)
+                        .onExitCommand { isRenaming = false }
+                } else {
+                    ChatRowTitle(summary: summary)
                 }
+            } machine: {
+                MachineLabel(workspace: workspace, size: 12, showsLocal: true)
+            } workers: {
+                WorkerStack(workers: summary.workers, project: summary.project, size: 16)
             }
             .padding(EdgeInsets(top: 7, leading: 10, bottom: 7, trailing: 8))
             .background(isSelected ? Tokens.selection : isHovered ? Tokens.hover : .clear, in: .rect(cornerRadius: 9, style: .continuous))
@@ -219,10 +191,6 @@ struct ChatRow: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private var titleWeight: Font.Weight {
-        summary.isUnread ? .bold : summary.stage == .finished ? .medium : .semibold
-    }
-
     private func startRename() {
         draftTitle = summary.chat.title
         isRenaming = true
@@ -233,6 +201,67 @@ struct ChatRow: View {
         isRenaming = false
         guard draftTitle.trimmingCharacters(in: .whitespaces) != summary.chat.title else { return }
         workspace.renameChat(summary.chat, to: draftTitle)
+    }
+}
+
+struct ChatRowContent<Title: View, Machine: View, Workers: View>: View {
+    let summary: ChatSummary
+    @ViewBuilder let title: Title
+    @ViewBuilder let machine: Machine
+    @ViewBuilder let workers: Workers
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 9) {
+            StageGlyph(stage: summary.stage).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if summary.isUnread {
+                        Circle().fill(Tokens.accent).frame(width: 7, height: 7).accessibilityLabel("New activity")
+                    }
+                    title
+                    Text(ChatTime.label(summary.lastActivity))
+                        .font(.system(size: 11))
+                        .foregroundStyle(Tokens.text3)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                HStack(spacing: 6) {
+                    if let state = summary.queueEntry?.state {
+                        Text(state.title).fontWeight(.semibold).foregroundStyle(state.color).fixedSize()
+                        Text("·").foregroundStyle(Tokens.text3)
+                    }
+                    ProjectTile(project: summary.project, size: 13)
+                    Text(summary.project.name).lineLimit(1).layoutPriority(1)
+                    Text("·").foregroundStyle(Tokens.text3)
+                    if let cost = ChatCost.label(summary.costUSD) {
+                        Text(cost).font(Tokens.mono(11)).foregroundStyle(Tokens.text2).fixedSize()
+                        Text("·").foregroundStyle(Tokens.text3)
+                    }
+                    machine
+                    Spacer(minLength: 4)
+                    workers
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(Tokens.text2)
+            }
+        }
+    }
+}
+
+struct ChatRowTitle: View {
+    let summary: ChatSummary
+
+    var body: some View {
+        Text(summary.chat.title)
+            .font(.system(size: 13.5, weight: weight))
+            .foregroundStyle(Tokens.text)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var weight: Font.Weight {
+        summary.isUnread ? .bold : summary.stage == .finished ? .medium : .semibold
     }
 }
 

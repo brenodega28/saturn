@@ -150,7 +150,7 @@ public final class DaemonConnection: Identifiable {
 
     public func sessions(inProject projectId: Int64) throws -> [LiveAgentSession] {
         _ = revision
-        return try database.agents(inProject: projectId).compactMap { session(for: $0) }
+        return try database.agents(inProject: projectId).filter { !$0.isHidden }.compactMap { session(for: $0) }
     }
 
     public func runSessions(runId: Int64, projectId: Int64) throws -> [LiveAgentSession] {

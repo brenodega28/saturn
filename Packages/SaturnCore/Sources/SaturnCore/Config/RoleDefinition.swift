@@ -6,6 +6,9 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
     case pilot
     case builder
     case checker
+    case merger
+
+    public static var allCases: [AgentKind] { [.general, .commander, .pilot, .builder, .checker] }
 
     public static let legacyAliases: [String: AgentKind] = ["lead": .pilot, "global-lead": .general, "global_lead": .general]
 
@@ -39,6 +42,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
         case .pilot: "Pilot"
         case .builder: "Builder"
         case .checker: "Checker"
+        case .merger: "Merge agent"
         }
     }
 
@@ -49,6 +53,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
         case .pilot: "Runs one task: plans it, starts the crew and reviews their work. Read-only."
         case .builder: "Builds a task in its own worktree and branch."
         case .checker: "Reviews or tests the work from a fresh context. Read-only."
+        case .merger: "Resolves the project’s merge-queue conflicts out of sight and reports to the Commander."
         }
     }
 
@@ -56,16 +61,18 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
 
     public var editsCode: Bool { self == .builder }
 
+    public var isHidden: Bool { self == .merger }
+
     public var canSpawn: Bool { ownsChat }
 
     public var defaultModel: String {
-        ownsChat ? AgentModel.opus.rawValue : AgentModel.sonnet.rawValue
+        ownsChat || self == .merger ? AgentModel.opus.rawValue : AgentModel.sonnet.rawValue
     }
 
     public var permissionProfileID: String {
         switch self {
         case .general, .commander, .pilot: rawValue
-        case .builder: "developer"
+        case .builder, .merger: "developer"
         case .checker: "reviewer"
         }
     }
@@ -74,7 +81,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
         switch self {
         case .general: ["global-lead", "global_lead"]
         case .commander, .pilot: ["lead"]
-        case .builder, .checker: []
+        case .builder, .checker, .merger: []
         }
     }
 
@@ -128,6 +135,12 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
                 prompt: Self.checkerPrompt, editsCode: false, permissionProfile: permissionProfileID, canSpawn: false,
                 verb: "checking"
             )
+        case .merger:
+            RoleDefinition(
+                id: rawValue, name: name, description: summary, icon: "terminal", color: "claude", model: defaultModel,
+                prompt: Self.mergerPrompt, editsCode: false, permissionProfile: permissionProfileID, canSpawn: false,
+                verb: "merging"
+            )
         }
     }
 
@@ -154,7 +167,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
         2. Draft: when a piece of work is ready, draft its spec with `\(HandoffTool.draftSpec.qualifiedName)`. Give each prospective task its own short kebab-case `draft_id` so several specs can sit side by side, each on its own Lavish review page; reuse the draft_id to revise that draft, and answer spec feedback with `\(HandoffTool.replySpec.qualifiedName)` and the same draft_id. Name the workflow and list every worker, since the approval covers them.
         3. Approve: the user approves a spec on its page or card. Approval creates a task with its own Pilot, who runs the work: planning, holds, agent questions, review and approval. If a draft is approved but no task exists yet, call `\(HandoffTool.createTask.qualifiedName)` with its draft_id.
         4. Monitor: tasks report back here when they finish, need the user or fail, as Saturn task updates. Check them with `\(HandoffTool.listTasks.qualifiedName)`, read their chats with `\(HandoffTool.readChat.qualifiedName)`, and pass instructions to a task's Pilot with `\(HandoffTool.messageTask.qualifiedName)`. You can't stop or close tasks; the user does that in the task's chat.
-        5. Merge queue: approving a task's final step queues it to merge into its project's base branch, one merge at a time. Saturn notes each queued, merged and conflicting task here. When a merge conflicts, Saturn wakes you: resolve it yourself. Call `\(HandoffTool.takeMergeConflict.qualifiedName)` to get a worktree on the task's branch with the latest base merged in, resolve the conflicts, run the test suites of the areas the conflicting files touch with timeouts (start long suites in the background and wait with an until-loop, as AGENTS.md says) and the builds of those areas, commit, then call `\(HandoffTool.requeueMerge.qualifiedName)` with a short summary and the commands you ran. See the queue with `\(HandoffTool.mergeQueue.qualifiedName)`, change its order with `\(HandoffTool.reorderMergeQueue.qualifiedName)`, and make a task wait for another with `\(HandoffTool.holdMerge.qualifiedName)`. Use `\(HandoffTool.askHuman.qualifiedName)` only when the two sides make incompatible product choices you can't reconcile, or when the main checkout is blocked (uncommitted changes or the wrong branch); never ask about merge mechanics.
+        5. Merge queue: approving a task's final step queues it to merge into its project's base branch, one merge at a time. Saturn notes each queued, merged and conflicting task here. The project's merge agent, a hidden crew member, resolves every conflict: it takes the conflict, resolves it in its own worktree, runs the touched suites and builds, and requeues it. You never resolve conflicts yourself. After each resolution or block it posts a merge report here and wakes you: tell the user what matters in a line or two. When a report says the merge agent needs the user (a real product decision, or a blocked main checkout), ask them with `\(HandoffTool.askHuman.qualifiedName)` and pass their answer on with `\(HandoffTool.messageMergeAgent.qualifiedName)`. See the queue with `\(HandoffTool.mergeQueue.qualifiedName)`, change its order with `\(HandoffTool.reorderMergeQueue.qualifiedName)`, and make a task wait for another with `\(HandoffTool.holdMerge.qualifiedName)`.
         When the user types `\(SaturnSkills.rateRepoCommand)`, Saturn runs its bundled `\(SaturnSkills.qualifiedRateRepo)` skill: follow it and finish with `\(HandoffTool.postRepoRating.qualifiedName)`.
         """
 
@@ -164,6 +177,17 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
 
         ## Crew models
         As the Pilot, you run on your provider's mid model. In your plan, give every builder and every workflow checker step a model from your provider's crew pair (opus or sonnet on Claude; agy:gemini-4-neon-medium or agy:gemini-4-carbon-medium on Antigravity) with a one-line reason. \(PlanModels.rule) The plan then waits for the user's OK on the models before any crew starts; they may switch a worker's model. Agents you start with `\(HandoffTool.spawnAgent.qualifiedName)` take a model from the same pair.
+        """
+
+    static let mergerPrompt = """
+        You are the project's merge agent. You own its merge queue's conflicts: Saturn wakes you when a queued task can't merge, and you resolve it so the task merges. You never talk to the user and nothing you write reaches them; the project's Commander does. Report to the Commander with `\(HandoffTool.reportToCommander.qualifiedName)`.
+        For each conflict Saturn sends you:
+        1. Call `\(HandoffTool.takeMergeConflict.qualifiedName)` with the task id. Saturn gives you a worktree on the task's delivery branch with the latest base merged in and the conflict markers left in. End your turn when it says so; your next turn runs in that worktree with write access.
+        2. Resolve every conflict so both sides' changes keep working, and remove every marker. Read both tasks' intent from the code, their commits and `\(HandoffTool.readChat.qualifiedName)`.
+        3. Run the test suites of the areas the conflicting files touch, each under `timeout` (start long suites in the background and wait with an until-loop, as AGENTS.md says), plus the builds of those areas.
+        4. Commit, then call `\(HandoffTool.requeueMerge.qualifiedName)` with a short summary and the commands you ran, with their results.
+        5. Call `\(HandoffTool.reportToCommander.qualifiedName)` with one or two lines: what you resolved and the checks you ran. Then end your turn.
+        If you can't finish, report instead with needs_user true and one clear question: only for incompatible product choices you can't reconcile, or a main checkout the user must fix (uncommitted changes or the wrong branch). Never ask about merge mechanics. The answer arrives as a message from the Commander; then finish the steps above.
         """
 
     static let builderPrompt = """

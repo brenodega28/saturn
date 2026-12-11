@@ -1,13 +1,14 @@
-import type { LiveState } from './protocol'
+import type { LiveState, MergeQueueEntry, MergeReportState } from './protocol'
+import { MERGE_QUEUE_GROUP_STATES, MERGE_REPORT_MARKER } from './protocol'
 import type { Agent, AgentKind, Chat, Project, Records, Run, RunHold, WorkflowStep } from './records'
 import { agentKind, isActiveRun, KIND_NAMES, ownsChat, runHold, runWorkflow } from './records'
 
 export type ChatStage = 'readyToMerge' | 'queuedToMerge' | 'needsYou' | 'stuck' | 'building' | 'inReview' | 'finished' | 'done' | 'dropped' | 'idle'
-export type ChatGroup = 'readyToMerge' | 'needsYou' | 'inProgress' | 'notStarted' | 'finished'
+export type ChatGroup = 'mergeQueue' | 'readyToMerge' | 'needsYou' | 'inProgress' | 'notStarted' | 'finished'
 
-export const GROUPS: ChatGroup[] = ['readyToMerge', 'needsYou', 'inProgress', 'notStarted', 'finished']
+export const GROUPS: ChatGroup[] = ['mergeQueue', 'readyToMerge', 'needsYou', 'inProgress', 'notStarted', 'finished']
 export const GROUP_TITLES: Record<ChatGroup, string> = {
-  readyToMerge: 'Ready to merge', needsYou: 'Needs you', inProgress: 'In progress', notStarted: 'Not started', finished: 'Finished',
+  mergeQueue: 'Merge Queue', readyToMerge: 'Ready to merge', needsYou: 'Needs you', inProgress: 'In progress', notStarted: 'Not started', finished: 'Finished',
 }
 
 export const STAGE_TITLES: Record<ChatStage, string> = {
@@ -86,9 +87,33 @@ export function groupOf(stage: ChatStage): ChatGroup | null {
 
 const GROUP_RANK: Record<ChatStage, number> = { readyToMerge: 0, needsYou: 1, stuck: 2, queuedToMerge: 3, inReview: 3, building: 4, idle: 5, finished: 6, done: 7, dropped: 8 }
 
-export function groupChats<T extends { stage: ChatStage; lastActivity: Date }>(items: T[]): Record<ChatGroup, T[]> {
-  const sorted = items
-    .map((item, offset) => ({ item, offset }))
+export function isInMergeQueue(entry: Pick<MergeQueueEntry, 'state'> | null | undefined): boolean {
+  return !!entry && MERGE_QUEUE_GROUP_STATES.includes(entry.state)
+}
+
+export function queueEntryOf(chat: Pick<Chat, 'id' | 'projectId' | 'kind'>, live: Pick<LiveState, 'mergeQueue'>): MergeQueueEntry | null {
+  if (chat.kind !== 'task') return null
+  return live.mergeQueue.find((entry) => entry.taskId === chat.id && entry.projectId === chat.projectId && isInMergeQueue(entry)) ?? null
+}
+
+interface Groupable {
+  stage: ChatStage
+  lastActivity: Date
+  queueEntry?: MergeQueueEntry | null
+}
+
+export function groupChats<T extends Groupable>(items: T[]): Record<ChatGroup, T[]> {
+  const groups: Record<ChatGroup, T[]> = { mergeQueue: [], readyToMerge: [], needsYou: [], inProgress: [], notStarted: [], finished: [] }
+  const indexed = items.map((item, offset) => ({ item, offset }))
+  groups.mergeQueue = indexed
+    .filter(({ item }) => isInMergeQueue(item.queueEntry))
+    .sort((left, right) => {
+      const [a, b] = [left.item.queueEntry!, right.item.queueEntry!]
+      return a.position - b.position || a.projectId - b.projectId || left.offset - right.offset
+    })
+    .map(({ item }) => item)
+  const sorted = indexed
+    .filter(({ item }) => !isInMergeQueue(item.queueEntry))
     .sort((left, right) => {
       const rank = GROUP_RANK[left.item.stage] - GROUP_RANK[right.item.stage]
       if (rank !== 0) return rank
@@ -96,12 +121,15 @@ export function groupChats<T extends { stage: ChatStage; lastActivity: Date }>(i
       if (time !== 0) return time
       return left.offset - right.offset
     })
-  const groups: Record<ChatGroup, T[]> = { readyToMerge: [], needsYou: [], inProgress: [], notStarted: [], finished: [] }
   for (const { item } of sorted) {
     const group = groupOf(item.stage)
     if (group) groups[group].push(item)
   }
   return groups
+}
+
+export function isHiddenAgent(agent: Pick<Agent, 'role'>): boolean {
+  return agent.role === 'merger'
 }
 
 export interface ChatSummary {
@@ -114,6 +142,7 @@ export interface ChatSummary {
   costUSD: number
   latestRun: Run | null
   hold: RunHold | null
+  queueEntry: MergeQueueEntry | null
 }
 
 function later(left: Date | undefined, right: Date): Date {
@@ -228,6 +257,7 @@ export function chatSummaries(records: Records, live: LiveState): { open: ChatSu
     const summary: ChatSummary = {
       chat, project, stage, lastActivity: later(last ?? chat.updatedAt, chat.createdAt), workers: workersByChat.get(chat.id) ?? [],
       isUnread: last ? last > (chat.viewedAt ?? chat.createdAt) : false, costUSD: spend.get(chat.id) ?? 0, latestRun: latest, hold,
+      queueEntry: queueEntryOf(chat, live),
     }
     if (chat.closedAt) closed.push(summary)
     else open.push(summary)
@@ -276,9 +306,16 @@ export function commanderBadge(records: Records, chat: Chat): CommanderBadge {
   const since = chat.viewedAt ?? chat.createdAt
   const unread = records.messages.filter((message) => message.taskId === chat.id && message.kind !== 'user' && message.createdAt > since)
   const states = unread.map((message) => (message.title?.startsWith('task-report:') ? message.title.split(':').at(-1) : null))
+  if (unread.some((message) => mergeReportState(message.title) === 'needs-user')) return 'needsYou'
   if (states.some((state) => state === 'needs-you' || state === 'failed')) return 'needsYou'
   if (states.includes('ready-to-merge')) return 'readyToMerge'
   return unread.length > 0 ? 'unread' : 'none'
+}
+
+export function mergeReportState(title: string | null | undefined): MergeReportState | null {
+  const parts = title?.split(':') ?? []
+  if (parts.length !== 3 || parts[0] !== MERGE_REPORT_MARKER || !/^\d+$/.test(parts[1])) return null
+  return (['resolved', 'blocked', 'needs-user'] as const).find((state) => state === parts[2]) ?? null
 }
 
 export function projectLabel(summary: Pick<ChatSummary, 'project'>): string {

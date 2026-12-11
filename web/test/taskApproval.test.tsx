@@ -2,7 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { useApp } from '../src/store'
-import { taskReportApproval } from '../src/thread'
+import { finishProgressLabel, shownFinishProgress, taskReportApproval } from '../src/thread'
+import type { Run } from '../src/records'
 import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
 import { renderApp, startFixture } from './helpers'
@@ -83,6 +84,25 @@ describe('Task approval card in the Lead chat', () => {
     expect(useApp.getState().chatID).toBe(70)
   })
 
+  it('shows Preparing the delivery branch right after Approve', async () => {
+    const card = await showWaitingCard({ 'run.resolveApproval': () => ({}) })
+    await userEvent.setup().click(within(card).getByRole('button', { name: 'Approve & merge into main' }))
+    await waitFor(() => expect(within(card).getByRole('status')).toHaveTextContent('Preparing the delivery branch…'))
+    expect(within(card).queryByRole('button', { name: /Approve/ })).not.toBeInTheDocument()
+  })
+
+  it('follows the live finish progress until the run is queued', async () => {
+    await showWaitingCard()
+    const base = { drivingRunIDs: [], waitingForCapacity: [], usageRevision: 3, mcpReady: true, startedAt: '2026-11-25T09:00:00Z', environment: { hostName: 'studio.local', homeDirectory: '/Users/dev', providerReady: true }, agents: [] }
+    server!.pushChanges([approvalStep('succeeded', 'approved'), run('running', { currentStep: 'end' })])
+    server!.pushLive({ ...base, finishProgress: [{ runId: 77, phase: 'queueing' }] })
+    const card = await screen.findByRole('region', { name: 'Approval for Tidy the footer' })
+    await waitFor(() => expect(card).toHaveTextContent('Approved · Adding to the merge queue…'))
+    server!.pushChanges([run('queuedToMerge', { currentStep: 'end' })])
+    server!.pushLive({ ...base, mergeQueue: [{ id: 1, projectId: 1, taskId: 70, runId: 77, title: 'Tidy the footer', state: 'queued', position: 2, conflictFiles: [] }] })
+    await waitFor(() => expect(card).toHaveTextContent('Approved · Queued to merge (#2)'))
+  })
+
   it('shows Approved · merged once the run finishes', async () => {
     await showWaitingCard()
     server!.pushChanges([approvalStep('succeeded', 'approved'), run('succeeded', { currentStep: 'end', endedAt: '2026-11-25 15:07:00.000', mergedAt: '2026-11-25 15:07:00.000' })])
@@ -117,5 +137,16 @@ describe('Task approval card in the Lead chat', () => {
     })])
     expect(await screen.findByText(/Task “Old” is ready to merge/)).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: /^Approval for/ })).not.toBeInTheDocument()
+  })
+
+  it('derives finish progress from the run, its hold and the live state', () => {
+    const base = { id: 77, status: 'running', currentStep: 'end', lastError: null } as unknown as Run
+    const empty = { finishProgress: [], mergeQueue: [] }
+    expect(shownFinishProgress(base, null, empty)).toEqual({ runId: 77, phase: 'preparingDelivery' })
+    expect(shownFinishProgress({ ...base, currentStep: 'build' }, null, empty)).toBeNull()
+    expect(shownFinishProgress({ ...base, status: 'queuedToMerge' }, null, { finishProgress: [{ runId: 77, phase: 'queued', position: 3 }], mergeQueue: [] })?.position).toBe(3)
+    const failed = shownFinishProgress(base, { reason: 'step_failed', stepId: 'end', message: 'Step failed' }, { finishProgress: [{ runId: 77, phase: 'failed', error: 'Merge conflict' }], mergeQueue: [] })
+    expect(failed && finishProgressLabel(failed)).toBe('Merge conflict')
+    expect(shownFinishProgress(base, { reason: 'approval', stepId: 'approve', message: 'You approve' }, empty)).toBeNull()
   })
 })

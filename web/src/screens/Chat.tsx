@@ -8,9 +8,10 @@ import type { ActivityAction, TaskActivityLine } from '../protocol'
 import { newUUID, toBase64 } from '../protocol'
 import type { LiveState } from '../protocol'
 import type { ChatRequest, LeadMessage, Records } from '../records'
+import { runHold } from '../records'
 import { selectAttentionCount, selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
-import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady, specTargetLabel, taskApprovalState } from '../thread'
+import { chatChecks, chatThread, checksLabel, currentActivity, finishProgressLabel, reviewReady, shownFinishProgress, specTargetLabel, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
 import { MergeQueueCard, shownMergeQueue } from '../components/MergeQueueCard'
 import { Avatar, Dots, Icon, IconButton, ProjectTile, StatusDot } from '../ui'
@@ -427,9 +428,12 @@ function QuestionCard({ request }: { request: ChatRequest }) {
 }
 
 function ApprovalCard({ request }: { request: ChatRequest }) {
-  const run = useApp((state) => state.run)
+  const state = useApp()
+  const run = state.run
   const [busy, setBusy] = useState(false)
   const open = request.status === 'open' && request.runId !== null
+  const target = selectRecords(state).runs.find((candidate) => candidate.id === request.runId)
+  const finishing = !open && request.response !== 'changes_requested' && target ? shownFinishProgress(target, runHold(target), state.live) : null
   const resolve = async (approved: boolean) => {
     setBusy(true)
     await run((commands) => commands.resolveApproval(request.runId!, approved, undefined, request.id), 'Couldn’t answer the approval')
@@ -439,6 +443,7 @@ function ApprovalCard({ request }: { request: ChatRequest }) {
     <section className={`card ${open ? 'bg-need' : ''}`} aria-label="Approval">
       <span className="card-title"><span>{request.title}</span><span className={`pill ${open ? 'bg-need tone-need' : 'bg-idle tone-idle'}`}>{open ? 'Needs you' : 'Answered'}</span></span>
       {request.body && <p className="lead-text">{request.body}</p>}
+      {finishing && <span className={`task-approval-progress tone-${finishing.phase === 'failed' ? 'stuck' : finishing.phase === 'queued' ? 'done' : 'build'}`} role="status">{finishProgressLabel(finishing)}</span>}
       {open && (
         <div className="card-actions">
           <button type="button" className="button primary" disabled={busy} onClick={() => resolve(true)}>Approve</button>
@@ -454,6 +459,7 @@ export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
   const records = selectRecords(state)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const [approving, setApproving] = useState(false)
   const run = records.runs.find((candidate) => candidate.id === approval.runId)
   if (!run) return null
   const task = records.chats.find((chat) => chat.id === approval.taskId)
@@ -463,10 +469,11 @@ export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
   const openTask = (
     <button type="button" className="text-link" onClick={() => state.openChat(approval.taskId)}>Open task</button>
   )
+  const finishing = shownFinishProgress(run, runHold(run), state.live)
   if (outcome.kind !== 'waiting') {
     const [tone, icon, label] = outcome.kind === 'changesRequested' ? ['idle', '↩', 'Changes requested']
       : outcome.merged ? ['done', '✓', 'Approved · merged']
-      : outcome.error ? ['stuck', '✗', `Merge failed: ${outcome.error}`] : ['build', '✓', 'Approved · merging…']
+      : outcome.error ? ['stuck', '✗', `Merge failed: ${outcome.error}`] : ['build', '✓', `Approved · ${finishing ? finishProgressLabel(finishing) : 'merging…'}`]
     return (
       <section className="task-approval-outcome" aria-label={`Approval for ${title}`}>
         <span className={`tone-${tone}`} aria-hidden="true">{icon}</span>
@@ -483,6 +490,7 @@ export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
       return true
     }, 'Couldn’t answer the approval')
     if (done) setNote(null)
+    setApproving(Boolean(done) && approved)
     setBusy(false)
   }
   return (
@@ -490,7 +498,9 @@ export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
       <span className="card-title"><span>{request?.title ?? runHoldTitle(run)}</span><span className="pill bg-need tone-need">Ready to merge</span></span>
       <span className="task-approval-task"><span>{title}</span> · {openTask}</span>
       {request?.body && <p className="lead-text">{request.body}</p>}
-      {note === null ? (
+      {approving ? (
+        <span className="task-approval-progress tone-build" role="status">{finishProgressLabel({ runId: run.id, phase: 'preparingDelivery' })}</span>
+      ) : note === null ? (
         <div className="card-actions">
           <button type="button" className="button primary" disabled={busy} onClick={() => resolve(true)}>Approve & merge into {run.baseBranch ?? 'main'}</button>
           <button type="button" className="button" disabled={busy} onClick={() => setNote('')}>Request changes</button>

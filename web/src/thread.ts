@@ -1,4 +1,4 @@
-import type { LiveState, SpecDraftInfo, TaskActivityLine } from './protocol'
+import type { FinishProgress, LiveState, SpecDraftInfo, TaskActivityLine } from './protocol'
 import type { ChatStage, ChatSummary } from './chats'
 import { chatOfAgent, leadAgent, needsAttention } from './chats'
 import type { Agent, ChatRequest, LeadMessage, Records, Run, RunHold, RunStep, Workflow } from './records'
@@ -52,6 +52,36 @@ export function taskApprovalState(run: Run, steps: RunStep[], stepId: number): T
     return { kind: 'approved', merged: false, error: (finish && stepSummary(finish)) ?? run.lastError ?? 'The run stopped before merging.' }
   }
   return { kind: 'approved', merged: false, error: null }
+}
+
+export function isFailedFinish(hold: RunHold | null): boolean {
+  return hold?.stepId === 'end' && (hold.reason === 'step_failed' || hold.reason === 'timed_out')
+}
+
+export function shownFinishProgress(run: Run, hold: RunHold | null, live: Pick<LiveState, 'finishProgress' | 'mergeQueue'>): FinishProgress | null {
+  const reported = live.finishProgress.find((progress) => progress.runId === run.id)
+  if (hold) {
+    if (!isFailedFinish(hold)) return null
+    const error = reported?.phase === 'failed' ? reported.error : undefined
+    return { runId: run.id, phase: 'failed', error: error ?? run.lastError ?? hold.message }
+  }
+  if (run.status === 'queuedToMerge') {
+    const position = live.mergeQueue.find((entry) => entry.runId === run.id)?.position ?? reported?.position
+    return { runId: run.id, phase: 'queued', position }
+  }
+  if ((run.status === 'running' || run.status === 'pending') && run.currentStep === 'end') {
+    return reported && reported.phase !== 'failed' ? reported : { runId: run.id, phase: 'preparingDelivery' }
+  }
+  return null
+}
+
+export function finishProgressLabel(progress: FinishProgress): string {
+  switch (progress.phase) {
+    case 'preparingDelivery': return 'Preparing the delivery branch…'
+    case 'queueing': return 'Adding to the merge queue…'
+    case 'queued': return progress.position ? `Queued to merge (#${progress.position})` : 'Queued to merge'
+    case 'failed': return progress.error ?? 'Finishing failed.'
+  }
 }
 
 export interface RunEvent {

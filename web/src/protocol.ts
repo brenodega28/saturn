@@ -372,6 +372,16 @@ export interface LiveStateWire {
   mcpReady: boolean
   startedAt: ISODate
   mergeQueue?: MergeQueueEntry[]
+  finishProgress?: FinishProgress[]
+}
+
+export type FinishPhase = 'preparingDelivery' | 'queueing' | 'queued' | 'failed'
+
+export interface FinishProgress {
+  runId: number
+  phase: FinishPhase
+  position?: number
+  error?: string
 }
 
 export type MergeQueueState = 'queued' | 'merging' | 'conflict' | 'resolving' | 'held' | 'merged' | 'failed'
@@ -401,6 +411,7 @@ export interface LiveState {
   autoFailover: boolean
   providerLimits: Record<string, ISODate>
   mergeQueue: MergeQueueEntry[]
+  finishProgress: FinishProgress[]
 }
 
 export type DaemonEvent =
@@ -490,6 +501,7 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     autoFailover: wire.environment?.autoFailover ?? true,
     providerLimits: wire.providerLimits ?? {},
     mergeQueue: wire.mergeQueue ?? [],
+    finishProgress: wire.finishProgress ?? [],
   }
 }
 
@@ -504,6 +516,7 @@ export function emptyLive(): LiveState {
     autoFailover: true,
     providerLimits: {},
     mergeQueue: [],
+    finishProgress: [],
   }
 }
 

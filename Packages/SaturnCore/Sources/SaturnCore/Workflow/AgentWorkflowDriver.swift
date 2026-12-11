@@ -60,7 +60,10 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     public var gitProvider: @MainActor () -> GitClient? = { nil }
     public var willRemoveWorktree: @MainActor (URL) async -> Void = { _ in }
     public var pollInterval: Duration = .milliseconds(250)
-    public var memoryUpdater: PinnedMemoryUpdater?
+    public var memoryUpdater: (any MemoryUpdating)?
+    public var onFinishProgress: (@MainActor () -> Void)?
+    public private(set) var finishProgress: [Int64: FinishProgress] = [:]
+    private var memoryUpdates: [Int64: Task<Void, Never>] = [:]
     public var autoStartProposal: (@MainActor (LeadMessage, Project) async throws -> Void)?
 
     private var plans: [Int64: Plan] = [:]
@@ -727,8 +730,20 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
 
     public func finish(_ run: Run, end: WorkflowEnd) async throws -> FinishResult {
         endRelay(for: run)
-        let git = try requireGit(forRun: run)
         let runId = try requireRunID(run)
+        report(FinishProgress(runId: runId, phase: .preparingDelivery))
+        do {
+            let result = try await deliver(run, runId: runId, end: end)
+            if !result.queuedToMerge { settleFinish(runId: runId) }
+            return result
+        } catch {
+            report(FinishProgress(runId: runId, phase: .failed, error: error.localizedDescription))
+            throw error
+        }
+    }
+
+    private func deliver(_ run: Run, runId: Int64, end: WorkflowEnd) async throws -> FinishResult {
+        let git = try requireGit(forRun: run)
         guard let project = try runtime.database.project(id: run.projectId) else { throw WorkflowDriverError.notReady("The project is gone.") }
         let branches = try builderBranches(runId: runId, projectId: run.projectId)
         let base = try await baseBranch(runId: runId, project: project, git: git)
@@ -747,28 +762,65 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             case .leave:
                 result = FinishResult(summary: "Branches left in place; combined work is on \(deliveryBranch).", deliveryBranch: deliveryBranch, baseBranch: base)
             case .merge:
+                report(FinishProgress(runId: runId, phase: .queueing))
                 if let mergeQueue {
-                    try mergeQueue.enqueue(run: run, deliveryBranch: deliveryBranch, baseBranch: base)
+                    let item = try mergeQueue.enqueue(run: run, deliveryBranch: deliveryBranch, baseBranch: base)
+                    report(FinishProgress(runId: runId, phase: .queued, position: queuePlace(of: item, in: mergeQueue)))
                     result = FinishResult(summary: "Queued \(deliveryBranch) to merge into \(base).", deliveryBranch: deliveryBranch, baseBranch: base, queuedToMerge: true)
                 } else {
                     try await mergeIntoBase(deliveryBranch, base: base, project: project, git: git)
                     result = FinishResult(summary: "Merged \(deliveryBranch) into \(base).", baseBranch: base, mergedIntoBase: true)
                 }
             case .push:
+                report(FinishProgress(runId: runId, phase: .queueing))
                 try await git.run(["push", "-u", "origin", deliveryBranch], in: project.url)
                 result = FinishResult(summary: "Pushed \(deliveryBranch) to origin.", deliveryBranch: deliveryBranch, baseBranch: base)
             }
         }
 
-        await memoryUpdater?.updateMemories(after: run)
-        if end.cleanUpWorktrees, !result.queuedToMerge {
-            await cleanUp(runId: runId, project: project, git: git)
-        }
+        updateMemoriesInBackground(after: run, cleanUp: end.cleanUpWorktrees && !result.queuedToMerge, project: project, git: git)
         return result
     }
 
+    private func queuePlace(of item: MergeQueueItem, in queue: MergeQueue) -> Int? {
+        try? queue.pending(projectId: item.projectId).firstIndex { $0.id == item.id }.map { $0 + 1 }
+    }
+
+    private func updateMemoriesInBackground(after run: Run, cleanUp: Bool, project: Project, git: GitClient) {
+        guard let runId = run.id else { return }
+        let updater = memoryUpdater
+        memoryUpdates[runId] = Task { [weak self] in
+            await updater?.updateMemories(after: run)
+            if cleanUp { await self?.cleanUp(runId: runId, project: project, git: git) }
+            self?.memoryUpdates[runId] = nil
+        }
+    }
+
+    public func backgroundWork(runId: Int64) async {
+        await memoryUpdates[runId]?.value
+    }
+
+    func report(_ progress: FinishProgress) {
+        guard finishProgress[progress.runId] != progress else { return }
+        finishProgress[progress.runId] = progress
+        onFinishProgress?()
+    }
+
+    public func settleFinish(runId: Int64) {
+        guard finishProgress.removeValue(forKey: runId) != nil else { return }
+        onFinishProgress?()
+    }
+
+    public func publishedFinishProgress(activeRunIDs: Set<Int64>) -> [FinishProgress]? {
+        finishProgress = finishProgress.filter { activeRunIDs.contains($0.key) }
+        return finishProgress.isEmpty ? nil : finishProgress.values.sorted { $0.runId < $1.runId }
+    }
+
     func cleanUpAfterMerge(_ run: Run, project: Project, git: GitClient) async {
-        guard let runId = run.id, workflowSnapshot(run)?.end.cleanUpWorktrees ?? true else { return }
+        guard let runId = run.id else { return }
+        settleFinish(runId: runId)
+        await backgroundWork(runId: runId)
+        guard workflowSnapshot(run)?.end.cleanUpWorktrees ?? true else { return }
         await cleanUp(runId: runId, project: project, git: git)
     }
 

@@ -104,9 +104,17 @@ public struct RequestThread: Sendable, Hashable {
 
         var items = dated.sorted { ($0.date, $0.order) < ($1.date, $1.order) }.map(\.item)
         items += questions.filter { $0.status == .open }.sorted { $0.createdAt < $1.createdAt }.map(Item.openQuestion)
-        items += runs.filter { run in run.isActive && run.id.map(heldRunIDs.contains) == true }.map(Item.hold)
+        items += runs.filter { run in
+            guard run.isActive, let id = run.id else { return false }
+            return heldRunIDs.contains(id) || Self.isDeliveringApproval(run, timeline: timelines[id])
+        }.map(Item.hold)
         items += notices.filter { $0.status == .open }.sorted { $0.createdAt < $1.createdAt }.map(Item.notice)
         self.items = items
+    }
+
+    public static func isDeliveringApproval(_ run: Run, timeline: RunTimeline?) -> Bool {
+        let finishing = run.status == .queuedToMerge || (run.status == .running && run.currentStep == WorkflowDefinition.endStepID)
+        return finishing && timeline?.approvedEntry != nil
     }
 
     static func taskApproval(after message: LeadMessage) -> Item? {

@@ -12,6 +12,8 @@ struct HoldCard: View {
 
     var body: some View {
         switch hold.reason {
+        case _ where RunEngine.isFailedFinish(hold) && timeline.approvedEntry != nil:
+            ApprovalCard(run: run, title: timeline.approvedEntry?.title ?? hold.message, detail: nil, reload: reload)
         case .planApproval:
             if let plan = timeline.pendingPlan {
                 PlanCard(run: run, project: project, plan: plan, reload: reload)
@@ -107,43 +109,122 @@ private struct DecisionButtons: View {
 }
 
 struct ApprovalCard: View {
-    @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
     let run: Run
     let title: String
     let detail: String?
     let reload: () -> Void
+    @State private var pendingHold: RunHold??
+
+    var body: some View {
+        ApprovalCardContent(
+            title: title, detail: detail, baseBranch: run.baseBranch ?? "main", progress: progress,
+            resolve: resolve, openChanges: { workspace.openChanges(for: run) }, openMergeQueue: openMergeQueue
+        )
+        .task(id: pendingHold) {
+            guard pendingHold != nil else { return }
+            try? await Task.sleep(for: .seconds(15))
+            pendingHold = nil
+        }
+    }
+
+    private var hold: RunHold? {
+        run.id.flatMap { workspace.connection.holds[$0] }
+    }
+
+    private var progress: FinishProgress? {
+        if let pendingHold, pendingHold == hold, let id = run.id { return FinishProgress(runId: id, phase: .preparingDelivery) }
+        return FinishProgress.shown(run: run, hold: hold, live: workspace.live)
+    }
+
+    private func resolve(approved: Bool, note: String?) {
+        if approved { pendingHold = .some(hold) }
+        workspace.resolveApproval(run, approved: approved, note: note)
+        reload()
+    }
+
+    private func openMergeQueue() {
+        let owner = workspace.live.mergeQueue?.first { $0.runId == run.id }?.ownerChatId
+        if let owner {
+            workspace.openChat(id: owner)
+        } else if let main = try? workspace.database.mainChat(projectId: run.projectId) {
+            workspace.openChat(main)
+        }
+    }
+}
+
+struct ApprovalCardContent: View {
+    let title: String
+    let detail: String?
+    let baseBranch: String
+    let progress: FinishProgress?
+    let resolve: (_ approved: Bool, _ note: String?) -> Void
+    let openChanges: () -> Void
+    let openMergeQueue: () -> Void
     @State private var isRequestingChanges = false
     @State private var note = ""
 
     var body: some View {
-        DecisionCard(title: title, detail: detail) {
-            if isRequestingChanges {
-                NoteField(prompt: "What should change?", note: $note, sendTitle: "Request Changes", cancel: { isRequestingChanges = false }) {
-                    resolve(approved: false)
-                }
+        DecisionCard(title: title, detail: detail, isStuck: progress?.isFailed == true) {
+            if let progress, !progress.isFailed {
+                FinishProgressRow(progress: progress, openMergeQueue: openMergeQueue)
             } else {
-                HStack(spacing: 8) {
-                    Button("Approve & merge into \(run.baseBranch ?? "main")") { resolve(approved: true) }
-                        .buttonStyle(PrimaryPillStyle())
-                        .help("Approve the work; the run then merges it on this Mac")
-                    Button("Request changes") { isRequestingChanges = true }
-                        .buttonStyle(SecondaryPillStyle())
-                        .help("Send the work back with a note")
-                    Button("Open in Changes →") { workspace.openChanges(for: run) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Tokens.link)
-                        .font(.system(size: 13.5))
-                        .help("Open the run’s diffs in Changes")
+                if let progress {
+                    Text(progress.label)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Tokens.stuck)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .accessibilityLabel("Couldn’t deliver: \(progress.label)")
                 }
+                decision
             }
         }
     }
 
-    private func resolve(approved: Bool) {
-        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        workspace.resolveApproval(run, approved: approved, note: trimmed.isEmpty ? nil : trimmed)
-        reload()
+    @ViewBuilder private var decision: some View {
+        if isRequestingChanges {
+            NoteField(prompt: "What should change?", note: $note, sendTitle: "Request Changes", cancel: { isRequestingChanges = false }) {
+                let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+                resolve(false, trimmed.isEmpty ? nil : trimmed)
+            }
+        } else {
+            HStack(spacing: 8) {
+                Button("Approve & merge into \(baseBranch)") { resolve(true, nil) }
+                    .buttonStyle(PrimaryPillStyle())
+                    .help("Approve the work; the run then merges it on this Mac")
+                Button("Request changes") { isRequestingChanges = true }
+                    .buttonStyle(SecondaryPillStyle())
+                    .help("Send the work back with a note")
+                Button("Open in Changes →", action: openChanges)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Tokens.link)
+                    .font(.system(size: 13.5))
+                    .help("Open the run’s diffs in Changes")
+            }
+        }
+    }
+}
+
+struct FinishProgressRow: View {
+    let progress: FinishProgress
+    let openMergeQueue: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if progress.phase == .queued {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Tokens.done).accessibilityHidden(true)
+                Button(progress.label, action: openMergeQueue)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Tokens.link)
+                    .help("Open the Merge queue")
+            } else {
+                ProgressView().controlSize(.small)
+                Text(progress.label).foregroundStyle(Tokens.text2)
+            }
+        }
+        .font(.system(size: 13.5))
+        .accessibilityElement(children: .combine)
     }
 }
 

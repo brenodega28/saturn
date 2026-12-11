@@ -521,3 +521,5 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .plan-model.selected { background: var(--raised); color: var(--text); box-shadow: 0 0 0 1px var(--hair2); }
 span.plan-model { display: inline-flex; align-items: center; flex: none; }
 .plan-model:disabled { opacity: .6; }
+.button[aria-busy="true"]::after { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; animation: activity-spin 0.9s linear infinite; }
+.general-row[aria-busy="true"] { opacity: 0.6; }

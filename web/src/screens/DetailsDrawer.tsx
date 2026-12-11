@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { ChatSummary } from '../chats'
 import { STAGE_TITLES, STAGE_TONE } from '../chats'
 import { clockTime, duration, elapsed, hostTitle, modelTitle, plural, shortTime } from '../format'
@@ -11,7 +11,7 @@ import {
   reviewReady, stageIndex, workerState,
 } from '../thread'
 import type { ICONS } from '../ui'
-import { Avatar, Icon, IconButton, ProjectTile } from '../ui'
+import { Avatar, Icon, IconButton, ProjectTile, usePendingAction } from '../ui'
 import { DiffCounts } from './Chat'
 
 const TABS: Array<{ id: DetailsTab; name: string; icon: keyof typeof ICONS }> = [
@@ -174,22 +174,20 @@ function TaskFooter({ summary }: { summary: ChatSummary }) {
   const state = useApp()
   const records = selectRecords(state)
   const run = summary.latestRun
-  const [busy, setBusy] = useState(false)
+  const [runPending, busy] = usePendingAction()
   const review = reviewReady(records, summary)
   const canPush = run !== null && run.status === 'succeeded' && run.deliveryBranch !== null && !run.pushedAt
   const push = async () => {
     if (!run) return
-    setBusy(true)
-    const result = await state.run((commands) => commands.push(run.id), 'Couldn’t push the branch')
+    const result = await runPending(() => state.run((commands) => commands.push(run.id), 'Couldn’t push the branch'))
     if (result !== undefined) state.showNotice(typeof result === 'string' && result ? result : 'Pushed.')
-    setBusy(false)
   }
   return (
     <div className="details-footer">
       <button type="button" className="button primary grow" disabled={!run || (!review && !run.filesChanged && !run.deliveryBranch)} onClick={() => state.setReviewing(true)}>
         Review changes
       </button>
-      <button type="button" className="button" disabled={!canPush || busy} onClick={push}>{run?.pushedAt ? 'Pushed' : 'Push'}</button>
+      <button type="button" className="button" disabled={!canPush || busy} aria-busy={busy} onClick={push}>{run?.pushedAt ? 'Pushed' : 'Push'}</button>
     </div>
   )
 }

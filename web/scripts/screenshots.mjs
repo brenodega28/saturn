@@ -109,6 +109,16 @@ for (const scheme of ['dark', 'light']) {
   await page.waitForTimeout(150)
   await plan.scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${out}/plan-approval-${scheme}.png` })
+  await page.getByRole('button', { name: 'Open chats' }).click()
+  await page.getByRole('button', { name: /^Rate-limit the public API/ }).click()
+  const question = page.getByRole('region', { name: 'Question from the chat' })
+  await question.waitFor()
+  const option = question.getByRole('button').filter({ hasText: /per (minute|hour)/ }).first()
+  await option.dblclick()
+  await page.waitForTimeout(300)
+  await audit(page, `${scheme} pending answer`)
+  await question.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `${out}/pending-answer-${scheme}.png` })
   await context.close()
 }
 

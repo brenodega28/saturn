@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { modelTitle } from '../format'
 import type { ChatRequest } from '../records'
 import { selectRecords, useApp } from '../store'
+import { usePendingAction } from '../ui'
 import type { PlanWorker } from '../thread'
 import { crewChoices, heldPlan, planModels, planWorkers, withModels } from '../thread'
 
@@ -10,19 +11,17 @@ export function PlanApprovalCard({ request }: { request: ChatRequest }) {
   const records = selectRecords(state)
   const proposed = request.runId === null ? null : heldPlan(records.steps, request.runId)
   const [models, setModels] = useState<Record<string, string>>({})
-  const [busy, setBusy] = useState(false)
+  const [runPending, busy] = usePendingAction()
   const open = request.status === 'open' && request.runId !== null
   if (!proposed) return <PlainPlanCard request={request} open={open} />
   const plan = withModels(proposed, models)
   const choices = crewChoices(plan)
   const approve = async () => {
-    setBusy(true)
     const chosen = planModels(plan)
-    await state.run(
+    await runPending(() => state.run(
       (commands) => commands.approvePlan(request.runId!, plan, request.id, Object.keys(chosen).length > 0 ? chosen : undefined),
       'Couldn’t approve the plan',
-    )
-    setBusy(false)
+    ), (result) => result !== undefined)
   }
   return (
     <section className={`card ${open ? 'bg-need' : ''}`} aria-label="Plan approval">
@@ -39,7 +38,7 @@ export function PlanApprovalCard({ request }: { request: ChatRequest }) {
       </ul>
       {open && (
         <div className="card-actions">
-          <button type="button" className="button primary" disabled={busy || plan.tasks.length === 0} onClick={approve}>Approve</button>
+          <button type="button" className="button primary" disabled={busy || plan.tasks.length === 0} aria-busy={busy} onClick={approve}>Approve</button>
         </div>
       )}
     </section>

@@ -135,6 +135,7 @@ sockets.on('connection', (socket, request) => {
     } else if (message.command) {
       const { id, name, args } = message.command._0
       const parsed = JSON.parse(Buffer.from(args, 'base64').toString())
+      if (name === 'approval.answerQuestion') return
       const answer = name === 'chat.startFixChats' ? parsed.fixIDs.map((_, index) => 100 + index)
         : name === 'chat.activity' ? (parsed.chatID === 3 ? ACTIVITY : [])
           : ANSWERS[name] ?? {}

@@ -120,3 +120,33 @@ public final class PlanLimitAlerts {
         try? data.write(to: url, options: .atomic)
     }
 }
+
+public enum PlanLimitAlertNotice {
+    public static func title(_ alert: PlanLimitAlert) -> String {
+        let provider = alert.provider == "antigravity" ? "Antigravity" : "Claude"
+        let window = alert.window == "week" ? "weekly" : "session"
+        return "\(provider) \(window) limit at \(alert.threshold)%"
+    }
+
+    public static func body(_ alert: PlanLimitAlert, timeZone: TimeZone = .current, locale: Locale = .current) -> String {
+        let used = "\(PlanUsageDisplay.percent(alert.utilization))% used"
+        guard let resets = PlanLimitsDisplay.resets(alert.resetsAt, showsDay: alert.window == "week", timeZone: timeZone, locale: locale) else { return used }
+        return "\(used) · \(resets)"
+    }
+}
+
+public struct SeenPlanAlerts: Codable, Sendable, Hashable {
+    public static let retention: TimeInterval = 3 * 24 * 60 * 60
+    public var seenAt: [String: Date]
+
+    public init(seenAt: [String: Date] = [:]) {
+        self.seenAt = seenAt
+    }
+
+    public mutating func take(_ alerts: [PlanLimitAlert], now: Date = .now) -> [PlanLimitAlert] {
+        seenAt = seenAt.filter { now.timeIntervalSince($0.value) < Self.retention }
+        let unseen = alerts.filter { seenAt[$0.id] == nil }
+        for alert in unseen { seenAt[alert.id] = now }
+        return unseen
+    }
+}

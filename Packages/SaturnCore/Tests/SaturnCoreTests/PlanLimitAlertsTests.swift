@@ -173,3 +173,41 @@ final class Utilization: Sendable {
         await restarted.stop()
     }
 }
+
+@Suite struct PlanLimitAlertNoticeTests {
+    static let alert = PlanLimitAlert(
+        provider: "claude", window: "week", threshold: 75, utilization: 76.4,
+        resetsAt: UsageReportTests.date("2026-12-17T19:40:07Z"), at: UsageReportTests.date("2026-12-11T12:00:00Z")
+    )
+
+    @Test func titlesNameTheProviderWindowAndThreshold() {
+        #expect(PlanLimitAlertNotice.title(Self.alert) == "Claude weekly limit at 75%")
+        var session = Self.alert
+        session.provider = "antigravity"
+        session.window = "session"
+        session.threshold = 25
+        #expect(PlanLimitAlertNotice.title(session) == "Antigravity session limit at 25%")
+    }
+
+    @Test func bodyCarriesTheResetTime() {
+        let body = PlanLimitAlertNotice.body(Self.alert, timeZone: TimeZone(identifier: "UTC")!, locale: Locale(identifier: "en_US"))
+        #expect(body.hasPrefix("76% used · resets Thu"))
+        #expect(body.contains("7:40"))
+        var noReset = Self.alert
+        noReset.resetsAt = nil
+        #expect(PlanLimitAlertNotice.body(noReset) == "76% used")
+    }
+
+    @Test func seenAlertsAreTakenOnceAndForgottenAfterRetention() throws {
+        var seen = SeenPlanAlerts()
+        let now = Self.alert.at
+        #expect(seen.take([Self.alert], now: now).map(\.id) == [Self.alert.id])
+        #expect(seen.take([Self.alert], now: now).isEmpty)
+        #expect(seen.take([], now: now).isEmpty)
+        let restored = try JSONDecoder().decode(SeenPlanAlerts.self, from: JSONEncoder().encode(seen))
+        var reloaded = restored
+        #expect(reloaded.take([Self.alert], now: now.addingTimeInterval(60)).isEmpty)
+        _ = reloaded.take([], now: now.addingTimeInterval(SeenPlanAlerts.retention + 1))
+        #expect(reloaded.seenAt.isEmpty)
+    }
+}

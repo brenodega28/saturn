@@ -32,7 +32,10 @@ public final class DaemonServer {
         listener = try SocketListener(path: socket.path) { [weak self] descriptor in
             Task { @MainActor in self?.accept(LineChannel(socket: descriptor)) }
         }
-        remoteAccess = RemoteAccessServer(devicesFile: host.paths.remoteDevices) { [weak self] channel, deviceID in
+        remoteAccess = RemoteAccessServer(
+            devicesFile: host.paths.remoteDevices,
+            shutdownGracePeriod: host.options.remoteAccessShutdownGrace
+        ) { [weak self] channel, deviceID in
             self?.accept(channel, origin: .remote(deviceID: deviceID))
         }
         if let settings = host.settings.remoteAccess, settings.enabled {

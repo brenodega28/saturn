@@ -211,6 +211,7 @@ public final class ChatSession {
             try database.setClosed(taskId: taskId, reason: nil, at: now)
             driver.closingTasks.remove(taskId)
         }
+        let pendingUpdates = try pendingTaskUpdatesNote(taskId: taskId)
         let message = try database.insert(ChatMessage(
             projectId: task.projectId, taskId: taskId, kind: .user, text: body, createdAt: now,
             attachments: try ChatAttachmentStore(paths: runtime.paths).store(attachments)
@@ -221,6 +222,7 @@ public final class ChatSession {
         runtime.debugTrace?.chatMessage(body, direction: "user_to_agent", chat: "owner", agent: session.agent, at: now)
         #endif
         let notes = [
+            pendingUpdates,
             driver.rejectionNote(projectId: task.projectId, taskId: taskId),
             try workflowNote(taskId: taskId), try statusNote(taskId: taskId),
         ].compactMap(\.self)
@@ -481,6 +483,20 @@ public final class ChatSession {
         if let seed = seedPrompt(for: task) { session.send(seed) }
     }
 
+    func pendingTaskUpdatesNote(taskId: Int64) throws -> String? {
+        let messages = try database.chatMessages(taskId: taskId)
+        var updates: [String] = []
+        for message in messages.reversed() {
+            if message.kind == .user || message.kind == .agent { break }
+            guard message.kind == .note,
+                  let state = TaskReport.reportState(fromNoteTitle: message.title),
+                  !state.wakesCommander else { continue }
+            updates.append("- \(message.text)")
+        }
+        guard !updates.isEmpty else { return nil }
+        return "Saturn task updates since your last turn (not written by the user):\n" + updates.reversed().joined(separator: "\n")
+    }
+
     func workflowNote(taskId: Int64) throws -> String? {
         guard let workflow = try database.task(id: taskId)?.workflow else { return nil }
         return "Saturn note (not written by the user): the user picked the `\(workflow)` workflow for this chat. Propose runs with it unless they ask for another."
@@ -539,7 +555,6 @@ public final class ChatSession {
 
     static func describe(_ reason: HoldReason) -> String {
         switch reason {
-        case .planApproval: "approving the plan"
         case .approval: "an approval step"
         case .loopLimit: "deciding whether to loop again"
         case .stepFailed: "a failed step"

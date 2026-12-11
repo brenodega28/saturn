@@ -88,7 +88,7 @@ import Testing
         let h = try await DaemonHarness.make()
         let paths = h.paths
         await #expect(throws: InstanceLockError.self) {
-            _ = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: HostOptions(listens: false))
+            _ = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: HostOptions(listens: false, skipsInitialEnvironmentCheck: true))
         }
         await h.cleanUp()
     }
@@ -117,7 +117,7 @@ import Testing
             try ghost.insert(db)
         }
 
-        let host = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: HostOptions(listens: false, runsBackgroundLoops: false))
+        let host = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: HostOptions(listens: false, runsBackgroundLoops: false, skipsInitialEnvironmentCheck: true))
         #expect(try host.database.agent(id: agent.id!)?.status == .interrupted)
         #expect(host.engine.runs[run.id!] != nil)
         #expect(host.launchProblems.contains { $0.contains("recover") })
@@ -154,7 +154,7 @@ import Testing
         }
         try legacy.close()
 
-        let host = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: HostOptions(runsBackgroundLoops: false))
+        let host = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: HostOptions(runsBackgroundLoops: false, skipsInitialEnvironmentCheck: true))
         let client = DaemonClient(transport: .socket(paths.daemonSocket), replicasDirectory: DaemonTestPaths.shortDirectory("ec"))
         client.start()
         try await client.waitUntilConnected()
@@ -413,7 +413,8 @@ import Testing
         let runID = try #require(run.id)
 
         func hold() -> RunHold? { (try? client.database?.engineState(runId: runID))?.hold }
-        try await waitUntil(timeout: .seconds(30)) { hold()?.reason == .planApproval }
+        try await waitUntil(timeout: .seconds(90)) { hold()?.reason == .approval }
+        #expect(try client.database?.chatRequests(runId: runID).map(\.kind) == [.approval])
 
         let owner = try #require(try client.database?.agents(inProject: projectID).first { $0.role == "pilot" && $0.runId == runID })
         try await waitUntil(timeout: .seconds(10)) { !client.live.agent(owner.id).isRunning }
@@ -427,9 +428,6 @@ import Testing
         let planStep = try #require(try client.database?.runSteps(runId: runID).first { $0.stepId == "plan" })
         let plan = try #require(planStep.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
         #expect(plan.tasks.map(\.title) == ["Add alpha", "Add beta"])
-        try await client.send(RunCommands.ApprovePlan(runID: runID, plan: plan, requestID: hold()?.requestId))
-
-        try await waitUntil(timeout: .seconds(90)) { hold()?.reason == .approval }
         let steps = try #require(try client.database?.runSteps(runId: runID))
         #expect(steps.map(\.stepId) == ["plan", "build", "review", "build", "review", "qa", "approve"])
         let pins = try #require(try client.read { db in try Pin.fetchAll(db) })

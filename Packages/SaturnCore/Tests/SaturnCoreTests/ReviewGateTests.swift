@@ -13,7 +13,6 @@ import Testing
         let spec = try #require(plan.spec)
         #expect(spec.acceptanceCriteria == ["Refunds never exceed the captured total"])
         #expect(spec.markdown.contains("Out of scope:\n- Partial refunds"))
-        #expect(RunEngine.describe(plan).contains("Verification: Refund an order in the sandbox"))
 
         let bare = JSONValue.parse(#"{"summary":"Typo","tasks":[{"title":"Fix typo","role":"claude-code"}],"spec":{}}"#)
         guard case .plan(let oneLiner)? = try bare.map(HandoffTool.submitPlan.decode) else {
@@ -349,10 +348,6 @@ struct StubRegistry: PackageRegistry {
         ))
         let run = try engine.start(task: task, workflow: try #require(config.workflow("feature-delivery")), project: harness.project)
 
-        try await waitUntil(timeout: .seconds(30)) { engine.holds[run.id!]?.reason == .planApproval }
-        let planStep = try harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }
-        let plan = try #require(planStep?.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
-        try engine.approvePlan(run, plan: plan)
         try await waitUntil(timeout: .seconds(60)) { engine.holds[run.id!]?.reason == .approval }
 
         let steps = try harness.database.runSteps(runId: run.id!)

@@ -385,7 +385,7 @@ final class DraftLog {
         #expect(restarted.session(taskId: task.id!) == nil)
         let status = await restarted.status(taskId: task.id!)
         #expect(status.url == nil && status.reason == SpecReviewError.committed.localizedDescription)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "plan")
     }
 
     @Test func remoteProjectsAndMissingNodeFallBackWithAReason() async throws {

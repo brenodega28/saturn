@@ -25,6 +25,13 @@ public enum TaskReportState: String, Sendable, Hashable, CaseIterable {
         case .failed: "failed"
         }
     }
+
+    public var wakesCommander: Bool {
+        switch self {
+        case .needsYou, .failed: true
+        case .readyToMerge, .finished: false
+        }
+    }
 }
 
 @MainActor
@@ -141,7 +148,19 @@ public final class TaskReport {
         _ = try? chat.database.insert(ChatMessage(
             projectId: parent.projectId, taskId: parentId, kind: .note, text: Self.note(task, state: report.state), title: report.text, createdAt: .now
         ))
-        chat.wakeCommander(parent, with: Self.chatOwnerPrompt(task, state: report.state))
+        if report.state.wakesCommander {
+            chat.wakeCommander(parent, with: Self.chatOwnerPrompt(task, state: report.state))
+        }
+    }
+
+    static func reportState(fromNoteTitle title: String?) -> TaskReportState? {
+        guard let title else { return nil }
+        if let local = Title.parse(title) { return local.state }
+        let parts = title.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        if parts.count == 5, parts[0] == marker, parts[1] == "remote" {
+            return TaskReportState(rawValue: parts[4])
+        }
+        return nil
     }
 
     static func link(_ taskId: Int64) -> String { "saturn://chat/\(taskId)" }

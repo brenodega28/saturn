@@ -84,15 +84,6 @@ extension RunEngine {
         runStep.outcome = result.outcome
         runStep.output = encode(result.output)
         loaded.run.costUSD += result.costUSD
-        if step.type == .agent, let plan = result.output.plan, case .hold(let excess) = planCheck(plan, run: loaded.run) {
-            runStep.status = .waitingOnYou
-            try hold(
-                &loaded, .planApproval, stepId: step.id, runStepId: runStepID, outcome: result.outcome,
-                title: "Approve the plan for “\(loaded.run.title)”",
-                body: [excess, Self.describe(plan)].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n\n"), steps: [runStep]
-            )
-            return false
-        }
         if step.type == .gates, let gates = result.output.gates, !gates.passed {
             runStep.status = .waitingOnYou
             try hold(
@@ -415,7 +406,7 @@ extension RunEngine {
         case .stepFailed: "the step failed"
         case .timedOut: "the step timed out"
         case .loopLimit: "it reached its loop limit"
-        case .planApproval, .approval, .gates: "it needs a decision"
+        case .approval, .gates: "it needs a decision"
         }
     }
 
@@ -479,18 +470,6 @@ extension RunEngine {
         return workflow.steps[..<index].last { $0.type == .spawn || $0.type == .agent }?.id
     }
 
-    func planCheck(_ plan: Plan, run: Run) -> PlanCheck {
-        SpecApproval.check(
-            plan, workers: run.id.flatMap { approvedWorkers($0) }, approvesPlans: approvesPlans(projectID: run.projectId),
-            approvesModels: PlanModels.needsApproval(plan, chat: try? database.task(id: run.taskId))
-        )
-    }
-
-    func approvesPlans(projectID: Int64) -> Bool {
-        guard let project = try? database.project(id: projectID) else { return true }
-        return ProjectPreferences.load(repository: project.filesRoot).approvePlans
-    }
-
     func reviewerFixRounds(projectID: Int64) -> Int {
         guard let project = try? database.project(id: projectID) else { return ReviewPolicy.Reviewer().fixRounds }
         return ProjectConfigLoader.load(repository: project.filesRoot).review.reviewer.fixRounds
@@ -525,18 +504,6 @@ extension RunEngine {
         guard let from = workflow.steps.firstIndex(where: { $0.id == source }),
               let to = workflow.steps.firstIndex(where: { $0.id == target }) else { return false }
         return to <= from
-    }
-
-    static func describe(_ plan: Plan) -> String {
-        let tasks = ([plan.summary] + plan.tasks.map { "• \($0.title) (\($0.label))" + modelNote($0.model, $0.modelReason) }
-            + plan.checkers.map { "• Checker step \($0.step)" + modelNote($0.model, $0.modelReason) }).joined(separator: "\n")
-        guard let spec = plan.spec else { return tasks }
-        return tasks + "\n\n" + spec.markdown
-    }
-
-    private static func modelNote(_ model: String?, _ reason: String?) -> String {
-        guard let model else { return "" }
-        return " · \(ModelCatalog.title(for: model))" + (reason.map { ": \($0)" } ?? "")
     }
 
     func race<Value: Sendable>(stepId: String, timeoutMinutes: Int?, _ operation: @escaping @MainActor () async throws -> Value) async -> Result<Value, any Error> {

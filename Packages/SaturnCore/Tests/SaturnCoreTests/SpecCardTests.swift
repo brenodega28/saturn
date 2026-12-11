@@ -109,7 +109,7 @@ import Testing
         try await waitUntil { fake.commands("end").count == 1 }
 
         await #expect(throws: ChatSessionError.runInProgress) { try await chat.approveSpec(taskId: task.id!, in: setup.project) }
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "plan")
     }
 
     @Test func approvingUsesTheOpenProposalAndRefusesACommittedSpec() async throws {
@@ -123,7 +123,7 @@ import Testing
         #expect(proposal.status == .started && proposal.runId == run.id)
         #expect(SpecStore(paths: setup.harness.runtime.paths).runSpec(runId: run.id!) != nil)
         #expect(cards(setup, task).last?.status == .started)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "plan")
         try await setup.engine.cancel(run)
         try await waitUntil { (try? setup.harness.database.run(id: run.id!))??.isActive == false }
 

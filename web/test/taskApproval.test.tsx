@@ -78,6 +78,31 @@ describe('Task approval card in the Commander chat', () => {
     await waitFor(() => expect(lastCommand('run.resolveApproval')?.args).toEqual({ runID: 77, approved: false, note: 'Keep the old links', requestID: 950 }))
   })
 
+  it('uses the ready tone, not the need tone, on the Commander approval card', async () => {
+    const card = await showWaitingCard()
+    expect(card).toHaveClass('bg-ready')
+    expect(card).not.toHaveClass('bg-need')
+    expect(within(card).getByText('Ready to merge')).toHaveClass('pill', 'bg-ready', 'tone-ready')
+  })
+
+  it('uses the ready tone on the task chat approval card and keeps Needs you for gates', async () => {
+    server = await startFixture()
+    await renderApp(server)
+    server.pushChanges([
+      upsert('task', 70, { projectId: 1, title: 'Tidy the footer', body: '', status: 'running', kind: 'task', parentChatId: 3, createdAt: '2026-11-25 14:59:00.000', updatedAt: '2026-11-25 15:05:00.000' }),
+      run('running', { currentStep: 'build' }),
+      upsert('chatRequest', 950, { projectId: 1, taskId: 70, runId: 77, kind: 'approval', title: 'You approve', body: '', status: 'open', createdAt: '2026-11-25 15:05:00.000' }),
+      upsert('chatRequest', 951, { projectId: 1, taskId: 70, runId: 77, kind: 'gate', title: 'Gate', body: '', status: 'open', createdAt: '2026-11-25 15:05:01.000' }),
+    ])
+    useApp.getState().openChat(70)
+    const [approval, gate] = await screen.findAllByRole('region', { name: 'Approval' })
+    expect(approval).toHaveClass('bg-ready')
+    expect(within(approval).getByText('Ready to merge')).toHaveClass('pill', 'bg-ready', 'tone-ready')
+    expect(within(approval).queryByText('Needs you')).not.toBeInTheDocument()
+    expect(gate).toHaveClass('bg-need')
+    expect(within(gate).getByText('Needs you')).toBeInTheDocument()
+  })
+
   it('opens the task chat from its link', async () => {
     const card = await showWaitingCard()
     await userEvent.setup().click(within(card).getByRole('button', { name: 'Open task' }))
@@ -167,6 +192,7 @@ describe('Task approval card in the Commander chat', () => {
       const card = await screen.findByRole('region', { name: 'Approval for Tidy the footer' })
       await waitFor(() => expect(within(card).getByRole('status')).toHaveTextContent('Merge conflict in footer.css'))
       expect(card).toHaveTextContent('Couldn’t merge')
+      expect(card).toHaveClass('bg-stuck')
       const user = userEvent.setup()
       await user.click(within(card).getByRole('button', { name: 'Approve & merge into main' }))
       await waitFor(() => expect(lastCommand('run.resolveApproval')?.args).toMatchObject({ runID: 77, approved: true }))
@@ -190,6 +216,7 @@ describe('Task approval card in the Commander chat', () => {
       useApp.getState().openChat(70)
       const card = await screen.findByRole('region', { name: 'Approval' })
       await waitFor(() => expect(within(card).getByRole('status')).toHaveTextContent('Merge conflict in footer.css'))
+      expect(card).toHaveClass('bg-stuck')
       await userEvent.setup().click(within(card).getByRole('button', { name: 'Approve' }))
       await waitFor(() => expect(lastCommand('run.resolveApproval')?.args).toMatchObject({ runID: 77, approved: true }))
       await waitFor(() => expect(within(card).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument())

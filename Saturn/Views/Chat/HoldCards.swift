@@ -14,15 +14,6 @@ struct HoldCard: View {
         switch hold.reason {
         case _ where RunEngine.isFailedFinish(hold) && timeline.approvedEntry != nil:
             ApprovalCard(run: run, title: timeline.approvedEntry?.title ?? hold.message, detail: nil, reload: reload)
-        case .planApproval:
-            if let plan = timeline.pendingPlan {
-                PlanCard(run: run, project: project, plan: plan, reload: reload)
-                    .id(hold.runStepId)
-            } else {
-                DecisionCard(title: hold.message, detail: timeline.holdItem?.body) {
-                    Text("The plan couldn’t be read. Ask for a new one.").font(.system(size: 12.5)).foregroundStyle(Theme.secondaryText)
-                }
-            }
         case .approval:
             ApprovalCard(run: run, title: hold.message, detail: timeline.holdItem?.body, reload: reload)
         case .loopLimit:
@@ -62,6 +53,7 @@ struct DecisionCard<Actions: View>: View {
     let title: String
     let detail: String?
     var isStuck = false
+    var isReady = false
     @ViewBuilder let actions: Actions
 
     var body: some View {
@@ -78,8 +70,16 @@ struct DecisionCard<Actions: View>: View {
         }
         .padding(EdgeInsets(top: 14, leading: 18, bottom: 14, trailing: 18))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isStuck ? Tokens.stuckBackground : Tokens.needBackground, in: .rect(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(isStuck ? Tokens.stuckLine : Tokens.needLine))
+        .background(background, in: .rect(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(line))
+    }
+
+    private var background: Color {
+        isStuck ? Tokens.stuckBackground : isReady ? Tokens.readyBackground : Tokens.needBackground
+    }
+
+    private var line: Color {
+        isStuck ? Tokens.stuckLine : isReady ? Tokens.readyLine : Tokens.needLine
     }
 }
 
@@ -165,7 +165,7 @@ struct ApprovalCardContent: View {
     @State private var note = ""
 
     var body: some View {
-        DecisionCard(title: title, detail: detail, isStuck: progress?.isFailed == true) {
+        DecisionCard(title: title, detail: detail, isStuck: progress?.isFailed == true, isReady: true) {
             if let progress, !progress.isFailed {
                 FinishProgressRow(progress: progress, openMergeQueue: openMergeQueue)
             } else {

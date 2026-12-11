@@ -87,7 +87,7 @@ enum DebugTraceReadme {
       step), `result`.
     - `routed`: `from`, `to`, `outcome`, `isLoopBack`, `loopCount` (times this route was taken), `maxLoops`,
       `nextIteration`, `feedback` (what a loop-back sends to the earlier step).
-    - `hold`: the run waits for the user and a chat request was created. `reason` (plan_approval, approval,
+    - `hold`: the run waits for the user and a chat request was created. `reason` (approval, gates,
       loop_limit, step_failed, timed_out), `requestKind`, `requestId`, `outcome`, `title`,
       `body`.
     - `chat_request`: a chat request created without holding the run (notify steps). `kind`, `title`, `body`.

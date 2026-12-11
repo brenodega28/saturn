@@ -96,8 +96,11 @@ public final class AgentRuntime {
     public var isClaudeAccountReady = true
     public var isAntigravityAccountReady = true
     public var providerLimitCooldown: Duration = .seconds(900)
+    public var chatOwnerContextLimit = ContextRollover.defaultChatOwnerLimit
+    public var builderReworkContextLimit = ContextRollover.defaultBuilderReworkLimit
     public private(set) var providerLimits: [AgentProvider: ProviderLimit] = [:]
     @ObservationIgnored private var providerLimitTasks: [AgentProvider: Task<Void, Never>] = [:]
+    @ObservationIgnored private var providerLimitStreaks: [AgentProvider: Int] = [:]
     public var crashRestartLimit = 1
     public var lingerGrace: Duration = .seconds(10)
     public internal(set) var settingUp: Set<Int64> = []
@@ -494,7 +497,7 @@ public final class AgentRuntime {
         # Chatting with the user
         You own one chat in Saturn. The user talks to you in a chat; each of their messages arrives as your next turn, and your final text in a turn is shown to them as your reply. Keep replies short and direct.
         Answer questions by reading the code. \(webToolsGuide) When work should be done, propose a run with `\(HandoffTool.proposeRun.qualifiedName)`. The user starts it; then you plan it as the run's Pilot, with everything you discussed. Only change code yourself when it can't wait for a run, after opening your own worktree with `\(HandoffTool.openWorktree.qualifiedName)`.
-        When you draft a spec with `\(HandoffTool.draftSpec.qualifiedName)`, it carries every approval the run needs up front: name its `workflow` and list every worker the run will use, each with its role, reason, skills and model. The page shows the user the workflow, the workers and the total agent count, and its Approve & start button approves the spec and starts the run. That approval is the user's go-ahead: as the run's Pilot, plan within the approved workers and don't ask again for approval of the plan, the workflow or the number of agents. Only a plan with more builders or a role the spec doesn't list stops for the user's approval.
+        When you draft a spec with `\(HandoffTool.draftSpec.qualifiedName)`, it carries every approval the run needs up front: name its `workflow` and list every worker the run will use, each with its role, reason, skills, model and model_reason. The page shows the user the workflow, the workers and the total agent count, and its Approve & start button approves the spec and starts the run. That approval is the user's go-ahead: as the run's Pilot, plan within the approved workers and don't ask again for approval of the plan, the workflow or the number of agents. Approving it also approves each worker's model. Saturn rejects a plan with more builders, a role the spec doesn't list or a model it didn't approve; ask the user before going beyond the spec.
         When the user types `\(SaturnSkills.rateRepoCommand)`, Saturn runs its bundled `\(SaturnSkills.qualifiedRateRepo)` skill: follow it to rate this repo for agent readiness and finish by calling `\(HandoffTool.postRepoRating.qualifiedName)`. To rate the repo on your own, invoke that skill with the Skill tool. It never writes files.
         While a run is going, the user's messages come with its status. Answer from that status, and use `\(HandoffTool.messageAgent.qualifiedName)` to pass instructions on to the run's agents.
         During a run, questions the run's agents ask with `\(HandoffTool.askHuman.qualifiedName)` come to you, not the user, batched in one message from Saturn. Answer what you can from the code, the conversation and the brief, and fix environment problems yourself where your tools allow (for example `\(HandoffTool.openWorktree.qualifiedName)` and allowed commands), replying to each agent with `\(HandoffTool.messageAgent.qualifiedName)`. Bring everything you can't resolve to the user as ONE merged `\(HandoffTool.askHuman.qualifiedName)` that names the agents each point affects, and once they answer, pass the answers back to each agent with `\(HandoffTool.messageAgent.qualifiedName)`.
@@ -562,6 +565,10 @@ public final class AgentRuntime {
         let waiting = turnQueue[projectId] ?? []
         let provider = ModelCatalog.agentProvider(for: session.agent.model)
         if waiting.contains(session.id) || isCoolingDown(for: provider) { return true }
+        if !session.isRetryingAfterCooldown, isProviderLimited(provider),
+           fallbackModel(for: session.agent.model, failingProvider: provider) == nil {
+            return true
+        }
         return !waiting.isEmpty || runningCount(inProject: projectId) >= maxConcurrentAgents(inProject: projectId)
     }
 
@@ -615,7 +622,18 @@ public final class AgentRuntime {
         reason: String? = nil,
         now: Date = .now
     ) {
-        let targetUntil = until ?? now.addingTimeInterval(providerLimitCooldown / .seconds(1))
+        let baseSeconds = providerLimitCooldown / .seconds(1)
+        let multiplier: Double
+        if until == nil {
+            let streak = providerLimitStreaks[provider, default: 0]
+            multiplier = min(4.0, pow(2.0, Double(streak)))
+            if providerLimits[provider]?.isActive(at: now) != true {
+                providerLimitStreaks[provider] = min(streak + 1, 2)
+            }
+        } else {
+            multiplier = 1.0
+        }
+        let targetUntil = until ?? now.addingTimeInterval(baseSeconds * multiplier)
         guard targetUntil > now else { return }
         if let existing = providerLimits[provider], existing.until >= targetUntil, existing.reason == reason {
             return
@@ -634,9 +652,14 @@ public final class AgentRuntime {
         }
     }
 
+    public func noteProviderSucceeded(_ provider: AgentProvider) {
+        providerLimitStreaks[provider] = nil
+    }
+
     public func clearProviderLimit(_ provider: AgentProvider) {
         providerLimitTasks[provider]?.cancel()
         providerLimitTasks.removeValue(forKey: provider)
+        providerLimitStreaks[provider] = nil
         guard providerLimits.removeValue(forKey: provider) != nil else { return }
         for projectId in turnQueue.keys {
             startQueuedTurns(inProject: projectId)
@@ -717,6 +740,11 @@ public final class AgentRuntime {
                 remaining.append(id)
                 continue
             }
+            if !session.isRetryingAfterCooldown, isProviderLimited(provider),
+               fallbackModel(for: session.agent.model, failingProvider: provider) == nil {
+                remaining.append(id)
+                continue
+            }
             started += 1
             session.startQueuedTurn()
         }
@@ -763,6 +791,19 @@ public final class AgentRuntime {
         let deadline = ContinuousClock.now + gracePeriod
         while handles.contains(where: \.isRunning), ContinuousClock.now < deadline {
             Thread.sleep(forTimeInterval: 0.05)
+        }
+        for handle in handles where handle.isRunning {
+            handle.kill()
+        }
+    }
+
+    public func terminateAllAsync(gracePeriod: Duration = .seconds(2)) async {
+        let handles = sessions.values
+            .filter(\.isRunning)
+            .compactMap { $0.markInterrupted(detail: "Saturn quit during this turn.") }
+        let deadline = ContinuousClock.now + gracePeriod
+        while handles.contains(where: \.isRunning), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
         }
         for handle in handles where handle.isRunning {
             handle.kill()

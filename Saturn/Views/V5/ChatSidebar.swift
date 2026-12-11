@@ -3,66 +3,150 @@ import SaturnUI
 import SwiftUI
 
 struct ChatSidebar: View {
-    static let filterKey = "sidebar.projectFilter"
-
     @Environment(AppModel.self) private var model
-    @AppStorage(ChatSidebar.filterKey, store: AppDefaults.store) private var projectFilter = ProjectFilterKey.all
+    @AppStorage(ProjectSidebar.needsYouOnlyKey, store: AppDefaults.store) private var needsYouOnly = false
+
+    var body: some View {
+        let summaries = model.chatSummaries()
+        let groups = ChatGroup.groupedTasks(summaries.open, chat: \.chat, stage: \.stage, lastActivity: \.lastActivity)
+        let sections = sidebarSections(summaries.open)
+        VStack(alignment: .leading, spacing: 0) {
+            SidebarHeader()
+            HStack(spacing: 6) {
+                SearchChatsButton()
+                NeedsYouToggle(count: sections.needsYouTotal, isOn: $needsYouOnly)
+            }
+            .padding(.bottom, 8)
+            GeneralRow()
+            StatusGroup(group: .readyToMerge, summaries: groups[.readyToMerge] ?? []).padding(.top, 4)
+            if model.hasOpenProjects {
+                ProjectsHead(needsYouOnly: needsYouOnly, count: sections.projects.count)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(sections.projects) { LiveProjectSection(project: $0, needsYouOnly: needsYouOnly) }
+                    }
+                }
+                .scrollIndicators(.never)
+            } else {
+                SidebarEmptyState(
+                    title: "No projects yet",
+                    message: "Add a folder on this Mac or on an SSH host. Chats and workers live inside a project.",
+                    action: "Add project"
+                ) { model.isOpenPanelPresented = true }
+                Spacer(minLength: 0)
+            }
+            FinishedHistory(finished: groups[.finished] ?? [], closed: ChatGroup.sidebarRows(summaries.closed, chat: \.chat))
+            SidebarMachines()
+            ForEach(model.systemAlerts) { SidebarAlertCard(alert: $0).padding(.top, 6) }
+            SidebarFooter()
+        }
+        .padding(EdgeInsets(top: 12, leading: 10, bottom: 10, trailing: 10))
+        .frame(width: Tokens.Size.sidebar)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Tokens.side)
+        .overlay(alignment: .trailing) { Rectangle().fill(Tokens.hair).frame(width: 1) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("General and project chats")
+        .onChange(of: model.attentionCount(summaries.open), initial: true) { _, count in model.updateDockBadge(attention: count) }
+    }
+
+    private func sidebarSections(_ open: [ChatSummary]) -> (projects: [SidebarProject], needsYouTotal: Int) {
+        let projects = model.allOpenProjects
+        let result = ProjectSidebar.sections(
+            projects: projects, chats: open, needsYouOnly: needsYouOnly,
+            projectId: { Self.key($0.workspace.id, $0.project.id) }, name: \.project.name,
+            chatProject: { Self.key($0.daemon, $0.project.id) },
+            chat: \.chat, stage: \.stage, lastActivity: \.lastActivity
+        )
+        let byKey = Dictionary(projects.map { (Self.key($0.workspace.id, $0.project.id), $0) }, uniquingKeysWith: { first, _ in first })
+        let drafts = needsYouOnly ? [:] : Dictionary(grouping: model.draftSummaries(), by: { Self.key($0.daemon, $0.project.id) })
+        let rows = result.projects.compactMap { entry -> SidebarProject? in
+            guard let (workspace, project) = byKey[entry.projectId] else { return nil }
+            let main = workspace.mainChat(in: project)
+            return SidebarProject(
+                daemon: workspace.id, project: project, remoteHost: workspace.isRemote ? workspace.displayName : nil,
+                badge: workspace.commanderBadge(in: project),
+                isSelected: main?.id.map { model.activePage?.kind.shows(chat: $0, on: workspace.id) == true } ?? false,
+                entry: entry,
+                drafts: (drafts[entry.projectId] ?? []).sorted { ($0.draft.updatedAt, $0.id) > ($1.draft.updatedAt, $1.id) }
+            )
+        }
+        return (rows, result.needsYouTotal)
+    }
+
+    private static func key(_ daemon: DaemonID, _ projectID: Int64?) -> String {
+        ProjectFilterKey.make(daemon: daemon, projectID: projectID)
+    }
+}
+
+private struct LiveProjectSection: View {
+    @Environment(AppModel.self) private var model
+    let project: SidebarProject
+    let needsYouOnly: Bool
+
+    var body: some View {
+        if let workspace = model.workspace(for: project.daemon) {
+            ProjectSectionView(
+                project: project, forceOpen: needsYouOnly,
+                openCommander: { workspace.openMainChat(in: project.project) },
+                newChat: { workspace.startNewDraft(in: project.project) }
+            ) {
+                ForEach(project.entry.chats) { TaskChatRow(summary: $0) }
+                ForEach(project.drafts) { DraftRow(summary: $0) }
+            }
+            .contextMenu { ChatHistoryItems(project: project.project) }
+            .environment(workspace)
+        }
+    }
+}
+
+private struct SidebarHeader: View {
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         @Bindable var model = model
-        let summaries = model.chatSummaries()
-        let filter = ProjectFilterKey.resolve(projectFilter, among: model.allOpenProjects.map { ProjectFilterBar.key($0.workspace, $0.project) })
-        let groups = ChatGroup.groupedTasks(Self.only(filter, summaries.open), chat: \.chat, stage: \.stage, lastActivity: \.lastActivity)
-        let closedTasks = ChatGroup.sidebarRows(Self.only(filter, summaries.closed), chat: \.chat)
-        let drafts = model.draftSummaries().sorted { ($0.draft.updatedAt, $0.id) > ($1.draft.updatedAt, $1.id) }
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 2) {
-                Spacer()
-                AddProjectButton()
-                Button { model.requestNewChat() } label: {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Tokens.text2)
-                        .frame(width: 30, height: 30)
-                        .contentShape(.rect)
-                }
+        HStack(spacing: 2) {
+            Spacer()
+            AddProjectButton()
+            Button { model.requestNewChat() } label: { SidebarIconLabel(symbol: "square.and.pencil") }
                 .buttonStyle(.plain)
                 .help("New chat (⌘N)")
                 .accessibilityLabel("New chat with the Commander")
                 .popover(isPresented: $model.isNewChatPickerShown, arrowEdge: .bottom) {
                     NewChatPicker()
                 }
-            }
-            .frame(height: 30)
-            SearchChatsButton()
-            SidebarMachines()
-            GeneralRow()
-            if model.hasOpenProjects { ProjectFilterBar(filter: $projectFilter) }
-            CommanderRows(filter: filter)
-            ScrollView {
-                ChatList(groups: groups, drafts: Self.only(filter, drafts), isEmpty: groups.isEmpty && closedTasks.isEmpty && drafts.isEmpty)
-            }
-            .scrollIndicators(.never)
-            FinishedPanel(finished: groups[.finished] ?? [], closed: closedTasks)
-            ForEach(model.systemAlerts) { SidebarAlertCard(alert: $0) }
-            SidebarFooter()
         }
-        .padding(EdgeInsets(top: 14, leading: 10, bottom: 10, trailing: 10))
-        .frame(width: Tokens.Size.sidebar)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(Tokens.side)
-        .overlay(alignment: .trailing) { Rectangle().fill(Tokens.hair).frame(width: 1) }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("General and Commander chats")
-        .onChange(of: model.attentionCount(summaries.open), initial: true) { _, count in model.updateDockBadge(attention: count) }
+        .frame(height: 30)
+        .padding(EdgeInsets(top: 4, leading: 6, bottom: 10, trailing: 0))
     }
+}
 
-    private static func only(_ filter: String, _ summaries: [ChatSummary]) -> [ChatSummary] {
-        ProjectFilterKey.filter(summaries, by: filter) { ProjectFilterKey.make(daemon: $0.daemon, projectID: $0.project.id) }
+struct SidebarIconLabel: View {
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(Tokens.text2)
+            .frame(width: 30, height: 30)
+            .contentShape(.rect)
     }
+}
 
-    private static func only(_ filter: String, _ drafts: [DraftSummary]) -> [DraftSummary] {
-        ProjectFilterKey.filter(drafts, by: filter) { ProjectFilterKey.make(daemon: $0.daemon, projectID: $0.project.id) }
+struct SearchFieldLabel: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .semibold))
+            Text("Search")
+            Spacer()
+            Text("⌘K").font(Tokens.mono(11)).foregroundStyle(Tokens.text3)
+        }
+        .font(.system(size: 13))
+        .foregroundStyle(Tokens.text2)
+        .padding(.horizontal, 10)
+        .frame(height: 34)
+        .background(Tokens.fill, in: .rect(cornerRadius: 9, style: .continuous))
+        .contentShape(.rect)
     }
 }
 
@@ -76,55 +160,15 @@ private struct SearchChatsButton: View {
     }
 
     var body: some View {
-        Button { model.openPalette(entrance: entrance) } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .semibold))
-                Text("Search")
-                Spacer()
-                Text("⌘K").font(Tokens.mono(11))
-            }
-            .font(.system(size: 13.5))
-            .foregroundStyle(Tokens.text2)
-            .padding(.horizontal, 10)
-            .frame(height: 34)
-            .background(Tokens.fill, in: .rect(cornerRadius: 9, style: .continuous))
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .opacity(isFlying ? 0 : 1)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(RootView.space)) } action: { frame = $0 }
-        .help("Search chats, projects and commands (⌘K)")
+        Button { model.openPalette(entrance: entrance) } label: { SearchFieldLabel() }
+            .buttonStyle(.plain)
+            .opacity(isFlying ? 0 : 1)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(RootView.space)) } action: { frame = $0 }
+            .help("Search chats, projects and commands (⌘K)")
     }
 
     private var entrance: PaletteEntrance {
         reduceMotion || frame.isEmpty ? .fade : .flight(from: frame)
-    }
-}
-
-private struct ChatList: View {
-    @Environment(AppModel.self) private var model
-    let groups: [ChatGroup: [ChatSummary]]
-    let drafts: [DraftSummary]
-    let isEmpty: Bool
-
-    var body: some View {
-        if isEmpty {
-            SidebarEmptyState(
-                title: model.hasOpenProjects ? "No tasks yet" : "No projects yet",
-                message: !model.hasOpenProjects
-                    ? "Add a folder on this Mac or on an SSH host. Chats and workers live inside a project."
-                    : "Tell the Commander what you need in its chat above. Each spec you approve becomes a task here, flown by a Pilot with its own crew.",
-                action: model.hasOpenProjects ? "Open Commander chat" : "Add project"
-            ) {
-                if let first = model.allOpenProjects.first { first.workspace.openMainChat(in: first.project) } else { model.isOpenPanelPresented = true }
-            }
-        } else {
-            LazyVStack(alignment: .leading, spacing: 8) {
-                ForEach([ChatGroup.readyToMerge, .needsYou, .inProgress, .notStarted], id: \.self) { group in
-                    StatusGroup(group: group, summaries: groups[group] ?? [], drafts: group == .notStarted ? drafts : [])
-                }
-            }
-        }
     }
 }
 
@@ -141,98 +185,6 @@ private struct SidebarEmptyState: View {
             Button(action, action: perform).buttonStyle(PrimaryPillStyle()).padding(.top, 4)
         }
         .padding(14)
-    }
-}
-
-struct ChatRow: View {
-    @Environment(AppModel.self) private var model
-    @Environment(DaemonWorkspace.self) private var workspace
-    let summary: ChatSummary
-    @State private var isHovered = false
-    @State private var isRenaming = false
-    @State private var draftTitle = ""
-    @FocusState private var renameFocused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            row
-            SubtaskDisclosure(summary: summary)
-        }
-    }
-
-    @ViewBuilder private var row: some View {
-        let isSelected = summary.chat.id.map { model.activePage?.kind.shows(chat: $0, on: summary.daemon) == true } ?? false
-        Button { workspace.openChat(summary.chat) } label: {
-            HStack(alignment: .top, spacing: 9) {
-                StageGlyph(stage: summary.stage).padding(.top, 2)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if summary.isUnread {
-                            Circle().fill(Tokens.accent).frame(width: 7, height: 7).accessibilityLabel("New activity")
-                        }
-                        if isRenaming {
-                            TextField("Chat name", text: $draftTitle)
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .focused($renameFocused)
-                                .onSubmit(commitRename)
-                                .onExitCommand { isRenaming = false }
-                        } else {
-                            Text(summary.chat.title)
-                                .font(.system(size: 13.5, weight: titleWeight))
-                                .foregroundStyle(Tokens.text)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        Text(ChatTime.label(summary.lastActivity))
-                            .font(.system(size: 11))
-                            .foregroundStyle(Tokens.text3)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    HStack(spacing: 6) {
-                        ProjectTile(project: summary.project, size: 13)
-                        Text(summary.project.name).lineLimit(1).layoutPriority(1)
-                        Text("·").foregroundStyle(Tokens.text3)
-                        if let cost = ChatCost.label(summary.costUSD) {
-                            Text(cost).font(Tokens.mono(11)).foregroundStyle(Tokens.text2).fixedSize()
-                            Text("·").foregroundStyle(Tokens.text3)
-                        }
-                        MachineLabel(workspace: workspace, size: 12, showsLocal: true)
-                        Spacer(minLength: 4)
-                        WorkerStack(workers: summary.workers, project: summary.project, size: 16)
-                    }
-                    .font(.system(size: 12))
-                    .foregroundStyle(Tokens.text2)
-                }
-            }
-            .padding(EdgeInsets(top: 7, leading: 10, bottom: 7, trailing: 8))
-            .background(isSelected ? Tokens.selection : isHovered ? Tokens.hover : .clear, in: .rect(cornerRadius: 9, style: .continuous))
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .contextMenu { ChatRowMenu(chat: summary.chat, rename: startRename) }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(summary.chat.title), \(summary.statusTitle), \(summary.project.name)\(ChatCost.label(summary.costUSD).map { ", \($0) spent" } ?? "")\(workspace.isRemote ? ", on \(workspace.displayName)" : "")")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private var titleWeight: Font.Weight {
-        summary.isUnread ? .bold : summary.stage == .finished ? .medium : .semibold
-    }
-
-    private func startRename() {
-        draftTitle = summary.chat.title
-        isRenaming = true
-        renameFocused = true
-    }
-
-    private func commitRename() {
-        isRenaming = false
-        guard draftTitle.trimmingCharacters(in: .whitespaces) != summary.chat.title else { return }
-        workspace.renameChat(summary.chat, to: draftTitle)
     }
 }
 
@@ -268,11 +220,6 @@ struct DraftRow: View {
                     HStack(spacing: 5) {
                         Image(systemName: "square.and.pencil").font(.system(size: 10, weight: .semibold))
                         Text("Draft")
-                    }
-                    .foregroundStyle(Tokens.text2)
-                    HStack(spacing: 5) {
-                        ProjectTile(project: summary.project, size: 13)
-                        Text(summary.project.name).lineLimit(1)
                     }
                     .foregroundStyle(Tokens.text2)
                     MachineLabel(workspace: workspace, size: 11.5)

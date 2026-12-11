@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public struct CommandResult: Sendable, Equatable {
     public let exitCode: Int32
@@ -76,8 +77,20 @@ public struct CommandRunner: Sendable, Equatable {
 
     private static func readToEnd(_ handle: FileHandle) async -> Data {
         await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: handle.readDataToEndOfFile())
+            let state = Mutex<(data: Data, continuation: CheckedContinuation<Data, Never>?)>((Data(), continuation))
+            handle.readabilityHandler = { fh in
+                let chunk = fh.availableData
+                if chunk.isEmpty {
+                    fh.readabilityHandler = nil
+                    let finished = state.withLock { box -> (Data, CheckedContinuation<Data, Never>?) in
+                        let cont = box.continuation
+                        box.continuation = nil
+                        return (box.data, cont)
+                    }
+                    finished.1?.resume(returning: finished.0)
+                } else {
+                    state.withLock { $0.data.append(chunk) }
+                }
             }
         }
     }

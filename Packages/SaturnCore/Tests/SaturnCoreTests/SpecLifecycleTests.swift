@@ -147,7 +147,7 @@ final class SpecGateDriver: WorkflowDriver {
         _ = try await setup.driver.receive(.draftSpec(request), from: chatOwner.id!)
 
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
         let runID = try #require(run.id)
         let git = setup.harness.repo.git
         let root = setup.harness.repo.root
@@ -239,7 +239,7 @@ final class SpecGateDriver: WorkflowDriver {
         let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
         _ = try await setup.driver.receive(.draftSpec(request), from: chatOwner.id!)
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
 
         func gate(_ run: Run, _ verdicts: [(String, Verdict)]) async throws -> StepResult {
             let outputs = verdicts.enumerated().map { PreviousOutput(stepId: $0.element.0, iteration: $0.offset + 1, outcome: $0.element.1.outcome, output: StepOutput(verdict: $0.element.1)) }
@@ -285,10 +285,6 @@ final class SpecGateDriver: WorkflowDriver {
         _ = try await setup.driver.receive(.draftSpec(request), from: chatOwner.id!)
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
         let runID = try #require(run.id)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
-        let planStep = try #require(try setup.harness.database.runSteps(runId: runID).first { $0.stepId == "plan" })
-        let plan = try #require(planStep.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
-        try setup.engine.approvePlan(run, plan: plan)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
         let runAgents = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == runID }
@@ -373,8 +369,6 @@ final class SpecGateDriver: WorkflowDriver {
         try store.write(spec, to: store.draftURL(projectId: setup.project.id!, taskId: task.id!))
         try store.save(RunSpecLink(projectId: setup.project.id!, taskId: task.id!, path: "spec/alpha-and-beta.md", branch: RunSpecLink.branch(runId: runID)), runId: runID)
 
-        try await waitUntil(timeout: .seconds(30)) { engine.holds[runID]?.reason == .planApproval }
-        try engine.approvePlan(run, plan: WorkflowHarness.plan)
         try await waitUntil(timeout: .seconds(30)) { engine.holds[runID]?.reason == .gates }
 
         let hold = try #require(engine.holds[runID])
@@ -401,7 +395,7 @@ final class SpecGateDriver: WorkflowDriver {
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
         #expect(SpecStore(paths: setup.harness.runtime.paths).link(runId: run.id!) == nil)
         #expect(try await setup.harness.repo.git.run(["branch", "--list", "saturn/*"], in: setup.harness.repo.root).isEmpty)
         let plan = try #require(try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }?.output

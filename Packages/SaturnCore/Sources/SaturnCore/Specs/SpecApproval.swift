@@ -1,18 +1,6 @@
 import Foundation
 
-public enum PlanCheck: Sendable, Equatable {
-    case proceed
-    case hold(excess: String?)
-}
-
 public enum SpecApproval {
-    public static func check(_ plan: Plan, workers: [SpecWorker]?, approvesPlans: Bool, approvesModels: Bool = false) -> PlanCheck {
-        let overage = workers.flatMap { Self.excess(plan: plan, workers: $0) }
-        if approvesModels { return .hold(excess: overage) }
-        guard workers != nil else { return approvesPlans ? .hold(excess: nil) : .proceed }
-        return overage.map { .hold(excess: $0) } ?? .proceed
-    }
-
     public static func workers(runId: Int64, paths: AppPaths) -> [SpecWorker]? {
         guard let spec = SpecStore(paths: paths).runSpec(runId: runId)?.document, covers(spec) else { return nil }
         return spec.workers
@@ -49,10 +37,6 @@ public enum PlanModels {
         ModelCatalog.agentProvider(for: chat.chatModel ?? fallback ?? AgentModel.opus.rawValue)
     }
 
-    public static func needsApproval(_ plan: Plan, chat: Chat?) -> Bool {
-        chat?.kind == .task && plan.proposesModels
-    }
-
     public static func checkerSteps(in workflow: WorkflowDefinition, config: ProjectConfig) -> [String] {
         workflow.steps.filter { $0.type == .agent && (config.resolve($0)?.kind ?? $0.agent) == .checker }.map(\.id)
     }
@@ -79,40 +63,96 @@ public enum PlanModels {
         return problems
     }
 
-    public static func overrideProblems(_ models: [String: String], plan: Plan, provider: AgentProvider) -> [String] {
+    public static func specProblems(_ workers: [SpecWorker], provider: AgentProvider) -> [String] {
         let allowed = ModelCatalog.crewModels(for: provider)
-        let workers = Set(plan.tasks.map(\.id) + plan.checkers.map(\.step))
-        var problems: [String] = []
-        for (worker, model) in models.sorted(by: { $0.key < $1.key }) {
-            if !workers.contains(worker) { problems.append("No worker “\(worker)” in this plan.") }
-            if !allowed.contains(model) {
-                problems.append("“\(model)” isn’t allowed for \(worker): use \(ModelCatalog.crewModelList(for: provider)) (this task runs on \(provider.title)).")
+        let offPair = workers.filter { [.builder, .checker].contains($0.kind) }.compactMap { worker in
+            worker.model.flatMap { allowed.contains($0) ? nil : "\(worker.name) (\($0))" }
+        }
+        guard !offPair.isEmpty else { return [] }
+        return ["Builders and checkers take a model from \(ModelCatalog.crewModelList(for: provider)) (this chat runs on \(provider.title)). Not allowed: \(offPair.joined(separator: ", ")). \(rule)"]
+    }
+}
+
+public struct SpecCrew: Sendable, Hashable {
+    public var builders: [SpecWorker]
+    public var checkers: [String: SpecWorker]
+
+    public init(workers: [SpecWorker], checkerSteps: [String]) {
+        builders = workers.filter { $0.kind == .builder }
+        var remainingSteps = checkerSteps
+        var unmatched: [SpecWorker] = []
+        var checkers: [String: SpecWorker] = [:]
+        for worker in workers where worker.kind == .checker {
+            if let step = Self.preferredStep(for: worker.role), let index = remainingSteps.firstIndex(of: step) {
+                checkers[step] = worker
+                remainingSteps.remove(at: index)
+            } else {
+                unmatched.append(worker)
             }
         }
-        return problems
-    }
-}
-
-public struct PlanWorker: Sendable, Hashable, Identifiable {
-    public var id: String
-    public var kind: AgentKind
-    public var title: String
-    public var model: String?
-    public var reason: String?
-}
-
-extension Plan {
-    public var workers: [PlanWorker] {
-        tasks.map { PlanWorker(id: $0.id, kind: .builder, title: $0.title, model: $0.model, reason: $0.modelReason) }
-            + checkers.map { PlanWorker(id: $0.step, kind: .checker, title: "Step “\($0.step)”", model: $0.model, reason: $0.modelReason) }
+        for (step, worker) in zip(remainingSteps, unmatched) { checkers[step] = worker }
+        self.checkers = checkers
     }
 
-    public var crewChoices: [String] {
-        guard let model = workers.lazy.compactMap(\.model).first else { return [] }
-        return ModelCatalog.crewModels(for: ModelCatalog.agentProvider(for: model))
+    static func preferredStep(for role: String) -> String? {
+        let role = role.lowercased()
+        if role.hasSuffix("reviewer") { return "review" }
+        if role.hasPrefix("qa") { return "qa" }
+        return nil
     }
 
-    public mutating func setModel(_ model: String, forWorker id: String) {
-        self = applying(models: [id: model])
+    var builderModels: [String] { Self.unique(builders.compactMap(\.model)) }
+
+    func checkerModels(forStep step: String) -> [String] {
+        if let model = checkers[step]?.model { return [model] }
+        return Self.unique(checkers.values.compactMap(\.model).sorted())
+    }
+
+    public func filling(_ plan: Plan) -> Plan {
+        var filled = plan
+        for (index, worker) in zip(filled.tasks.indices, builders) where filled.tasks[index].model == nil {
+            filled.tasks[index].model = worker.model
+            filled.tasks[index].modelReason = worker.modelReason
+        }
+        for (step, worker) in checkers.sorted(by: { $0.key < $1.key }) {
+            guard let model = worker.model else { continue }
+            if let index = filled.checkers.firstIndex(where: { $0.step == step }) {
+                if filled.checkers[index].model == nil {
+                    filled.checkers[index].model = model
+                    filled.checkers[index].modelReason = worker.modelReason
+                }
+            } else {
+                filled.checkers.append(PlanChecker(step: step, model: model, modelReason: worker.modelReason))
+            }
+        }
+        return filled
+    }
+
+    public func offSpecProblems(in plan: Plan) -> [String] {
+        let builderModels = builderModels
+        var offSpec: [String] = []
+        if !builderModels.isEmpty {
+            offSpec += plan.tasks.compactMap { task in task.model.flatMap { builderModels.contains($0) ? nil : "\(task.title) (\($0))" } }
+        }
+        offSpec += plan.checkers.compactMap { checker in
+            let allowed = checkerModels(forStep: checker.step)
+            return checker.model.flatMap { allowed.isEmpty || allowed.contains($0) ? nil : "checker step \(checker.step) (\($0))" }
+        }
+        guard !offSpec.isEmpty else { return [] }
+        return ["Use only the models approved in the spec (\(approvedList)). Not allowed: \(offSpec.joined(separator: ", ")). Leave model out and Saturn fills in the approved one."]
+    }
+
+    var approvedList: String {
+        var parts: [String] = []
+        if !builderModels.isEmpty { parts.append("builders: \(builderModels.joined(separator: ", "))") }
+        for (step, worker) in checkers.sorted(by: { $0.key < $1.key }) {
+            if let model = worker.model { parts.append("\(step): \(model)") }
+        }
+        return parts.isEmpty ? "none" : parts.joined(separator: "; ")
+    }
+
+    private static func unique(_ models: [String]) -> [String] {
+        var seen: Set<String> = []
+        return models.filter { seen.insert($0).inserted }
     }
 }

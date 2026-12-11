@@ -158,7 +158,7 @@ import Testing
         #expect(try setup.harness.database.runs(taskId: task.id!).isEmpty)
 
         let run = try await chat.start(proposal, in: setup.project)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
 
         let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
         #expect(chatOwner.runId == run.id)
@@ -242,10 +242,6 @@ import Testing
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
-        let plan = try #require(try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }?.output
-            .flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
-        try setup.engine.approvePlan(run, plan: plan)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
         let runPilots = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id && $0.ownsChat }
@@ -288,10 +284,11 @@ import Testing
     }
 
     func startedRun(_ setup: Setup, _ chat: ChatSession) async throws -> (Chat, Run) {
+        try "".write(to: setup.harness.bin.appending(path: "plan-stall"), atomically: true, encoding: .utf8)
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "plan")
         return (task, run)
     }
 
@@ -378,13 +375,41 @@ import Testing
         #expect(try setup.harness.database.previousRunAgents(taskId: task.id!).isEmpty)
         let run = try await chat.start(try openProposal(setup, task), in: setup.project)
         #expect(!messages(setup, task).contains { $0.kind == .note && $0.text.hasPrefix("Cleared") })
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 
     func stored(_ setup: Setup, _ task: Chat) throws -> Chat {
         try #require(try setup.harness.database.task(id: task.id!))
     }
+
+    func branchExists(_ setup: Setup, _ branch: String) async throws -> Bool {
+        try await setup.harness.repo.git.run(["branch", "--list", branch], in: setup.harness.repo.root).contains(branch)
+    }
+
+    func expectDeleted(_ setup: Setup, _ agentIDs: [Int64?]) throws {
+        let remaining = try setup.harness.database.agents(inProject: setup.project.id!).map(\.id)
+        for id in agentIDs {
+            #expect(!remaining.contains(id))
+            #expect(!FileManager.default.fileExists(atPath: setup.harness.runtime.paths.agentDirectory(id!).path))
+        }
+    }
+}
+
+@MainActor
+@Suite(.serialized) struct ChatSessionLifecycleTests {
+    typealias Setup = WorkflowDriverTests.Setup
+    let base = ChatSessionTests()
+
+    func makeChat() async throws -> (Setup, ChatSession, RoleDefinition) { try await base.makeChat() }
+    func messages(_ setup: Setup, _ task: Chat) -> [ChatMessage] { base.messages(setup, task) }
+    func stored(_ setup: Setup, _ task: Chat) throws -> Chat { try base.stored(setup, task) }
+    func openChat(_ setup: Setup, _ chat: ChatSession) async throws -> (Chat, Agent) { try await base.openChat(setup, chat) }
+    func startedRun(_ setup: Setup, _ chat: ChatSession) async throws -> (Chat, Run) { try await base.startedRun(setup, chat) }
+    func openProposal(_ setup: Setup, _ task: Chat) throws -> ChatMessage { try base.openProposal(setup, task) }
+    func branches(_ setup: Setup) async throws -> String { try await base.branches(setup) }
+    func branchExists(_ setup: Setup, _ branch: String) async throws -> Bool { try await base.branchExists(setup, branch) }
+    func expectDeleted(_ setup: Setup, _ agentIDs: [Int64?]) throws { try base.expectDeleted(setup, agentIDs) }
 
     @Test func closingAsResolvedOrClosedRecordsTheReason() async throws {
         let (setup, chat, owner) = try await makeChat()
@@ -425,18 +450,6 @@ import Testing
         let ended = try stored(setup, task)
         #expect(ended.status == .incoming)
         #expect(ended.closedAt == closedAt && ended.closeReason == .dropped)
-    }
-
-    func branchExists(_ setup: Setup, _ branch: String) async throws -> Bool {
-        try await setup.harness.repo.git.run(["branch", "--list", branch], in: setup.harness.repo.root).contains(branch)
-    }
-
-    func expectDeleted(_ setup: Setup, _ agentIDs: [Int64?]) throws {
-        let remaining = try setup.harness.database.agents(inProject: setup.project.id!).map(\.id)
-        for id in agentIDs {
-            #expect(!remaining.contains(id))
-            #expect(!FileManager.default.fileExists(atPath: setup.harness.runtime.paths.agentDirectory(id!).path))
-        }
     }
 
     @Test func closingDeletesTheRequestsAgentsWorktreesAndBranchesAndNothingElse() async throws {
@@ -568,7 +581,7 @@ import Testing
         let reopened = try stored(setup, task)
         #expect(!reopened.isClosed && reopened.closeReason == nil)
         #expect(NewChat.partition(try setup.harness.database.chats(projectId: setup.project.id!)).open.map(\.id) == [task.id])
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 

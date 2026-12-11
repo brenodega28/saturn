@@ -44,11 +44,17 @@ enum FixtureCatalog {
             ])
             .padding(16)
         },
-        ViewFixture(view: "MachinesSection", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 320)) {
-            MachinesSection(machines: MachineFixtures.all, expandedIDs: ["studio", "old"])
+        ViewFixture(view: "MachinesStrip", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 220)) {
+            MachinesStrip(machines: MachineFixtures.all)
                 .padding(10)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .background(Tokens.side)
+        },
+        ViewFixture(view: "ChatSidebar", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 900)) {
+            SidebarFixtures.sidebar(needsYouOnly: false)
+        },
+        ViewFixture(view: "ChatSidebar", name: "needs-you", size: CGSize(width: Tokens.Size.sidebar, height: 900)) {
+            SidebarFixtures.sidebar(needsYouOnly: true)
         },
         ViewFixture(view: "SpendLimitsCard", name: "every-mac", size: CGSize(width: 360, height: 440)) {
             SpendLimitsCard(macs: SpendFixtures.macs, limits: SpendFixtures.limits)
@@ -86,16 +92,18 @@ enum FixtureCatalog {
             LegacyAgentNamesHint(files: ["workflows/feature-delivery.yaml", "agents/lead.md"]) {}
                 .padding(16)
         },
-        ViewFixture(view: "PlanCrewModels", name: "default", size: CGSize(width: 640, height: 250)) {
-            PlanCrewModels(plan: .constant(Plan(
-                summary: "Add model tiers",
-                tasks: [
-                    PlanTask(id: "engine", title: "Plan models in SaturnCore and the daemon", model: "opus", modelReason: "Engine and protocol work across many files"),
-                    PlanTask(id: "card", title: "Plan card model picker", model: "sonnet", modelReason: "UI tweak in two views"),
-                ],
-                checkers: [PlanChecker(step: "review", model: "sonnet", modelReason: "Reads a small diff"), PlanChecker(step: "qa", model: "opus", modelReason: "Runs the full app flow")]
-            )))
-            .background(Theme.fill, in: .rect(cornerRadius: 18, style: .continuous))
+        ViewFixture(view: "SpecWorkerTable", name: "default", size: CGSize(width: 560, height: 230)) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Footer links from the engine").font(.system(size: 14, weight: .semibold))
+                SpecWorkerTable(workers: [
+                    SpecWorker(role: "builder", name: "Engine Dev", model: "opus", modelReason: "Changes the daemon protocol"),
+                    SpecWorker(role: "builder", name: "Front-end Dev", model: "sonnet", modelReason: "UI tweak in two files"),
+                    SpecWorker(role: "code-reviewer", name: "Reviewer", model: "sonnet", modelReason: "Reads a small diff"),
+                    SpecWorker(role: "qa-tester", name: "QA", model: "opus", modelReason: "Runs the full app flow end to end"),
+                ])
+            }
+            .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
+            .background(Tokens.hover, in: .rect(cornerRadius: 16, style: .continuous))
             .padding(16)
         },
         ViewFixture(view: "ProviderIcon", name: "sizes", size: CGSize(width: 240, height: 120)) {
@@ -108,6 +116,28 @@ enum FixtureCatalog {
                     }
                 }
             }
+        },
+        ViewFixture(view: "ApprovalCardContent", name: "waiting", size: CGSize(width: 640, height: 130)) {
+            approvalCard(nil)
+        },
+        ViewFixture(view: "TaskApprovalCard", name: "waiting", size: CGSize(width: 640, height: 160)) {
+            TaskApprovalFrame(taskTitle: "Refunds via Stripe", openTask: {}) {
+                ApprovalCardContent(
+                    title: "Approve “Refunds via Stripe”", detail: "All checks passed. Ready to merge into main.", baseBranch: "main", progress: nil,
+                    resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}
+                )
+            }
+            .padding(16)
+        },
+        ViewFixture(view: "TaskApprovalCard", name: "failed", size: CGSize(width: 640, height: 200)) {
+            TaskApprovalFrame(taskTitle: "Refunds via Stripe", openTask: {}) {
+                ApprovalCardContent(
+                    title: "Approve “Refunds via Stripe”", detail: nil, baseBranch: "main",
+                    progress: FinishProgress(runId: 7, phase: .failed, error: "Merge conflict in refunds.py"),
+                    resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}
+                )
+            }
+            .padding(16)
         },
         ViewFixture(view: "ApprovalCardContent", name: "preparing", size: CGSize(width: 640, height: 150)) {
             approvalCard(FinishProgress(runId: 7, phase: .preparingDelivery))
@@ -133,7 +163,7 @@ enum FixtureCatalog {
         },
     ]
 
-    static func approvalCard(_ progress: FinishProgress) -> some View {
+    static func approvalCard(_ progress: FinishProgress?) -> some View {
         ApprovalCardContent(
             title: "Approve the work", detail: nil, baseBranch: "main", progress: progress,
             resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}
@@ -176,10 +206,115 @@ enum MachineFixtures {
 
     static let all = [
         MachineHealthEntry(id: "mac", name: "dev-mbp", systemImage: "laptopcomputer", health: health(cpu: 34, load: 3.2, memory: 71, disk: 66, free: 310_000_000_000)),
-        MachineHealthEntry(id: "mini", name: "build-mini", systemImage: "server.rack", health: health(cpu: 88, load: 9.4, cores: 8, memory: 64, disk: 84, free: 81_000_000_000)),
-        MachineHealthEntry(id: "studio", name: "studio", systemImage: "server.rack", health: health(cpu: 97, load: 31, memory: 93, pressure: .critical, disk: 92, free: 34_000_000_000, heldFor: 6)),
+        MachineHealthEntry(id: "server", name: "build-server", systemImage: "server.rack", health: health(cpu: 77, load: 14, memory: 21, disk: 54, free: 420_000_000_000, heldFor: 6)),
+        MachineHealthEntry(id: "air", name: "travel-air", systemImage: "laptopcomputer", health: health(cpu: 13, load: 2.1, cores: 8, memory: 60, pressure: .warn, disk: 48, free: 250_000_000_000)),
+        MachineHealthEntry(id: "studio", name: "studio", systemImage: "server.rack", health: health(cpu: 41, load: 6.3, memory: 93, pressure: .critical, disk: 70, free: 300_000_000_000)),
+        MachineHealthEntry(id: "mini", name: "build-mini", systemImage: "server.rack", health: health(cpu: 22, load: 1.8, cores: 8, memory: 44, disk: 96, free: 9_000_000_000)),
         MachineHealthEntry(id: "old", name: "old-imac", systemImage: "server.rack", health: .offline(since: now.addingTimeInterval(-600))),
     ]
+}
+
+@MainActor
+enum SidebarFixtures {
+    static let local = UUID(uuidString: "00000000-0000-0000-0000-00000000F1C5")!
+    static let server = UUID(uuidString: "00000000-0000-0000-0000-00000000F1C6")!
+    static let now = Date()
+
+    struct Fixture {
+        let daemon: DaemonID
+        let project: Project
+    }
+
+    static let projects = [
+        Fixture(daemon: local, project: project(1, "saturn")),
+        Fixture(daemon: server, project: project(2, "perigee", host: "bgomes@macserver")),
+        Fixture(daemon: local, project: project(3, "monorepo")),
+        Fixture(daemon: local, project: project(4, "lavish")),
+    ]
+
+    static func project(_ id: Int64, _ name: String, host: String? = nil) -> Project {
+        Project(id: id, name: name, path: "/Users/me/code/\(name)", host: host, isOpen: true, createdAt: now, lastOpenedAt: now)
+    }
+
+    static let builder = Agent(id: 9, projectId: 1, role: "builder", name: "Builder 70", status: .working, task: "Your task: ProjectSidebar helper and macOS sidebar", taskId: 11, createdAt: now, updatedAt: now)
+
+    static let chats = [
+        summary(11, projects[0], "Left bar v6", .building, minutes: 2, cost: 3.42, workers: [builder]),
+        summary(12, projects[0], "Fix flaky merge queue test", .needsYou, minutes: 14, cost: 0.81),
+        summary(13, projects[0], "Usage page copy", .idle, minutes: 300),
+        summary(21, projects[1], "Healthz endpoint", .stuck, minutes: 6, cost: 1.95),
+        summary(22, projects[1], "Pool SSH sessions", .inReview, minutes: 40, cost: 7.10),
+        summary(30, projects[2], "Commander", .idle, minutes: 900, kind: .chat),
+    ]
+
+    static func summary(_ id: Int64, _ fixture: Fixture, _ title: String, _ stage: ChatStage, minutes: Double, cost: Double = 0, workers: [Agent] = [], kind: RequestKind = .task) -> ChatSummary {
+        let date = now.addingTimeInterval(-minutes * 60)
+        let chat = Chat(id: id, projectId: fixture.project.id ?? 0, title: title, body: "", source: .chat, status: .running, kind: kind, createdAt: date, updatedAt: date)
+        return ChatSummary(daemon: fixture.daemon, chat: chat, project: fixture.project, stage: stage, lastActivity: date, workers: workers, isUnread: false, costUSD: cost)
+    }
+
+    static func key(_ daemon: DaemonID, _ project: Project) -> String {
+        ProjectFilterKey.make(daemon: daemon, projectID: project.id)
+    }
+
+    static func rows(needsYouOnly: Bool) -> (projects: [SidebarProject], total: Int) {
+        let result = ProjectSidebar.sections(
+            projects: projects, chats: chats, needsYouOnly: needsYouOnly,
+            projectId: { key($0.daemon, $0.project) }, name: \.project.name, chatProject: { key($0.daemon, $0.project) },
+            chat: \.chat, stage: \.stage, lastActivity: \.lastActivity
+        )
+        let rows = result.projects.compactMap { entry in
+            projects.first { key($0.daemon, $0.project) == entry.projectId }.map { fixture in
+                SidebarProject(
+                    daemon: fixture.daemon, project: fixture.project, remoteHost: fixture.daemon == server ? "macserver" : nil,
+                    badge: .none, isSelected: false, entry: entry
+                )
+            }
+        }
+        return (rows, result.needsYouTotal)
+    }
+
+    static func sidebar(needsYouOnly: Bool) -> some View {
+        let (rows, total) = rows(needsYouOnly: needsYouOnly)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 2) {
+                Spacer()
+                SidebarIconLabel(symbol: "folder.badge.plus")
+                SidebarIconLabel(symbol: "square.and.pencil")
+            }
+            .frame(height: 30)
+            .padding(EdgeInsets(top: 4, leading: 6, bottom: 10, trailing: 0))
+            HStack(spacing: 6) {
+                SearchFieldLabel()
+                NeedsYouToggle(count: total, isOn: .constant(needsYouOnly))
+            }
+            .padding(.bottom, 8)
+            CommanderRowLabel(title: GeneralRow.title, subtitle: GeneralRow.subtitle, badge: .none)
+            ProjectsHead(needsYouOnly: needsYouOnly, count: rows.count)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(rows) { project in
+                    ProjectSectionView(project: project, forceOpen: needsYouOnly || project.project.name == "monorepo", openCommander: {}, newChat: {}) {
+                        ForEach(project.entry.chats) { chat in
+                            TaskChatRowLabel(
+                                summary: chat, host: chat.daemon == server ? "bgomes@macserver" : "This Mac", isRemote: chat.daemon == server,
+                                crew: chat.workers.isEmpty ? nil : .claude
+                            )
+                            if !chat.workers.isEmpty {
+                                SubtaskToggle(subtasks: chat.workers.map { Subtask(agent: $0, status: .running) }, isOpen: .constant(false))
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            FinishedRow(finished: 55, closed: 14) {}
+            MachinesStrip(machines: Array(MachineFixtures.all.prefix(2)))
+            SidebarFooterBar(weeklySpend: 403, usage: {}, settings: {}, spend: {})
+        }
+        .padding(EdgeInsets(top: 12, leading: 10, bottom: 10, trailing: 10))
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Tokens.side)
+    }
 }
 
 enum SpendFixtures {

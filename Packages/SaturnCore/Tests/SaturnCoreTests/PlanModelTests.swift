@@ -39,16 +39,6 @@ import Testing
         #expect(unknown.contains { $0.contains("checkers names steps that don’t run a checker in this workflow: build") })
     }
 
-    @Test func overridesMustNameAWorkerAndUseTheCrewPair() {
-        let proposed = plan(["sonnet"], checkers: [PlanChecker(step: "qa", model: "sonnet")])
-        #expect(PlanModels.overrideProblems(["t0": "opus", "qa": "opus"], plan: proposed, provider: .claude).isEmpty)
-        #expect(PlanModels.overrideProblems(["t0": "haiku"], plan: proposed, provider: .claude) == ["“haiku” isn’t allowed for t0: use opus or sonnet (this task runs on Claude)."])
-        #expect(PlanModels.overrideProblems(["nobody": "opus"], plan: proposed, provider: .claude) == ["No worker “nobody” in this plan."])
-        let applied = proposed.applying(models: ["t0": "opus", "qa": "opus"])
-        #expect(applied.tasks[0].model == "opus" && applied.checkerModel(forStep: "qa") == "opus")
-        #expect(applied.models == ["t0": "opus", "qa": "opus"])
-    }
-
     @Test func checkerStepsAreAgentStepsThatResolveToACheckerOrItsProfile() {
         let workflow = WorkflowDefinition(id: "w", name: "W", description: "", steps: [
             WorkflowStep(id: "plan", type: .agent, agent: .pilot, next: "build"),
@@ -61,18 +51,49 @@ import Testing
         #expect(PlanModels.checkerSteps(in: workflow, config: config) == ["review", "qa"])
     }
 
-    @Test func theModelApprovalHoldAppliesEvenWhenTheSpecCoversThePlan() {
-        let workers = [SpecWorker(role: "builder", name: "Dev")]
-        #expect(SpecApproval.check(plan(["sonnet"]), workers: workers, approvesPlans: true) == .proceed)
-        #expect(SpecApproval.check(plan(["sonnet"]), workers: workers, approvesPlans: true, approvesModels: true) == .hold(excess: nil))
-        #expect(SpecApproval.check(plan(["sonnet", "opus"]), workers: workers, approvesPlans: false, approvesModels: true) == .hold(excess: "Exceeds the approved spec: 2 builders planned, 1 approved"))
-        let task = Chat(projectId: 1, title: "", body: "", source: .chat, status: .incoming, kind: .task, createdAt: .now, updatedAt: .now)
-        let chat = Chat(projectId: 1, title: "", body: "", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now)
-        #expect(PlanModels.needsApproval(plan(["sonnet"]), chat: task))
-        #expect(!PlanModels.needsApproval(plan(["sonnet"]), chat: chat))
-        #expect(!PlanModels.needsApproval(plan([nil]), chat: task))
-        let receipt = AgentWorkflowDriver.planReceipt(count: 1, check: .hold(excess: nil), models: true)
-        #expect(receipt.contains("waits for the user’s OK on each worker’s model"))
+    let approvedCrew = [
+        SpecWorker(role: "builder", name: "Builder 1", model: "sonnet", modelReason: "Small UI change"),
+        SpecWorker(role: "builder", name: "Builder 2", model: "sonnet", modelReason: "Docs"),
+        SpecWorker(role: "code-reviewer", name: "Reviewer", model: "sonnet", modelReason: "Short diff"),
+        SpecWorker(role: "qa-tester", name: "QA", model: "opus", modelReason: "End to end across the engine"),
+    ]
+
+    @Test func specCheckersMapToStepsByRoleThenByOrder() {
+        let crew = SpecCrew(workers: approvedCrew, checkerSteps: ["qa", "review"])
+        #expect(crew.checkers["review"]?.name == "Reviewer" && crew.checkers["qa"]?.name == "QA")
+        let unnamed = SpecCrew(workers: [SpecWorker(role: "checker", name: "C1", model: "opus"), SpecWorker(role: "checker", name: "C2", model: "sonnet")], checkerSteps: ["review", "qa"])
+        #expect(unnamed.checkers["review"]?.name == "C1" && unnamed.checkers["qa"]?.name == "C2")
+        let reviewerWithoutAReviewStep = SpecCrew(workers: [SpecWorker(role: "code-reviewer", name: "R", model: "sonnet")], checkerSteps: ["qa"])
+        #expect(reviewerWithoutAReviewStep.checkers["qa"]?.name == "R")
+    }
+
+    @Test func aPlanWithoutModelsGetsTheSpecsModels() {
+        let crew = SpecCrew(workers: approvedCrew, checkerSteps: ["review", "qa"])
+        let filled = crew.filling(plan([nil, nil]))
+        #expect(filled.tasks.map(\.model) == ["sonnet", "sonnet"])
+        #expect(filled.tasks.map(\.modelReason) == ["Small UI change", "Docs"])
+        #expect(filled.checkerModel(forStep: "review") == "sonnet" && filled.checkerModel(forStep: "qa") == "opus")
+        #expect(crew.offSpecProblems(in: filled).isEmpty)
+    }
+
+    @Test func aPlanModelTheSpecDidntApproveIsListedWithTheApprovedOnes() {
+        let crew = SpecCrew(workers: approvedCrew, checkerSteps: ["review", "qa"])
+        let problems = crew.offSpecProblems(in: plan(["opus"], checkers: [PlanChecker(step: "review", model: "opus")]))
+        #expect(problems == ["Use only the models approved in the spec (builders: sonnet; qa: opus; review: sonnet). Not allowed: Task 0 (opus), checker step review (opus). Leave model out and Saturn fills in the approved one."])
+        #expect(crew.offSpecProblems(in: plan(["sonnet"], checkers: [PlanChecker(step: "qa", model: "opus")])).isEmpty)
+    }
+
+    @Test func specWorkersTakeACrewModelFromTheChatsProvider() {
+        #expect(PlanModels.specProblems(approvedCrew, provider: .claude).isEmpty)
+        let offPair = approvedCrew + [SpecWorker(role: "builder", name: "Fast", model: "haiku"), SpecWorker(role: "pilot", name: "P", model: "fable")]
+        let problems = PlanModels.specProblems(offPair, provider: .claude)
+        #expect(problems.count == 1)
+        #expect(problems[0].hasPrefix("Builders and checkers take a model from opus or sonnet (this chat runs on Claude). Not allowed: Fast (haiku)."))
+        #expect(PlanModels.specProblems(approvedCrew, provider: .antigravity).first?.contains("Builder 1 (sonnet)") == true)
+    }
+
+    @Test func thePlanReceiptSaysTheBuildStartsNow() {
+        #expect(AgentWorkflowDriver.planReceipt(count: 2) == "Plan received with 2 tasks. The build starts now. End your turn; don’t ask the user to approve the plan.")
     }
 
     @Test func planJSONCarriesModelsReasonsAndCheckers() throws {
@@ -85,7 +106,7 @@ import Testing
         #expect(encoded.contains(#""model_reason":"Docs only""#) && encoded.contains(#""checkers":[{"#))
         #expect(try JSONDecoder().decode(Plan.self, from: Data(encoded.utf8)) == plan)
         let old = try JSONDecoder().decode(Plan.self, from: Data(#"{"summary":"S","tasks":[{"title":"A"}]}"#.utf8))
-        #expect(old.checkers.isEmpty && old.tasks[0].model == nil && !old.proposesModels)
+        #expect(old.checkers.isEmpty && old.tasks[0].model == nil)
 
         guard case .object(let root) = HandoffTool.submitPlan.inputSchema, case .object(let properties)? = root["properties"],
               case .object(let tasks)? = properties["tasks"], case .object(let items)? = tasks["items"], case .object(let fields)? = items["properties"] else {
@@ -94,25 +115,16 @@ import Testing
         }
         #expect(fields["model"] != nil && fields["model_reason"] != nil && properties["checkers"] != nil)
         #expect(HandoffTool.submitPlan.description.contains(PlanModels.rule))
-        #expect(AgentKind.pilotPrompt.contains(PlanModels.rule))
+        #expect(AgentKind.pilotPrompt.contains("Use the models approved in the spec"))
+        #expect(!AgentKind.pilotPrompt.contains("waits for the user's OK"))
+        #expect(AgentKind.chatOwnerPrompt.contains(PlanModels.rule) && AgentKind.chatOwnerPrompt.contains("approved with the spec"))
     }
 
-    @Test func approvePlanDecodesOptionalModels() throws {
-        let command = try JSONDecoder().decode(RunCommands.ApprovePlan.self, from: Data(#"{"runID":3,"plan":{"summary":"S","tasks":[]},"models":{"t0":"opus"}}"#.utf8))
-        #expect(command.models == ["t0": "opus"])
-        let old = try JSONDecoder().decode(RunCommands.ApprovePlan.self, from: Data(#"{"runID":3,"plan":{"summary":"S","tasks":[]}}"#.utf8))
-        #expect(old.models == nil)
-    }
 }
 
 @MainActor
-@Suite(.serialized) struct TaskLeadCrewModelTests {
+@Suite(.serialized) struct SpecCrewModelTests {
     typealias Setup = WorkflowDriverTests.Setup
-
-    func heldPlan(_ setup: Setup, run: Run) throws -> Plan {
-        let step = try #require(try setup.harness.database.runSteps(runId: run.id!).last { $0.stepId == "plan" })
-        return try #require(RunTimeline.decodeOutput(step.output).plan)
-    }
 
     func crew(_ setup: Setup, run: Run) throws -> [Agent] {
         try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id && $0.kind != .pilot }
@@ -126,58 +138,85 @@ import Testing
         try await setup.harness.repo.git.run(["commit", "-am", "Checker review"], in: setup.harness.repo.root)
     }
 
-    @Test func aTaskFromASonnetChatRunsOpusProposesCrewModelsAndStartsTheApprovedOnes() async throws {
+    func spec(_ builderModel: String = "sonnet") -> SpecDraftRequest {
+        var request = MainChatTaskTests().spec("Alpha and beta", draftId: "alpha")
+        request.workers = [
+            SpecWorker(role: "builder", name: "Builder 1", model: builderModel, modelReason: "One small file"),
+            SpecWorker(role: "builder", name: "Builder 2", model: builderModel, modelReason: "One small file"),
+            SpecWorker(role: "code-reviewer", name: "Reviewer", model: "sonnet", modelReason: "Short diff"),
+            SpecWorker(role: "qa-tester", name: "QA", model: "opus", modelReason: "End to end"),
+        ]
+        return request
+    }
+
+    @Test func approvingTheSpecApprovesTheCrewModelsAndThePlanBuildsWithoutAHold() async throws {
         let main = MainChatTaskTests()
         let (setup, chat, reviews, _) = try await main.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         try await useCheckerReview(setup)
         let database = setup.harness.database
-        let (parent, lead) = try await main.mainChat(setup, chat)
-        try await database.writer.write { db in try db.execute(sql: "UPDATE task SET chatModel = 'sonnet' WHERE id = ?", arguments: [parent.id!]) }
-        _ = try await setup.driver.receive(.draftSpec(main.spec("Alpha and beta", draftId: "alpha")), from: lead.id!)
+        let (parent, commander) = try await main.mainChat(setup, chat)
+        _ = try await setup.driver.receive(.draftSpec(spec()), from: commander.id!)
 
         let task = try await chat.approveMainChatSpec(chatId: parent.id!, draftId: "alpha", in: setup.project)
-        #expect(task.chatModel == "opus" && task.chatEffort == .medium)
-        let subLead = try #require(try database.chatOwner(taskId: task.id!))
-        #expect(subLead.model == "opus")
+        let pilot = try #require(try database.chatOwner(taskId: task.id!))
+        let run = try #require(try database.runs(taskId: task.id!).first)
+        try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(120))
+
+        let steps = try database.runSteps(runId: run.id!)
+        #expect(steps.map(\.stepId) == ["plan", "build", "review", "qa", "approve"])
+        #expect(try database.chatRequests(runId: run.id!).map(\.kind) == [.approval])
+        #expect(main.sent(setup, to: pilot).contains { $0.contains("## Crew models") && $0.contains(AgentWorkflowDriver.specModelsGuide) })
+        let agents = try crew(setup, run: run)
+        #expect(agents.filter { $0.planTaskId != nil }.map(\.model) == ["sonnet", "sonnet"])
+        func checkerModel(_ stepId: String) -> String? {
+            let ids = Set(steps.filter { $0.stepId == stepId }.compactMap(\.id))
+            return agents.first { $0.kind == .checker && $0.runStepId.map(ids.contains) == true }?.model
+        }
+        #expect(checkerModel("review") == "sonnet")
+        #expect(checkerModel("qa") == "opus")
+        try await setup.engine.cancel(try #require(try database.run(id: run.id!)))
+    }
+
+    @Test func aPlanWithAModelTheSpecDidntApproveIsRejected() async throws {
+        let main = MainChatTaskTests()
+        let (setup, chat, reviews, _) = try await main.make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let database = setup.harness.database
+        try "opus".write(to: setup.harness.bin.appending(path: "plan-model"), atomically: true, encoding: .utf8)
+        let (parent, commander) = try await main.mainChat(setup, chat)
+        _ = try await setup.driver.receive(.draftSpec(spec()), from: commander.id!)
+
+        let task = try await chat.approveMainChatSpec(chatId: parent.id!, draftId: "alpha", in: setup.project)
+        let pilot = try #require(try database.chatOwner(taskId: task.id!))
         let run = try #require(try database.runs(taskId: task.id!).first)
 
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
-        let proposed = try heldPlan(setup, run: run)
-        #expect(proposed.tasks.map(\.model) == ["sonnet", "sonnet"])
-        #expect(proposed.tasks.allSatisfy { $0.modelReason == "One small file" })
-        #expect(proposed.checkers.map(\.step).contains("review"))
-        #expect(try crew(setup, run: run).isEmpty)
-        let hold = try #require(try database.chatRequests(runId: run.id!).first { $0.kind == .planApproval })
-        #expect(hold.body.contains("• Add alpha (builder) · Sonnet: One small file") && hold.body.contains("• Checker step review · Sonnet: Small check"))
-        #expect(main.sent(setup, to: subLead).contains { $0.contains("## Crew models") && $0.contains(PlanModels.rule) })
-
-        let bare = Plan(summary: "S", tasks: [PlanTask(title: "A")])
-        await #expect(throws: HandoffError.self) { _ = try await setup.driver.receive(.plan(bare), from: subLead.id!) }
-        let wrongProvider = proposed.applying(models: ["alpha": "agy:gemini-4-neon-medium"])
+        let plan = Plan(summary: "S", tasks: [PlanTask(title: "Add alpha", model: "opus"), PlanTask(title: "Add beta")])
         do {
-            _ = try await setup.driver.receive(.plan(wrongProvider), from: subLead.id!)
-            Issue.record("An Antigravity model was accepted on a Claude task")
+            _ = try await setup.driver.receive(.plan(plan), from: pilot.id!)
+            Issue.record("A plan with an unapproved model was accepted")
         } catch {
-            #expect(error.localizedDescription.contains("Use only opus or sonnet (this task runs on Claude)"))
+            #expect(error.localizedDescription.contains("Use only the models approved in the spec (builders: sonnet; qa: opus). Not allowed: Add alpha (opus)."))
         }
-        do {
-            _ = try await setup.driver.receive(.spawnAgent(AgentSpawnRequest(agent: .builder, task: "x", model: "haiku")), from: subLead.id!)
-            Issue.record("spawn_agent accepted an off-pair model")
-        } catch {
-            #expect(error.localizedDescription.contains("Use opus or sonnet (this task runs on Claude)"))
-        }
-
-        let held = try #require(try database.run(id: run.id!))
-        #expect(throws: RunEngineError.self) { try setup.engine.approvePlan(held, plan: proposed, models: ["alpha": "haiku"]) }
         #expect(try crew(setup, run: run).isEmpty)
-        try setup.engine.approvePlan(held, plan: proposed, models: ["alpha": "opus", "review": "opus"])
-
-        try await waitUntil(timeout: .seconds(60)) { (try? crew(setup, run: run))?.contains { $0.kind == .checker } == true }
-        let agents = try crew(setup, run: run)
-        #expect(agents.first { $0.planTaskId == "alpha" }?.model == "opus")
-        #expect(agents.first { $0.planTaskId == "beta" }?.model == "sonnet")
-        #expect(agents.first { $0.kind == .checker }?.model == "opus")
         try await setup.engine.cancel(try #require(try database.run(id: run.id!)))
+    }
+
+    @Test func draftSpecRejectsAModelOutsideTheChatsCrewPair() async throws {
+        let main = MainChatTaskTests()
+        let (setup, chat, reviews, _) = try await main.make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let (_, commander) = try await main.mainChat(setup, chat)
+        var request = spec()
+        request.workers[0].model = "haiku"
+        request.workers[3].model = "agy:gemini-4-neon-medium"
+        do {
+            _ = try await setup.driver.receive(.draftSpec(request), from: commander.id!)
+            Issue.record("draft_spec accepted an off-pair model")
+        } catch {
+            #expect(error.localizedDescription.contains("take a model from opus or sonnet (this chat runs on Claude). Not allowed: Builder 1 (haiku), QA (agy:gemini-4-neon-medium)."))
+        }
+        let accepted = try await setup.driver.receive(.draftSpec(spec()), from: commander.id!)
+        #expect(accepted.hasPrefix("Saved spec v1"))
     }
 }

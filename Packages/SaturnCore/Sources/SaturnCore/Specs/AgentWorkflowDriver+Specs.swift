@@ -5,6 +5,7 @@ extension AgentWorkflowDriver {
 
     func draftSpec(_ request: SpecDraftRequest, from agent: Agent) throws -> SpecDocument {
         guard let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a chat’s Commander or Pilot can draft its spec.") }
+        try checkCrewModels(request.workers, agent: agent, taskId: taskId)
         let store = specStore
         let url = store.draftURL(projectId: agent.projectId, taskId: taskId, draftId: request.draftId)
         var document = SpecDocument(title: request.title, owner: request.owner ?? "")
@@ -35,6 +36,14 @@ extension AgentWorkflowDriver {
         document.verification = request.verification
         try store.write(document, to: url)
         return document
+    }
+
+    private func checkCrewModels(_ workers: [SpecWorker], agent: Agent, taskId: Int64) throws {
+        guard let chat = try runtime.database.task(id: taskId) else { return }
+        let problems = PlanModels.specProblems(workers, provider: PlanModels.provider(of: chat, fallback: agent.model))
+        guard problems.isEmpty else {
+            throw HandoffError.notAllowed((problems + ["Fix the workers and call `\(HandoffTool.draftSpec.qualifiedName)` again."]).joined(separator: "\n"))
+        }
     }
 
     func postSpecDraft(_ document: SpecDocument, draftId: String? = nil, target: Project? = nil, from agent: Agent) async throws -> String {
@@ -106,7 +115,7 @@ extension AgentWorkflowDriver {
     static func workersGuide(_ workers: [SpecWorker]) -> String {
         guard !workers.isEmpty else { return "" }
         let builders = workers.filter { $0.kind == .builder }.count
-        return " The approval covers the workers it lists (\(builders) builder\(builders == 1 ? "" : "s")) and its workflow: you proposed that agent count and the user confirmed it, so a plan within it goes straight to build; don’t ask again. A plan with more builders stops for the user’s approval."
+        return " The approval covers the workers it lists (\(builders) builder\(builders == 1 ? "" : "s")) and its workflow: you proposed that agent count and the user confirmed it, so a plan within it goes straight to build; don’t ask again. Saturn rejects a plan with more builders or a new role; ask the user with `\(HandoffTool.askHuman.qualifiedName)` before going beyond it."
     }
 
     func criteriaGuide(for run: Run) -> String? {

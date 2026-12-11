@@ -1,0 +1,6 @@
+max_rounds: 2
+checks:
+- name: changed-areas
+  kind: typecheck
+  command: scripts/check-changed.sh
+  timeout_minutes: 10

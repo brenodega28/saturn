@@ -32,6 +32,7 @@ public final class RemoteAccessServer {
     let gateway: RemoteAccessGateway
     private let addressSource: @Sendable () -> [String]
     private var listeners: [RemoteAccessListener] = []
+    private var generation = 0
     public private(set) var addresses: [String] = []
     public private(set) var port: Int?
 
@@ -43,12 +44,14 @@ public final class RemoteAccessServer {
         webRoot: URL? = RemoteAccessServer.bundledWebRoot,
         now: @escaping @Sendable () -> Date = Date.init,
         addresses: @escaping @Sendable () -> [String] = RemoteAccessAddresses.current,
+        shutdownGracePeriod: Duration = .seconds(2),
         accept: @escaping @MainActor @Sendable (LineChannel, UUID) -> Void
     ) {
         gateway = RemoteAccessGateway(
             devices: RemoteAccessDevices(url: devicesFile, now: now),
             pairing: RemoteAccessPairing(now: now),
             webRoot: webRoot,
+            shutdownGracePeriod: shutdownGracePeriod,
             accept: accept
         )
         addressSource = addresses
@@ -60,17 +63,36 @@ public final class RemoteAccessServer {
 
     public func start(port requested: Int) async throws {
         await stop()
+        let current = generation
         let candidates = addressSource().filter(RemoteAccessAddresses.isAllowed)
         let others = candidates.filter { $0 != RemoteAccessAddresses.loopback }
         let (loopback, bound) = try await gateway.listen(on: RemoteAccessAddresses.loopback, port: requested)
-        listeners = [loopback]
-        addresses = [RemoteAccessAddresses.loopback]
-        port = bound
-        for address in others {
-            guard let (listener, _) = try? await gateway.listen(on: address, port: bound) else { continue }
-            listeners.append(listener)
-            addresses.append(address)
+        guard generation == current else {
+            loopback.stop()
+            await loopback.finished()
+            return
         }
+        var boundListeners = [loopback]
+        var boundAddresses = [RemoteAccessAddresses.loopback]
+        for address in others {
+            guard generation == current else { break }
+            guard let (listener, _) = try? await gateway.listen(on: address, port: bound) else { continue }
+            guard generation == current else {
+                listener.stop()
+                await listener.finished()
+                break
+            }
+            boundListeners.append(listener)
+            boundAddresses.append(address)
+        }
+        guard generation == current else {
+            boundListeners.forEach { $0.stop() }
+            for listener in boundListeners { await listener.finished() }
+            return
+        }
+        listeners = boundListeners
+        addresses = boundAddresses
+        port = bound
     }
 
     public func stop() async {
@@ -80,6 +102,7 @@ public final class RemoteAccessServer {
     }
 
     func shutdown() {
+        generation += 1
         gateway.bridges.closeAll()
         listeners.forEach { $0.stop() }
         listeners = []
@@ -115,6 +138,7 @@ final class RemoteAccessGateway: Sendable {
     let pairing: RemoteAccessPairing
     let bridges = RemoteAccessBridges()
     private let webRoot: URL?
+    private let shutdownGracePeriod: Duration
     private let accept: @MainActor @Sendable (LineChannel, UUID) -> Void
     private let logger: Logger = {
         var logger = Logger(label: "saturnd.remote-access")
@@ -124,10 +148,17 @@ final class RemoteAccessGateway: Sendable {
 
     static let maximumMessageSize = 64 * 1024 * 1024
 
-    init(devices: RemoteAccessDevices, pairing: RemoteAccessPairing, webRoot: URL?, accept: @escaping @MainActor @Sendable (LineChannel, UUID) -> Void) {
+    init(
+        devices: RemoteAccessDevices,
+        pairing: RemoteAccessPairing,
+        webRoot: URL?,
+        shutdownGracePeriod: Duration = .seconds(2),
+        accept: @escaping @MainActor @Sendable (LineChannel, UUID) -> Void
+    ) {
         self.devices = devices
         self.pairing = pairing
         self.webRoot = webRoot
+        self.shutdownGracePeriod = shutdownGracePeriod
         self.accept = accept
     }
 
@@ -153,7 +184,7 @@ final class RemoteAccessGateway: Sendable {
                 ready.finish(.failure(error))
             }
         }
-        let listener = RemoteAccessListener(group: group, task: task)
+        let listener = RemoteAccessListener(group: group, task: task, shutdownGracePeriod: shutdownGracePeriod)
         do {
             return (listener, try await ready.value())
         } catch {
@@ -257,12 +288,14 @@ final class RemoteAccessGateway: Sendable {
 struct RemoteAccessListener: Sendable {
     let group: ServiceGroup
     let task: Task<Void, Never>
+    let shutdownGracePeriod: Duration
 
     func stop() {
         let task = task
+        let grace = shutdownGracePeriod
         Task {
             await group.triggerGracefulShutdown()
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: grace)
             task.cancel()
         }
     }

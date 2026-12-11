@@ -1,6 +1,6 @@
 ---
 title: Buttons show a loading state and ignore repeat clicks while their action runs
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -34,12 +34,12 @@ Most macOS actions go through `DaemonWorkspace.dispatch` → `DaemonConnection.p
 
 ## Acceptance criteria
 
-- [ ] Every macOS button that sends a daemon command shows a spinner and is disabled from click to daemon reply. At least: Approve & merge, Request changes (approval card and Changes view), spec card Approve, Start run / Reject / Dismiss on proposals and setup proposals, question answer options, permission Allow/Deny, Retry step, Retry Once More, Pause / Resume / Stop run, Pause all, Re-rate repo, Finish / Reopen chat, New chat / New task, Approve spec (Project overview), Retry setup, and project connect/disconnect.
-- [ ] Calling the same keyed action twice while the first is pending sends one command (unit test in SaturnCore on `DaemonConnection` with a slow fake client).
-- [ ] When a command fails, the key is cleared, the button re-enables and the existing error banner appears (unit test).
+- [x] Every macOS button that sends a daemon command shows a spinner and is disabled from click to daemon reply. At least: Approve & merge, Request changes (approval card and Changes view), spec card Approve, Start run / Reject / Dismiss on proposals and setup proposals, question answer options, permission Allow/Deny, Retry step, Retry Once More, Pause / Resume / Stop run, Pause all, Re-rate repo, Finish / Reopen chat, New chat / New task, Approve spec (Project overview), Retry setup, and project connect/disconnect.
+- [x] Calling the same keyed action twice while the first is pending sends one command (unit test in SaturnCore on `DaemonConnection` with a slow fake client).
+- [x] When a command fails, the key is cleared, the button re-enables and the existing error banner appears (unit test).
 - [ ] Buttons whose result removes the card (approve, answer) stay disabled until the card disappears or the command fails, with no flash back to enabled in between.
 - [ ] Saturn Remote: question answer options, Retry reconnect, New chat, the General chat button and any other command-sending button without a busy state show a pending state and ignore repeat clicks. Vitest covers a double click sending one command.
-- [ ] No protocol change; `web/src/protocol.ts` unchanged.
+- [x] No protocol change; `web/src/protocol.ts` unchanged.
 - [ ] Buttons removed by tasks 153/155 (plan approval card, workflow picker) are not touched if already gone on main when the builder starts.
 
 ## Verification

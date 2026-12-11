@@ -7,6 +7,7 @@ import Testing
 @Suite struct DaemonConnectionPendingTests {
     @Test func aRepeatedKeyWhilePendingSendsOneCommand() async throws {
         let (connection, sender) = try Self.connection()
+        connection.settleTimeout = .milliseconds(30)
         let key = "approve:7"
 
         connection.perform("Couldn’t approve", key: key, RunCommands.Pause(runID: 7))
@@ -55,13 +56,13 @@ import Testing
 
     @Test func aSuccessHoldsTheKeyUntilItSettles() async throws {
         let (connection, sender) = try Self.connection()
-        connection.settleTimeout = .milliseconds(300)
+        connection.settleTimeout = .milliseconds(80)
 
         connection.perform("", key: "start:9", ChatCommands.StartProposal(messageID: 9))
         try await sender.waitForCalls(1)
         sender.release()
         try await Self.waitUntil { sender.finished == 1 }
-        try await Task.sleep(for: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(20))
 
         #expect(connection.isPending("start:9"))
         try await Self.waitUntil { !connection.isPending("start:9") }
@@ -81,7 +82,7 @@ import Testing
         let h = try await DaemonHarness.make(mode: "normal")
         let client = try await h.connectedClient()
         let connection = DaemonConnection(client: client, replica: try #require(client.replica))
-        connection.settleTimeout = .milliseconds(200)
+        connection.settleTimeout = .milliseconds(60)
         let project = try await connection.send(ProjectCommands.Open(path: h.repo.root.path))
         let projectID = try #require(project.id)
         let create = ChatCommands.Create(projectID: projectID, text: "Add a hello line")
@@ -96,7 +97,7 @@ import Testing
         connection.perform("Couldn’t send", key: key, create)
         #expect(connection.isPending(key))
         try await Self.waitUntil { !connection.isPending(key) }
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(60))
 
         #expect(try Self.userMessageCount(connection, projectID: projectID) == start + 3)
         connection.stop()

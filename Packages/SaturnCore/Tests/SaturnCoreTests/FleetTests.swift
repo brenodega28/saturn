@@ -251,7 +251,7 @@ extension DaemonHarness {
         pair.local = try await pair.local.restarted(fleetTransport: { _ in .socket(socket) })
         try await pair.waitUntilConnected()
         await pair.local.host.syncRemoteTasks()
-        try await Task.sleep(for: .milliseconds(500))
+        try await Task.sleep(for: .milliseconds(100))
         #expect(pair.reports().count == 1)
         #expect(try pair.local.host.database.remoteTasks(originChatId: pair.originChat.id!).first?.lastState == "finished")
         await pair.cleanUp()

@@ -138,14 +138,16 @@ enum StdinRecorder {
     }
 
     @Test func oversizedImagesAreDownscaledUnderTheSizeLimit() throws {
-        let big = try TestImages.encoded(width: 4000, height: 3000, as: .png, noise: true)
-        #expect(ChatImage.encodedSize(of: big.count) > ChatImage.maximumEncodedBytes)
+        let maxPixels = 200
+        let maxEncoded = 40_000
+        let big = try TestImages.encoded(width: 400, height: 300, as: .png, noise: true)
+        #expect(ChatImage.encodedSize(of: big.count) > maxEncoded)
 
-        let normalized = try ChatImage.normalize(big, fileName: "photo.png")
+        let normalized = try ChatImage.normalize(big, fileName: "photo.png", maximumPixelSize: maxPixels, maximumEncodedBytes: maxEncoded)
         let (width, height) = try #require(TestImages.pixelSize(of: normalized.data))
-        #expect(max(width, height) <= ChatImage.maximumPixelSize)
+        #expect(max(width, height) <= maxPixels)
         #expect(width * 3 == height * 4)
-        #expect(ChatImage.encodedSize(of: normalized.data.count) <= ChatImage.maximumEncodedBytes)
+        #expect(ChatImage.encodedSize(of: normalized.data.count) <= maxEncoded)
         #expect(["image/png", "image/jpeg"].contains(normalized.mediaType))
     }
 

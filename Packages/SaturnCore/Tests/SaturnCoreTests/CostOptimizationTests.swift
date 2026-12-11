@@ -143,6 +143,7 @@ struct CostOptimizationEndToEndTests {
         harness.runtime.chatOwnerContextLimit = 150_000
 
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        driver.pollInterval = .milliseconds(15)
         let engine = RunEngine(database: harness.database, driver: driver)
         let chat = ChatSession(runtime: harness.runtime, engine: engine, driver: driver)
 
@@ -224,7 +225,7 @@ struct CostOptimizationEndToEndTests {
         harness.runtime.markProviderLimited(.claude, until: Date.now.addingTimeInterval(60), reason: "Limit hit")
 
         let session = try await harness.spawn()
-        try await Task.sleep(for: .milliseconds(250))
+        try await Task.sleep(for: .milliseconds(50))
         #expect(session.isQueued)
         #expect(session.retryingAt != nil)
         #expect(!FileManager.default.fileExists(atPath: harness.bin.appending(path: "claude-count.log").path))

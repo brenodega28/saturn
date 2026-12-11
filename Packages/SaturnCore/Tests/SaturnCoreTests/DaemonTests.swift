@@ -330,7 +330,7 @@ import Testing
         var received = Data()
         let stream = client.file(.transcript, id: "42", follow: true)
         let appender = Task.detached {
-            try await Task.sleep(for: .milliseconds(300))
+            try await Task.sleep(for: .milliseconds(80))
             let handle = try FileHandle(forWritingTo: transcript)
             try handle.seekToEnd()
             try handle.write(contentsOf: Data("line two\n".utf8))

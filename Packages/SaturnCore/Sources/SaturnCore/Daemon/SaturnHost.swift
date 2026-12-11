@@ -3,6 +3,7 @@ import Foundation
 public struct HostOptions: Sendable {
     public var claudeExecutable: URL?
     public var agyExecutable: URL?
+    public var launcher: (any AgentProcessLauncher)?
     public var processEnvironment: [String: String]?
     public var changeRetention: Int
     public var listens: Bool
@@ -23,6 +24,7 @@ public struct HostOptions: Sendable {
     public init(
         claudeExecutable: URL? = nil,
         agyExecutable: URL? = nil,
+        launcher: (any AgentProcessLauncher)? = nil,
         processEnvironment: [String: String]? = nil,
         changeRetention: Int = ChangeLog.defaultRetention,
         listens: Bool = true,
@@ -47,6 +49,7 @@ public struct HostOptions: Sendable {
         self.fleetBackoff = fleetBackoff
         self.claudeExecutable = claudeExecutable
         self.agyExecutable = agyExecutable
+        self.launcher = launcher
         self.processEnvironment = processEnvironment
         self.changeRetention = changeRetention
         self.listens = listens
@@ -150,6 +153,7 @@ public final class SaturnHost {
         let environment = options.processEnvironment ?? ToolLocator().environment()
         self.runtime = AgentRuntime(
             database: database, paths: paths, secrets: secrets, providerMode: settings.providerMode,
+            launcher: options.launcher ?? ClaudeProcessLauncher(),
             claudeExecutable: options.claudeExecutable, agyExecutable: options.agyExecutable,
             processEnvironment: environment, stopGracePeriod: options.stopGracePeriod
         )

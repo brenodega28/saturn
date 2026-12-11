@@ -248,7 +248,7 @@ import Testing
         try await waitUntil { helper.messages(setup, main).contains { $0.title == "task-report:\(task.id!):finished" } }
         let report = try #require(helper.messages(setup, main).first { $0.title == "task-report:\(task.id!):finished" })
         #expect(report.projectId == global.id && report.text == "Task “Elsewhere” finished — saturn://chat/\(task.id!)")
-        try await Task.sleep(for: .milliseconds(400))
+        try await Task.sleep(for: .milliseconds(80))
         #expect(!helper.sent(setup, to: owner).contains { $0.contains("Saturn task update") && $0.contains("finished") })
 
         // Actionable failures still wake the General immediately.

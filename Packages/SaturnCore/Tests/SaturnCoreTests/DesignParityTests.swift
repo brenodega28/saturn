@@ -109,6 +109,7 @@ import Testing
         let harness = try await AgentHarness.make()
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
+        driver.pollInterval = .milliseconds(15)
         let projectId = try #require(harness.project.id)
         let task = try harness.database.insert(Chat(projectId: projectId, title: "Greeting", body: "", source: .chat, status: .running, createdAt: .now, updatedAt: .now))
         let taskId = try #require(task.id)

@@ -138,7 +138,7 @@ struct FakeCapabilityHost {
     }
 
     @Test func aHungCheckIsCutOffWithoutTheTimeoutCommand() async throws {
-        let host = try FakeCapabilityHost(system: "Linux", tools: ["sudo": "exec sleep 60", "docker": "exit 0"])
+        let host = try FakeCapabilityHost(system: "Linux", environment: ["SATURN_PROBE_LIMIT": "0.2"], tools: ["sudo": "exec sleep 60", "docker": "exit 0"])
         defer { host.remove() }
         let clock = ContinuousClock()
         let started = clock.now

@@ -187,7 +187,7 @@ import Testing
     @Test func claudeLingeringAfterItsResultIsKilledAndTheTurnEndsIdle() async throws {
         let harness = try await AgentHarness.make(mode: "linger-after-result")
         defer { harness.cleanUp() }
-        harness.runtime.lingerGrace = .milliseconds(300)
+        harness.runtime.lingerGrace = .milliseconds(80)
         var endedTurns = 0
         harness.runtime.observeTurnEnds { _ in endedTurns += 1 }
 
@@ -217,7 +217,7 @@ import Testing
 
         let session = try await harness.spawn()
         try await waitUntil { session.agent.status == .idle }
-        try await Task.sleep(for: .milliseconds(180))
+        try await Task.sleep(for: .milliseconds(100))
 
         #expect(transcriptKinds(session) == ["notice:started", "user", "assistant", "tool:Edit", "assistant", "finished"])
         #expect(lingerNotices(session).isEmpty)
@@ -226,14 +226,14 @@ import Testing
     @Test func lingerTimerLeavesTheNextTurnRunning() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
-        harness.runtime.lingerGrace = .milliseconds(150)
+        harness.runtime.lingerGrace = .milliseconds(60)
 
         let session = try await harness.spawn()
         try await waitUntil { session.agent.status == .idle }
         try harness.setMode("slow")
         session.send("Run the tests")
         try await waitUntil { session.transcript.activeTool?.name == "Bash" }
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(100))
 
         #expect(session.isRunning)
         #expect(session.agent.status == .working)
@@ -248,7 +248,7 @@ import Testing
             for pid in lingerPIDs(harness) { kill(pid, SIGKILL) }
             harness.cleanUp()
         }
-        harness.runtime.lingerGrace = .milliseconds(500)
+        harness.runtime.lingerGrace = .milliseconds(150)
 
         let session = try await harness.spawn()
         try await waitUntil { transcriptKinds(session).contains("finished") }

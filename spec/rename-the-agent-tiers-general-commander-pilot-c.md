@@ -1,6 +1,6 @@
 ---
 title: "Rename the agent tiers: General → Commander → Pilot → Crew"
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -58,14 +58,14 @@ The protocol mirror (`web/src/protocol.ts`, `records.ts`, `sqlite.ts`) changes w
 
 ## Acceptance criteria
 
-- [ ] The sidebar shows 'General · All projects' at the top and 'Commander' rows per project; task chats are headed by 'Pilot'; crew agents keep their names; macOS and Saturn Remote match
-- [ ] System prompts, tool descriptions, notes (for example 'Message from the Commander of …'), accessibility labels and AGENTS.md use the new names; `rg -wi 'lead' Packages Saturn web/src` finds only migration and alias code, plus words like 'leading'
-- [ ] AgentKind, roles, workflows, config keys and permission profiles use general, commander and pilot; this repo's .saturn files are rewritten
-- [ ] Old configs still work: a project whose workflow says `agent: lead` and whose permissions.yaml has `id: lead` runs a task with no errors (test with a fixture copy of ~/code/monorepo/.saturn)
-- [ ] The Project settings hint appears for a project with old names, and its button rewrites the files so that the hint disappears
-- [ ] After the migration on a copy of the real database, every chat, task, message and agent is still there; agents show as Commander N or Pilot N by their chat kind, the General chat and its history open, and task reports still land in the right chat
-- [ ] An older Saturn Remote build that still calls `chat.globalChat` keeps working for one release
-- [ ] `swift test --package-path Packages/SaturnCore` (touched suites under timeout plus AppDatabaseTests), `xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO`, and in web/ `npm test` and `npm run build` pass, with no new compiler warnings
+- [x] The sidebar shows 'General · All projects' at the top and 'Commander' rows per project; task chats are headed by 'Pilot'; crew agents keep their names; macOS and Saturn Remote match
+- [x] System prompts, tool descriptions, notes (for example 'Message from the Commander of …'), accessibility labels and AGENTS.md use the new names; `rg -wi 'lead' Packages Saturn web/src` finds only migration and alias code, plus words like 'leading'
+- [x] AgentKind, roles, workflows, config keys and permission profiles use general, commander and pilot; this repo's .saturn files are rewritten
+- [x] Old configs still work: a project whose workflow says `agent: lead` and whose permissions.yaml has `id: lead` runs a task with no errors (test with a fixture copy of ~/code/monorepo/.saturn)
+- [x] The Project settings hint appears for a project with old names, and its button rewrites the files so that the hint disappears
+- [x] After the migration on a copy of the real database, every chat, task, message and agent is still there; agents show as Commander N or Pilot N by their chat kind, the General chat and its history open, and task reports still land in the right chat
+- [x] An older Saturn Remote build that still calls `chat.globalChat` keeps working for one release
+- [x] `swift test --package-path Packages/SaturnCore` (touched suites under timeout plus AppDatabaseTests), `xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO`, and in web/ `npm test` and `npm run build` pass, with no new compiler warnings
 
 ## Verification
 

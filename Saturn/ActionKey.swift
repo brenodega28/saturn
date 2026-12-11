@@ -32,6 +32,7 @@ enum ActionKey {
     static func retrySetup(agentID: Int64) -> String { "retrySetup:\(agentID)" }
     static func reconnect(projectID: Int64) -> String { "reconnect:\(projectID)" }
     static func close(_ project: Project) -> String { "close:\(id(project.id))" }
+    static func removeFromQueue(_ entry: MergeQueueEntry) -> String { "removeFromQueue:\(entry.taskId)" }
 
     private static func id(_ value: Int64?) -> String { value.map(String.init) ?? "none" }
 }

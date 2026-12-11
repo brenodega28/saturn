@@ -36,6 +36,7 @@ const MERGE_QUEUE = [
   { id: 1, projectId: 2, taskId: 4, runId: 4, title: 'Check the deploy script on the build box', state: 'resolving', position: 1, conflictFiles: ['deploy.sh'] },
   { id: 2, projectId: 3, taskId: 9, runId: 9, title: 'Add a CHANGELOG entry for 2.4', state: 'queued', position: 1, conflictFiles: [] },
 ]
+const MERGE_QUEUE_CHATS = { 2: 6 }
 function withLimits(line) {
   const message = JSON.parse(line)
   if (!message.live) return line
@@ -210,6 +211,7 @@ sockets.on('connection', (socket, request) => {
           : name === 'machine.report' ? { text: DEMO_REPORT_TEXT }
             : name === 'chat.startFixChats' ? parsed.fixIDs.map((_, index) => 100 + index)
         : name === 'chat.activity' ? (parsed.chatID === 3 ? ACTIVITY : [])
+        : name === 'chat.mainChat' && MERGE_QUEUE_CHATS[parsed.projectID] ? { id: MERGE_QUEUE_CHATS[parsed.projectID], projectId: parsed.projectID, kind: 'chat' }
           : ANSWERS[name] ?? {}
       const ok = Buffer.from(JSON.stringify(answer)).toString('base64')
       socket.send(JSON.stringify({ result: { _0: { id, ok } } }))

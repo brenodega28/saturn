@@ -348,11 +348,6 @@ extension DaemonWorkspace {
         }
     }
 
-    func openAgentTranscript(agentId: Int64, in project: Project) {
-        guard let agent = try? database.agent(id: agentId) else { return }
-        openAgentSession(agent, in: project)
-    }
-
     func runWorkflow(_ run: Run) -> WorkflowDefinition? {
         try? connection.workflow(for: run)
     }

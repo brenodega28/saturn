@@ -21,6 +21,12 @@ struct RequestChat: View {
             .onChange(of: data?.thread.items.count, initial: true) { workspace.markViewed(task) }
     }
 
+    private var listedAgentIds: Set<Int64> {
+        Set((data?.thread.items ?? []).compactMap { item in
+            if case .activity(let line) = item { line.agentId } else { nil }
+        })
+    }
+
     private func thread(isThinking: Bool, session: LiveAgentSession?, working: [LiveAgentSession]) -> some View {
         let delivering = workspace.sendsDelivering(to: workspace.chatSendTarget(for: task, in: project))
         return ScrollViewReader { proxy in
@@ -45,7 +51,7 @@ struct RequestChat: View {
                         RequestBubble(delivering: send)
                             .id(send.id.uuidString)
                     }
-                    WorkerRoster(chat: task, project: project)
+                    WorkerRoster(chat: task, project: project, listedAgentIds: listedAgentIds)
                         .id(Self.workingID)
                     if isThinking {
                         ThinkingRow(role: data?.ownerRole, name: data?.ownerName ?? AgentKind.pilot.name, session: session)
@@ -95,7 +101,7 @@ struct RequestChat: View {
             ? MergeQueueEntry.shown(in: task, isGlobal: project.isGlobal, entries: workspace.live.mergeQueue ?? [])
             : []
         if !entries.isEmpty {
-            MergeQueueCard(entries: entries)
+            MergeQueueCard(entries: entries, remove: workspace.removeFromMergeQueue)
                 .frame(maxWidth: .infinity)
                 .padding(EdgeInsets(top: 6, leading: 28, bottom: 8, trailing: 28))
                 .transition(.opacity)
@@ -207,7 +213,7 @@ struct RequestChat: View {
         case .notice(let request):
             ChatRequestCard(item: request)
         case .activity(let line):
-            ActivityLineRow(line: line, appearance: activityAppearance(line)) { workspace.openAgentTranscript(agentId: line.agentId, in: project) }
+            ActivityLineRow(line: line, appearance: activityAppearance(line))
         case .taskApproval(let taskId, let runId, let stepId):
             TaskApprovalCard(taskId: taskId, runId: runId, stepId: stepId)
         }

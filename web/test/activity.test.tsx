@@ -82,9 +82,9 @@ describe('ActivityLine', () => {
     expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(2)
   })
 
-  it('links to the agent view when there is one', () => {
-    render(<ActivityLine line={decodeActivityLine(DEVELOPER_LINE)} agentHref="#/agents/12" />)
-    expect(screen.getByRole('link', { name: 'Open transcript' })).toHaveAttribute('href', '#/agents/12')
+  it('has no transcript link', () => {
+    render(<ActivityLine line={decodeActivityLine(DEVELOPER_LINE)} />)
+    expect(screen.queryByRole('link')).toBeNull()
   })
 })
 

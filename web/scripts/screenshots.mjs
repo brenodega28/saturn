@@ -223,6 +223,22 @@ for (const scheme of ['dark', 'light']) {
   await audit(page, `${scheme} merge approval`)
   await merge.scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${out}/merge-approval-${scheme}.png` })
+  try {
+    await page.getByRole('button', { name: 'Open chats' }).click()
+    await page.getByRole('button', { name: /^ensemble, Commander/ }).click()
+    await page.waitForTimeout(400)
+    const queue = page.getByRole('region', { name: 'Merge queue' })
+    await queue.waitFor({ timeout: 5000 })
+    await audit(page, `${scheme} merge queue`)
+    await page.screenshot({ path: `${out}/merge-queue-${scheme}.png` })
+    await queue.getByRole('button', { name: /^Remove .* from queue$/ }).first().click()
+    await queue.getByRole('group', { name: /^Remove .*\?$/ }).waitFor()
+    await page.waitForTimeout(200)
+    await audit(page, `${scheme} merge queue remove`)
+    await page.screenshot({ path: `${out}/merge-queue-remove-${scheme}.png` })
+  } catch (error) {
+    problems.push(`${scheme} merge queue: ${error.message.split('\n')[0]}`)
+  }
   await page.getByRole('button', { name: 'Open chats' }).click()
   await page.getByRole('button', { name: /^atlas, Commander/ }).click()
   const clearedEntry = page.getByRole('button', { name: 'Cleared history' })

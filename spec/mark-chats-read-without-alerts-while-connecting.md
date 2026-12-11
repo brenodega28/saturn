@@ -1,6 +1,6 @@
 ---
 title: Mark chats read without alerts while connecting
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -31,12 +31,12 @@ At launch the app restores the open chat from the local replica, and `RequestCha
 
 ## Acceptance criteria
 
-- [ ] Opening Saturn with a remote-daemon chat selected while that daemon is still connecting shows no alert
-- [ ] A chat viewed while its daemon is disconnected is marked read on the daemon once the connection comes up (its unread state clears)
-- [ ] A markViewed failure never produces a user-facing alert; it is logged instead
-- [ ] Repeated views of the same chat while disconnected send only one MarkViewed after connecting
-- [ ] Other connection.perform actions still alert on failure as before
-- [ ] Unit test covers pending-then-flush and the no-alert path; SaturnCore and SaturnUI suites that touch this stay green; unsigned app build succeeds
+- [x] Opening Saturn with a remote-daemon chat selected while that daemon is still connecting shows no alert
+- [x] A chat viewed while its daemon is disconnected is marked read on the daemon once the connection comes up (its unread state clears)
+- [x] A markViewed failure never produces a user-facing alert; it is logged instead
+- [x] Repeated views of the same chat while disconnected send only one MarkViewed after connecting
+- [x] Other connection.perform actions still alert on failure as before
+- [x] Unit test covers pending-then-flush and the no-alert path; SaturnCore and SaturnUI suites that touch this stay green; unsigned app build succeeds
 
 ## Verification
 

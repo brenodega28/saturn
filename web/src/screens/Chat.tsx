@@ -447,7 +447,8 @@ function ApprovalCard({ request }: { request: ChatRequest }) {
     setApprovedState(done && approved ? before : null)
     setBusy(false)
   }
-  const [tone, pill] = failed ? ['stuck', 'Couldn’t merge'] : open ? ['need', 'Needs you'] : ['idle', 'Answered']
+  const waiting = request.kind === 'approval' ? ['ready', 'Ready to merge'] : ['need', 'Needs you']
+  const [tone, pill] = failed ? ['stuck', 'Couldn’t merge'] : open ? waiting : ['idle', 'Answered']
   return (
     <section className={`card ${open ? `bg-${tone}` : ''}`} aria-label="Approval">
       <span className="card-title"><span>{request.title}</span><span className={`pill bg-${tone} tone-${tone}`}>{pill}</span></span>
@@ -514,7 +515,7 @@ export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
     setApprovedState(done && approved ? before : null)
     setBusy(false)
   }
-  const tone = failed ? 'stuck' : 'need'
+  const tone = failed ? 'stuck' : 'ready'
   return (
     <section className={`card bg-${tone}`} aria-label={`Approval for ${title}`}>
       <span className="card-title"><span>{request?.title ?? runHoldTitle(run)}</span><span className={`pill bg-${tone} tone-${tone}`}>{failed ? 'Couldn’t merge' : 'Ready to merge'}</span></span>

@@ -1,6 +1,6 @@
 ---
 title: Crew models are approved with the spec; remove plan approval from task chats
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -47,12 +47,12 @@ Unchanged from 146: Pilots run the mid model at medium effort, and the crew pair
 
 ## Acceptance criteria
 
-- [ ] Approving a spec in the Commander chat starts a task whose run goes from plan to build with no hold and no approval card in the task chat
-- [ ] Each crew agent's model (agent.model in the DB) equals the model its worker had in the approved spec; a test covers builders and review and qa checkers
-- [ ] A Pilot plan that names a model the spec didn't approve is rejected with an error listing the approved models; a plan without models gets the spec's models
-- [ ] draft_spec rejects a builder or checker model outside the Commander chat's provider crew pair, and the review page shows each worker's model and reason
-- [ ] No plan-approval code remains: grep for planApproval, approvePlan, revisePlanModels, PlanCrewModels and PlanApprovalCard finds nothing outside migrations and old-row decoding
-- [ ] Touched SaturnCore suites under timeout, web npm test and npm run build, and the unsigned xcodebuild pass; a light and dark render-view screenshot of the spec card worker table, plus a phone-width web screenshot, are attached
+- [x] Approving a spec in the Commander chat starts a task whose run goes from plan to build with no hold and no approval card in the task chat
+- [x] Each crew agent's model (agent.model in the DB) equals the model its worker had in the approved spec; a test covers builders and review and qa checkers
+- [x] A Pilot plan that names a model the spec didn't approve is rejected with an error listing the approved models; a plan without models gets the spec's models
+- [x] draft_spec rejects a builder or checker model outside the Commander chat's provider crew pair, and the review page shows each worker's model and reason
+- [x] No plan-approval code remains: grep for planApproval, approvePlan, revisePlanModels, PlanCrewModels and PlanApprovalCard finds nothing outside migrations and old-row decoding
+- [x] Touched SaturnCore suites under timeout, web npm test and npm run build, and the unsigned xcodebuild pass; a light and dark render-view screenshot of the spec card worker table, plus a phone-width web screenshot, are attached
 
 ## Verification
 

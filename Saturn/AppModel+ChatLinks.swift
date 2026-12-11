@@ -63,7 +63,7 @@ extension AppModel {
 extension DaemonWorkspace {
     func hasChat(_ chatID: Int64) -> Bool {
         guard let task = try? database.task(id: chatID) else { return false }
-        return (try? database.leadRequests(projectId: task.projectId))?.contains { $0.id == chatID } == true
+        return (try? database.chats(projectId: task.projectId))?.contains { $0.id == chatID } == true
     }
 
     func open(_ link: ChatLink) {
@@ -71,12 +71,12 @@ extension DaemonWorkspace {
             alert = link.daemon == nil ? AppModel.missingChatAlert : AppModel.missingChatAlert(on: displayName)
             return
         }
-        let messageIDs = Set(((try? database.leadMessages(taskId: link.requestID)) ?? []).compactMap(\.id))
+        let messageIDs = Set(((try? database.chatMessages(taskId: link.requestID)) ?? []).compactMap(\.id))
         app.chatHighlight = ChatLink(requestID: link.requestID, messageID: link.messageID.flatMap { messageIDs.contains($0) ? $0 : nil }, daemon: id)
         showRequest(id: link.requestID, inProjectID: projectID)
     }
 
-    func copyLink(to task: Chat, message: LeadMessage? = nil) {
+    func copyLink(to task: Chat, message: ChatMessage? = nil) {
         guard let requestID = task.id else { return }
         copyToPasteboard(ChatLink(requestID: requestID, messageID: message?.id, daemon: id).url.absoluteString)
     }

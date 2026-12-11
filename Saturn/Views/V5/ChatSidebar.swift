@@ -28,7 +28,7 @@ struct ChatSidebar: View {
                 }
                 .buttonStyle(.plain)
                 .help("New chat (⌘N)")
-                .accessibilityLabel("New chat with the Lead")
+                .accessibilityLabel("New chat with the Commander")
                 .popover(isPresented: $model.isNewChatPickerShown, arrowEdge: .bottom) {
                     NewChatPicker()
                 }
@@ -36,9 +36,9 @@ struct ChatSidebar: View {
             .frame(height: 30)
             SearchChatsButton()
             SidebarMachines()
-            GlobalLeadRow()
+            GeneralRow()
             if model.hasOpenProjects { ProjectFilterBar(filter: $projectFilter) }
-            PinnedLeadRows(filter: filter)
+            CommanderRows(filter: filter)
             ScrollView {
                 ChatList(groups: groups, drafts: Self.only(filter, drafts), isEmpty: groups.isEmpty && closedTasks.isEmpty && drafts.isEmpty)
             }
@@ -53,7 +53,7 @@ struct ChatSidebar: View {
         .background(Tokens.side)
         .overlay(alignment: .trailing) { Rectangle().fill(Tokens.hair).frame(width: 1) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Chats with the Lead")
+        .accessibilityLabel("General and Commander chats")
         .onChange(of: model.attentionCount(summaries.open), initial: true) { _, count in model.updateDockBadge(attention: count) }
     }
 
@@ -113,8 +113,8 @@ private struct ChatList: View {
                 title: model.hasOpenProjects ? "No tasks yet" : "No projects yet",
                 message: !model.hasOpenProjects
                     ? "Add a folder on this Mac or on an SSH host. Chats and workers live inside a project."
-                    : "Tell the Lead what you need in its chat above. Each spec you approve becomes a task here, with its own workers.",
-                action: model.hasOpenProjects ? "Open Lead chat" : "Add project"
+                    : "Tell the Commander what you need in its chat above. Each spec you approve becomes a task here, flown by a Pilot with its own crew.",
+                action: model.hasOpenProjects ? "Open Commander chat" : "Add project"
             ) {
                 if let first = model.allOpenProjects.first { first.workspace.openMainChat(in: first.project) } else { model.isOpenPanelPresented = true }
             }

@@ -210,7 +210,7 @@ private struct TriggerSection: View {
                 TokenEditor(items: $trigger.labels, placeholder: "Add a label, e.g. hotfix", suggestions: suggestedLabels)
             }
             InspectorField("Receives") {
-                Text("A request from a Lead chat. \(trigger.labels.isEmpty ? "Any label matches." : "At least one of these labels must match.")")
+                Text("A request from a Commander chat. \(trigger.labels.isEmpty ? "Any label matches." : "At least one of these labels must match.")")
                     .font(.system(size: 12.5))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -342,7 +342,7 @@ private struct StepSection: View {
                         }
                     }
                     .labelsHidden()
-                    .help("Lead plans and reviews, a builder writes code, a checker reviews or tests from a fresh context")
+                    .help("The Pilot plans and reviews, a builder writes code, a checker reviews or tests from a fresh context")
                     Text(step.type == .spawn ? "Each task in the plan gets its own builder and worktree." : (profile.flatMap { $0.description.isEmpty ? nil : $0.description } ?? step.agent?.summary ?? "Pick who runs this step."))
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.secondaryText)
@@ -403,7 +403,7 @@ private struct StepSection: View {
                                 Text("\(step.maxAgents ?? AgentLimits.ceiling)").monospacedDigit()
                             }
                         }
-                        .help("The most builders this step starts. A plan with more tasks goes back to the Lead to merge them")
+                        .help("The most builders this step starts. A plan with more tasks goes back to the Pilot to merge them")
                         Toggle("Reuse pinned builders", isOn: $step.reusePinned)
                             .help("Give tasks to idle pinned agents first, so their memory carries over, before spawning new ones")
                     }

@@ -12,9 +12,9 @@ import Testing
         workers: [SpecWorker(role: "builder", name: "Builder", reason: "Writes both files")]
     )
 
-    func make() async throws -> (Setup, LeadChat, SpecReviews, FakeLavish) {
+    func make() async throws -> (Setup, ChatSession, SpecReviews, FakeLavish) {
         let setup = try await WorkflowDriverTests().makeSetup()
-        let chat = LeadChat(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
+        let chat = ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
         let fake = FakeLavish()
         let paths = setup.harness.runtime.paths
         let reviews = SpecReviews(paths: paths, database: setup.harness.database) { fake.runtime(paths: paths) }
@@ -22,14 +22,14 @@ import Testing
         return (setup, chat, reviews, fake)
     }
 
-    func cards(_ setup: Setup, _ task: Chat) -> [LeadMessage] {
-        ((try? setup.harness.database.leadMessages(taskId: task.id!)) ?? []).filter { $0.kind == .specDraft }
+    func cards(_ setup: Setup, _ task: Chat) -> [ChatMessage] {
+        ((try? setup.harness.database.chatMessages(taskId: task.id!)) ?? []).filter { $0.kind == .specDraft }
     }
 
-    func leadChat(_ setup: Setup, _ chat: LeadChat, text: String = "CHAT hi", waitFor kind: LeadMessageKind = .lead) async throws -> (Chat, Agent) {
+    func chatSession(_ setup: Setup, _ chat: ChatSession, text: String = "CHAT hi", waitFor kind: ChatMessageKind = .agent) async throws -> (Chat, Agent) {
         let task = try await chat.createRequest(text, in: setup.project, kind: .task)
-        try await waitUntil { ((try? setup.harness.database.leadMessages(taskId: task.id!)) ?? []).contains { $0.kind == kind } }
-        return (task, try #require(try setup.harness.database.leadAgent(taskId: task.id!)))
+        try await waitUntil { ((try? setup.harness.database.chatMessages(taskId: task.id!)) ?? []).contains { $0.kind == kind } }
+        return (task, try #require(try setup.harness.database.chatOwner(taskId: task.id!)))
     }
 
     func draft(_ setup: Setup, _ task: Chat) throws -> SpecDocument? {
@@ -39,14 +39,14 @@ import Testing
     @Test func everyDraftPostsACardAndSupersedesTheOlderOnes() async throws {
         let (setup, chat, reviews, fake) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (task, lead) = try await leadChat(setup, chat)
+        let (task, owner) = try await chatSession(setup, chat)
 
-        let first = try await setup.driver.receive(.draftSpec(request), from: lead.id!)
+        let first = try await setup.driver.receive(.draftSpec(request), from: owner.id!)
         #expect(first.contains("The review page is ready in Lavish") && first.contains(HandoffTool.replySpec.qualifiedName))
         var revised = request
         revised.title = "Alpha, beta and gamma"
         revised.acceptanceCriteria.append("gamma.txt exists")
-        _ = try await setup.driver.receive(.draftSpec(revised), from: lead.id!)
+        _ = try await setup.driver.receive(.draftSpec(revised), from: owner.id!)
 
         let posted = cards(setup, task)
         #expect(posted.map(\.status) == [.dismissed, .open])
@@ -65,10 +65,10 @@ import Testing
     @Test func aLavishFailureShowsOnTheCardAndInTheToolResult() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (task, lead) = try await leadChat(setup, chat)
+        let (task, owner) = try await chatSession(setup, chat)
         reviews.makeRuntime = { throw LavishError.nodeMissing }
 
-        let reply = try await setup.driver.receive(.draftSpec(request), from: lead.id!)
+        let reply = try await setup.driver.receive(.draftSpec(request), from: owner.id!)
         let reason = LavishError.nodeMissing.localizedDescription
         #expect(reply.contains("The Lavish review page did not open: \(reason)"))
         #expect(!reply.contains("The review page is ready in Lavish"))
@@ -94,9 +94,9 @@ import Testing
     @Test func approvingWithoutAProposalStartsAFeatureDeliveryRunWithTheSpec() async throws {
         let (setup, chat, reviews, fake) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (task, lead) = try await leadChat(setup, chat)
+        let (task, owner) = try await chatSession(setup, chat)
         await #expect(throws: SpecReviewError.noDraft) { try await chat.approveSpec(taskId: task.id!, in: setup.project) }
-        _ = try await setup.driver.receive(.draftSpec(request), from: lead.id!)
+        _ = try await setup.driver.receive(.draftSpec(request), from: owner.id!)
 
         let run = try await chat.approveSpec(taskId: task.id!, in: setup.project)
         #expect(run.workflow == "feature-delivery" && run.title == "Alpha and beta files")
@@ -108,18 +108,18 @@ import Testing
         #expect(card.status == .started && card.runId == run.id)
         try await waitUntil { fake.commands("end").count == 1 }
 
-        await #expect(throws: LeadChatError.runInProgress) { try await chat.approveSpec(taskId: task.id!, in: setup.project) }
+        await #expect(throws: ChatSessionError.runInProgress) { try await chat.approveSpec(taskId: task.id!, in: setup.project) }
         try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
     }
 
     @Test func approvingUsesTheOpenProposalAndRefusesACommittedSpec() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (task, lead) = try await leadChat(setup, chat, text: "CHAT-PROPOSE alpha and beta", waitFor: .proposal)
-        _ = try await setup.driver.receive(.draftSpec(request), from: lead.id!)
+        let (task, owner) = try await chatSession(setup, chat, text: "CHAT-PROPOSE alpha and beta", waitFor: .proposal)
+        _ = try await setup.driver.receive(.draftSpec(request), from: owner.id!)
 
         let run = try await chat.approveSpec(taskId: task.id!, in: setup.project)
-        let proposal = try #require(try setup.harness.database.leadMessages(taskId: task.id!).first { $0.kind == .proposal })
+        let proposal = try #require(try setup.harness.database.chatMessages(taskId: task.id!).first { $0.kind == .proposal })
         #expect(proposal.status == .started && proposal.runId == run.id)
         #expect(SpecStore(paths: setup.harness.runtime.paths).runSpec(runId: run.id!) != nil)
         #expect(cards(setup, task).last?.status == .started)

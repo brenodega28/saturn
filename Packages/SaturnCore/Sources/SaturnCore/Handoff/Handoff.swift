@@ -578,7 +578,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
 
     public static let mergeQueueTools: Set<HandoffTool> = [.mergeQueue, .takeMergeConflict, .requeueMerge, .reorderMergeQueue, .holdMerge]
 
-    public static let leadTools: Set<HandoffTool> = [.messageAgent, .listAgents, .spawnAgent, .stopAgent, .deleteAgent]
+    public static let chatOwnerTools: Set<HandoffTool> = [.messageAgent, .listAgents, .spawnAgent, .stopAgent, .deleteAgent]
 
     public static let serverName = "saturn"
 
@@ -599,7 +599,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .proposeRun:
             "Propose a workflow run for this request. If the workflow has no planning step, Saturn starts the run right away. Otherwise the user sees it with a Start button; nothing runs until they click it, and if they start it, you plan it. Give the workflow id, a short title and a brief with everything the planner needs from this conversation. Then end your turn."
         case .messageAgent:
-            "Send an instruction to another agent in this project, by its name. It arrives as that agent's next message. Use it to pass on the user's instructions or to steer agents you lead. An agent a lead started can message only that lead."
+            "Send an instruction to another agent in this project, by its name. It arrives as that agent's next message. Use it to pass on the user's instructions or to steer the crew you started. An agent a Commander or Pilot started can message only that agent."
         case .listAgents:
             "List every agent in this project with its kind, skills, status, branch, worktree and task."
         case .spawnAgent:
@@ -623,15 +623,15 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .setChatStatus:
             "Set this task’s status. finished: the work is done and waits on the user; agents, worktrees and branches stay. resolved: the user confirmed the goal is met. closed: the user abandoned it. Resolving or closing deletes the task’s agents, worktrees and branches after your turn ends. open: work resumes. Only open works while a run is going."
         case .postRepoRating:
-            "Post this repo's agent-readiness rating as a card in the chat, at the end of the rate-repo skill. Give points for all six rubric categories (\(RepoRubric.categories.map { "\($0.id) 0–\($0.max)" }.joined(separator: ", "))), the fixes that would raise the score (each with a prompt a fresh Lead chat can act on alone, and points no higher than its category is missing), a markdown report and a one-line summary. Saturn checks it, fills in the branch, commit and duration, stores it and returns any problems for you to fix. Then end your turn."
+            "Post this repo's agent-readiness rating as a card in the chat, at the end of the rate-repo skill. Give points for all six rubric categories (\(RepoRubric.categories.map { "\($0.id) 0–\($0.max)" }.joined(separator: ", "))), the fixes that would raise the score (each with a prompt a fresh Commander chat can act on alone, and points no higher than its category is missing), a markdown report and a one-line summary. Saturn checks it, fills in the branch, commit and duration, stores it and returns any problems for you to fix. Then end your turn."
         case .createTask:
-            "Create a task from an approved spec draft in this Lead chat. Pass the draft_id you gave draft_spec (leave it out for the draft without one). Saturn refuses drafts the user hasn't approved. The task gets its own sub-lead chat seeded with the spec and brief, and its run starts on the spec's workflow without another approval. The task reports back here when it finishes, needs the user or fails. Then end your turn."
+            "Create a task from an approved spec draft in this Commander chat. Pass the draft_id you gave draft_spec (leave it out for the draft without one). Saturn refuses drafts the user hasn't approved. The task gets its own Pilot chat seeded with the spec and brief, and its run starts on the spec's workflow without another approval. The task reports back here when it finishes, needs the user or fails. Then end your turn."
         case .listTasks:
-            "List the tasks this Lead chat created, with each task's id, title, status, stage, current run step and cost. Tasks on SSH hosts show their host and daemon id."
+            "List the tasks this Commander chat created, with each task's id, title, status, stage, current run step and cost. Tasks on SSH hosts show their host and daemon id."
         case .listProjects:
             "List the open projects you can create tasks in, with each project's id, name, path and host. Projects on connected SSH hosts carry their host. Pass a project's name or id as `project` to draft_spec, or name@host for a project on an SSH host."
         case .messageTask:
-            "Send a message to the sub-lead of one of this Lead chat's tasks, by its task id from list_tasks (and its daemon id when the task runs on an SSH host). It arrives as that sub-lead's next message."
+            "Send a message to the Pilot of one of this Commander chat's tasks, by its task id from list_tasks (and its daemon id when the task runs on an SSH host). It arrives as that Pilot's next message."
         case .mergeQueue:
             "List the merge queue: the approved tasks waiting to merge into their project's base branch, in order, with each one's state (queued, merging, conflict, resolving, held, failed), conflict files, hold and error."
         case .takeMergeConflict:
@@ -785,8 +785,8 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                 "acceptance_criteria": array(string("A checkable statement that is true when the work is done")),
                 "verification": string("How to verify the whole change end to end"),
                 "workflow": string("The workflow id the run uses, such as feature-delivery; defaults to the open proposal's workflow or feature-delivery"),
-                "draft_id": string("In the Lead chat: a short kebab-case id naming this draft, one per prospective task, so several specs can be drafted side by side. Reuse it to revise that draft"),
-                "project": string("In the global Lead chat (required there): the name or id of the open project the task runs in, from list_projects; for a project on an SSH host pass name@host, such as api@build-box. Leave it out in a project's chat"),
+                "draft_id": string("In the Commander chat: a short kebab-case id naming this draft, one per prospective task, so several specs can be drafted side by side. Reuse it to revise that draft"),
+                "project": string("In the General chat (required there): the name or id of the open project the task runs in, from list_projects; for a project on an SSH host pass name@host, such as api@build-box. Leave it out in a project's chat"),
                 "workers": array(object([
                     "role": string("The role id from .saturn/roles that does this part"),
                     "name": string("The worker's display name, such as Django Dev 1"),
@@ -804,7 +804,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                     "description": .string("Where the mission and specs live: spec (a folder in the repo) or .saturn/specs (Saturn only)"),
                 ]),
                 "agents": array(object([
-                    "id": string("Lowercase kebab-case id, unique, not lead, builder or checker; it names .saturn/agents/<id>.yaml"),
+                    "id": string("Lowercase kebab-case id, unique, not general, commander, pilot, builder or checker; it names .saturn/agents/<id>.yaml"),
                     "name": string("Display name, such as Django Builder"),
                     "kind": .object(["type": .string("string"), "enum": kinds]),
                     "model": string("Model alias or full name, such as sonnet or opus"),
@@ -813,7 +813,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                 ], required: ["id", "name", "kind", "description", "instructions"])),
                 "workflow": .object([
                     "type": .string("object"),
-                    "description": .string("The workflow, shaped like a .saturn/workflows YAML file as JSON, plus id (lowercase kebab-case). A step's agent can be lead, builder, checker or one of the agent profile ids above"),
+                    "description": .string("The workflow, shaped like a .saturn/workflows YAML file as JSON, plus id (lowercase kebab-case). A step's agent can be pilot, builder, checker or one of the agent profile ids above"),
                     "required": .array(["id", "name", "steps"].map(JSONValue.string)),
                 ]),
                 "make_default": .object(["type": .string("boolean"), "description": .string("Make this workflow the project's default")]),
@@ -865,7 +865,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .messageTask:
             return object([
                 "task_id": .object(["type": .string("integer"), "description": .string("The task id from list_tasks")]),
-                "message": string("The message for the task's sub-lead"),
+                "message": string("The message for the task's Pilot"),
                 "daemon": string("The daemon id list_tasks shows for a task on an SSH host; omit it for tasks on this machine"),
             ], required: ["task_id", "message"])
         case .setChatStatus:
@@ -889,7 +889,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                     "points": integer("Points the fix adds; never more than the category is missing"),
                     "effort": string("Rough effort, such as ~10 min or ~2 h · agent"),
                     "where": string("The main file or folder the fix touches"),
-                    "prompt": string("The first message of a new Lead chat that makes this fix, complete enough to act on alone"),
+                    "prompt": string("The first message of a new Commander chat that makes this fix, complete enough to act on alone"),
                 ], required: ["id", "title", "detail", "category", "points", "effort", "where", "prompt"])),
                 "report": string("The full report in markdown: the score, each category with its evidence, and the fixes"),
                 "summary": string("One sentence for the card, such as Agents can do most work here"),

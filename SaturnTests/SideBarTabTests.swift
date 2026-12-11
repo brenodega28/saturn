@@ -41,22 +41,22 @@ struct ChatLogFilterTests {
     }
 
     @Test func allMatchesEveryKind() {
-        #expect([.lead, .worker, .tool].map(entry).allSatisfy(ChatLogFilter.all.matches))
+        #expect([.owner, .worker, .tool].map(entry).allSatisfy(ChatLogFilter.all.matches))
     }
 
     @Test(arguments: [
-        (ChatLogFilter.lead, ChatLogEntry.Kind.lead),
+        (ChatLogFilter.owner, ChatLogEntry.Kind.owner),
         (.workers, .worker),
         (.tools, .tool),
     ])
     func filterMatchesOnlyItsKind(_ filter: ChatLogFilter, _ kind: ChatLogEntry.Kind) {
-        for other in [ChatLogEntry.Kind.lead, .worker, .tool] {
+        for other in [ChatLogEntry.Kind.owner, .worker, .tool] {
             #expect(filter.matches(entry(other)) == (other == kind))
         }
     }
 
     @Test func filterTitles() {
-        #expect(ChatLogFilter.allCases.map(\.title) == ["All", "Lead", "Workers", "Tools"])
+        #expect(ChatLogFilter.allCases.map { $0.title(owner: "Pilot") } == ["All", "Pilot", "Crew", "Tools"])
     }
 }
 

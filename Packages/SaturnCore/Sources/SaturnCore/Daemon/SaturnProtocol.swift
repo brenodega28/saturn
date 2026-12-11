@@ -245,7 +245,7 @@ public struct ChangeBatch: Codable, Sendable {
 }
 
 public enum DaemonEvent: Codable, Sendable, Hashable {
-    case leadTurnEnded(taskId: Int64)
+    case chatTurnEnded(taskId: Int64)
     case worktreeRemoving(path: String)
     case agentReplied(agentId: Int64)
     case specDrafted(projectId: Int64, taskId: Int64, path: String)

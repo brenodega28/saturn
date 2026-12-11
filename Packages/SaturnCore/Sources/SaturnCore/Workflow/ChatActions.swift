@@ -48,9 +48,9 @@ extension AppDatabase {
         }
     }
 
-    public func setLead(model: String?, effort: LeadEffort?, chatId: Int64) throws {
+    public func setChatModel(model: String?, effort: ChatEffort?, chatId: Int64) throws {
         try writer.write { db in
-            try db.execute(sql: "UPDATE task SET leadModel = ?, leadEffort = ? WHERE id = ?", arguments: [model, effort?.rawValue, chatId])
+            try db.execute(sql: "UPDATE task SET chatModel = ?, chatEffort = ? WHERE id = ?", arguments: [model, effort?.rawValue, chatId])
         }
     }
 
@@ -85,7 +85,7 @@ extension AppDatabase {
     public func openProposalChatIDs(projectId: Int64) throws -> Set<Int64> {
         try writer.read { db in
             Set(try Int64.fetchAll(db, sql: """
-                SELECT DISTINCT taskId FROM leadMessage
+                SELECT DISTINCT taskId FROM chatMessage
                 WHERE projectId = ? AND kind = 'proposal' AND status = 'open'
                 """, arguments: [projectId]))
         }
@@ -95,8 +95,8 @@ extension AppDatabase {
         try writer.read { db in
             let rows = try Row.fetchAll(db, sql: """
                 SELECT taskId, MAX(at) AS at FROM (
-                    SELECT leadMessage.taskId AS taskId, leadMessage.createdAt AS at FROM leadMessage
-                    WHERE leadMessage.projectId = ? AND leadMessage.kind <> 'user'
+                    SELECT chatMessage.taskId AS taskId, chatMessage.createdAt AS at FROM chatMessage
+                    WHERE chatMessage.projectId = ? AND chatMessage.kind <> 'user'
                     UNION ALL
                     SELECT chatRequest.taskId, chatRequest.createdAt FROM chatRequest WHERE chatRequest.projectId = ?
                     UNION ALL
@@ -114,11 +114,11 @@ extension AppDatabase {
     }
 }
 
-extension LeadChat {
-    public func setLead(model: String?, effort: LeadEffort?, for chat: Chat) throws {
+extension ChatSession {
+    public func setChatModel(model: String?, effort: ChatEffort?, for chat: Chat) throws {
         guard let id = chat.id else { throw ChatActionError.notFound }
-        try database.setLead(model: model, effort: effort, chatId: id)
-        if let model, let session = leadSession(for: chat) { session.setModel(model) }
+        try database.setChatModel(model: model, effort: effort, chatId: id)
+        if let model, let session = ownerSession(for: chat) { session.setModel(model) }
     }
 
     @discardableResult
@@ -129,8 +129,8 @@ extension LeadChat {
 
     public func delete(_ chat: Chat, in project: Project, git: GitClient) async throws {
         guard let id = chat.id else { throw ChatActionError.notFound }
-        guard !(try database.runs(taskId: id).contains { (engine.runs[$0.id ?? -1] ?? $0).isActive }) else { throw LeadChatError.runInProgress }
-        let agents = try database.requestAgents(taskId: id) + (try database.leadAgent(taskId: id).map { [$0] } ?? [])
+        guard !(try database.runs(taskId: id).contains { (engine.runs[$0.id ?? -1] ?? $0).isActive }) else { throw ChatSessionError.runInProgress }
+        let agents = try database.requestAgents(taskId: id) + (try database.chatOwner(taskId: id).map { [$0] } ?? [])
         for agent in agents {
             guard let session = runtime.session(for: agent) else { continue }
             try await runtime.delete(session, in: project, git: git, deleteBranch: true)

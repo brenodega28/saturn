@@ -43,8 +43,8 @@ import Testing
         return Orphan(runID: runID, intruder: intruder, intruderGate: intruderGate)
     }
 
-    private func notes(_ h: H, runID: Int64) throws -> [LeadMessage] {
-        try h.database.leadMessages(taskId: try h.run(runID).taskId).filter { $0.kind == .note }
+    private func notes(_ h: H, runID: Int64) throws -> [ChatMessage] {
+        try h.database.chatMessages(taskId: try h.run(runID).taskId).filter { $0.kind == .note }
     }
 
     private func releaseIntruder(_ orphan: Orphan) async {

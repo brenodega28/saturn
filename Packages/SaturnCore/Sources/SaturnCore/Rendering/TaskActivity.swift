@@ -254,7 +254,7 @@ public struct AgentTranscript: Sendable, Hashable {
 }
 
 public enum TaskActivity {
-    public static func lines(chat: Chat, messages: [LeadMessage], transcripts: [AgentTranscript]) -> [TaskActivityLine] {
+    public static func lines(chat: Chat, messages: [ChatMessage], transcripts: [AgentTranscript]) -> [TaskActivityLine] {
         guard chat.isTask else { return [] }
         let cuts = messages.filter { $0.kind != .permission }.map(\.createdAt).sorted()
         return transcripts.flatMap { lines(for: $0, cuts: cuts) }.sorted { ($0.startedAt, $0.agentId) < ($1.startedAt, $1.agentId) }

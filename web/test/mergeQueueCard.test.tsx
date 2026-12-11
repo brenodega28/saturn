@@ -48,7 +48,7 @@ describe('Merge queue card', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('shows a project’s queue in its Lead chat and the global Lead’s own items in the global chat', () => {
+  it('shows a project’s queue in its Commander chat and the General’s own items in the General chat', () => {
     const projectChat = { id: 3, kind: 'chat' as const, projectId: 1, closedAt: null }
     const taskChat = { id: 70, kind: 'task' as const, projectId: 1, closedAt: null }
     const globalChat = { id: 90, kind: 'chat' as const, projectId: 9, closedAt: null }
@@ -70,10 +70,10 @@ describe('Merge queue card', () => {
     expect(STAGE_TITLES[stage]).toBe('Queued to merge')
   })
 
-  it('pins the card above the composer of the Lead chat and hides it when the queue empties', async () => {
+  it('pins the card above the composer of the Commander chat and hides it when the queue empties', async () => {
     server = await startFixture()
-    await renderApp(server)
-    const chat = selectRecords(useApp.getState()).chats.find((item) => item.id === 3)
+    await renderApp(server, 1)
+    const chat = selectRecords(useApp.getState()).chats.find((item) => item.id === 1)
     expect(chat?.kind).toBe('chat')
     const base = JSON.parse(JSON.stringify({ drivingRunIDs: [], waitingForCapacity: [], usageRevision: 3, mcpReady: true, startedAt: '2026-11-25T09:00:00Z', environment: { hostName: 'studio.local', homeDirectory: '/Users/dev', providerReady: true }, agents: [] }))
     server.pushLive({ ...base, mergeQueue: QUEUE.map((item) => ({ ...item, projectId: chat!.projectId })) })

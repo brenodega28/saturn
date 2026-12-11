@@ -316,12 +316,12 @@ extension RunEngine {
         title: String, body: String, steps: [RunStep] = [], error: (any Error)? = nil
     ) throws {
         let handler = handler(for: reason, stepId: stepId, run: loaded)
-        let body = handler == .user && leadTriedTwice(reason, stepId: stepId, run: loaded)
-            ? body + "\n\nThe chat’s lead already tried to fix this step twice."
+        let body = handler == .user && pilotTriedTwice(reason, stepId: stepId, run: loaded)
+            ? body + "\n\nThe task’s Pilot already tried to fix this step twice."
             : body
         let hold = RunHold(reason: reason, stepId: stepId, runStepId: runStepId, outcome: outcome, message: title, body: body, handledBy: handler)
         loaded.state.hold = hold
-        if handler == .lead { loaded.state.leadAttempts[stepId, default: 0] += 1 }
+        if handler == .pilot { loaded.state.pilotAttempts[stepId, default: 0] += 1 }
         loaded.run.status = .waitingOnYou
         let item = handler == .user ? ChatRequest(projectId: loaded.run.projectId, runId: loaded.run.id, kind: reason.requestKind, title: title, body: body, createdAt: clock()) : nil
         try commit(loaded, steps: steps, request: item)
@@ -329,25 +329,25 @@ extension RunEngine {
         #if DEBUG
         traceHold(loaded, title: title, body: body)
         #endif
-        if handler == .lead {
-            leadShouldHandle?(loaded.run, hold, leadBrief(loaded, hold: hold, error: error))
+        if handler == .pilot {
+            pilotShouldHandle?(loaded.run, hold, pilotBrief(loaded, hold: hold, error: error))
         }
     }
 
     func handler(for reason: HoldReason, stepId: String, run loaded: LoadedRun) -> HoldHandler {
-        guard reason.leadCanFix, hasLead(loaded.run), (loaded.state.leadAttempts[stepId] ?? 0) < RunEngineState.leadAttemptLimit else { return .user }
-        return .lead
+        guard reason.pilotCanFix, hasPilot(loaded.run), (loaded.state.pilotAttempts[stepId] ?? 0) < RunEngineState.pilotAttemptLimit else { return .user }
+        return .pilot
     }
 
-    private func leadTriedTwice(_ reason: HoldReason, stepId: String, run loaded: LoadedRun) -> Bool {
-        reason.leadCanFix && (loaded.state.leadAttempts[stepId] ?? 0) >= RunEngineState.leadAttemptLimit
+    private func pilotTriedTwice(_ reason: HoldReason, stepId: String, run loaded: LoadedRun) -> Bool {
+        reason.pilotCanFix && (loaded.state.pilotAttempts[stepId] ?? 0) >= RunEngineState.pilotAttemptLimit
     }
 
-    func hasLead(_ run: Run) -> Bool {
-        leadShouldHandle != nil && (try? database.leadAgent(taskId: run.taskId)) != nil
+    func hasPilot(_ run: Run) -> Bool {
+        pilotShouldHandle != nil && (try? database.chatOwner(taskId: run.taskId)) != nil
     }
 
-    func leadBrief(_ loaded: LoadedRun, hold: RunHold, error: (any Error)?) -> String {
+    func pilotBrief(_ loaded: LoadedRun, hold: RunHold, error: (any Error)?) -> String {
         let run = loaded.run
         let runID = run.id ?? 0
         let step = RunTimeline.title(ofStep: hold.stepId, in: loaded.workflow)
@@ -371,7 +371,7 @@ extension RunEngine {
             }
             parts.append(lines.filter { !$0.isEmpty }.joined(separator: "\n"))
         }
-        let actions = hold.reason.leadActions.map { "`\($0.rawValue)`" }.joined(separator: " or ")
+        let actions = hold.reason.pilotActions.map { "`\($0.rawValue)`" }.joined(separator: " or ")
         parts.append("""
             ## What to do
             - Fix the problem: tell the builders what to change with `\(HandoffTool.messageAgent.qualifiedName)`, start new agents with `\(HandoffTool.spawnAgent.qualifiedName)`, or change the code yourself after `\(HandoffTool.openWorktree.qualifiedName)`.
@@ -481,7 +481,7 @@ extension RunEngine {
     func changesWaitingOnYou(projectID: Int64, excluding runID: Int64) -> Int {
         runs.values.filter { run in
             guard run.projectId == projectID, run.id != runID, let hold = holds[run.id ?? -1] else { return false }
-            return hold.reason == .approval && !hold.isLeadFixing
+            return hold.reason == .approval && !hold.isPilotFixing
         }.count
     }
 

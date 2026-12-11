@@ -43,7 +43,7 @@ extension SaturnHost {
             guard project.isOpen else { throw CommandFailure(code: .failed, message: "\(project.name) is closed on \(identity.name). Open it there first.") }
             let task: Chat
             do {
-                task = try await leadChat.createTask(fromSpec: command.spec, workflow: command.workflow, workers: command.workers, in: project, origin: command.origin)
+                task = try await chatSession.createTask(fromSpec: command.spec, workflow: command.workflow, workers: command.workers, in: project, origin: command.origin)
             } catch let error as HandoffError {
                 throw CommandFailure(code: .failed, message: error.localizedDescription)
             }
@@ -63,12 +63,12 @@ extension SaturnHost {
         }
         router.register(ChatCommands.MessageTask.self) { [unowned self] command in
             guard let task = try database.task(id: command.taskId), task.isTask, let origin = try database.taskOrigin(taskId: command.taskId) else {
-                throw CommandFailure(code: .notFound, message: "Task \(command.taskId) wasn’t created by another daemon’s Lead.")
+                throw CommandFailure(code: .notFound, message: "Task \(command.taskId) wasn’t created by another daemon’s Commander.")
             }
             guard let caller = CommandCaller.clientID, caller == origin.daemon else {
                 throw CommandFailure(code: .forbidden, message: "Only the daemon that created task \(command.taskId) can message it.")
             }
-            try await leadChat.deliverToTask(task, message: command.message)
+            try await chatSession.deliverToTask(task, message: command.message)
             return Done()
         }
     }

@@ -103,7 +103,7 @@ import Testing
         #expect(errors.contains("agent “builder”: “builder” is reserved for the built-in agent kinds"))
         #expect(errors.contains("agent “Big_Agent”: “Big_Agent” must be lowercase kebab-case, like django-builder"))
         #expect(errors.contains("workflow: steps.review: routes to unknown step “nowhere”"))
-        #expect(errors.contains("workflow: steps.qa: agent “ghost” isn’t lead, builder, checker or an agent profile in .saturn/agents"))
+        #expect(errors.contains("workflow: steps.qa: agent “ghost” isn’t pilot, builder, checker or an agent profile in .saturn/agents"))
 
         var unnamed = try proposal()
         unnamed.workflow.id = ""
@@ -284,27 +284,27 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: repository.appending(path: "spec/mission.md").path))
     }
 
-    func makeOnboarding() async throws -> (WorkflowDriverTests.Setup, LeadChat, Chat, Agent) {
+    func makeOnboarding() async throws -> (WorkflowDriverTests.Setup, ChatSession, Chat, Agent) {
         let setup = try await WorkflowDriverTests().makeSetup()
-        let chat = LeadChat(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
+        let chat = ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
         let onboarding = try await chat.openOnboarding(in: setup.project, scan: ProjectScanner.scanFiles(repository: setup.project.filesRoot))
-        let lead = try #require(try setup.harness.database.leadAgent(taskId: onboarding.id!))
-        return (setup, chat, onboarding, lead)
+        let owner = try #require(try setup.harness.database.chatOwner(taskId: onboarding.id!))
+        return (setup, chat, onboarding, owner)
     }
 
-    func cards(_ setup: WorkflowDriverTests.Setup, _ chat: Chat) throws -> [LeadMessage] {
-        try setup.harness.database.leadMessages(taskId: chat.id!).filter { $0.kind == .setupProposal }
+    func cards(_ setup: WorkflowDriverTests.Setup, _ chat: Chat) throws -> [ChatMessage] {
+        try setup.harness.database.chatMessages(taskId: chat.id!).filter { $0.kind == .setupProposal }
     }
 
-    @Test func anInvalidProposalGoesBackToTheLeadWithoutACard() async throws {
-        let (setup, _, onboarding, lead) = try await makeOnboarding()
+    @Test func anInvalidProposalGoesBackToThePilotWithoutACard() async throws {
+        let (setup, _, onboarding, owner) = try await makeOnboarding()
         defer { setup.harness.cleanUp() }
         var bad = try proposal()
         bad.specFolder = "docs"
 
-        await #expect(throws: HandoffError.self) { try await setup.driver.receive(.setupProposal(bad), from: lead.id!) }
+        await #expect(throws: HandoffError.self) { try await setup.driver.receive(.setupProposal(bad), from: owner.id!) }
         do {
-            _ = try await setup.driver.receive(.setupProposal(bad), from: lead.id!)
+            _ = try await setup.driver.receive(.setupProposal(bad), from: owner.id!)
         } catch {
             #expect(error.localizedDescription.contains("spec_folder must be “spec” or “.saturn/specs”, not “docs”"))
         }
@@ -312,11 +312,11 @@ import Testing
     }
 
     @Test func aValidProposalPostsACardAndApplyWritesTheFiles() async throws {
-        let (setup, chat, onboarding, lead) = try await makeOnboarding()
+        let (setup, chat, onboarding, owner) = try await makeOnboarding()
         defer { setup.harness.cleanUp() }
         let root = setup.project.filesRoot
 
-        let reply = try await setup.driver.receive(.setupProposal(try proposal()), from: lead.id!)
+        let reply = try await setup.driver.receive(.setupProposal(try proposal()), from: owner.id!)
         #expect(reply.contains("Nothing is written until they click Apply"))
         let card = try #require(try cards(setup, onboarding).first)
         #expect(card.status == .open)
@@ -324,11 +324,11 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: root.appending(path: ".saturn/specs/mission.md").path))
         #expect(!FileManager.default.fileExists(atPath: OnboardingRecord.file(in: root).path))
 
-        _ = try await setup.driver.receive(.setupProposal(try proposal()), from: lead.id!)
+        _ = try await setup.driver.receive(.setupProposal(try proposal()), from: owner.id!)
         #expect(try cards(setup, onboarding).map(\.status) == [.dismissed, .open])
         let latest = try #require(try cards(setup, onboarding).last)
 
-        let session = try #require(setup.harness.runtime.session(for: lead))
+        let session = try #require(setup.harness.runtime.session(for: owner))
         try await waitUntil { !session.isRunning }
         let files = try chat.applySetup(latest, in: setup.project)
         #expect(files.map(\.path).contains("AGENTS.md"))
@@ -339,17 +339,17 @@ import Testing
         #expect(config.preferences.defaultWorkflow == "django-delivery")
         #expect(config.agents.count == 2)
         #expect(OnboardingRecord.recordedVersion(in: root) == OnboardingDefinition.bundled.version)
-        let transcript = setup.harness.runtime.paths.transcript(lead.id!)
+        let transcript = setup.harness.runtime.paths.transcript(owner.id!)
         try await waitUntil { ((try? String(contentsOf: transcript, encoding: .utf8)) ?? "").contains("the user applied your setup") }
 
-        #expect(throws: LeadChatError.setupClosed) { try chat.applySetup(latest, in: setup.project) }
-        #expect(throws: LeadChatError.setupClosed) { try chat.dismissSetup(latest) }
+        #expect(throws: ChatSessionError.setupClosed) { try chat.applySetup(latest, in: setup.project) }
+        #expect(throws: ChatSessionError.setupClosed) { try chat.dismissSetup(latest) }
     }
 
     @Test func dismissingLeavesTheProjectUntouched() async throws {
-        let (setup, chat, onboarding, lead) = try await makeOnboarding()
+        let (setup, chat, onboarding, owner) = try await makeOnboarding()
         defer { setup.harness.cleanUp() }
-        _ = try await setup.driver.receive(.setupProposal(try proposal()), from: lead.id!)
+        _ = try await setup.driver.receive(.setupProposal(try proposal()), from: owner.id!)
         let card = try #require(try cards(setup, onboarding).first)
         try chat.dismissSetup(card)
         #expect(try cards(setup, onboarding).first?.status == .dismissed)
@@ -357,10 +357,10 @@ import Testing
     }
 
     @Test func theSpecCommitNoteFollowsTheChosenFolder() async throws {
-        let (setup, _, _, lead) = try await makeOnboarding()
+        let (setup, _, _, owner) = try await makeOnboarding()
         defer { setup.harness.cleanUp() }
         try proposal().apply(to: setup.project.filesRoot)
-        let note = setup.driver.specDraftReply(SpecDocument(title: "Add login"), review: SpecReviewStatus(reason: "off"), agent: lead)
+        let note = setup.driver.specDraftReply(SpecDocument(title: "Add login"), review: SpecReviewStatus(reason: "off"), agent: owner)
         #expect(note.contains("Saturn commits it as .saturn/specs/add-login.md"))
     }
 }

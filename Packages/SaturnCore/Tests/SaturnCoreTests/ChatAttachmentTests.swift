@@ -186,10 +186,10 @@ enum StdinRecorder {
         #expect(Transcript(lines: [line]).entries.map(\.content) == [.user("Look at this\n[image]\n[image]")])
     }
 
-    @Test func migrationAddsTheAttachmentColumnToLeadMessages() throws {
+    @Test func migrationAddsTheAttachmentColumnToChatMessages() throws {
         let database = try AppDatabase.inMemory()
         let columns = try database.writer.read { db in
-            try ["leadMessage"].map { table in try db.columns(in: table).first { $0.name == "attachments" } }
+            try ["chatMessage"].map { table in try db.columns(in: table).first { $0.name == "attachments" } }
         }
         #expect(columns.map { $0?.type } == ["TEXT"])
         #expect(columns.allSatisfy { $0?.isNotNull == false })
@@ -198,7 +198,7 @@ enum StdinRecorder {
 
 @MainActor
 @Suite(.serialized) struct ChatAttachmentSessionTests {
-    @Test func attachmentsAreStoredAsFilesAndDecodedForLeadMessages() async throws {
+    @Test func attachmentsAreStoredAsFilesAndDecodedForChatMessages() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
         let store = ChatAttachmentStore(paths: harness.runtime.paths)
@@ -217,14 +217,14 @@ enum StdinRecorder {
 
         let projectId = try #require(harness.project.id)
         let task = try harness.database.insert(Chat(projectId: projectId, title: "T", body: "", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now))
-        try harness.database.insert(LeadMessage(projectId: projectId, taskId: task.id!, kind: .user, text: "", createdAt: .now, attachments: stored))
-        try harness.database.insert(LeadMessage(projectId: projectId, taskId: task.id!, kind: .lead, text: "Hi", createdAt: .now))
+        try harness.database.insert(ChatMessage(projectId: projectId, taskId: task.id!, kind: .user, text: "", createdAt: .now, attachments: stored))
+        try harness.database.insert(ChatMessage(projectId: projectId, taskId: task.id!, kind: .agent, text: "Hi", createdAt: .now))
 
-        let leadMessages = try harness.database.leadMessages(taskId: task.id!)
-        #expect(leadMessages.map(\.chatAttachments) == [attachments, []])
-        #expect(leadMessages[1].attachments == nil)
+        let chatMessages = try harness.database.chatMessages(taskId: task.id!)
+        #expect(chatMessages.map(\.chatAttachments) == [attachments, []])
+        #expect(chatMessages[1].attachments == nil)
 
-        let raw = try await harness.database.writer.read { db in try String.fetchOne(db, sql: "SELECT attachments FROM leadMessage ORDER BY id LIMIT 1") }
+        let raw = try await harness.database.writer.read { db in try String.fetchOne(db, sql: "SELECT attachments FROM chatMessage ORDER BY id LIMIT 1") }
         #expect(raw?.contains(imageURL.lastPathComponent) == true)
         #expect(raw?.contains(png.base64EncodedString()) == false)
     }

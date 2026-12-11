@@ -17,7 +17,7 @@ afterEach(async () => {
 })
 
 function message(id: number, text: string) {
-  return upsert('leadMessage', id, { projectId: 1, taskId: 3, kind: 'lead', text, createdAt: '2026-11-25 15:00:00.000' })
+  return upsert('chatMessage', id, { projectId: 1, taskId: 3, kind: 'agent', text, createdAt: '2026-11-25 15:00:00.000' })
 }
 
 describe('Connection', () => {
@@ -41,9 +41,9 @@ describe('Connection', () => {
 
     await waitFor(() => expect(server!.hellos.length).toBe(2))
     expect(server.hellos[1]).toMatchObject({ clientID, lastSeq: 121, daemonID: '0F1C57A5-0000-4000-8000-000000000001' })
-    await waitFor(() => expect(replica.row('leadMessage', 901)?.text).toBe('While offline'))
+    await waitFor(() => expect(replica.row('chatMessage', 901)?.text).toBe('While offline'))
     expect(replica.seq).toBe(122)
-    expect(replica.row('leadMessage', 900)?.text).toBe('Before the drop')
+    expect(replica.row('chatMessage', 900)?.text).toBe('Before the drop')
     await waitFor(() => expect(connection.status).toBe('online'))
     connection.stop()
   })

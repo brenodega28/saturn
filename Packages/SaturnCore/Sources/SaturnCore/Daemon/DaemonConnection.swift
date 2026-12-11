@@ -165,8 +165,8 @@ public final class DaemonConnection: Identifiable {
         ((try? sessions(inProject: projectId)) ?? []).filter(\.isQueued)
     }
 
-    public func leadSession(for chat: Chat) -> LiveAgentSession? {
-        guard let taskId = chat.id, let agent = try? database.leadAgent(taskId: taskId) else { return nil }
+    public func ownerSession(for chat: Chat) -> LiveAgentSession? {
+        guard let taskId = chat.id, let agent = try? database.chatOwner(taskId: taskId) else { return nil }
         return session(for: agent)
     }
 
@@ -175,11 +175,11 @@ public final class DaemonConnection: Identifiable {
         guard let taskId = chat.id,
               let requestAgents = try? database.requestAgents(taskId: taskId),
               let spawned = try? database.spawnedAgents(taskId: taskId) else { return [] }
-        let leadId = (try? database.leadAgent(taskId: taskId))??.id
+        let ownerId = (try? database.chatOwner(taskId: taskId))??.id
         var seen = Set<Int64>()
         return (requestAgents + spawned)
             .filter { agent in
-                guard let id = agent.id, id != leadId else { return false }
+                guard let id = agent.id, id != ownerId else { return false }
                 return seen.insert(id).inserted
             }
             .sorted { ($0.id ?? 0) < ($1.id ?? 0) }
@@ -204,9 +204,9 @@ public final class DaemonConnection: Identifiable {
         return (try? database.engineState(runId: runID))?.hold
     }
 
-    public var holds: [Int64: RunHold] { allHolds.filter { !$0.value.isLeadFixing } }
+    public var holds: [Int64: RunHold] { allHolds.filter { !$0.value.isPilotFixing } }
 
-    public var leadHolds: [Int64: RunHold] { allHolds.filter { $0.value.isLeadFixing } }
+    public var pilotHolds: [Int64: RunHold] { allHolds.filter { $0.value.isPilotFixing } }
 
     private var allHolds: [Int64: RunHold] {
         _ = revision

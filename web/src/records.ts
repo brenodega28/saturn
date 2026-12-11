@@ -22,8 +22,8 @@ export interface Chat {
   closeReason: string | null
   finishedAt: Date | null
   viewedAt: Date | null
-  leadModel: string | null
-  leadEffort: string | null
+  chatModel: string | null
+  chatEffort: string | null
   kind: 'chat' | 'task'
   parentChatId: number | null
   createdAt: Date
@@ -54,7 +54,20 @@ export interface Run {
 }
 
 export type RunStatus = 'pending' | 'running' | 'waitingOnYou' | 'paused' | 'interrupted' | 'queuedToMerge' | 'succeeded' | 'failed' | 'cancelled'
-export type AgentKind = 'lead' | 'builder' | 'checker'
+export type AgentKind = 'general' | 'commander' | 'pilot' | 'builder' | 'checker'
+
+export const KIND_NAMES: Record<AgentKind, string> = { general: 'General', commander: 'Commander', pilot: 'Pilot', builder: 'Builder', checker: 'Checker' }
+
+const KINDS: AgentKind[] = ['general', 'commander', 'pilot', 'builder', 'checker']
+const LEGACY_KINDS: Record<string, AgentKind> = { lead: 'pilot', 'global-lead': 'general', global_lead: 'general' }
+
+export function ownsChat(kind: AgentKind): boolean {
+  return kind === 'general' || kind === 'commander' || kind === 'pilot'
+}
+
+export function kindOf(id: string): AgentKind | undefined {
+  return (KINDS as string[]).includes(id) ? id as AgentKind : LEGACY_KINDS[id]
+}
 
 export interface Agent {
   id: number
@@ -76,7 +89,7 @@ export interface Agent {
 
 export type PermissionMode = 'supervised' | 'auto_accept_edits' | 'auto' | 'full_access'
 
-export interface LeadMessage {
+export interface ChatMessage {
   id: number
   projectId: number
   taskId: number
@@ -193,7 +206,7 @@ export function toChat(row: Row): Chat {
   return {
     id: row.rowid, projectId: num(row.projectId), title: text(row.title), workflow: optionalText(row.workflow), status: text(row.status),
     closedAt: date(row.closedAt), closeReason: optionalText(row.closeReason), finishedAt: date(row.finishedAt), viewedAt: date(row.viewedAt),
-    leadModel: optionalText(row.leadModel), leadEffort: optionalText(row.leadEffort),
+    chatModel: optionalText(row.chatModel), chatEffort: optionalText(row.chatEffort),
     kind: optionalText(row.kind) === 'task' ? 'task' : 'chat', parentChatId: optionalNum(row.parentChatId),
     createdAt: date(row.createdAt) ?? new Date(0), updatedAt: date(row.updatedAt) ?? new Date(0),
   }
@@ -219,9 +232,13 @@ export function toAgent(row: Row): Agent {
   }
 }
 
-export function toLeadMessage(row: Row): LeadMessage {
+function messageKind(kind: string): string {
+  return kind === 'lead' ? 'agent' : kind
+}
+
+export function toChatMessage(row: Row): ChatMessage {
   return {
-    id: row.rowid, projectId: num(row.projectId), taskId: num(row.taskId), kind: text(row.kind), text: text(row.text),
+    id: row.rowid, projectId: num(row.projectId), taskId: num(row.taskId), kind: messageKind(text(row.kind)), text: text(row.text),
     workflow: optionalText(row.workflow), title: optionalText(row.title), status: optionalText(row.status), runId: optionalNum(row.runId),
     createdAt: date(row.createdAt) ?? new Date(0), permissionRequestId: optionalNum(row.permissionRequestId),
     permissionStatus: optionalText(row.permissionStatus), capability: optionalText(row.capability),
@@ -247,13 +264,13 @@ export function toRunStep(row: Row): RunStep {
 }
 
 export function agentKind(agent: Pick<Agent, 'role'>): AgentKind {
-  if (agent.role === 'lead' || agent.role === 'builder' || agent.role === 'checker') return agent.role
-  return guessKind(agent.role)
+  return kindOf(agent.role) ?? guessKind(agent.role)
 }
 
 export function guessKind(role: string): AgentKind {
   const lower = role.toLowerCase()
-  if (lower.includes('lead')) return 'lead'
+  if (lower.includes('commander')) return 'commander'
+  if (['pilot', 'lead', 'manager'].some((word) => lower.includes(word))) return 'pilot'
   if (['review', 'check', 'qa', 'test', 'audit'].some((word) => lower.includes(word))) return 'checker'
   return 'builder'
 }
@@ -273,7 +290,7 @@ export function runWorkflow(run: Pick<Run, 'workflowSnapshot'>): Workflow | null
         steps: parsed.steps.map((step) => {
           const named = typeof step.agent === 'string' ? step.agent.trim() : ''
           const legacy = typeof step.role === 'string' ? step.role : undefined
-          const agent = named === 'lead' || named === 'builder' || named === 'checker' ? named : !named && legacy ? guessKind(legacy) : undefined
+          const agent = named ? kindOf(named) : legacy ? guessKind(legacy) : undefined
           return {
             id: String(step.id ?? ''), type: String(step.type ?? 'agent'), title: typeof step.title === 'string' ? step.title : undefined,
             agent, maxRounds: typeof step.max_rounds === 'number' ? step.max_rounds : undefined,
@@ -307,7 +324,7 @@ export interface Records {
   chats: Chat[]
   runs: Run[]
   agents: Agent[]
-  messages: LeadMessage[]
+  messages: ChatMessage[]
   requests: ChatRequest[]
   steps: RunStep[]
   usage: Array<{ runId: number | null; agentId: number | null; costUSD: number; recordedAt: Date | null }>
@@ -319,7 +336,7 @@ export function readRecords(replica: Replica): Records {
     chats: replica.rows('task').map(toChat),
     runs: replica.rows('run').map(toRun),
     agents: replica.rows('agent').map(toAgent),
-    messages: replica.rows('leadMessage').map(toLeadMessage),
+    messages: replica.rows('chatMessage').map(toChatMessage),
     requests: replica.rows('chatRequest').map(toChatRequest),
     steps: replica.rows('runStep').map(toRunStep),
     usage: replica.rows('usage').map((row) => ({

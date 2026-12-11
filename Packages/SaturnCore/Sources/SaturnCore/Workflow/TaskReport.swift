@@ -68,21 +68,21 @@ public final class TaskReport {
     }
 
     nonisolated static let marker = "task-report"
-    private weak var chat: LeadChat?
+    private weak var chat: ChatSession?
     private let startedAt: Date
     private var observed: [Int64: Title?] = [:]
     private var observation: AnyDatabaseCancellable?
     private var pending: Task<Void, Never>?
     var debounce: Duration = .milliseconds(300)
 
-    init(chat: LeadChat, now: Date = .now) {
+    init(chat: ChatSession, now: Date = .now) {
         self.chat = chat
         self.startedAt = now
     }
 
     func start() {
         guard let database = chat?.database, !database.isReplica, observation == nil else { return }
-        observation = DatabaseRegionObservation(tracking: Table("task"), Table("run"), Table("chatRequest"), Table("permissionRequest"), Table("leadMessage")).start(
+        observation = DatabaseRegionObservation(tracking: Table("task"), Table("run"), Table("chatRequest"), Table("permissionRequest"), Table("chatMessage")).start(
             in: database.writer,
             onError: { _ in },
             onChange: { [weak self] _ in Task { @MainActor in self?.schedule() } }
@@ -105,7 +105,7 @@ public final class TaskReport {
         }
     }
 
-    private func check(_ task: Chat, chat: LeadChat) {
+    private func check(_ task: Chat, chat: ChatSession) {
         guard let taskId = task.id, let parentId = task.parentChatId else { return }
         let report = Self.report(taskId: taskId, facts: chat.driver.taskFacts(task))
         guard let previous = observed[taskId] else {
@@ -129,19 +129,19 @@ public final class TaskReport {
     }
 
     private func lastReported(taskId: Int64, parentId: Int64, database: AppDatabase) -> Title? {
-        let notes = (try? database.leadMessages(taskId: parentId)) ?? []
+        let notes = (try? database.chatMessages(taskId: parentId)) ?? []
         return notes.reversed().lazy
             .filter { $0.kind == .note }
             .compactMap { $0.title.flatMap(Title.parse) }
             .first { $0.taskId == taskId }
     }
 
-    private func post(_ report: Title, for task: Chat, parentId: Int64, chat: LeadChat) {
+    private func post(_ report: Title, for task: Chat, parentId: Int64, chat: ChatSession) {
         guard let parent = try? chat.database.task(id: parentId) else { return }
-        _ = try? chat.database.insert(LeadMessage(
+        _ = try? chat.database.insert(ChatMessage(
             projectId: parent.projectId, taskId: parentId, kind: .note, text: Self.note(task, state: report.state), title: report.text, createdAt: .now
         ))
-        chat.wakeMainLead(parent, with: Self.leadPrompt(task, state: report.state))
+        chat.wakeCommander(parent, with: Self.chatOwnerPrompt(task, state: report.state))
     }
 
     static func link(_ taskId: Int64) -> String { "saturn://chat/\(taskId)" }
@@ -154,18 +154,18 @@ public final class TaskReport {
         "Created task “\(task.title)” — \(link(task.id ?? 0))"
     }
 
-    static func leadPrompt(_ task: Chat, state: TaskReportState) -> String {
+    static func chatOwnerPrompt(_ task: Chat, state: TaskReportState) -> String {
         """
         Saturn task update (not written by the user): task \(task.id ?? 0) “\(task.title)” \(state.phrase). Link: \(link(task.id ?? 0))
-        Its sub-lead handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)`, pass instructions with `\(HandoffTool.messageTask.qualifiedName)`, and tell the user briefly when it matters to them.
+        Its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)`, pass instructions with `\(HandoffTool.messageTask.qualifiedName)`, and tell the user briefly when it matters to them.
         """
     }
 }
 
-extension LeadChat {
-    func wakeMainLead(_ chat: Chat, with prompt: String) {
+extension ChatSession {
+    func wakeCommander(_ chat: Chat, with prompt: String) {
         if chat.isArchived {
-            guard let session = leadSession(for: chat) else { return }
+            guard let session = ownerSession(for: chat) else { return }
             session.send(prompt)
             return
         }
@@ -173,7 +173,7 @@ extension LeadChat {
         Task { [weak self] in
             guard let self else { return }
             try? await driver.ensureServer()
-            guard let session = try? leadSession(for: chat, in: project) else { return }
+            guard let session = try? ownerSession(for: chat, in: project) else { return }
             session.send(prompt)
         }
     }

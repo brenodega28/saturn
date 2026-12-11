@@ -50,7 +50,7 @@ function planApprovalBatch(seq) {
 
 const tool = (id, name, target, actionKeys, isError = false) => ({ id, name, target, isError, isFinished: true, actionKeys })
 const ACTIVITY = [
-  { id: 'activity-3-2', agentId: 3, agentName: 'Lead', role: 'lead', startedAt: '2026-11-25T13:44:10Z', updatedAt: '2026-11-25T13:44:40Z', isRunning: false, failureCount: 0,
+  { id: 'activity-3-2', agentId: 3, agentName: 'Pilot 3', role: 'pilot', startedAt: '2026-11-25T13:44:10Z', updatedAt: '2026-11-25T13:44:40Z', isRunning: false, failureCount: 0,
     actions: [{ kind: 'read', key: 'read', label: 'Read 2 files', count: 2, files: ['AGENTS.md', 'src/App.tsx'] }, { kind: 'searched', key: 'searched', label: 'Searched once', count: 1 }],
     tools: [tool('l1', 'Read', 'AGENTS.md', ['read']), tool('l2', 'Read', 'src/App.tsx', ['read']), tool('l3', 'Grep', 'Navigation', ['searched'])] },
   { id: 'activity-11-2', agentId: 11, agentName: 'Front-end Dev', role: 'builder', startedAt: '2026-11-25T13:45:20Z', updatedAt: '2026-11-25T14:02:50Z', isRunning: false, failureCount: 1,

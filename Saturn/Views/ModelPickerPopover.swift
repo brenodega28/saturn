@@ -9,7 +9,7 @@ struct ModelPickerPopover: View {
     let selection: String
     let providers: [ModelProvider]
     let onSelect: (String) -> Void
-    let effort: Binding<LeadEffort>?
+    let effort: Binding<ChatEffort>?
     let defaultOptionTitle: String?
     let onDismiss: () -> Void
 
@@ -25,7 +25,7 @@ struct ModelPickerPopover: View {
         selection: String,
         providers: [ModelProvider],
         onSelect: @escaping (String) -> Void,
-        effort: Binding<LeadEffort>?,
+        effort: Binding<ChatEffort>?,
         defaultOptionTitle: String?,
         onDismiss: @escaping () -> Void
     ) {
@@ -449,7 +449,7 @@ struct ModelPickerPopover: View {
 
     // MARK: - Docked Effort Column
 
-    private func effortColumn(_ effort: Binding<LeadEffort>) -> some View {
+    private func effortColumn(_ effort: Binding<ChatEffort>) -> some View {
         let supportsEffort = ModelCatalog.supportsEffort(selection)
         let activeModelTitle = ModelCatalog.title(for: selection, in: providers)
         return VStack(alignment: .leading, spacing: 0) {
@@ -472,7 +472,7 @@ struct ModelPickerPopover: View {
 
             if supportsEffort {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(LeadEffort.allCases, id: \.self) { level in
+                    ForEach(ChatEffort.allCases, id: \.self) { level in
                         EffortOptionRow(
                             title: level.title,
                             isSelected: effort.wrappedValue == level,

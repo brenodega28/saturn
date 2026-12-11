@@ -15,7 +15,7 @@ public struct ConfigIssue: Sendable, Hashable, Identifiable {
 
 public enum DocReaders: Sendable, Hashable, Codable {
     case all
-    case leads
+    case commanders
     case coding
     case reviewers
     case roles([String])
@@ -28,7 +28,7 @@ public enum DocReaders: Sendable, Hashable, Codable {
         }
         switch try container.decode(String.self) {
         case "all": self = .all
-        case "leads", "lead": self = .leads
+        case "commanders", "leads", "lead": self = .commanders
         case "coding": self = .coding
         case "reviewers", "review": self = .reviewers
         case let role: self = .roles([role])
@@ -39,7 +39,7 @@ public enum DocReaders: Sendable, Hashable, Codable {
         var container = encoder.singleValueContainer()
         switch self {
         case .all: try container.encode("all")
-        case .leads: try container.encode("leads")
+        case .commanders: try container.encode("commanders")
         case .coding: try container.encode("coding")
         case .reviewers: try container.encode("reviewers")
         case .roles(let roles): try container.encode(roles)
@@ -49,10 +49,10 @@ public enum DocReaders: Sendable, Hashable, Codable {
     public func includes(_ kind: AgentKind) -> Bool {
         switch self {
         case .all: true
-        case .leads: kind == .lead
+        case .commanders: kind.ownsChat
         case .coding: kind == .builder
         case .reviewers: kind == .checker
-        case .roles(let ids): ids.contains { AgentKind.guessing(roleID: $0) == kind }
+        case .roles(let ids): ids.contains { AgentKind.guessing(roleID: $0) == kind || ($0 == "lead" && kind.ownsChat) }
         }
     }
 }
@@ -114,13 +114,15 @@ public struct ProjectConfig: Sendable, Hashable {
     public var testing: TestingExpectations?
     public var issues: [ConfigIssue]
     public var migrationNotices: [MigrationNotice]
+    public var legacyAgentNameFiles: [String]
 
     public init(
         workflows: [WorkflowDefinition] = [], agents: [AgentProfile] = [], docs: DocsIndex = DocsIndex(), checks: ChecksConfig? = nil,
         review: ReviewPolicy = ReviewPolicy(), permissions: PermissionsConfig = PermissionsConfig(),
         preferences: ProjectPreferences = ProjectPreferences(), specs: SpecsConfig = SpecsConfig(), testing: TestingExpectations? = nil, issues: [ConfigIssue] = [],
-        migrationNotices: [MigrationNotice] = []
+        migrationNotices: [MigrationNotice] = [], legacyAgentNameFiles: [String] = []
     ) {
+        self.legacyAgentNameFiles = legacyAgentNameFiles
         self.permissions = permissions
         self.preferences = preferences
         self.specs = specs
@@ -134,9 +136,13 @@ public struct ProjectConfig: Sendable, Hashable {
         self.migrationNotices = migrationNotices
     }
 
-    public var roles: [RoleDefinition] { AgentKind.allCases.map(role(for:)) }
+    public var usesLegacyAgentNames: Bool { !legacyAgentNameFiles.isEmpty }
 
-    public var lead: RoleDefinition { role(for: .lead) }
+    public var roles: [RoleDefinition] { AgentKind.projectKinds.map(role(for:)) }
+
+    public var commander: RoleDefinition { role(for: .commander) }
+
+    public var pilot: RoleDefinition { role(for: .pilot) }
 
     public var replacedKinds: Set<AgentKind> {
         Set(AgentKind.spawnable.filter { kind in agents.contains { $0.kind == kind } })
@@ -147,7 +153,7 @@ public struct ProjectConfig: Sendable, Hashable {
     }
 
     public func role(_ id: String) -> RoleDefinition? {
-        AgentKind(rawValue: id).map(role(for:))
+        AgentKind(id: id).map(role(for:))
     }
 
     public func role(for kind: AgentKind) -> RoleDefinition {
@@ -230,7 +236,8 @@ public enum ProjectConfigLoader {
         issues += testing?.problems.map { ConfigIssue(file: TestingExpectations.relativePath, message: $0) } ?? []
         var config = ProjectConfig(
             workflows: workflows, agents: agents, docs: docs, checks: checks, review: review, permissions: permissions,
-            preferences: ProjectPreferences.load(repository: repository), specs: specs, testing: testing, issues: issues, migrationNotices: notices
+            preferences: ProjectPreferences.load(repository: repository), specs: specs, testing: testing, issues: issues, migrationNotices: notices,
+            legacyAgentNameFiles: LegacyAgentNames.files(in: repository)
         )
         config.issues += ConfigValidator.validate(config)
         return config
@@ -386,11 +393,11 @@ public enum ConfigValidator {
                         issues.append(ConfigIssue(file: file, message: prefix + "model “\(model)” isn’t a known model"))
                     }
                     if let profile = step.profile, config.agentProfile(profile) == nil {
-                        issues.append(ConfigIssue(file: file, message: prefix + "agent “\(profile)” isn’t lead, builder, checker or an agent profile in \(ProjectConfig.directoryName)/\(AgentProfile.directoryName)"))
+                        issues.append(ConfigIssue(file: file, message: prefix + "agent “\(profile)” isn’t pilot, builder, checker or an agent profile in \(ProjectConfig.directoryName)/\(AgentProfile.directoryName)"))
                         continue
                     }
                     guard let agent = config.resolve(step)?.kind else {
-                        let kinds = AgentKind.allCases.map(\.rawValue).joined(separator: ", ")
+                        let kinds = AgentKind.stepKinds.map(\.rawValue).joined(separator: ", ")
                         issues.append(ConfigIssue(file: file, message: prefix + "needs an agent: one of \(kinds)"))
                         continue
                     }

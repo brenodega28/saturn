@@ -5,7 +5,7 @@ import Yams
 
 @Suite struct ShellRiskTests {
     let builder = PermissionPolicy(profile: PermissionsConfig().resolve(for: .builder), readOnly: false)
-    let lead = PermissionPolicy(profile: PermissionsConfig().resolve(for: .lead, readOnly: true), readOnly: true)
+    let owner = PermissionPolicy(profile: PermissionsConfig().resolve(for: .pilot, readOnly: true), readOnly: true)
     let worktree = "/work/repo"
 
     func rules(_ command: String, _ policy: PermissionPolicy? = nil) -> [String] {
@@ -93,11 +93,11 @@ import Yams
             ("git commit -m wip", "git commit"), ("git checkout main", "git checkout"), ("git stash", "git stash"),
             ("prettier --write src", "prettier --write"), ("cargo fmt", "cargo fmt"),
         ] {
-            #expect(rules(command, lead) == [rule], "\(command)")
+            #expect(rules(command, owner) == [rule], "\(command)")
             #expect(rules(command).isEmpty, "\(command)")
         }
         for command in ["git status", "git diff main", "git log --oneline", "git stash list", "git branch -a", "sed -n 1,5p f.txt", "cargo fmt --check", "echo hi > /dev/null"] {
-            #expect(rules(command, lead).isEmpty, "\(command)")
+            #expect(rules(command, owner).isEmpty, "\(command)")
         }
     }
 

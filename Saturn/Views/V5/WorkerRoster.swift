@@ -118,7 +118,7 @@ extension DaemonWorkspace {
         let needsYou = Set(needsYouItems.compactMap(\.agentId))
         return agentSessions(in: project)
             .filter { session in
-                session.agent.kind != .lead && session.agent.archivedAt == nil
+                !session.agent.ownsChat && session.agent.archivedAt == nil
                     && (session.agent.taskId == chatID || session.agent.runId.map(runIDs.contains) == true)
             }
             .map { session in

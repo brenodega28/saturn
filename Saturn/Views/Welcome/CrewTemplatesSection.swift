@@ -139,5 +139,5 @@ struct CrewStack: View {
 }
 
 extension RoleDefinition {
-    var palette: RolePalette { RolePalette(rawValue: color) ?? .neutral }
+    var palette: RolePalette { RolePalette(id: color) }
 }

@@ -2,7 +2,7 @@ import Foundation
 
 extension AgentWorkflowDriver {
     func runMergeQueueTool(_ message: HandoffMessage, from agent: Agent) async throws -> String {
-        guard let chat = mainChat(of: agent) else { throw HandoffError.notAllowed("Only the Lead of a main Lead chat runs the merge queue.") }
+        guard let chat = mainChat(of: agent) else { throw HandoffError.notAllowed("Only the Commander of a project’s main chat, or the General, runs the merge queue.") }
         guard let mergeQueue else { throw HandoffError.notAllowed("Saturn’s merge queue isn’t running here.") }
         do {
             switch message {
@@ -60,7 +60,7 @@ extension AgentWorkflowDriver {
         }
         let owner = queue.ownerChat(of: item)?.id
         guard owner == chat.id || (!isGlobal(chat) && item.projectId == chat.projectId) else {
-            throw HandoffError.notAllowed("Task \(taskID) belongs to another Lead chat’s merge queue.")
+            throw HandoffError.notAllowed("Task \(taskID) belongs to another Commander chat’s merge queue.")
         }
         return item
     }
@@ -68,7 +68,7 @@ extension AgentWorkflowDriver {
     private func requireOwner(_ taskID: Int64, chat: Chat, queue: MergeQueue) throws {
         let item = try requireManaged(taskID, chat: chat, queue: queue)
         guard queue.ownerChat(of: item)?.id == chat.id else {
-            throw HandoffError.notAllowed("Task \(taskID) reports to another Lead chat, which resolves its merge.")
+            throw HandoffError.notAllowed("Task \(taskID) reports to another Commander chat, which resolves its merge.")
         }
     }
 

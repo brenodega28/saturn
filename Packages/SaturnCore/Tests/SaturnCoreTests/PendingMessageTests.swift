@@ -7,11 +7,11 @@ struct PendingMessageTests {
     let returns = ReturnedMessages<String>()
 
     @Test func returnedMessagesWaitForTheComposerAndMerge() {
-        returns.returnToComposer(PendingMessage(text: "one"), for: "lead")
-        returns.returnToComposer(PendingMessage(text: "two"), for: "lead")
+        returns.returnToComposer(PendingMessage(text: "one"), for: "chat")
+        returns.returnToComposer(PendingMessage(text: "two"), for: "chat")
 
-        #expect(returns.takeReturned(for: "lead")?.text == "one\n\ntwo")
-        #expect(returns.takeReturned(for: "lead") == nil)
+        #expect(returns.takeReturned(for: "chat")?.text == "one\n\ntwo")
+        #expect(returns.takeReturned(for: "chat") == nil)
     }
 
     @Test func returnedMessagesArePerTarget() {

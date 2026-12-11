@@ -271,8 +271,8 @@ export interface EffectiveExpectations {
   note?: string
 }
 
-export const GLOBAL_CHAT = 'chat.globalChat'
-export const NEW_GLOBAL_CHAT = 'chat.newGlobalChat'
+export const GENERAL_CHAT = 'chat.generalChat'
+export const NEW_GENERAL_CHAT = 'chat.newGeneralChat'
 
 export type ProjectKind = 'project' | 'global'
 
@@ -458,7 +458,7 @@ export interface LiveState {
 }
 
 export type DaemonEvent =
-  | { leadTurnEnded: { taskId: number } }
+  | { chatTurnEnded: { taskId: number } }
   | { worktreeRemoving: { path: string } }
   | { agentReplied: { agentId: number } }
   | { specDrafted: { projectId: number; taskId: number; path: string } }

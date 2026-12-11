@@ -8,7 +8,7 @@ import SwiftUI
 enum FixtureCatalog {
     static let all: [ViewFixture] = [
         ViewFixture(view: "EmptyState", name: "default", size: CGSize(width: 520, height: 360)) {
-            EmptyState("No tasks yet", message: "Describe what you want built and the Lead plans it.")
+            EmptyState("No tasks yet", message: "Describe what you want built and the Commander plans it.")
         },
         ViewFixture(view: "StatusDot", name: "default", size: CGSize(width: 120, height: 40)) {
             HStack(spacing: 12) {
@@ -49,6 +49,27 @@ enum FixtureCatalog {
                 .padding(10)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .background(Tokens.side)
+        },
+        ViewFixture(view: "CommanderRowLabel", name: "sidebar", size: CGSize(width: 300, height: 190)) {
+            VStack(alignment: .leading, spacing: 4) {
+                CommanderRowLabel(title: GeneralRow.title, subtitle: GeneralRow.subtitle, badge: .needsYou)
+                Divider()
+                CommanderRowLabel(title: "saturn", subtitle: "\(AgentKind.commander.name) · Local", badge: .readyToMerge)
+                CommanderRowLabel(title: "monorepo", subtitle: "\(AgentKind.commander.name) · Local", badge: .none)
+                CommanderRowLabel(title: "perigee", subtitle: "\(AgentKind.commander.name) · SSH · build-box", badge: .unread)
+            }
+            .padding(12)
+        },
+        ViewFixture(view: "TaskHeading", name: "pilot", size: CGSize(width: 420, height: 150)) {
+            TaskHeading(
+                chat: Chat(projectId: 1, title: "Hamburger menu for mobile", body: "A 3-bar menu that folds into an X, with a focus trap.", source: .chat, status: .running, kind: .task, createdAt: .now.addingTimeInterval(-3600), updatedAt: .now),
+                stage: .building, owner: AgentKind.pilot.name
+            )
+            .padding(16)
+        },
+        ViewFixture(view: "LegacyAgentNamesHint", name: "default", size: CGSize(width: 460, height: 90)) {
+            LegacyAgentNamesHint(files: ["workflows/feature-delivery.yaml", "agents/lead.md"]) {}
+                .padding(16)
         },
         ViewFixture(view: "PlanCrewModels", name: "default", size: CGSize(width: 640, height: 250)) {
             PlanCrewModels(plan: .constant(Plan(

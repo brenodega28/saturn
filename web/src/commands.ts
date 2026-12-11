@@ -1,5 +1,5 @@
 import type { ApprovePlanArgs, ApproveSpecArgs, ChatActivityArgs, ChatReply, Plan, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
-import { CHAT_ACTIVITY, GLOBAL_CHAT, NEW_GLOBAL_CHAT, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
+import { CHAT_ACTIVITY, GENERAL_CHAT, NEW_GENERAL_CHAT, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
 
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
 export type PermissionDecision = 'allow' | 'deny'
@@ -20,7 +20,7 @@ export interface SlashCommand {
   description: string
 }
 
-export const ONBOARDING_COMMAND: SlashCommand = { id: 'onboarding', title: '/onboarding', description: 'Rerun project onboarding with the Lead' }
+export const ONBOARDING_COMMAND: SlashCommand = { id: 'onboarding', title: '/onboarding', description: 'Rerun project onboarding with the Commander' }
 export const SLASH_COMMANDS: SlashCommand[] = [ONBOARDING_COMMAND]
 
 export function slashSuggestions(text: string): SlashCommand[] {
@@ -47,8 +47,8 @@ export function commands(sender: Sender) {
     rerunOnboarding: (chatID: number) => sender.send<ChatReply>(RERUN_ONBOARDING, { chatID }),
     approveSpec: (chatID: number, draftID?: string) =>
       sender.send<number>('chat.approveSpec', { chatID, ...(draftID ? { draftID } : {}) } satisfies ApproveSpecArgs),
-    globalChat: () => sender.send<ChatReply>(GLOBAL_CHAT, {}),
-    newGlobalChat: () => sender.send<ChatReply>(NEW_GLOBAL_CHAT, {}),
+    generalChat: () => sender.send<ChatReply>(GENERAL_CHAT, {}),
+    newGeneralChat: () => sender.send<ChatReply>(NEW_GENERAL_CHAT, {}),
     markViewed: (chatID: number) => sender.send<Record<string, never>>('chat.markViewed', { chatID }),
     answerQuestion: (requestID: number, text: string) => sender.send<Record<string, never>>('approval.answerQuestion', { requestID, text }),
     answerPermission: (decision: PermissionDecision, ids: { permissionRequestID?: number; chatRequestID?: number }) =>

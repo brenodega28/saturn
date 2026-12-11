@@ -54,7 +54,7 @@ import Testing
         let config = ProjectConfigLoader.load(repository: root)
 
         #expect(config.issues.isEmpty, "\(config.issues)")
-        #expect(config.roles.map(\.id) == ["lead", "builder", "checker"])
+        #expect(config.roles.map(\.id) == ["commander", "pilot", "builder", "checker"])
         #expect(!FileManager.default.fileExists(atPath: root.appending(path: ".saturn/roles").path))
         #expect(SkillLibrary.installedSkills(in: root, home: root).isSuperset(of: ["django-developer", "react-developer"]))
         #expect(config.workflows.map(\.id).sorted() == ["feature-delivery", "hotfix", "small-task"])
@@ -82,7 +82,7 @@ import Testing
         #expect(SkillLibrary.installedSkills(in: root, home: root) == ["react-developer"])
         #expect(try String(contentsOf: existing.appending(path: "notes.md"), encoding: .utf8) == "mine")
         let feature = try #require(config.workflow("feature-delivery"))
-        #expect(feature.step("plan")?.agent == .lead)
+        #expect(feature.step("plan")?.agent == .pilot)
         #expect(feature.step("build")?.agent == .builder)
         #expect(try #require(config.workflow("small-task")).step("review")?.agent == .checker)
         #expect(try #require(config.workflow("hotfix")).step("build")?.agent == .builder)
@@ -118,9 +118,9 @@ import Testing
         #expect(try h.database.openChatRequests(projectId: try #require(h.project.id)).map(\.kind) == [.approval])
     }
 
-    @Test func leadGuideMarksTheDefaultWorkflow() {
+    @Test func pilotGuideMarksTheDefaultWorkflow() {
         let workflows = ProjectSetup.workflowCatalog
-        let guide = AgentRuntime.leadChatGuide(workflows: workflows, defaultWorkflow: "small-task")
+        let guide = AgentRuntime.chatGuide(workflows: workflows, defaultWorkflow: "small-task")
         #expect(guide.contains("- `small-task`: Small task v3 (the default"))
         #expect(!guide.contains("- `hotfix`: Hotfix v1 (the default"))
     }

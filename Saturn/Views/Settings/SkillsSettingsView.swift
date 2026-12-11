@@ -18,7 +18,7 @@ struct SkillsSettingsView: View {
     var body: some View {
         let plugins = project.id.flatMap { workspace.skillPlugins[$0] } ?? []
         let skills = SkillLibrary.skills(in: project.filesRoot, pluginSkills: workspace.pluginSkills(for: project))
-        SettingsPage("Skills", subtitle: "Extra know-how agents can load when the task calls for it, from .claude/skills, the project’s plugins and ~/.claude/skills. The Lead chooses which skills each worker loads; Saturn never turns them on for every agent.") {
+        SettingsPage("Skills", subtitle: "Extra know-how agents can load when the task calls for it, from .claude/skills, the project’s plugins and ~/.claude/skills. The Pilot chooses which skills each worker loads; Saturn never turns them on for every agent.") {
             if skills.isEmpty {
                 SettingsRows {
                     SettingsRowLabel(title: "No skills yet", detail: "Add a folder with a SKILL.md to .claude/skills or ~/.claude/skills, or install a plugin.")
@@ -155,7 +155,7 @@ struct SkillsSettingsView: View {
         defer { isInstalling = false }
         do {
             let installed = try await workspace.installSkillPlugin(plugin, from: marketplace, in: project)
-            installMessage = "Installed \(installed.id) with \(installed.skills.count == 1 ? "1 skill" : "\(installed.skills.count) skills"). The Lead can now give them to agents."
+            installMessage = "Installed \(installed.id) with \(installed.skills.count == 1 ? "1 skill" : "\(installed.skills.count) skills"). Pilots can now give them to agents."
             marketplace = ""
             plugin = ""
         } catch {

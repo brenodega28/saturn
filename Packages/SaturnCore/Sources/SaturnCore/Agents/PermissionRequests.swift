@@ -78,7 +78,7 @@ extension AgentRuntime {
 
     nonisolated static let waitingReason = "Still waiting for the user to answer. Carry on with other work or end your turn; Saturn messages you with the answer."
     nonisolated static let askedReason = "This needs the user’s OK, so Saturn asked them in the chat. Carry on with other work or end your turn; you’ll get a message with the answer."
-    nonisolated static let leadChatReason = "This needs the user’s OK, so Saturn is asking them through the lead chat. Carry on with other work or end your turn; you’ll get a message with the answer."
+    nonisolated static let ownerChatReason = "This needs the user’s OK, so Saturn is asking them through the chat. Carry on with other work or end your turn; you’ll get a message with the answer."
     nonisolated static let alreadyAllowedReason = "The user already allowed this kind of command."
 
     nonisolated static let severity: [PermissionCapability] = [.gitPush, .riskyCommands, .installPackages, .network, .editFiles, .runShell]
@@ -176,14 +176,14 @@ extension AgentRuntime {
         let action = pending.capability.describe(pending.request)
         if let taskId = pending.taskId {
             let record = try database.insert(pending)
-            try database.insert(LeadMessage(
+            try database.insert(ChatMessage(
                 projectId: agent.projectId, taskId: taskId, kind: .permission, text: pending.request, title: name, runId: agent.runId,
                 createdAt: .now, permissionRequestId: record.id, permissionStatus: .pending, capability: pending.capability
             ))
-            if let lead = try database.leadAgent(taskId: taskId), lead.id != agent.id {
-                session(for: lead)?.send("\(name) asked to \(action). The user sees an Allow/Deny card in this chat; don’t answer it yourself.")
+            if let owner = try database.chatOwner(taskId: taskId), owner.id != agent.id {
+                session(for: owner)?.send("\(name) asked to \(action). The user sees an Allow/Deny card in this chat; don’t answer it yourself.")
             }
-            return Self.leadChatReason
+            return Self.ownerChatReason
         }
         let item = try database.createChatRequest(ChatRequest(
             projectId: agent.projectId, runId: agent.runId, agentId: pending.agentId, kind: .permission,
@@ -255,8 +255,8 @@ extension AgentRuntime {
         case .deny:
             session(for: agent)?.send("The user said no to: \(action). Don’t retry it or \(similar)\(place); find another way, or explain in your summary why it’s needed.")
         }
-        guard let card, let lead = try database.leadAgent(taskId: card.taskId), lead.id != agent.id else { return }
-        session(for: lead)?.send("The user answered \(database.displayName(of: agent))’s request to \(action): \(Self.describe(decision, rules: request.rules)). Nothing for you to do.")
+        guard let card, let owner = try database.chatOwner(taskId: card.taskId), owner.id != agent.id else { return }
+        session(for: owner)?.send("The user answered \(database.displayName(of: agent))’s request to \(action): \(Self.describe(decision, rules: request.rules)). Nothing for you to do.")
     }
 
     nonisolated static func similar(_ rules: [String]) -> String {

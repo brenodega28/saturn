@@ -46,7 +46,7 @@ public enum PlanModels {
     public static let rule = "Propose the cheaper model (sonnet / Carbon) for small, well-scoped work: UI tweaks, docs, about 10 files or fewer. Propose the mid model (opus / Neon) for engine, protocol or migration work. Give each worker a one-line reason."
 
     public static func provider(of chat: Chat, fallback: String? = nil) -> AgentProvider {
-        ModelCatalog.agentProvider(for: chat.leadModel ?? fallback ?? AgentModel.opus.rawValue)
+        ModelCatalog.agentProvider(for: chat.chatModel ?? fallback ?? AgentModel.opus.rawValue)
     }
 
     public static func needsApproval(_ plan: Plan, chat: Chat?) -> Bool {

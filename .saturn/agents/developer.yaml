@@ -17,4 +17,6 @@ instructions: 'You build one task from the plan, in any area of the repo: the Sa
 
   - Call out any protocol or storage change in your report.
 
+  - Keep context lean: prefer native Read, Grep, and Glob tools over shell cat/rg/grep/sed/find, and pipe verbose xcodebuild/swift test/npm output through quiet flags or `tail -n 60` when successful.
+
   - Short, well-named types and functions; comment only when really necessary.'

@@ -1,6 +1,6 @@
 ---
 title: "Sidebar spend across every Mac, plus Claude and Antigravity plan limits"
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -46,14 +46,14 @@ The "$X · wk" widget at the bottom of the sidebar is stuck at $0. It reads `loc
 
 ## Acceptance criteria
 
-- [ ] With the app connected to a local daemon with $0 and a remote daemon with weekly usage, the sidebar widget shows the remote's weekly total (sum of both), not $0
-- [ ] The popover lists each connected Mac's week and month spend and the totals; an offline daemon shows its last value tagged 'offline'
-- [ ] The popover shows Claude 5-hour and weekly usage % with reset times for this Mac's login, or 'Not signed in' when there's no token
-- [ ] The popover shows each Antigravity quota group from `agy usage` with 5-hour and weekly remaining % and reset times, or 'Not signed in'/'Not installed' when agy is missing or logged out
-- [ ] AntigravityUsage.parse handles the real `agy usage` output (including a missing reset time), and the poller times out a hung `agy` without blocking the daemon
-- [ ] Saturn Remote's drawer opens a Spend & limits panel with the same sections for its daemon, at phone width
-- [ ] Unit tests cover the parser, the spend summation across workspaces, and the planLimits encoding; touched SaturnCore suites, SaturnUI tests and web npm test pass with timeouts
-- [ ] Light and dark screenshots of the popover (scripts/render-view, with fixtures for two Macs and both providers) and a phone-width web screenshot are attached
+- [x] With the app connected to a local daemon with $0 and a remote daemon with weekly usage, the sidebar widget shows the remote's weekly total (sum of both), not $0
+- [x] The popover lists each connected Mac's week and month spend and the totals; an offline daemon shows its last value tagged 'offline'
+- [x] The popover shows Claude 5-hour and weekly usage % with reset times for this Mac's login, or 'Not signed in' when there's no token
+- [x] The popover shows each Antigravity quota group from `agy usage` with 5-hour and weekly remaining % and reset times, or 'Not signed in'/'Not installed' when agy is missing or logged out
+- [x] AntigravityUsage.parse handles the real `agy usage` output (including a missing reset time), and the poller times out a hung `agy` without blocking the daemon
+- [x] Saturn Remote's drawer opens a Spend & limits panel with the same sections for its daemon, at phone width
+- [x] Unit tests cover the parser, the spend summation across workspaces, and the planLimits encoding; touched SaturnCore suites, SaturnUI tests and web npm test pass with timeouts
+- [x] Light and dark screenshots of the popover (scripts/render-view, with fixtures for two Macs and both providers) and a phone-width web screenshot are attached
 
 ## Verification
 

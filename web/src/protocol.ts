@@ -197,7 +197,7 @@ export const CREATE_TASK_FROM_SPEC = 'chat.createTaskFromSpec'
 export const TASK_SUMMARIES = 'chat.taskSummaries'
 export const MESSAGE_TASK = 'chat.messageTask'
 
-export const REMOTE_DEVICE_DENIED_COMMANDS = [CREATE_TASK_FROM_SPEC, MESSAGE_TASK, FLEET_REGISTER, FLEET_UNREGISTER, FLEET_LIST]
+export const REMOTE_DEVICE_DENIED_COMMANDS = [CREATE_TASK_FROM_SPEC, MESSAGE_TASK, FLEET_REGISTER, FLEET_UNREGISTER]
 
 export const MACHINE_DETAIL = 'machine.detail'
 export const MACHINE_RUN_DIAGNOSTICS = 'machine.runDiagnostics'

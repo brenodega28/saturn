@@ -1,10 +1,10 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/App'
 import { socketURL } from '../src/connection'
 import { mergeProjectSections, projectSubtitle } from '../src/fleet'
-import { UNREACHABLE_CLOSE } from '../src/protocol'
+import { FLEET_LIST, REMOTE_DEVICE_DENIED_COMMANDS, UNREACHABLE_CLOSE } from '../src/protocol'
 import { selectSlices, useApp } from '../src/store'
 import { FixtureServer, readFixture, upsert } from './fixtureServer'
 import { defaultHandlers, readSnapshot } from './helpers'
@@ -62,6 +62,26 @@ async function openDrawer() {
 }
 
 describe('fleet sessions', () => {
+  it('lets paired devices call fleet.list', () => {
+    expect(REMOTE_DEVICE_DENIED_COMMANDS).not.toContain(FLEET_LIST)
+  })
+
+  it('shows a refused fleet.list instead of silently opening no fleet sessions', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    primary = await FixtureServer.start(readFixture('mobile-v6.jsonl'), {
+      ...defaultHandlers,
+      'fleet.list': () => ({ error: { code: 'forbidden', message: 'Remote devices can’t run fleet.list.' } }),
+    })
+    useApp.setState({ token: primary.validToken, chatID: 3 })
+    render(<App readSnapshot={readSnapshot} delays={[30, 60]} socketURL={(token) => primary!.url(token)} />)
+    await waitFor(() => expect(useApp.getState().fleetError).toBe('Can’t list fleet machines: Remote devices can’t run fleet.list.'))
+    expect(warn).toHaveBeenCalledWith('fleet.list failed', expect.anything())
+    expect(Object.keys(useApp.getState().sessions)).toEqual([PRIMARY_ID])
+    const drawer = await openDrawer()
+    expect(within(drawer.getByRole('region', { name: 'Machines' })).getByRole('alert')).toHaveTextContent('Remote devices can’t run fleet.list.')
+    warn.mockRestore()
+  })
+
   it('builds the fleet socket URL', () => {
     const location = { protocol: 'https:', host: 'saturn.example' }
     expect(socketURL(location, 'a b')).toBe('wss://saturn.example/ws?token=a%20b')

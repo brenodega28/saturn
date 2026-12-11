@@ -22,6 +22,7 @@ function MiniMeter({ meter }: { meter: Meter }) {
 export function MachinesStrip() {
   const machines = useApp(selectMachines)
   const openMachine = useApp((state) => state.openMachine)
+  const fleetError = useApp((state) => state.fleetError)
   return (
     <section className="machines" aria-label="Machines">
       <div className="machines-head">
@@ -31,6 +32,7 @@ export function MachinesStrip() {
       {machines.map((view) => view.primary
         ? <button key="primary" type="button" className="machine-row" onClick={openMachine} aria-label={rowLabel(view)}><MachineRowBody view={view} /></button>
         : <div key={view.daemonID} className="machine-row" role="group" aria-label={rowLabel(view)} title={view.statusDetail}><MachineRowBody view={view} /></div>)}
+      {fleetError && <p className="machine-offline" role="alert">{fleetError}</p>}
     </section>
   )
 }

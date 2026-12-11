@@ -4,7 +4,7 @@ import { chatSummaries, filterChats, groupChats, isHiddenAgent, withoutGlobal } 
 import type { Commands, DiffInfo } from './commands'
 import { commands } from './commands'
 import type { ConnectionStatus } from './connection'
-import { Connection } from './connection'
+import { CommandError, Connection } from './connection'
 import type { MachineSlice } from './fleet'
 import { machineName } from './health'
 import type { DaemonEvent, DiagnosticsReport, FleetHostStatus, LiveState, MachineApp, MachineDetail, MachineFixID, TaskActivityLine } from './protocol'
@@ -78,6 +78,7 @@ export interface AppState {
   daemonName: string
   daemonID: string
   sessions: Record<string, MachineSession>
+  fleetError: string | null
   chatDaemonID: string | null
   chatID: number | null
   drawer: Drawer
@@ -121,6 +122,13 @@ export interface AppState {
 let sessionOptions: SessionOptions | null = null
 let fleetTimer: ReturnType<typeof setInterval> | null = null
 
+function reportFleetFailure(error: unknown) {
+  if (error instanceof CommandError && error.code === 'offline') return
+  const message = error instanceof Error ? error.message : String(error)
+  console.warn('fleet.list failed', error)
+  useApp.setState({ fleetError: `Can’t list fleet machines: ${message}` })
+}
+
 export const useApp = create<AppState>((set, get) => ({
   token: readStored(TOKEN_KEY),
   status: 'connecting',
@@ -131,6 +139,7 @@ export const useApp = create<AppState>((set, get) => ({
   daemonName: '',
   daemonID: '',
   sessions: {},
+  fleetError: null,
   chatDaemonID: null,
   chatID: null,
   drawer: 'none',
@@ -156,7 +165,7 @@ export const useApp = create<AppState>((set, get) => ({
     const primary = openSession({ url: options.url, primary: true, daemonID: '', name: '' })
     set({
       sessions: { '': primary }, session: primary, daemonID: '', daemonName: '', status: 'connecting', everOnline: false, offlineSince: null,
-      version: 0, live: emptyLive(), chatDaemonID: null, machine: null,
+      version: 0, live: emptyLive(), chatDaemonID: null, machine: null, fleetError: null,
     })
     primary.connection.start()
     if (options.fleetURL) fleetTimer = setInterval(() => void get().refreshFleet(), options.fleetRefreshMs ?? FLEET_REFRESH_MS)
@@ -177,10 +186,12 @@ export const useApp = create<AppState>((set, get) => ({
     let hosts: FleetHostStatus[]
     try {
       hosts = await primary.commands.fleetList()
-    } catch {
+    } catch (error) {
+      if (sessionOptions === options) reportFleetFailure(error)
       return
     }
     if (sessionOptions !== options || !Array.isArray(hosts)) return
+    if (get().fleetError) set({ fleetError: null })
     const fleetURL = options.fleetURL
     const primaryID = get().daemonID
     const wanted = new Map(hosts.filter((host) => host.daemon && host.daemon.toLowerCase() !== primaryID.toLowerCase()).map((host) => [host.daemon!, host]))

@@ -3,6 +3,7 @@ import Foundation
 public struct HostOptions: Sendable {
     public var claudeExecutable: URL?
     public var agyExecutable: URL?
+    public var launcher: (any AgentProcessLauncher)?
     public var processEnvironment: [String: String]?
     public var changeRetention: Int
     public var listens: Bool
@@ -23,6 +24,7 @@ public struct HostOptions: Sendable {
     public init(
         claudeExecutable: URL? = nil,
         agyExecutable: URL? = nil,
+        launcher: (any AgentProcessLauncher)? = nil,
         processEnvironment: [String: String]? = nil,
         changeRetention: Int = ChangeLog.defaultRetention,
         listens: Bool = true,
@@ -47,6 +49,7 @@ public struct HostOptions: Sendable {
         self.fleetBackoff = fleetBackoff
         self.claudeExecutable = claudeExecutable
         self.agyExecutable = agyExecutable
+        self.launcher = launcher
         self.processEnvironment = processEnvironment
         self.changeRetention = changeRetention
         self.listens = listens
@@ -77,6 +80,7 @@ public final class SaturnHost {
     public let specReviews: SpecReviews
     public let activityFeed: TaskActivityFeed
     public private(set) var planLimits: PlanLimitsPoller!
+    public private(set) lazy var planAlerts = PlanLimitAlerts(url: paths.root.appending(path: "plan-alerts.json"))
     public let fleet: FleetBridge
     public private(set) lazy var remoteTasks = RemoteTaskReports(
         fleet: fleet, database: database, origin: identity, relay: chatRelay, chatSession: chatSession
@@ -149,6 +153,7 @@ public final class SaturnHost {
         let environment = options.processEnvironment ?? ToolLocator().environment()
         self.runtime = AgentRuntime(
             database: database, paths: paths, secrets: secrets, providerMode: settings.providerMode,
+            launcher: options.launcher ?? ClaudeProcessLauncher(),
             claudeExecutable: options.claudeExecutable, agyExecutable: options.agyExecutable,
             processEnvironment: environment, stopGracePeriod: options.stopGracePeriod
         )
@@ -468,6 +473,7 @@ public final class SaturnHost {
         state.finishProgress = driver.publishedFinishProgress(activeRunIDs: Set(engine.runs.keys))
         state.spend = currentSpend()
         state.planLimits = planLimits.limits
+        state.planAlerts = planAlerts.alerts
         let updating = driver.memoryUpdater?.updatingAgentIDs ?? []
         for project in (try? database.liveProjects()) ?? [] {
             guard let id = project.id else { continue }
@@ -502,7 +508,11 @@ public final class SaturnHost {
                 return try await AntigravityUsage.fetch(agy: antigravityExecutable(), environment: runtime.processEnvironment)
             }
         )
-        planLimits.onChange = { [weak self] _ in self?.publishLive() }
+        planLimits.onChange = { [weak self] limits in
+            guard let self else { return }
+            planAlerts.record(limits)
+            publishLive()
+        }
     }
 
     func antigravityExecutable() -> URL? {

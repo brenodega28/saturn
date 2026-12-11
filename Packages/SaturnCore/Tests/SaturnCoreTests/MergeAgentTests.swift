@@ -136,7 +136,7 @@ import Testing
         let agents = fixture.queue.mergeAgents
 
         _ = try await fixture.driver.receive(.reportToCommander(MergeReport(summary: "Gold or Premium?", needsUser: true, question: "Which name?")), from: merger.id!)
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(60))
         #expect(fixture.mergerPrompts.count == 1)
         #expect(agents.current[fixture.projectId] == second.taskId)
         #expect(agents.awaitingUser == [fixture.projectId])
@@ -189,9 +189,9 @@ import Testing
         let merger = try #require(fixture.merger)
 
         let tools = fixture.driver.tools(for: commander)
-        #expect(tools.isSuperset(of: [.mergeQueue, .reorderMergeQueue, .holdMerge, .messageMergeAgent]))
+        #expect(tools.isSuperset(of: [.mergeQueue, .reorderMergeQueue, .holdMerge, .removeFromMergeQueue, .messageMergeAgent]))
         #expect(tools.isDisjoint(with: [.takeMergeConflict, .requeueMerge, .reportToCommander]))
-        #expect(fixture.driver.tools(for: merger) == [.mergeQueue, .takeMergeConflict, .requeueMerge, .reportToCommander, .readChat])
+        #expect(fixture.driver.tools(for: merger) == [.mergeQueue, .takeMergeConflict, .requeueMerge, .removeFromMergeQueue, .reportToCommander, .readChat])
 
         for message in [HandoffMessage.takeMergeConflict(taskID: second.taskId), .requeueMerge(taskID: second.taskId, summary: "x", checks: [])] {
             do {

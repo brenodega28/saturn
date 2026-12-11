@@ -88,13 +88,13 @@ import Testing
     @Test @MainActor func aHungAgyDoesNotBlockTheMainActor() async throws {
         let agy = try Self.fakeAgy("exec sleep 30")
         defer { try? FileManager.default.removeItem(at: agy.deletingLastPathComponent()) }
-        let fetch = Task { @MainActor in try? await AntigravityUsage.fetch(agy: agy, environment: [:], timeout: .seconds(2)) }
+        let fetch = Task { @MainActor in try? await AntigravityUsage.fetch(agy: agy, environment: [:], timeout: .milliseconds(250)) }
         var ticks = 0
-        for _ in 0..<10 {
-            try await Task.sleep(for: .milliseconds(20))
+        for _ in 0..<8 {
+            try await Task.sleep(for: .milliseconds(15))
             ticks += 1
         }
-        #expect(ticks == 10)
+        #expect(ticks == 8)
         _ = await fetch.value
     }
 

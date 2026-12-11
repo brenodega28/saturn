@@ -226,6 +226,7 @@ final class AppModel {
             self?.workspace(for: daemon ?? self?.localID ?? UUID())?.performNotificationAction(action, messageID: messageID)
         }
         requestNotifier.requestAuthorization()
+        observePlanAlerts()
         await local.migrateSettingsToDaemon()
         await checkEnvironment()
         updatePlanUsagePolling()

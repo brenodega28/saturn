@@ -878,6 +878,14 @@ public enum SettingsCommands {
     }
 }
 
+public enum MergeQueueCommands {
+    public struct Remove: DaemonCommand {
+        public static let name = "mergeQueue.remove"
+        public var taskId: Int64
+        public init(taskId: Int64) { self.taskId = taskId }
+    }
+}
+
 public enum UsageCommands {
     public struct RefreshLimits: DaemonCommand {
         public static let name = "usage.refreshLimits"

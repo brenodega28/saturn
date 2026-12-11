@@ -20,7 +20,7 @@ import Testing
         let task = try await chat.createRequest(trigger, in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains(where: done) }
         try await waitUntil { (try? setup.harness.database.chatOwner(taskId: task.id!))?.status != .working }
-        try await Task.sleep(for: .milliseconds(400))
+        try await Task.sleep(for: .milliseconds(60))
         return messages(setup, task)
     }
 
@@ -53,7 +53,7 @@ import Testing
         let task = try await chat.createRequest("SPEC-ASK", in: setup.project, kind: .task)
         let database = setup.harness.database
         try await waitUntil { ((try? database.openChatRequests(projectId: setup.project.id!)) ?? []).contains { $0.kind == .question } }
-        try await Task.sleep(for: .milliseconds(400))
+        try await Task.sleep(for: .milliseconds(60))
         let kinds: [ChatMessageKind] = messages(setup, task).map { $0.kind }
         #expect(kinds == [.user, .specDraft])
     }

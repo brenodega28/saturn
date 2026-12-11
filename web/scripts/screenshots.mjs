@@ -80,15 +80,31 @@ const problems = []
 
 try {
 
-async function open(scheme, width) {
+async function open(scheme, width, offersNotifications = false) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 3, colorScheme: scheme, isMobile: true, hasTouch: true })
   const page = await context.newPage()
+  if (offersNotifications) await page.addInitScript(() => Object.defineProperty(Notification, 'permission', { get: () => 'default' }))
   await page.goto(url)
   await page.evaluate(() => localStorage.setItem('saturn.remoteToken', 'demo-token'))
   await page.goto(url)
   await page.getByRole('heading', { name: 'Hamburger menu for mobile', level: 1 }).waitFor()
   await page.waitForTimeout(400)
   return { context, page }
+}
+
+async function planAlertToasts(page, scheme) {
+  const toasts = page.getByRole('region', { name: 'Plan limit alerts' })
+  await toasts.getByRole('status').first().waitFor({ timeout: 5000 })
+  if (scheme) {
+    await page.waitForTimeout(250)
+    await audit(page, `${scheme} plan alert toasts`)
+    await page.screenshot({ path: `${out}/plan-alerts-${scheme}.png` })
+  }
+  const dismiss = toasts.getByRole('button', { name: /^Dismiss / })
+  while (await dismiss.count()) await dismiss.first().click()
+  const notNow = toasts.getByRole('button', { name: 'Not now' })
+  if (await notNow.count()) await notNow.click()
+  await toasts.waitFor({ state: 'detached' })
 }
 
 async function audit(page, label) {
@@ -108,7 +124,8 @@ async function audit(page, label) {
 }
 
 for (const scheme of ['dark', 'light']) {
-  const { context, page } = await open(scheme, 390)
+  const { context, page } = await open(scheme, 390, true)
+  await planAlertToasts(page, scheme)
   await audit(page, `${scheme} chat`)
   await page.screenshot({ path: `${out}/chat-${scheme}.png` })
   const activity = page.getByRole('region', { name: 'Front-end Dev activity' })
@@ -206,6 +223,22 @@ for (const scheme of ['dark', 'light']) {
   await audit(page, `${scheme} merge approval`)
   await merge.scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${out}/merge-approval-${scheme}.png` })
+  try {
+    await page.getByRole('button', { name: 'Open chats' }).click()
+    await page.getByRole('button', { name: /^ensemble, Commander/ }).click()
+    await page.waitForTimeout(400)
+    const queue = page.getByRole('region', { name: 'Merge queue' })
+    await queue.waitFor({ timeout: 5000 })
+    await audit(page, `${scheme} merge queue`)
+    await page.screenshot({ path: `${out}/merge-queue-${scheme}.png` })
+    await queue.getByRole('button', { name: /^Remove .* from queue$/ }).first().click()
+    await queue.getByRole('group', { name: /^Remove .*\?$/ }).waitFor()
+    await page.waitForTimeout(200)
+    await audit(page, `${scheme} merge queue remove`)
+    await page.screenshot({ path: `${out}/merge-queue-remove-${scheme}.png` })
+  } catch (error) {
+    problems.push(`${scheme} merge queue: ${error.message.split('\n')[0]}`)
+  }
   await page.getByRole('button', { name: 'Open chats' }).click()
   await page.getByRole('button', { name: /^atlas, Commander/ }).click()
   const clearedEntry = page.getByRole('button', { name: 'Cleared history' })
@@ -238,6 +271,7 @@ for (const scheme of ['dark', 'light']) {
 
 for (const width of [360, 430, 768, 1440]) {
   const { context, page } = await open('dark', width)
+  await planAlertToasts(page)
   await audit(page, `${width}px chat`)
   if (width >= 768) await page.screenshot({ path: `${out}/chat-${width}.png` })
   await context.close()

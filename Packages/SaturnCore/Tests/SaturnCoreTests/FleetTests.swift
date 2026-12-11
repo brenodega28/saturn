@@ -87,7 +87,7 @@ extension DaemonHarness {
         environment["FAKE_DIR"] = bin.path
         environment["PATH"] = ToolLocator().searchPath
         return HostOptions(
-            claudeExecutable: bin.appending(path: "claude"), processEnvironment: environment, stopGracePeriod: .milliseconds(150),
+            claudeExecutable: bin.appending(path: "claude"), launcher: InProcessAgentLauncher(), processEnvironment: environment, stopGracePeriod: .milliseconds(150),
             pollInterval: .milliseconds(20), livePublishInterval: .milliseconds(50), runsBackgroundLoops: false, providerMode: .claudeSignIn,
             fleetTransport: fleetTransport, fleetBackoff: [.milliseconds(50)],
             skipsInitialEnvironmentCheck: true, remoteAccessShutdownGrace: .milliseconds(100)
@@ -251,7 +251,7 @@ extension DaemonHarness {
         pair.local = try await pair.local.restarted(fleetTransport: { _ in .socket(socket) })
         try await pair.waitUntilConnected()
         await pair.local.host.syncRemoteTasks()
-        try await Task.sleep(for: .milliseconds(500))
+        try await Task.sleep(for: .milliseconds(100))
         #expect(pair.reports().count == 1)
         #expect(try pair.local.host.database.remoteTasks(originChatId: pair.originChat.id!).first?.lastState == "finished")
         await pair.cleanUp()

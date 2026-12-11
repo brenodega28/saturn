@@ -648,7 +648,7 @@ public final class AgentRuntime {
     }
 
     public func noteProviderSucceeded(_ provider: AgentProvider) {
-        providerLimitStreaks[provider] = nil
+        clearProviderLimit(provider)
     }
 
     public func clearProviderLimit(_ provider: AgentProvider) {
@@ -724,9 +724,8 @@ public final class AgentRuntime {
         let limit = maxConcurrentAgents(inProject: projectId)
         guard let queue = turnQueue[projectId], !queue.isEmpty else { return }
         var remaining: [Int64] = []
-        var started = 0
         for id in queue {
-            guard runningCount(inProject: projectId) + started < limit, let session = sessions[id] else {
+            guard runningCount(inProject: projectId) < limit, let session = sessions[id] else {
                 remaining.append(id)
                 continue
             }
@@ -740,7 +739,6 @@ public final class AgentRuntime {
                 remaining.append(id)
                 continue
             }
-            started += 1
             session.startQueuedTurn()
         }
         turnQueue[projectId] = remaining

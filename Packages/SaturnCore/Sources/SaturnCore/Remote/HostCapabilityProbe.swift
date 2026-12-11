@@ -86,7 +86,7 @@ public struct HostCapabilityProbe: Sendable {
 
     static let script = #"""
     limit() {
-      s=$1; shift
+      s="${SATURN_PROBE_LIMIT:-$1}"; shift
       if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"; return; fi
       "$@" & p=$!
       ( sleep "$s" & sp=$!; trap 'kill $sp 2>/dev/null; exit 0' TERM; wait $sp; kill -TERM "$p" 2>/dev/null ) >/dev/null 2>&1 </dev/null &

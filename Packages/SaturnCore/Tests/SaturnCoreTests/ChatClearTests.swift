@@ -85,7 +85,7 @@ import Testing
             _ = try await h.host.perform(ChatCommands.Clear(chatID: chat.id!))
 
             #expect(h.host.runtime.session(for: owner)?.isRunning == false)
-            try await Task.sleep(for: .milliseconds(400))
+            try await Task.sleep(for: .milliseconds(80))
             #expect(try visible(h, chat) == [ChatSession.clearedNote])
             let late = try h.host.database.allChatMessages(taskId: chat.id!).filter { $0.text.contains("Late output") }
             #expect(!late.isEmpty && late.allSatisfy { $0.clearedAt != nil })

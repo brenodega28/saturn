@@ -7,6 +7,9 @@ import SwiftUI
 @MainActor
 enum FixtureCatalog {
     static let all: [ViewFixture] = [
+        ViewFixture(view: "NotificationSettings", name: "default", size: CGSize(width: 560, height: 620)) {
+            NotificationSettings()
+        },
         ViewFixture(view: "EmptyState", name: "default", size: CGSize(width: 520, height: 360)) {
             EmptyState("No tasks yet", message: "Describe what you want built and the Commander plans it.")
         },
@@ -83,6 +86,10 @@ enum FixtureCatalog {
                 CommanderRowLabel(title: "perigee", subtitle: "\(AgentKind.commander.name) · SSH · build-box", badge: .unread)
             }
             .padding(12)
+        },
+        ViewFixture(view: "MergeQueueCard", name: "default", size: CGSize(width: 560, height: 230)) {
+            MergeQueueCard(entries: MergeQueueFixtures.card, remove: { _ in })
+                .padding(16)
         },
         ViewFixture(view: "TaskChatRowLabel", name: "merge-queue", size: CGSize(width: Tokens.Size.sidebar, height: 470)) {
             MergeQueueFixtures.groups
@@ -310,8 +317,8 @@ enum ActivityFixtures {
             tool("7", "Read", "web/AGENTS.md", [read]),
         ])
         return VStack(alignment: .leading, spacing: 14) {
-            ActivityLineRow(line: running, appearance: RoleAppearance(palette: .claude, symbol: "macwindow", face: .frontend), initiallyExpanded: [edited.key]) {}
-            ActivityLineRow(line: done) {}
+            ActivityLineRow(line: running, appearance: RoleAppearance(palette: .claude, symbol: "macwindow", face: .frontend), initiallyExpanded: [edited.key])
+            ActivityLineRow(line: done)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -348,6 +355,14 @@ enum MergeQueueFixtures {
             isUnread: false, costUSD: cost, detail: entry?.state.title, queueEntry: entry
         )
     }
+
+    static let card = [
+        MergeQueueEntry(id: 1, projectId: 1, taskId: 11, runId: 11, ownerChatId: 1, title: "Hidden merge agent per project", state: .merging, position: 1),
+        MergeQueueEntry(id: 2, projectId: 1, taskId: 12, runId: 12, ownerChatId: 1, title: "Rename the cart", state: .resolving, position: 2, conflictFiles: ["src/cart.ts"]),
+        MergeQueueEntry(id: 3, projectId: 1, taskId: 13, runId: 13, ownerChatId: 1, title: "Add refunds", state: .held, position: 3, holdUntilTaskId: 11, holdUntilTitle: "Hidden merge agent per project"),
+        MergeQueueEntry(id: 4, projectId: 1, taskId: 14, runId: 14, ownerChatId: 1, title: "Fix VAT", state: .queued, position: 4),
+        MergeQueueEntry(id: 5, projectId: 1, taskId: 160, runId: 15, ownerChatId: 1, title: "Ship docs", state: .failed, position: 5, error: "Blocked: the main checkout has uncommitted changes."),
+    ]
 
     static let rows = [
         summary(11, "Hidden merge agent per project", stage: .queuedToMerge, minutesAgo: 2, cost: 4.15, queue: (.merging, 1)),

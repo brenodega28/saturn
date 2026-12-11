@@ -2,14 +2,17 @@ import Foundation
 @testable import SaturnCore
 
 enum FakeClaude {
+    static let inProcessMarker = "# saturn-fake-claude-stock"
+
     static let script = #"""
+    # saturn-fake-claude-stock
     case " $* " in
       *" --output-format text "*)
         printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$FAKE_DIR/titles.log"
         title_mode=""
         [ -f "$FAKE_DIR/title-mode" ] && title_mode="$(cat "$FAKE_DIR/title-mode")"
         [ "$title_mode" = "fail" ] && { echo "title failed" >&2; exit 1; }
-        [ "$title_mode" = "slow" ] && sleep 1
+        [ "$title_mode" = "slow" ] && sleep 0.3
         [ -f "$FAKE_DIR/title" ] && cat "$FAKE_DIR/title"
         exit 0
         ;;
@@ -393,7 +396,14 @@ struct AgentHarness {
     let runtime: AgentRuntime
     let project: Project
 
-    static func make(mode: String = "normal", provider: ProviderMode? = .claudeSignIn, secrets: InMemorySecretStore = InMemorySecretStore(), repo providedRepo: TestRepository? = nil, data providedData: URL? = nil) async throws -> AgentHarness {
+    static func make(
+        mode: String = "normal",
+        provider: ProviderMode? = .claudeSignIn,
+        secrets: InMemorySecretStore = InMemorySecretStore(),
+        repo providedRepo: TestRepository? = nil,
+        data providedData: URL? = nil,
+        launcher: any AgentProcessLauncher = InProcessAgentLauncher()
+    ) async throws -> AgentHarness {
         let repo: TestRepository
         if let providedRepo { repo = providedRepo } else { repo = try await TestRepository.make() }
         let bin = try FakeClaude.install()
@@ -402,7 +412,7 @@ struct AgentHarness {
         try mode.write(to: bin.appending(path: "mode"), atomically: true, encoding: .utf8)
         let database = try AppDatabase.inMemory()
         let project = try database.openProject(at: repo.root)
-        let runtime = makeRuntime(database: database, data: data, bin: bin, provider: provider, secrets: secrets)
+        let runtime = makeRuntime(database: database, data: data, bin: bin, provider: provider, secrets: secrets, launcher: launcher)
         return AgentHarness(repo: repo, bin: bin, data: data, database: database, runtime: runtime, project: project)
     }
 
@@ -411,7 +421,8 @@ struct AgentHarness {
         data: URL,
         bin: URL,
         provider: ProviderMode? = .claudeSignIn,
-        secrets: InMemorySecretStore = InMemorySecretStore()
+        secrets: InMemorySecretStore = InMemorySecretStore(),
+        launcher: any AgentProcessLauncher = InProcessAgentLauncher()
     ) -> AgentRuntime {
         var environment = ProcessInfo.processInfo.environment
         environment["FAKE_DIR"] = bin.path
@@ -422,6 +433,7 @@ struct AgentHarness {
             paths: AppPaths(root: data),
             secrets: secrets,
             providerMode: provider,
+            launcher: launcher,
             claudeExecutable: bin.appending(path: "claude"),
             processEnvironment: environment,
             stopGracePeriod: .milliseconds(150)

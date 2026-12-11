@@ -419,6 +419,7 @@ public enum HandoffMessage: Sendable, Hashable {
     case requeueMerge(taskID: Int64, summary: String, checks: [String])
     case reorderMergeQueue(taskIDs: [Int64])
     case holdMerge(taskID: Int64, untilTaskID: Int64?)
+    case removeFromMergeQueue(taskID: Int64)
     case reportToCommander(MergeReport)
     case messageMergeAgent(String)
 }
@@ -566,12 +567,13 @@ public enum HandoffTool: String, Sendable, CaseIterable {
     case requeueMerge = "requeue_merge"
     case reorderMergeQueue = "reorder_merge_queue"
     case holdMerge = "hold_merge"
+    case removeFromMergeQueue = "remove_from_merge_queue"
     case reportToCommander = "report_to_commander"
     case messageMergeAgent = "message_merge_agent"
 
-    public static let mergeQueueTools: Set<HandoffTool> = [.mergeQueue, .reorderMergeQueue, .holdMerge]
+    public static let mergeQueueTools: Set<HandoffTool> = [.mergeQueue, .reorderMergeQueue, .holdMerge, .removeFromMergeQueue]
 
-    public static let mergerTools: Set<HandoffTool> = [.mergeQueue, .takeMergeConflict, .requeueMerge, .reportToCommander, .readChat]
+    public static let mergerTools: Set<HandoffTool> = [.mergeQueue, .takeMergeConflict, .requeueMerge, .removeFromMergeQueue, .reportToCommander, .readChat]
 
     public static let chatOwnerTools: Set<HandoffTool> = [.messageAgent, .listAgents, .spawnAgent, .stopAgent, .deleteAgent]
 
@@ -641,6 +643,8 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             "Send a message to this project's hidden merge agent, such as the user's answer to the question in its merge report. It arrives as the merge agent's next message."
         case .holdMerge:
             "Hold a queued task until another task merges, for example one that builds on it; it then merges right after that task. Leave until_task_id out to release the hold."
+        case .removeFromMergeQueue:
+            "Remove a task from the merge queue when the user rules it out. Saturn cancels its run, cleans up its worktrees and keeps its delivery branch, releases tasks held until it, and starts the next merge. A task that is merging right now can't be removed."
         case .resolveRunHold:
             "Resolve a run hold Saturn sent you: a failed, timed-out or looping step of this chat’s run. Fix the problem first, then pick retry (run the failed step again), continue (allow one more loop round) or fail (stop the run). These do exactly what the user’s Retry, Continue once and Fail buttons do."
         }
@@ -839,7 +843,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             return object(["draft_id": string("The approved draft's draft_id; leave it out for the draft without one")], required: [])
         case .listTasks, .listProjects, .mergeQueue:
             return object([:], required: [])
-        case .takeMergeConflict:
+        case .takeMergeConflict, .removeFromMergeQueue:
             return object(["task_id": taskID], required: ["task_id"])
         case .requeueMerge:
             return object([
@@ -1004,6 +1008,8 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .holdMerge:
             let until = arguments["until_task_id"].flatMap { $0 == .null ? nil : $0 }
             return .holdMerge(taskID: try Self.taskID(arguments["task_id"], field: "task_id"), untilTaskID: try until.map { try Self.taskID($0, field: "until_task_id") })
+        case .removeFromMergeQueue:
+            return .removeFromMergeQueue(taskID: try Self.taskID(arguments["task_id"], field: "task_id"))
         case .reportToCommander:
             guard let summary = arguments["summary"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty else { throw HandoffError.missing("summary") }
             let needsUser = arguments["needs_user"]?.bool ?? false

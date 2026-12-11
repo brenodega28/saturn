@@ -136,7 +136,12 @@ public enum ChatImage {
         (byteCount + 2) / 3 * 4
     }
 
-    public static func normalize(_ data: Data, fileName: String) throws -> Normalized {
+    public static func normalize(
+        _ data: Data,
+        fileName: String,
+        maximumPixelSize: Int = ChatImage.maximumPixelSize,
+        maximumEncodedBytes: Int = ChatImage.maximumEncodedBytes
+    ) throws -> Normalized {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let type = CGImageSourceGetType(source) as String?,
               CGImageSourceGetCount(source) > 0,

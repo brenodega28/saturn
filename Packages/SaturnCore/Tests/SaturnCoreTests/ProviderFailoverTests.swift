@@ -195,6 +195,7 @@ struct ProviderFailoverEndToEndTests {
         harness.runtime.autoFailover = true
 
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        driver.pollInterval = .milliseconds(15)
         let engine = RunEngine(database: harness.database, driver: driver)
         let chat = ChatSession(runtime: harness.runtime, engine: engine, driver: driver)
 
@@ -231,6 +232,7 @@ struct ProviderFailoverEndToEndTests {
         harness.runtime.autoFailover = true
 
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        driver.pollInterval = .milliseconds(15)
         let engine = RunEngine(database: harness.database, driver: driver)
         let chat = ChatSession(runtime: harness.runtime, engine: engine, driver: driver)
 
@@ -259,6 +261,7 @@ struct ProviderFailoverEndToEndTests {
         harness.runtime.markProviderLimited(.claude, until: Date.now.addingTimeInterval(600), reason: "Plan at 100%")
 
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        driver.pollInterval = .milliseconds(15)
         let engine = RunEngine(database: harness.database, driver: driver)
         let chat = ChatSession(runtime: harness.runtime, engine: engine, driver: driver)
 
@@ -284,6 +287,7 @@ struct ProviderFailoverEndToEndTests {
         harness.runtime.autoFailover = true
 
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        driver.pollInterval = .milliseconds(15)
         let engine = RunEngine(database: harness.database, driver: driver)
         let chat = ChatSession(runtime: harness.runtime, engine: engine, driver: driver)
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { withoutGlobal } from './chats'
+import { PlanAlertToasts } from './components/PlanAlertToasts'
 import type { SnapshotReader } from './replica'
 import { ChatScreen } from './screens/Chat'
 import { ChatsDrawer } from './screens/ChatsDrawer'
@@ -97,6 +98,7 @@ function Workspace() {
       {scrim && <button type="button" className="scrim" aria-label="Close panel" tabIndex={-1} onClick={() => state.setDrawer('none')} />}
       {state.reviewing && <ReviewChanges />}
       {state.machineOpen && <MachineScreen />}
+      <PlanAlertToasts />
     </div>
   )
 }

@@ -47,7 +47,7 @@ import Testing
     @Test func aRateLimitedTurnWaitsOutTheCooldownAndContinues() async throws {
         let harness = try await AgentHarness.make(mode: "ratelimit")
         defer { harness.cleanUp() }
-        harness.runtime.apiRetryDelays = [.seconds(1), .seconds(1)]
+        harness.runtime.apiRetryDelays = [.milliseconds(200), .milliseconds(200)]
         var replies: [String] = []
         harness.runtime.observeReplies { _, reply in replies.append(reply) }
 
@@ -68,7 +68,7 @@ import Testing
     @Test func theCooldownHoldsOtherAgentsBackToo() async throws {
         let harness = try await AgentHarness.make(mode: "ratelimit")
         defer { harness.cleanUp() }
-        harness.runtime.apiRetryDelays = [.seconds(1)]
+        harness.runtime.apiRetryDelays = [.milliseconds(350)]
 
         let first = try await harness.spawn("Dev 1")
         try await waitUntil { first.retryingAt != nil }
@@ -228,7 +228,7 @@ import Testing
     @Test func aPilotHoldSendsNoNotificationUntilItEscalates() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
-        let feed = ChatRequestFeed(database: h.database, launchedAt: .distantPast)
+        let feed = ChatRequestFeed(database: h.database)
         var notified: [ChatRequest] = []
         feed.onNewItems = { notified += $0 }
         feed.start()
@@ -248,7 +248,7 @@ import Testing
     @Test func thePilotsReplyWhileFixingSendsNoNotificationUntilItEscalates() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
-        let feed = ChatNotificationFeed(database: h.database, launchedAt: .distantPast)
+        let feed = ChatNotificationFeed(database: h.database)
         var notified: [ChatNotification] = []
         feed.onNew = { notified += $0 }
         let (_, id) = try await failedBuild(h)

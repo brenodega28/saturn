@@ -6,18 +6,34 @@ struct WorkerRoster: View {
     @Environment(DaemonWorkspace.self) private var workspace
     let chat: Chat
     let project: Project
+    let listedAgentIds: Set<Int64>
 
     static let nudge = "You’ve had no output for a while. If you’re waiting on a prompt or a command that hangs, stop it, then say where you are and what’s left."
 
     var body: some View {
         let workers = workspace.chatWorkers(chat, in: project).filter(\.isActive)
-        if !workers.isEmpty {
+        let rows = workers.map { ($0, RosterRow.of($0.state, isListed: $0.agent.id.map(listedAgentIds.contains) ?? false)) }
+        if rows.contains(where: { $0.1 != .hidden }) {
             VStack(alignment: .leading, spacing: 14) {
-                ForEach(workers, id: \.agent.id) { worker in
-                    WorkerActivityRow(worker: worker, project: project)
+                ForEach(rows, id: \.0.agent.id) { worker, row in
+                    switch row {
+                    case .full: WorkerActivityRow(worker: worker, project: project)
+                    case .stuckOnly:
+                        if let session = worker.session { StuckControls(session: session) }
+                    case .hidden: EmptyView()
+                    }
                 }
             }
         }
+    }
+}
+
+enum RosterRow: Equatable {
+    case full, stuckOnly, hidden
+
+    static func of(_ state: WorkerState, isListed: Bool) -> RosterRow {
+        guard isListed else { return .full }
+        return state == .stuck ? .stuckOnly : .hidden
     }
 }
 

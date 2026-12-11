@@ -9,7 +9,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 PKG="$ROOT/Packages/SaturnCore"
 
-SHARDS=4
+DEFAULT_SHARDS="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+if [ "$DEFAULT_SHARDS" -gt 6 ]; then DEFAULT_SHARDS=6; fi
+if [ "$DEFAULT_SHARDS" -lt 4 ]; then DEFAULT_SHARDS=4; fi
+
+SHARDS="$DEFAULT_SHARDS"
 UNIT_ONLY=0
 SKIP_BUILD=0
 USER_FILTER=""
@@ -39,15 +43,17 @@ DEV_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}"
 HELPER="$DEV_DIR/Toolchains/XcodeDefault.xctoolchain/usr/libexec/swift/pm/swiftpm-testing-helper"
 FW_DIR="$DEV_DIR/Platforms/MacOSX.platform/Developer/Library/Frameworks"
 TEST_BIN="$PKG/.build/debug/SaturnCorePackageTests.xctest/Contents/MacOS/SaturnCorePackageTests"
+TIMINGS_FILE="$PKG/.build/saturn-test-timings.json"
 
 if [ ! -x "$HELPER" ] || [ ! -x "$TEST_BIN" ]; then
   echo "error: swiftpm-testing-helper or built SaturnCorePackageTests binary not found; run without --skip-build" >&2
   exit 1
 fi
 
-exec python3 - "$HELPER" "$TEST_BIN" "$FW_DIR" "$PKG/Tests/SaturnCoreTests" "$SHARDS" "$UNIT_ONLY" "$USER_FILTER" "$VERBOSE" <<'PY'
+exec python3 - "$HELPER" "$TEST_BIN" "$FW_DIR" "$PKG/Tests/SaturnCoreTests" "$SHARDS" "$UNIT_ONLY" "$USER_FILTER" "$VERBOSE" "$TIMINGS_FILE" <<'PY'
 import concurrent.futures
 import glob
+import json
 import os
 import re
 import subprocess
@@ -55,7 +61,7 @@ import sys
 import time
 from collections import defaultdict
 
-helper, test_bin, fw_dir, tests_dir, shards_str, unit_only_str, user_filter, verbose_str = sys.argv[1:9]
+helper, test_bin, fw_dir, tests_dir, shards_str, unit_only_str, user_filter, verbose_str, timings_file = sys.argv[1:10]
 num_shards = max(1, int(shards_str))
 unit_only = unit_only_str == "1"
 verbose = verbose_str == "1"
@@ -89,34 +95,41 @@ if not suite_counts:
     print("No matching tests found.")
     sys.exit(0)
 
-# 2. Scan test sources for suite weights and pure unit classification
+# 2. Scan test sources per top-level suite block for weights and pure unit classification
 IO_MARKERS = (
     "@MainActor", "DaemonHarness", "SaturnHost", "AgentHarness", "FakeClaude",
     "TestRepository", "AppDatabase.open", "CommandRunner", "Process(",
     "Hummingbird", "HTTPStub", "Lavish", "AppRunner", "WorktreeManager",
     "SaturnMCPServer", "FakeTools", "Task.sleep", "Thread.sleep", "usleep",
+    "FileManager.default", "URLSession", "FakeCapabilityHost", "FleetPair",
 )
 suite_weight_mult = {}
 pure_unit_suites = set()
 
+decl_re = re.compile(r"(?m)^(?:(?:@\w+(?:\([^)]*\))?\s+)*(?:final\s+)?(?:struct|class|actor|enum)\s+(\w+))")
+
 for path in sorted(glob.glob(os.path.join(tests_dir, "*.swift"))):
     fname = os.path.basename(path)
     text = open(path, encoding="utf-8").read()
-    types = re.findall(r"(?:final\s+)?(?:struct|class|actor|enum)\s+(\w+)", text)
     is_real = fname.startswith("Real")
-    is_pure = (not is_real) and not any(m in text for m in IO_MARKERS)
-    if "DaemonHarness" in text or "SaturnHost.start" in text or "FleetPair" in text:
-        mult = 6.0
-    elif any(k in text for k in ("AgentHarness", "WorkflowDriver", "RunEngine(", "AgentRuntime(", "ChatSession(")):
-        mult = 5.0
-    elif ".serialized" in text or "@MainActor" in text:
-        mult = 3.0
-    elif is_pure:
-        mult = 0.2
-    else:
-        mult = 1.0
-    for t in types:
-        sid = f"SaturnCoreTests.{t}"
+    matches = list(decl_re.finditer(text))
+    for i, m in enumerate(matches):
+        name = m.group(1)
+        start = m.start()
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        block = text[start:end]
+        sid = f"SaturnCoreTests.{name}"
+        is_pure = (not is_real) and (".serialized" not in block) and not any(k in block for k in IO_MARKERS)
+        if "DaemonHarness" in block or "SaturnHost.start" in block or "FleetPair" in block or "saturndExecutable" in block:
+            mult = 6.0
+        elif any(k in block for k in ("AgentHarness", "WorkflowDriver", "RunEngine(", "AgentRuntime(", "ChatSession(", "MergeQueue")):
+            mult = 5.0
+        elif ".serialized" in block or "@MainActor" in block:
+            mult = 3.0
+        elif is_pure:
+            mult = 0.05
+        else:
+            mult = 1.0
         suite_weight_mult[sid] = mult
         if is_pure:
             pure_unit_suites.add(sid)
@@ -130,10 +143,20 @@ if unit_only:
 else:
     selected = dict(suite_counts)
 
-# 3. Balance suites across shards using LPT (heaviest suites first)
+# 3. Balance suites across shards using LPT (recorded timings if available, else heuristics)
+recorded_timings = {}
+if os.path.isfile(timings_file):
+    try:
+        recorded_timings = json.load(open(timings_file, encoding="utf-8"))
+    except Exception:
+        recorded_timings = {}
+
 weighted = []
 for sid, count in selected.items():
-    weight = count * suite_weight_mult.get(sid, 1.0)
+    if sid in recorded_timings:
+        weight = max(0.01, float(recorded_timings[sid]))
+    else:
+        weight = count * suite_weight_mult.get(sid, 1.0)
     weighted.append((weight, sid, count))
 weighted.sort(reverse=True)
 
@@ -148,6 +171,8 @@ for weight, sid, count in weighted:
 mode_label = "unit" if unit_only else f"{shard_count} shards"
 total_listed = sum(selected.values())
 print(f"==> Running {total_listed} tests across {len(selected)} suites ({mode_label})")
+
+suite_time_re = re.compile(r"^[✔✘] Suite (\S+) (?:passed|failed) after ([\d.]+) seconds", re.MULTILINE)
 
 def run_shard(idx, shard):
     if user_filter and shard_count == 1:
@@ -173,6 +198,9 @@ def run_shard(idx, shard):
     out = res.stdout + res.stderr
     m = re.search(r"Test run with (\d+) tests? in (\d+) suites? (passed|failed) after ([\d.]+) seconds(?: with (\d+) issues?)?", out)
     issues = [l for l in out.splitlines() if "✘" in l]
+    timings = {}
+    for sm in suite_time_re.finditer(out):
+        timings[f"SaturnCoreTests.{sm.group(1)}"] = float(sm.group(2))
     return {
         "idx": idx,
         "code": res.returncode,
@@ -184,6 +212,7 @@ def run_shard(idx, shard):
         "ran_suites": int(m.group(2)) if m else 0,
         "issues": issues,
         "output": out,
+        "timings": timings,
     }
 
 results = []
@@ -195,16 +224,25 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=shard_count) as pool:
 results.sort(key=lambda r: r["idx"])
 wall_total = time.monotonic() - t_start
 any_failed = False
+merged_timings = dict(recorded_timings)
 
 for r in results:
     mark = "PASS" if r["code"] == 0 else "FAIL"
     print(f"  shard {r['idx']}: [{mark}] {r['wall']:5.2f}s  ({r['ran_tests']} tests, {r['ran_suites']} suites)")
+    merged_timings.update(r["timings"])
     if r["code"] != 0:
         any_failed = True
         for line in r["issues"]:
             print(f"    {line}")
     if verbose:
         print(r["output"])
+
+if not any_failed and not unit_only and not user_filter and merged_timings:
+    try:
+        with open(timings_file, "w", encoding="utf-8") as f:
+            json.dump(merged_timings, f, indent=2, sort_keys=True)
+    except Exception:
+        pass
 
 sum_tests = sum(r["ran_tests"] for r in results)
 sum_suites = sum(r["ran_suites"] for r in results)

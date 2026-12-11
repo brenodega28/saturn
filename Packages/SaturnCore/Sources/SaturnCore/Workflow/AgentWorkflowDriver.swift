@@ -308,7 +308,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             return try await messageTask(taskID, message: message, daemon: daemon, from: agent)
         case .listProjects:
             return try listProjects(from: agent)
-        case .mergeQueue, .takeMergeConflict, .requeueMerge, .reorderMergeQueue, .holdMerge, .reportToCommander, .messageMergeAgent:
+        case .mergeQueue, .takeMergeConflict, .requeueMerge, .reorderMergeQueue, .holdMerge, .removeFromMergeQueue, .reportToCommander, .messageMergeAgent:
             return try await runMergeQueueTool(message, from: agent)
         }
     }
@@ -796,7 +796,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         return finishProgress.isEmpty ? nil : finishProgress.values.sorted { $0.runId < $1.runId }
     }
 
-    func cleanUpAfterMerge(_ run: Run, project: Project, git: GitClient) async {
+    func cleanUpQueuedRun(_ run: Run, project: Project, git: GitClient) async {
         guard let runId = run.id else { return }
         settleFinish(runId: runId)
         guard memoryUpdates[runId] != nil else {

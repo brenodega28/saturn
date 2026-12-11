@@ -36,6 +36,10 @@ extension DaemonWorkspace {
         dispatch("Couldn’t resume the run", key: ActionKey.resume(run), RunCommands.Resume(runID: id))
     }
 
+    func removeFromMergeQueue(_ entry: MergeQueueEntry) {
+        dispatch("Couldn’t remove the task from the merge queue", key: ActionKey.removeFromQueue(entry), MergeQueueCommands.Remove(taskId: entry.taskId))
+    }
+
     func cancelRun(_ run: Run) {
         guard let id = run.id else { return }
         dispatch("Couldn’t stop the run", key: ActionKey.cancel(run), RunCommands.Cancel(runID: id))

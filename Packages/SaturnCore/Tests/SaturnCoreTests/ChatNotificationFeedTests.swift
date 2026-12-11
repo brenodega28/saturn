@@ -26,7 +26,7 @@ import Testing
     }
 
     @Test func detectsAllFourEvents() throws {
-        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
+        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory())
         let notified = collect(feed)
         let longReply = String(repeating: "word ", count: 60)
 
@@ -58,7 +58,7 @@ import Testing
     }
 
     @Test func pilotRowsAloneNeverNotify() throws {
-        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
+        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory())
         let notified = collect(feed)
 
         feed.receive(messages: [message(1, .user, minutes: 1), message(2, .agent, minutes: 2)], runs: [])
@@ -67,7 +67,7 @@ import Testing
     }
 
     @Test func pilotReplyWaitsUntilNoRunIsInProgress() throws {
-        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
+        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory())
         let notified = collect(feed)
         let chat = [message(1, .user, minutes: 1), message(2, .agent, minutes: 2, text: "Planning step done")]
 
@@ -90,7 +90,7 @@ import Testing
     }
 
     @Test func pilotReplySkipsTurnsThatRaisedAProposalOrPermissionCard() throws {
-        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
+        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory())
         let notified = collect(feed)
         var chat = [message(1, .user, minutes: 1), message(2, .proposal, minutes: 2, title: "Plan"), message(3, .agent, minutes: 3)]
 
@@ -105,20 +105,20 @@ import Testing
     }
 
     @Test func pilotReplyNotifiesOnceAndIgnoresTurnsWithoutANewReply() throws {
-        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
+        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory())
         let notified = collect(feed)
         let chat = [message(1, .user, minutes: 1), message(2, .agent, minutes: 2, text: "Hi")]
 
         feed.receiveChatTurnEnd(messages: chat, runs: [])
         feed.receiveChatTurnEnd(messages: chat, runs: [])
         feed.receiveChatTurnEnd(messages: chat + [message(3, .user, minutes: 3)], runs: [])
-        feed.receiveChatTurnEnd(messages: [message(9, .user, minutes: -2), message(10, .agent, minutes: -1)], runs: [])
+        feed.receiveChatTurnEnd(messages: [message(1, .agent, minutes: 9)], runs: [])
 
         #expect(notified().map(\.dedupeKey) == ["chat-message-2"])
     }
 
     @Test func aReplySkippedDuringARunDoesNotNotifyLater() throws {
-        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
+        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory())
         let notified = collect(feed)
         let chat = [message(1, .user, minutes: 1), message(2, .agent, minutes: 2)]
 
@@ -129,7 +129,7 @@ import Testing
     }
 
     @Test func ignoresRunsThatAreNotFinished() throws {
-        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
+        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory())
         let notified = collect(feed)
 
         feed.receive(messages: [], runs: [
@@ -143,20 +143,144 @@ import Testing
         #expect(notified().isEmpty)
     }
 
-    @Test func ignoresEventsFromBeforeLaunch() throws {
-        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
+    struct LiveChat {
+        let database: AppDatabase
+        let projectId: Int64
+        let taskIds: [Int64]
+
+        init(tasks: Int = 1) throws {
+            database = try AppDatabase.inMemory()
+            let project = try database.openProject(at: URL(fileURLWithPath: "/tmp/chat-notify-\(UUID().uuidString)"))
+            projectId = try #require(project.id)
+            let database = database
+            let projectId = projectId
+            taskIds = try (0..<tasks).map { index in
+                try #require(try database.insert(Chat(projectId: projectId, title: "T\(index)", body: "", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now)).id)
+            }
+        }
+
+        @discardableResult
+        func add(_ kind: ChatMessageKind, _ text: String, task: Int = 0, at date: Date = .now) throws -> ChatMessage {
+            try database.insert(ChatMessage(projectId: projectId, taskId: taskIds[task], kind: kind, text: text, title: text, status: kind == .proposal ? .open : nil, createdAt: date))
+        }
+
+        func startRun(_ title: String, task: Int = 0) async throws -> Run {
+            let run = Run(projectId: projectId, taskId: taskIds[task], workflow: "feature-delivery", status: .running, startedAt: .now, title: title)
+            return try await database.writer.write { db in try run.inserted(db) }
+        }
+
+        func finish(_ run: Run, _ status: RunStatus, at date: Date = .now) async throws {
+            var finished = run
+            finished.status = status
+            finished.endedAt = date
+            let row = finished
+            try await database.writer.write { db in try row.update(db) }
+        }
+    }
+
+    @Test func rowsPresentAtStartAreTheBaselineWhateverTheirClock() async throws {
+        let chat = try LiveChat()
+        let future = Date.now.addingTimeInterval(3600)
+        try chat.add(.proposal, "Old plan", at: future)
+        try chat.add(.agent, "Old reply", at: future)
+        let finished = try await chat.startRun("Done before")
+        try await chat.finish(finished, .succeeded, at: future)
+        let unfinished = try await chat.startRun("Still going")
+
+        let feed = ChatNotificationFeed(database: chat.database)
         let notified = collect(feed)
+        feed.start()
+        feed.chatTurnEnded(taskId: chat.taskIds[0])
+        #expect(notified().isEmpty)
+        #expect(feed.baseline.lastReplies[chat.taskIds[0]] != nil)
 
-        feed.receive(
-            messages: [message(1, .proposal, minutes: -1), message(2, .permission, minutes: 1, title: "Ada")],
-            runs: [run(1, .succeeded, endedMinutes: -1), run(2, .failed, endedMinutes: 2)]
-        )
+        let past = Date.now.addingTimeInterval(-36000)
+        try chat.add(.permission, "Ada", at: past)
+        try await chat.finish(unfinished, .failed, at: past)
+        try await waitUntil { notified().count == 2 }
+        #expect(notified().map(\.event) == [.permissionCard, .runFinished])
+        #expect(notified().last?.title == "Still going")
+        feed.stop()
+    }
 
-        #expect(notified().map(\.dedupeKey) == ["chat-message-2", "run-2"])
+    @Test func aTurnEndWithoutANewReplyWaitsForTheObservation() async throws {
+        let chat = try LiveChat()
+        let feed = ChatNotificationFeed(database: chat.database)
+        let notified = collect(feed)
+        feed.start()
+
+        feed.chatTurnEnded(taskId: chat.taskIds[0])
+        #expect(feed.pendingTurnEndTaskIds == [chat.taskIds[0]])
+        try chat.add(.user, "Hi")
+        try chat.add(.agent, "Arrived late")
+        try await waitUntil { !notified().isEmpty }
+        #expect(feed.pendingTurnEndTaskIds.isEmpty)
+
+        feed.chatTurnEnded(taskId: chat.taskIds[0])
+        try chat.add(.note, "Note")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(notified().map(\.body) == ["Arrived late"])
+        feed.stop()
+    }
+
+    @Test func aPendingTurnEndGivesUpAfterItsWait() async throws {
+        let chat = try LiveChat()
+        let feed = ChatNotificationFeed(database: chat.database, turnEndWait: .milliseconds(150))
+        let notified = collect(feed)
+        feed.start()
+
+        feed.chatTurnEnded(taskId: chat.taskIds[0])
+        try await waitUntil { feed.pendingTurnEndTaskIds.isEmpty }
+        try chat.add(.user, "Hi")
+        try chat.add(.agent, "Next turn")
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(notified().isEmpty)
+
+        feed.chatTurnEnded(taskId: chat.taskIds[0])
+        #expect(notified().map(\.body) == ["Next turn"])
+        feed.stop()
+    }
+
+    @Test func rebaselineAnnouncesTheLatestMissedItemPerTaskOnce() async throws {
+        let chat = try LiveChat(tasks: 3)
+        let feed = ChatNotificationFeed(database: chat.database)
+        let notified = collect(feed)
+        feed.start()
+        try chat.add(.proposal, "Seen plan")
+        try await waitUntil { notified().count == 1 }
+
+        feed.pause()
+        let now = Date.now
+        try chat.add(.proposal, "Missed plan", at: now)
+        let run = try await chat.startRun("Missed run")
+        try await chat.finish(run, .failed, at: now.addingTimeInterval(1))
+        try chat.add(.user, "Hello", task: 1)
+        try chat.add(.agent, "Missed reply", task: 1)
+        try chat.add(.user, "Still busy?", task: 2)
+        try await Task.sleep(for: .milliseconds(100))
+        feed.chatTurnEnded(taskId: chat.taskIds[1])
+        #expect(notified().count == 1)
+
+        feed.rebaseline()
+        #expect(notified().dropFirst().map(\.body) == ["Missed reply", "Run failed"])
+
+        feed.chatTurnEnded(taskId: chat.taskIds[1])
+        feed.pause()
+        feed.rebaseline()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(notified().count == 3)
+
+        feed.pause()
+        try chat.add(.permission, "Quiet")
+        feed.rebaseline(announcing: false)
+        try chat.add(.permission, "Loud")
+        try await waitUntil { notified().count == 4 }
+        #expect(notified().last?.title == "Loud needs your OK")
+        feed.stop()
     }
 
     @Test func dedupesAcrossRepeatedReceives() throws {
-        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
+        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory())
         let notified = collect(feed)
         let first = message(1, .proposal, minutes: 1, title: "Plan")
         let finished = run(1, .succeeded, endedMinutes: 2)
@@ -170,7 +294,7 @@ import Testing
     }
 
     @Test func messageAndRunWithTheSameIdBothNotify() throws {
-        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
+        let feed = ChatNotificationFeed(database: try AppDatabase.inMemory())
         let notified = collect(feed)
 
         feed.receive(messages: [message(5, .proposal, minutes: 1)], runs: [run(5, .failed, endedMinutes: 1)])
@@ -186,7 +310,7 @@ import Testing
         let taskId = try #require(task.id)
         try database.insert(ChatMessage(projectId: projectId, taskId: taskId, kind: .agent, text: "Old", createdAt: at(-5)))
 
-        let feed = ChatNotificationFeed(database: database, launchedAt: launch)
+        let feed = ChatNotificationFeed(database: database)
         let notified = collect(feed)
         feed.start()
         #expect(notified().isEmpty)

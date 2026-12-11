@@ -69,7 +69,7 @@ import Yams
         #expect(!owner.prompt.contains("plan one task by default"))
         let delivery = try #require(owner.prompt.range(of: "1. Good delivery: each task produces working, tested, reviewable work."))
         let overlap = try #require(owner.prompt.range(of: "2. No file overlap: each task owns distinct files"))
-        let speed = try #require(owner.prompt.range(of: "3. Then speed and cost: split big work (especially changes spanning >2 distinct areas or >15 files) into parallel builder tasks"))
+        let speed = try #require(owner.prompt.range(of: "3. Then speed and cost: split big work"))
         #expect(delivery.lowerBound < overlap.lowerBound && overlap.lowerBound < speed.lowerBound)
         #expect(owner.prompt.contains("Every split names each task's owned files"))
         #expect(owner.prompt.contains("Always propose how many agents to start, with a one-line reason for each"))

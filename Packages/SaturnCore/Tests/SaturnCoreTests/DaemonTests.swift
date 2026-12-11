@@ -330,7 +330,7 @@ import Testing
         var received = Data()
         let stream = client.file(.transcript, id: "42", follow: true)
         let appender = Task.detached {
-            try await Task.sleep(for: .milliseconds(300))
+            try await Task.sleep(for: .milliseconds(80))
             let handle = try FileHandle(forWritingTo: transcript)
             try handle.seekToEnd()
             try handle.write(contentsOf: Data("line two\n".utf8))
@@ -501,6 +501,36 @@ import Testing
         } catch let failure as CommandFailure {
             #expect(failure.message.contains("didn’t finish within 30 seconds"))
         }
+        await h.cleanUp()
+    }
+
+    @Test func mergeQueueRemoveTakesATaskOutOfTheQueueAndRefusesUnknownOnes() async throws {
+        let h = try await DaemonHarness.make()
+        let (project, task) = try DaemonTests().makeChat(h)
+        let now = Date()
+        let run = try h.host.database.insert(Run(
+            projectId: project.id!, taskId: task.id!, currentStep: DeliveryPipeline.mergeID, status: .queuedToMerge,
+            startedAt: now, title: task.title
+        ), state: RunEngineState(crew: .standard))
+        let worktree = try await WorktreeManager(project: project, git: h.repo.git).create(agent: "delivery-run-\(run.id!)", slug: "replicate-me", from: "main")
+        try h.host.mergeQueue.enqueue(run: run, deliveryBranch: worktree.branch!, baseBranch: "main")
+        #expect(h.host.mergeQueue.entries.map(\.taskId) == [task.id!])
+        #expect(RemoteAccessPolicy.allows(command: MergeQueueCommands.Remove.name))
+        let client = try await h.connectedClient()
+
+        _ = try await client.send(MergeQueueCommands.Remove(taskId: task.id!))
+
+        #expect(try h.host.mergeQueue.item(taskId: task.id!)?.state == .removed)
+        #expect(try h.host.database.run(id: run.id!)?.status == .cancelled)
+        #expect(try await h.repo.git.hasCommit("refs/heads/\(worktree.branch!)", in: h.repo.root))
+        #expect(h.host.mergeQueue.entries.isEmpty)
+        do {
+            _ = try await client.send(MergeQueueCommands.Remove(taskId: task.id!))
+            Issue.record("Removing a task twice should fail")
+        } catch let failure as CommandFailure {
+            #expect(failure.message == "Task \(task.id!) isn’t in a merge queue.")
+        }
+        client.stop()
         await h.cleanUp()
     }
 }

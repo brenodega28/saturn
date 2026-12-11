@@ -151,30 +151,8 @@ public struct Plan: Sendable, Hashable, Codable {
         self.checkers = (try? container.decodeIfPresent([PlanChecker].self, forKey: .checkers)) ?? []
     }
 
-    public var proposesModels: Bool {
-        tasks.contains { $0.model != nil } || checkers.contains { $0.model != nil }
-    }
-
-    public var models: [String: String] {
-        var models: [String: String] = [:]
-        for task in tasks { models[task.id] = task.model }
-        for checker in checkers { models[checker.step] = checker.model }
-        return models
-    }
-
     public func checkerModel(forStep step: String) -> String? {
         checkers.first { $0.step == step }?.model
-    }
-
-    public func applying(models: [String: String]) -> Plan {
-        var plan = self
-        for index in plan.tasks.indices {
-            if let model = models[plan.tasks[index].id] { plan.tasks[index].model = model }
-        }
-        for index in plan.checkers.indices {
-            if let model = models[plan.checkers[index].step] { plan.checkers[index].model = model }
-        }
-        return plan
     }
 }
 
@@ -587,7 +565,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
     public var description: String {
         switch self {
         case .submitPlan:
-            "Submit your plan: a short summary, the list of tasks with the files each owns and the installed skills its builder should load, and a short spec (interfaces, acceptance criteria, out of scope, verification). Skip the spec only when the request fits in one sentence. In a task chat, give every task a model and a one-line model_reason, and list each workflow checker step (such as review or qa) in checkers with its model and reason. \(PlanModels.rule) Call once when planning is done, then end your turn."
+            "Submit your plan: a short summary, the list of tasks with the files each owns and the installed skills its builder should load, and a short spec (interfaces, acceptance criteria, out of scope, verification). Skip the spec only when the request fits in one sentence. With an approved spec, leave model out: Saturn fills in each builder's and checker step's model from the spec and rejects a model it didn't approve, or a plan with more builders than it lists. In a task chat without a spec, give every task a model and a one-line model_reason, and list each workflow checker step (such as review or qa) in checkers with its model and reason. \(PlanModels.rule) Call once when planning is done, then end your turn."
         case .submitVerdict:
             "Submit your review or test verdict. outcome is approved or changes_requested for reviews, passed or failed for tests. List concrete issues. Then end your turn."
         case .submitResult:
@@ -615,7 +593,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .readChat:
             "Read a Saturn request chat from any project: its messages, runs, run step history and agent transcripts. A link saturn://chat/<request_id>?message=<message_id> maps to request_id and message_id, and its ?daemon=<uuid> maps to daemon; call this tool whenever a message contains such a link. Start with the overview section, then page with offset and limit or pull the messages, run or transcript section."
         case .draftSpec:
-            "Create or replace this request’s spec draft: a summary, a brief of one or two plain sentences for the spec card’s quick view, interfaces, out of scope, checkable acceptance criteria, how to verify the whole change, the workflow the run will use, and every worker the run will need (builders you will start and the checkers its review and QA steps run), in start order, each with a one-line reason and its skills and model. You propose the agent count; the user confirms it by approving the spec. Split builders only where tasks own distinct files and none needs another's output. Saturn renders it as a review page the user annotates in Lavish, with the workflow, the worker table, the total agent count and an Approve & start button; their notes arrive as chat messages tagged as spec feedback. Send the complete spec each time. Draft a spec before proposing a run for any non-trivial request; starting the run commits it. Approving the spec is the user’s go-ahead for the plan, the workflow and the agent count: once approved, don’t ask again for approval of the plan or how many agents to start. A plan that needs more builders or a new role than the spec lists stops for the user’s approval."
+            "Create or replace this request’s spec draft: a summary, a brief of one or two plain sentences for the spec card’s quick view, interfaces, out of scope, checkable acceptance criteria, how to verify the whole change, the workflow the run will use, and every worker the run will need (builders you will start and the checkers its review and QA steps run), in start order, each with a one-line reason, its skills, and its model with a one-line model_reason. Builders and checkers take a model from your provider's crew pair: \(PlanModels.rule) You propose the agent count; the user confirms it by approving the spec. Split builders only where tasks own distinct files and none needs another's output. Saturn renders it as a review page the user annotates in Lavish, with the workflow, the worker table, the total agent count and an Approve & start button; their notes arrive as chat messages tagged as spec feedback. Send the complete spec each time. Draft a spec before proposing a run for any non-trivial request; starting the run commits it. Approving the spec is the user’s go-ahead for the plan, the workflow and the agent count: once approved, don’t ask again for approval of the plan or how many agents to start. Approving the spec also approves each worker's model. Saturn rejects a plan that needs more builders or a new role than the spec lists."
         case .replySpec:
             "Answer the user on this request’s spec review page in Lavish, after you handled their spec feedback. The reply shows in the page’s conversation panel and marks the notes you received as done. Keep it short."
         case .proposeSetup:
@@ -667,14 +645,14 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                     ]),
                     "skills": array(string("An installed skill the builder should load for this task")),
                     "files": array(string("A file or folder this task owns")),
-                    "model": string("The builder’s model, from your task’s crew pair: opus or sonnet on Claude, agy:gemini-4-neon-medium or agy:gemini-4-carbon-medium on Antigravity. Required in a task chat."),
+                    "model": string("The builder’s model, from your task’s crew pair: opus or sonnet on Claude, agy:gemini-4-neon-medium or agy:gemini-4-carbon-medium on Antigravity. Leave it out with an approved spec: Saturn fills in the approved model. Required in a task chat without a spec."),
                     "model_reason": string("One line on why this model fits the task"),
                 ], required: ["title"])),
                 "checkers": array(object([
                     "step": string("The workflow step id that runs the checker, such as review or qa"),
-                    "model": string("The checker’s model, from the same crew pair as the builders"),
+                    "model": string("The checker’s model, from the same crew pair as the builders. Leave it out with an approved spec"),
                     "model_reason": string("One line on why this model fits the check"),
-                ], required: ["step", "model"])),
+                ], required: ["step"])),
                 "spec": object([
                     "interfaces": array(string("A function, endpoint, type or command the work adds or changes, with its signature")),
                     "acceptance_criteria": array(string("A checkable statement that is true when the work is done")),
@@ -792,7 +770,8 @@ public enum HandoffTool: String, Sendable, CaseIterable {
                     "name": string("The worker's display name, such as Django Dev 1"),
                     "reason": string("One short line on what this worker does and why it is needed"),
                     "skills": array(string("An installed skill this worker loads")),
-                    "model": string("The model this worker runs, such as opus or sonnet"),
+                    "model": string("The model this worker runs. Builders and checkers take one from your provider's crew pair, such as sonnet or opus on Claude"),
+                    "model_reason": string("One short line on why this worker gets this model"),
                 ], required: ["role", "name"])),
             ], required: ["title", "summary", "acceptance_criteria", "workers"])
         case .proposeSetup:

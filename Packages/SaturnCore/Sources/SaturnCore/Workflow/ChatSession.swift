@@ -555,7 +555,6 @@ public final class ChatSession {
 
     static func describe(_ reason: HoldReason) -> String {
         switch reason {
-        case .planApproval: "approving the plan"
         case .approval: "an approval step"
         case .loopLimit: "deciding whether to loop again"
         case .stepFailed: "a failed step"

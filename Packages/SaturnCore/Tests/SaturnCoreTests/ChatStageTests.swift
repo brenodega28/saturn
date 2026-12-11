@@ -26,7 +26,6 @@ struct ChatStageTests {
     }
 
     @Test func approvalsQuestionsPermissionsAndSpecsNeedYou() {
-        #expect(ChatStage.of(Facts(latestRun: run(.waitingOnYou), hold: hold(.planApproval))) == .needsYou)
         #expect(ChatStage.of(Facts(latestRun: run(.waitingOnYou), hold: hold(.gates))) == .needsYou)
         #expect(ChatStage.of(Facts(openRequests: [.question])) == .needsYou)
         #expect(ChatStage.of(Facts(pendingPermissions: 1)) == .needsYou)
@@ -55,7 +54,6 @@ struct ChatStageTests {
         #expect(ChatStage.of(proposal) == .needsYou)
         #expect(ChatStage.of(failure) == .stuck)
         #expect(ChatStage.of(Facts(latestRun: run(.failed), hold: hold(.approval))) == .stuck)
-        #expect(ChatStage.of(Facts(latestRun: run(.waitingOnYou), hold: hold(.planApproval), openRequests: [.planApproval])) == .needsYou)
         #expect(ChatStage.of(Facts(latestRun: run(.waitingOnYou), hold: hold(.gates), openRequests: [.gate])) == .needsYou)
     }
 

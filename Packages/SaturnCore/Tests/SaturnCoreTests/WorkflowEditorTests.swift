@@ -16,7 +16,7 @@ struct DryRunTests {
         #expect(report.status == .succeeded)
         #expect(report.path == [WorkflowDefinition.triggerNodeID, "plan", "build", "review", "qa", "approve", "end"])
         #expect(report.steps.map(\.outcome) == ["done", "done", "approved", "passed", "approved", "done"])
-        #expect(report.notes.contains("Plan from “Plan & split the task” approved automatically."))
+        #expect(!report.notes.contains { $0.hasPrefix("Plan") })
         #expect(report.transitions.contains(DryRunTransition(from: "qa", to: "approve")))
     }
 

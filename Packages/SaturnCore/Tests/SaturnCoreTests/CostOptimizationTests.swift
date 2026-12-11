@@ -179,10 +179,6 @@ struct CostOptimizationEndToEndTests {
         try "".write(to: setup.harness.bin.appending(path: "reject"), atomically: true, encoding: .utf8)
 
         let run = try WorkflowDriverTests().startRun(setup)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
-        let planStep = try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }
-        let plan = try #require(planStep?.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
-        try setup.engine.approvePlan(run, plan: plan)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
         let agents = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id }

@@ -246,6 +246,30 @@ describe('Chat screen', () => {
     expect(body).not.toBeVisible()
   })
 
+  it('lists each spec worker with its approved model and reason', async () => {
+    server = await startFixture()
+    await renderApp(server, 5)
+    const old = screen.getByRole('region', { name: /Spec E2E coverage check/ })
+    expect(within(old).queryByRole('list', { name: 'Crew and models' })).not.toBeInTheDocument()
+    const workers = [
+      { role: 'builder', name: 'Front-end Dev', model: 'sonnet', model_reason: 'UI tweak in two files' },
+      { role: 'qa-tester', name: 'QA', model: 'opus', model_reason: 'Runs the full app flow' },
+      { role: 'builder', name: 'Docs' },
+      { name: 'broken' },
+    ]
+    server.pushChanges([upsert('chatMessage', 701, {
+      projectId: 1, taskId: 5, kind: 'specDraft', title: 'Crew spec', status: 'open', createdAt: '2026-11-24 16:10:00.000',
+      text: JSON.stringify({ criteria: 1, version: 1, workers }),
+    })])
+    const spec = await screen.findByRole('region', { name: /Spec Crew spec/ })
+    const rows = within(within(spec).getByRole('list', { name: 'Crew and models' })).getAllByRole('listitem')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Front-end Devbuildersonnet' + 'UI tweak in two files',
+      'QAqa-testeropus' + 'Runs the full app flow',
+      'Docsbuilder',
+    ])
+  })
+
   it('shows a command failure, including forbidden', async () => {
     server = await startFixture({ 'chat.approveSpec': () => ({ error: { code: 'forbidden', message: 'Remote devices can’t run chat.approveSpec.' } }) })
     await renderApp(server, 5)

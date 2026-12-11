@@ -14,15 +14,6 @@ struct HoldCard: View {
         switch hold.reason {
         case _ where RunEngine.isFailedFinish(hold) && timeline.approvedEntry != nil:
             ApprovalCard(run: run, title: timeline.approvedEntry?.title ?? hold.message, detail: nil, reload: reload)
-        case .planApproval:
-            if let plan = timeline.pendingPlan {
-                PlanCard(run: run, project: project, plan: plan, reload: reload)
-                    .id(hold.runStepId)
-            } else {
-                DecisionCard(title: hold.message, detail: timeline.holdItem?.body) {
-                    Text("The plan couldn’t be read. Ask for a new one.").font(.system(size: 12.5)).foregroundStyle(Theme.secondaryText)
-                }
-            }
         case .approval:
             ApprovalCard(run: run, title: hold.message, detail: timeline.holdItem?.body, reload: reload)
         case .loopLimit:

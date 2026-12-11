@@ -26,7 +26,7 @@ import Testing
     @Test func countsOnlyOpenItemsInOpenProjects() throws {
         try item(alpha, .question, minutes: 1)
         try item(alpha, .notice, minutes: 2, status: .dismissed)
-        try item(beta, .planApproval, minutes: 3)
+        try item(beta, .approval, minutes: 3)
         try item(beta, .failure, minutes: 4, status: .answered)
         #expect(try database.openChatRequestCount() == 2)
 
@@ -87,14 +87,14 @@ import Testing
         #expect(feed.count == 1)
         #expect(announced.isEmpty)
 
-        let approval = try item(beta, .planApproval, minutes: 1)
+        let approval = try item(beta, .approval, minutes: 1)
         try await waitUntil { feed.count == 2 }
-        #expect(announced == [.planApproval])
+        #expect(announced == [.approval])
         #expect(feed.items.first?.id == approval.id)
 
         try database.resolveChatRequest(id: try #require(approval.id), response: "approved")
         try await waitUntil { feed.count == 1 }
-        #expect(announced == [.planApproval])
+        #expect(announced == [.approval])
         #expect(feed.items(inProject: try #require(alpha.id)).count == 1)
         feed.stop()
     }

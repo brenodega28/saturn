@@ -92,16 +92,18 @@ enum FixtureCatalog {
             LegacyAgentNamesHint(files: ["workflows/feature-delivery.yaml", "agents/lead.md"]) {}
                 .padding(16)
         },
-        ViewFixture(view: "PlanCrewModels", name: "default", size: CGSize(width: 640, height: 250)) {
-            PlanCrewModels(plan: .constant(Plan(
-                summary: "Add model tiers",
-                tasks: [
-                    PlanTask(id: "engine", title: "Plan models in SaturnCore and the daemon", model: "opus", modelReason: "Engine and protocol work across many files"),
-                    PlanTask(id: "card", title: "Plan card model picker", model: "sonnet", modelReason: "UI tweak in two views"),
-                ],
-                checkers: [PlanChecker(step: "review", model: "sonnet", modelReason: "Reads a small diff"), PlanChecker(step: "qa", model: "opus", modelReason: "Runs the full app flow")]
-            )))
-            .background(Theme.fill, in: .rect(cornerRadius: 18, style: .continuous))
+        ViewFixture(view: "SpecWorkerTable", name: "default", size: CGSize(width: 560, height: 230)) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Footer links from the engine").font(.system(size: 14, weight: .semibold))
+                SpecWorkerTable(workers: [
+                    SpecWorker(role: "builder", name: "Engine Dev", model: "opus", modelReason: "Changes the daemon protocol"),
+                    SpecWorker(role: "builder", name: "Front-end Dev", model: "sonnet", modelReason: "UI tweak in two files"),
+                    SpecWorker(role: "code-reviewer", name: "Reviewer", model: "sonnet", modelReason: "Reads a small diff"),
+                    SpecWorker(role: "qa-tester", name: "QA", model: "opus", modelReason: "Runs the full app flow end to end"),
+                ])
+            }
+            .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
+            .background(Tokens.hover, in: .rect(cornerRadius: 16, style: .continuous))
             .padding(16)
         },
         ViewFixture(view: "ProviderIcon", name: "sizes", size: CGSize(width: 240, height: 120)) {

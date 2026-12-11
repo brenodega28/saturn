@@ -117,20 +117,24 @@ private actor WorkflowRepoTemplate {
         try await waitUntil(timeout: timeout) { setup.engine.holds[run.id!]?.reason == reason }
     }
 
+    func waitForStep(_ setup: Setup, run: Run, _ stepId: String, timeout: Duration = .seconds(30)) async throws {
+        try await waitUntil(timeout: timeout) { ((try? setup.harness.database.runSteps(runId: run.id!)) ?? []).contains { $0.stepId == stepId } }
+    }
+
+    func plan(_ setup: Setup, run: Run) throws -> Plan {
+        let step = try #require(try setup.harness.database.runSteps(runId: run.id!).last { $0.stepId == "plan" })
+        return try #require(RunTimeline.decodeOutput(step.output).plan)
+    }
+
     @Test func featureDeliveryRunsEndToEndWithAReviewLoop() async throws {
         let setup = try await makeSetup()
         defer { setup.harness.cleanUp() }
         try "".write(to: setup.harness.bin.appending(path: "reject"), atomically: true, encoding: .utf8)
 
         let run = try startRun(setup)
-        try await waitForHold(setup, run: run, .planApproval)
-
-        let planStep = try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }
-        let plan = try #require(planStep?.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
-        #expect(plan.tasks.map(\.title) == ["Add alpha", "Add beta"])
-
-        try setup.engine.approvePlan(run, plan: plan)
         try await waitForHold(setup, run: run, .approval, timeout: .seconds(60))
+        #expect(try plan(setup, run: run).tasks.map(\.title) == ["Add alpha", "Add beta"])
+        #expect(try setup.harness.database.chatRequests(runId: run.id!).map(\.kind) == [.approval])
 
         let steps = try setup.harness.database.runSteps(runId: run.id!)
         #expect(steps.map(\.stepId) == ["plan", "build", "review", "build", "review", "qa", "approve"])
@@ -209,7 +213,7 @@ private actor WorkflowRepoTemplate {
         let setup = try await makeSetup()
         defer { setup.harness.cleanUp() }
         let run = try startRun(setup)
-        try await waitForHold(setup, run: run, .planApproval)
+        try await waitForStep(setup, run: run, "build")
         let owner = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.role == "pilot" })
 
         let reply = try await setup.driver.receive(.question("Which database?"), from: owner.id!)
@@ -224,7 +228,7 @@ private actor WorkflowRepoTemplate {
         let setup = try await makeSetup()
         defer { setup.harness.cleanUp() }
         let run = try startRun(setup)
-        try await waitForHold(setup, run: run, .planApproval)
+        try await waitForStep(setup, run: run, "build")
         let owner = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.ownsChat })
 
         await #expect(throws: AgentError.unknownSkills(["rust-wizard"])) {
@@ -243,8 +247,9 @@ private actor WorkflowRepoTemplate {
         try setup.harness.database.updateSettings(settings, forProject: setup.project.id!)
         let project = try #require(try setup.harness.database.project(id: setup.project.id!))
         setup.harness.runtime.worktreePrepared = { [runtime = setup.harness.runtime] in try await runtime.runSetupScript($0) }
+        try "".write(to: setup.harness.bin.appending(path: "plan-stall"), atomically: true, encoding: .utf8)
         let run = try startRun(setup)
-        try await waitForHold(setup, run: run, .planApproval)
+        try await waitForStep(setup, run: run, "plan")
 
         let qa = try await setup.driver.prepareIntegrationWorktree(for: run, project: project, git: setup.harness.repo.git, purpose: "qa")
         guard case .ready(let qaPath, _) = qa else { Issue.record("QA worktree had a conflict"); return }
@@ -254,17 +259,14 @@ private actor WorkflowRepoTemplate {
         let delivery = try await setup.driver.prepareIntegrationWorktree(for: run, project: project, git: setup.harness.repo.git, purpose: "delivery")
         guard case .ready(let deliveryPath, _) = delivery else { Issue.record("Delivery worktree had a conflict"); return }
         #expect(!FileManager.default.fileExists(atPath: deliveryPath.appending(path: "warmed.txt").path))
+        try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 
     @Test func conflictingBranchesAreResolvedByTheBuilderAfterQAFails() async throws {
         let setup = try await makeSetup()
         defer { setup.harness.cleanUp() }
+        try "".write(to: setup.harness.bin.appending(path: "plan-same-title"), atomically: true, encoding: .utf8)
         let run = try startRun(setup)
-        try await waitForHold(setup, run: run, .planApproval)
-        let planStep = try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }
-        var plan = try #require(planStep?.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
-        plan.tasks = plan.tasks.map { var task = $0; task.title = "Add alpha"; return task }
-        try setup.engine.approvePlan(run, plan: plan)
 
         try await waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
@@ -287,10 +289,6 @@ private actor WorkflowRepoTemplate {
         defer { setup.harness.cleanUp() }
         try "".write(to: setup.harness.bin.appending(path: "move-main"), atomically: true, encoding: .utf8)
         let run = try startRun(setup)
-        try await waitForHold(setup, run: run, .planApproval)
-        let planStep = try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }
-        let plan = try #require(planStep?.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
-        try setup.engine.approvePlan(run, plan: plan)
 
         try await waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
@@ -373,10 +371,6 @@ private actor WorkflowRepoTemplate {
         let setup = try await makeSetup(endAction: .leave)
         defer { setup.harness.cleanUp() }
         let run = try startRun(setup)
-        try await waitForHold(setup, run: run, .planApproval)
-        let planStep = try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }
-        let plan = try #require(planStep?.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
-        try setup.engine.approvePlan(run, plan: plan)
         try await waitForHold(setup, run: run, .approval, timeout: .seconds(60))
         let mainBefore = try await setup.harness.repo.git.run(["rev-parse", "main"], in: setup.harness.repo.root)
 

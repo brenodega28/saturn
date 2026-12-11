@@ -37,6 +37,9 @@ enum FixtureCatalog {
             }
             .padding(16)
         },
+        ViewFixture(view: "ActivityLineRow", name: "running-with-failure", size: CGSize(width: 420, height: 300)) {
+            ActivityFixtures.chat
+        },
         ViewFixture(view: "TodoChecklist", name: "all-done", size: CGSize(width: 460, height: 160)) {
             TodoChecklist(todos: [
                 TodoItem(content: "Plan", status: .completed),
@@ -218,6 +221,43 @@ enum PendingFixtures {
         .background(Tokens.hover, in: .rect(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Tokens.hair2))
         .padding(16)
+    }
+}
+
+enum ActivityFixtures {
+    static func tool(_ id: String, _ name: String, _ target: String, error: Bool = false, finished: Bool = true, _ actions: [ActivityAction]) -> ActivityToolCall {
+        ActivityToolCall(id: id, name: name, target: target, isError: error, isFinished: finished, actionKeys: actions.map(\.key))
+    }
+
+    static func line(_ id: String, running: Bool, actions: [ActivityAction], tools: [ActivityToolCall]) -> TaskActivityLine {
+        TaskActivityLine(
+            id: id, agentId: 1, agentName: "Builder 79", role: "builder", startedAt: .now, updatedAt: .now,
+            isRunning: running, failureCount: tools.filter(\.isError).count, actions: actions, tools: tools
+        )
+    }
+
+    @MainActor static var chat: some View {
+        let edited = ActivityAction.edited(files: ["ActivityRows.swift", "RequestChat.swift", "Fixtures.swift"])
+        let tests = ActivityAction.ranTests
+        let build = ActivityAction.builtApp
+        let running = line("a", running: true, actions: [edited, tests, build], tools: [
+            tool("1", "Edit", "Saturn/Views/Chat/ActivityRows.swift", [edited]),
+            tool("2", "Edit", "Saturn/Views/Chat/RequestChat.swift", [edited]),
+            tool("3", "Edit", "tools/render-view/Sources/Tool/Fixtures.swift", [edited]),
+            tool("4", "Bash", "swift test --package-path Packages/SaturnUI", error: true, [tests]),
+            tool("5", "Bash", "xcodebuild -scheme Saturn build", finished: false, [build]),
+        ])
+        let read = ActivityAction.read(files: ["AGENTS.md", "web/AGENTS.md"])
+        let done = line("b", running: false, actions: [read], tools: [
+            tool("6", "Read", "AGENTS.md", [read]),
+            tool("7", "Read", "web/AGENTS.md", [read]),
+        ])
+        return VStack(alignment: .leading, spacing: 14) {
+            ActivityLineRow(line: running, initiallyExpanded: [edited.key]) {}
+            ActivityLineRow(line: done) {}
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

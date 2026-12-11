@@ -1,6 +1,6 @@
 ---
 title: "Left bar v6: projects hold their chats (macOS and mobile)"
-status: in-progress
+status: done
 version: 2
 workflow: saturn-delivery
 workers:

@@ -118,7 +118,7 @@ public enum ProviderFailover {
         "\(source.displayName) reached its limit — automatically switched to \(target.displayName) (\(newModelTitle))."
     }
 
-    private static func recentExchanges(
+    static func recentExchanges(
         from transcript: Transcript,
         excludingLastUserText currentText: String,
         maxChars: Int

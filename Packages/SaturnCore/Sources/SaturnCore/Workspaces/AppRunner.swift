@@ -40,6 +40,7 @@ public final class AppRunner {
     public var environment: [String: String]
     public var killGracePeriod: Duration
     public var portWait: Duration
+    public var portPollInterval: Duration
     public var remote: RemoteAppHost?
     public private(set) var forwardedPorts: [Int: Int] = [:]
 
@@ -55,13 +56,21 @@ public final class AppRunner {
     @ObservationIgnored private var remotePidFile: String?
     @ObservationIgnored private var runningRemote: RemoteAppHost?
 
-    public init(projectId: Int64, log: ActivityLog, environment: [String: String], killGracePeriod: Duration = .seconds(5), portWait: Duration = .seconds(30)) {
+    public init(
+        projectId: Int64,
+        log: ActivityLog,
+        environment: [String: String],
+        killGracePeriod: Duration = .seconds(5),
+        portWait: Duration = .seconds(30),
+        portPollInterval: Duration = .seconds(1)
+    ) {
         self.projectId = projectId
         self.log = log
         log.sourceLimits[Self.logSource] = Self.logLimit
         self.environment = environment
         self.killGracePeriod = killGracePeriod
         self.portWait = portWait
+        self.portPollInterval = portPollInterval
     }
 
     public static func environment(from process: [String: String]) -> [String: String] {
@@ -144,7 +153,7 @@ public final class AppRunner {
             }
             if processGroup == group { await Self.signal(remote, pidFile: pidFile, "KILL") }
         }
-        await Task.detached { ProcessGroup.terminate(group, grace: grace) }.value
+        await ProcessGroup.terminateAsync(group, grace: grace)
         await exitTask?.value
     }
 
@@ -200,7 +209,7 @@ public final class AppRunner {
         let grace = killGracePeriod
         exitTask = Task { [weak self] in
             let status = await ProcessGroup.waitForExit(pid)
-            await Task.detached { ProcessGroup.terminate(pid, grace: grace) }.value
+            await ProcessGroup.terminateAsync(pid, grace: grace)
             await self?.drainStreams(generation: current)
             self?.finish(status: status, generation: current)
         }
@@ -232,10 +241,11 @@ public final class AppRunner {
 
     private func watchPorts(of group: pid_t, generation current: Int) {
         monitor?.cancel()
+        let interval = portPollInterval
         monitor = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.checkPorts(generation: current)
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: interval)
             }
         }
     }
@@ -419,11 +429,28 @@ enum ProcessGroup {
         _ = waitForDeath(of: group, within: .seconds(2))
     }
 
+    static func terminateAsync(_ group: pid_t, grace: Duration) async {
+        guard group > 0, isAlive(group) else { return }
+        kill(-group, SIGTERM)
+        if await waitForDeathAsync(of: group, within: grace) { return }
+        kill(-group, SIGKILL)
+        _ = await waitForDeathAsync(of: group, within: .seconds(2))
+    }
+
     static func waitForDeath(of group: pid_t, within limit: Duration) -> Bool {
         let deadline = ContinuousClock.now + limit
         while ContinuousClock.now < deadline {
             if !isAlive(group) { return true }
             usleep(20_000)
+        }
+        return !isAlive(group)
+    }
+
+    static func waitForDeathAsync(of group: pid_t, within limit: Duration) async -> Bool {
+        let deadline = ContinuousClock.now + limit
+        while ContinuousClock.now < deadline {
+            if !isAlive(group) { return true }
+            try? await Task.sleep(for: .milliseconds(20))
         }
         return !isAlive(group)
     }

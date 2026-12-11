@@ -1,14 +1,45 @@
 import Foundation
 @testable import SaturnCore
 
-struct TestRepository {
-    let root: URL
-    let git: GitClient
+private actor TestRepositoryTemplate {
+    static let shared = TestRepositoryTemplate()
 
-    static func make(withInitialCommit: Bool = true) async throws -> TestRepository {
-        HostCapabilityMonitor.probeOverride.withLock { override in
-            if override == nil { override = { project in .all(host: project.host) } }
+    private var gitClient: GitClient?
+    private var templateTasks: [Bool: Task<URL, Error>] = [:]
+
+    func clone(withInitialCommit: Bool) async throws -> (URL, GitClient) {
+        let git = try resolveGit()
+        let task: Task<URL, Error>
+        if let existing = templateTasks[withInitialCommit] {
+            task = existing
+        } else {
+            let suffix = withInitialCommit ? "committed" : "empty"
+            let url = FileManager.default.temporaryDirectory
+                .appending(path: "saturn-test-template-\(ProcessInfo.processInfo.processIdentifier)-\(suffix)", directoryHint: .isDirectory)
+            let created = Task<URL, Error> {
+                try? FileManager.default.removeItem(at: url)
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                try await git.run(["init", "-b", "main"], in: url)
+                if withInitialCommit {
+                    try "hello\n".write(to: url.appending(path: "README.md"), atomically: true, encoding: .utf8)
+                    try await git.run(["add", "README.md"], in: url)
+                    try await git.run(["commit", "-m", "Initial commit"], in: url)
+                }
+                return url
+            }
+            templateTasks[withInitialCommit] = created
+            task = created
         }
+
+        let template = try await task.value
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "saturn-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.copyItem(at: template, to: root)
+        return (root, git)
+    }
+
+    func resolveGit() throws -> GitClient {
+        if let gitClient { return gitClient }
         let locator = ToolLocator()
         guard let gitPath = locator.locate("git") else {
             throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "git not installed"])
@@ -20,17 +51,25 @@ struct TestRepository {
         environment["GIT_COMMITTER_EMAIL"] = "tests@saturn.invalid"
         environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
         environment["GIT_CONFIG_NOSYSTEM"] = "1"
-        let git = GitClient(executable: gitPath, runner: CommandRunner(environment: environment))
+        let client = GitClient(executable: gitPath, runner: CommandRunner(environment: environment))
+        gitClient = client
+        return client
+    }
+}
 
-        let root = FileManager.default.temporaryDirectory
-            .appending(path: "saturn-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try await git.run(["init", "-b", "main"], in: root)
-        if withInitialCommit {
-            try "hello\n".write(to: root.appending(path: "README.md"), atomically: true, encoding: .utf8)
-            try await git.run(["add", "README.md"], in: root)
-            try await git.run(["commit", "-m", "Initial commit"], in: root)
+struct TestRepository {
+    let root: URL
+    let git: GitClient
+
+    static func sharedGit() async throws -> GitClient {
+        try await TestRepositoryTemplate.shared.resolveGit()
+    }
+
+    static func make(withInitialCommit: Bool = true) async throws -> TestRepository {
+        HostCapabilityMonitor.probeOverride.withLock { override in
+            if override == nil { override = { project in .all(host: project.host) } }
         }
+        let (root, git) = try await TestRepositoryTemplate.shared.clone(withInitialCommit: withInitialCommit)
         return TestRepository(root: root, git: git)
     }
 

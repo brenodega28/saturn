@@ -14,6 +14,10 @@ steps:
   agent: builder
   model: opus
   instructions: Build the task, run the tests, and commit.
+  next: checks
+- id: checks
+  type: check
+  title: Run deterministic checks
   next: review
 - id: review
   type: agent

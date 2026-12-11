@@ -248,7 +248,19 @@ import Testing
         try await waitUntil { helper.messages(setup, main).contains { $0.title == "task-report:\(task.id!):finished" } }
         let report = try #require(helper.messages(setup, main).first { $0.title == "task-report:\(task.id!):finished" })
         #expect(report.projectId == global.id && report.text == "Task “Elsewhere” finished — saturn://chat/\(task.id!)")
-        try await waitUntil { helper.sent(setup, to: owner).contains { $0.contains("Saturn task update") && $0.contains("finished") } }
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(!helper.sent(setup, to: owner).contains { $0.contains("Saturn task update") && $0.contains("finished") })
+
+        // Actionable failures still wake the General immediately.
+        let failed = try database.insert(Chat(
+            projectId: setup.project.id!, title: "Broken", body: "Fix it.", source: .chat, status: .incoming,
+            kind: .task, parentChatId: main.id, createdAt: .now, updatedAt: .now
+        ))
+        try await database.writer.write { db in
+            var run = Run(projectId: setup.project.id!, taskId: failed.id!, workflow: "small-task", status: .failed, startedAt: .now, endedAt: .now)
+            try run.insert(db)
+        }
+        try await waitUntil { helper.sent(setup, to: owner).contains { $0.contains("Saturn task update") && $0.contains("failed") } }
     }
 }
 

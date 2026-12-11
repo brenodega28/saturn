@@ -96,8 +96,11 @@ public final class AgentRuntime {
     public var isClaudeAccountReady = true
     public var isAntigravityAccountReady = true
     public var providerLimitCooldown: Duration = .seconds(900)
+    public var chatOwnerContextLimit = ContextRollover.defaultChatOwnerLimit
+    public var builderReworkContextLimit = ContextRollover.defaultBuilderReworkLimit
     public private(set) var providerLimits: [AgentProvider: ProviderLimit] = [:]
     @ObservationIgnored private var providerLimitTasks: [AgentProvider: Task<Void, Never>] = [:]
+    @ObservationIgnored private var providerLimitStreaks: [AgentProvider: Int] = [:]
     public var crashRestartLimit = 1
     public var lingerGrace: Duration = .seconds(10)
     public internal(set) var settingUp: Set<Int64> = []
@@ -562,6 +565,10 @@ public final class AgentRuntime {
         let waiting = turnQueue[projectId] ?? []
         let provider = ModelCatalog.agentProvider(for: session.agent.model)
         if waiting.contains(session.id) || isCoolingDown(for: provider) { return true }
+        if !session.isRetryingAfterCooldown, isProviderLimited(provider),
+           fallbackModel(for: session.agent.model, failingProvider: provider) == nil {
+            return true
+        }
         return !waiting.isEmpty || runningCount(inProject: projectId) >= maxConcurrentAgents(inProject: projectId)
     }
 
@@ -615,7 +622,18 @@ public final class AgentRuntime {
         reason: String? = nil,
         now: Date = .now
     ) {
-        let targetUntil = until ?? now.addingTimeInterval(providerLimitCooldown / .seconds(1))
+        let baseSeconds = providerLimitCooldown / .seconds(1)
+        let multiplier: Double
+        if until == nil {
+            let streak = providerLimitStreaks[provider, default: 0]
+            multiplier = min(4.0, pow(2.0, Double(streak)))
+            if providerLimits[provider]?.isActive(at: now) != true {
+                providerLimitStreaks[provider] = min(streak + 1, 2)
+            }
+        } else {
+            multiplier = 1.0
+        }
+        let targetUntil = until ?? now.addingTimeInterval(baseSeconds * multiplier)
         guard targetUntil > now else { return }
         if let existing = providerLimits[provider], existing.until >= targetUntil, existing.reason == reason {
             return
@@ -634,9 +652,14 @@ public final class AgentRuntime {
         }
     }
 
+    public func noteProviderSucceeded(_ provider: AgentProvider) {
+        providerLimitStreaks[provider] = nil
+    }
+
     public func clearProviderLimit(_ provider: AgentProvider) {
         providerLimitTasks[provider]?.cancel()
         providerLimitTasks.removeValue(forKey: provider)
+        providerLimitStreaks[provider] = nil
         guard providerLimits.removeValue(forKey: provider) != nil else { return }
         for projectId in turnQueue.keys {
             startQueuedTurns(inProject: projectId)
@@ -717,6 +740,11 @@ public final class AgentRuntime {
                 remaining.append(id)
                 continue
             }
+            if !session.isRetryingAfterCooldown, isProviderLimited(provider),
+               fallbackModel(for: session.agent.model, failingProvider: provider) == nil {
+                remaining.append(id)
+                continue
+            }
             started += 1
             session.startQueuedTurn()
         }
@@ -763,6 +791,19 @@ public final class AgentRuntime {
         let deadline = ContinuousClock.now + gracePeriod
         while handles.contains(where: \.isRunning), ContinuousClock.now < deadline {
             Thread.sleep(forTimeInterval: 0.05)
+        }
+        for handle in handles where handle.isRunning {
+            handle.kill()
+        }
+    }
+
+    public func terminateAllAsync(gracePeriod: Duration = .seconds(2)) async {
+        let handles = sessions.values
+            .filter(\.isRunning)
+            .compactMap { $0.markInterrupted(detail: "Saturn quit during this turn.") }
+        let deadline = ContinuousClock.now + gracePeriod
+        while handles.contains(where: \.isRunning), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
         }
         for handle in handles where handle.isRunning {
             handle.kill()

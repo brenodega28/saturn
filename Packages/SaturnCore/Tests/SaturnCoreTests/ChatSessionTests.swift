@@ -386,6 +386,34 @@ import Testing
         try #require(try setup.harness.database.task(id: task.id!))
     }
 
+    func branchExists(_ setup: Setup, _ branch: String) async throws -> Bool {
+        try await setup.harness.repo.git.run(["branch", "--list", branch], in: setup.harness.repo.root).contains(branch)
+    }
+
+    func expectDeleted(_ setup: Setup, _ agentIDs: [Int64?]) throws {
+        let remaining = try setup.harness.database.agents(inProject: setup.project.id!).map(\.id)
+        for id in agentIDs {
+            #expect(!remaining.contains(id))
+            #expect(!FileManager.default.fileExists(atPath: setup.harness.runtime.paths.agentDirectory(id!).path))
+        }
+    }
+}
+
+@MainActor
+@Suite(.serialized) struct ChatSessionLifecycleTests {
+    typealias Setup = WorkflowDriverTests.Setup
+    let base = ChatSessionTests()
+
+    func makeChat() async throws -> (Setup, ChatSession, RoleDefinition) { try await base.makeChat() }
+    func messages(_ setup: Setup, _ task: Chat) -> [ChatMessage] { base.messages(setup, task) }
+    func stored(_ setup: Setup, _ task: Chat) throws -> Chat { try base.stored(setup, task) }
+    func openChat(_ setup: Setup, _ chat: ChatSession) async throws -> (Chat, Agent) { try await base.openChat(setup, chat) }
+    func startedRun(_ setup: Setup, _ chat: ChatSession) async throws -> (Chat, Run) { try await base.startedRun(setup, chat) }
+    func openProposal(_ setup: Setup, _ task: Chat) throws -> ChatMessage { try base.openProposal(setup, task) }
+    func branches(_ setup: Setup) async throws -> String { try await base.branches(setup) }
+    func branchExists(_ setup: Setup, _ branch: String) async throws -> Bool { try await base.branchExists(setup, branch) }
+    func expectDeleted(_ setup: Setup, _ agentIDs: [Int64?]) throws { try base.expectDeleted(setup, agentIDs) }
+
     @Test func closingAsResolvedOrClosedRecordsTheReason() async throws {
         let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
@@ -425,18 +453,6 @@ import Testing
         let ended = try stored(setup, task)
         #expect(ended.status == .incoming)
         #expect(ended.closedAt == closedAt && ended.closeReason == .dropped)
-    }
-
-    func branchExists(_ setup: Setup, _ branch: String) async throws -> Bool {
-        try await setup.harness.repo.git.run(["branch", "--list", branch], in: setup.harness.repo.root).contains(branch)
-    }
-
-    func expectDeleted(_ setup: Setup, _ agentIDs: [Int64?]) throws {
-        let remaining = try setup.harness.database.agents(inProject: setup.project.id!).map(\.id)
-        for id in agentIDs {
-            #expect(!remaining.contains(id))
-            #expect(!FileManager.default.fileExists(atPath: setup.harness.runtime.paths.agentDirectory(id!).path))
-        }
     }
 
     @Test func closingDeletesTheRequestsAgentsWorktreesAndBranchesAndNothingElse() async throws {

@@ -101,10 +101,11 @@ public enum ClaudeEvent: Sendable, Hashable {
     case messageStopped
     case apiRetry(APIRetry)
     case apiError(ClaudeAPIError)
+    case contextUsage(Int)
 
     public var isPartial: Bool {
         switch self {
-        case .messageStarted, .thinkingStarted, .assistantTextDelta, .thinkingDelta, .blockStopped, .messageStopped, .apiRetry: true
+        case .messageStarted, .thinkingStarted, .assistantTextDelta, .thinkingDelta, .blockStopped, .messageStopped, .apiRetry, .contextUsage: true
         default: false
         }
     }
@@ -145,7 +146,7 @@ public enum ClaudeEvent: Sendable, Hashable {
                 let text = contentBlocks(json).compactMap { $0["text"]?.string }.joined(separator: "\n")
                 return [.apiError(ClaudeAPIError(kind: json["error"]?.string ?? "unknown", message: text))]
             }
-            return contentBlocks(json).compactMap { block in
+            var events = contentBlocks(json).compactMap { block -> ClaudeEvent? in
                 switch block["type"]?.string {
                 case "text":
                     return block["text"]?.string.flatMap { $0.isEmpty ? nil : .assistantText($0) }
@@ -158,6 +159,13 @@ public enum ClaudeEvent: Sendable, Hashable {
                     return nil
                 }
             }
+            if let usage = json["message"]?["usage"] {
+                let tokens = (usage["input_tokens"]?.int ?? 0)
+                    + (usage["cache_read_input_tokens"]?.int ?? 0)
+                    + (usage["cache_creation_input_tokens"]?.int ?? 0)
+                if tokens > 0 { events.append(.contextUsage(tokens)) }
+            }
+            return events
         case "user":
             if let text = json["message"]?["content"]?.string {
                 return [.userMessage(text)]

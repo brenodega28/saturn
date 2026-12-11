@@ -97,8 +97,12 @@ export function MachinesSection() {
         <button type="button" className="machine-row hover" aria-expanded={showsProblems} onClick={() => setOpen(!showsProblems)}
           aria-label={`${row.name}, ${row.summary}${row.level ? `, ${LEVEL_TITLE[row.level]}` : ''}`}>
           <span className={`light ${row.level ?? ''}`} aria-hidden="true" />
-          <span className="name" aria-hidden="true">{row.name}</span>
-          <span className={`numbers ${row.summary === 'Offline' ? 'offline' : ''}`} aria-hidden="true">{row.summary}</span>
+          <span className="machine-text" aria-hidden="true">
+            <span className="name">{row.name}</span>
+            <span className={`numbers ${row.summary === 'Offline' ? 'offline' : ''}`}>
+              {row.summary.split(' · ').map((part, index) => <span key={part}>{index > 0 && ' · '}<span className="nowrap">{part}</span></span>)}
+            </span>
+          </span>
         </button>
         {showsProblems && (
           <ul className="machine-problems" aria-label={`${row.name} problems`}>

@@ -4,6 +4,7 @@ import type { SnapshotReader } from './replica'
 import { ChatScreen } from './screens/Chat'
 import { ChatsDrawer } from './screens/ChatsDrawer'
 import { DetailsDrawer } from './screens/DetailsDrawer'
+import { MachineScreen } from './screens/MachineScreen'
 import { Pairing } from './screens/Pairing'
 import { ReviewChanges } from './screens/ReviewChanges'
 import { selectSummaries, useApp } from './store'
@@ -71,12 +72,13 @@ function Workspace() {
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      if (state.reviewing) state.setReviewing(false)
+      if (state.machineOpen) state.closeMachine()
+      else if (state.reviewing) state.setReviewing(false)
       else state.setDrawer('none')
     }
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
-  }, [state.reviewing])
+  }, [state.reviewing, state.machineOpen])
 
   if (!ready) {
     return (
@@ -94,6 +96,7 @@ function Workspace() {
       {showRight && <DetailsDrawer />}
       {scrim && <button type="button" className="scrim" aria-label="Close panel" tabIndex={-1} onClick={() => state.setDrawer('none')} />}
       {state.reviewing && <ReviewChanges />}
+      {state.machineOpen && <MachineScreen />}
     </div>
   )
 }

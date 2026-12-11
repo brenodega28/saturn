@@ -455,7 +455,10 @@ extension RunEngine {
     }
 
     func planCheck(_ plan: Plan, run: Run) -> PlanCheck {
-        SpecApproval.check(plan, workers: run.id.flatMap { approvedWorkers($0) }, approvesPlans: approvesPlans(projectID: run.projectId))
+        SpecApproval.check(
+            plan, workers: run.id.flatMap { approvedWorkers($0) }, approvesPlans: approvesPlans(projectID: run.projectId),
+            approvesModels: PlanModels.needsApproval(plan, chat: try? database.task(id: run.taskId))
+        )
     }
 
     func approvesPlans(projectID: Int64) -> Bool {
@@ -500,9 +503,15 @@ extension RunEngine {
     }
 
     static func describe(_ plan: Plan) -> String {
-        let tasks = ([plan.summary] + plan.tasks.map { "• \($0.title) (\($0.label))" }).joined(separator: "\n")
+        let tasks = ([plan.summary] + plan.tasks.map { "• \($0.title) (\($0.label))" + modelNote($0.model, $0.modelReason) }
+            + plan.checkers.map { "• Checker step \($0.step)" + modelNote($0.model, $0.modelReason) }).joined(separator: "\n")
         guard let spec = plan.spec else { return tasks }
         return tasks + "\n\n" + spec.markdown
+    }
+
+    private static func modelNote(_ model: String?, _ reason: String?) -> String {
+        guard let model else { return "" }
+        return " · \(ModelCatalog.title(for: model))" + (reason.map { ": \($0)" } ?? "")
     }
 
     func race<Value: Sendable>(stepId: String, timeoutMinutes: Int?, _ operation: @escaping @MainActor () async throws -> Value) async -> Result<Value, any Error> {

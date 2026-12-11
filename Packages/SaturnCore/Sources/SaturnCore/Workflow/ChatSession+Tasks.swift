@@ -44,7 +44,7 @@ extension ChatSession: TaskHost {
         let brief = Self.brief(for: document)
         let task = try database.insert(Chat(
             projectId: projectId, title: document.title, body: brief, source: .chat, workflow: workflowId, status: .incoming,
-            chatModel: chat.chatModel, chatEffort: chat.chatEffort, kind: .task, parentChatId: chatId, createdAt: now, updatedAt: now
+            chatModel: Self.pilotModel(parent: chat), chatEffort: .medium, kind: .task, parentChatId: chatId, createdAt: now, updatedAt: now
         ))
         guard let taskId = task.id else { throw RunEngineError.invalidState("The task has no id.") }
         try store.write(document, to: store.draftURL(projectId: projectId, taskId: taskId))
@@ -86,13 +86,18 @@ extension ChatSession: TaskHost {
     @discardableResult
     func createFixTask(_ prompt: String, parentChatId: Int64, in project: Project, now: Date = .now) async throws -> Chat {
         guard let projectId = project.id else { throw AgentError.emptyTask }
-        let parent = try database.task(id: parentChatId).flatMap { $0.isMainChat ? $0.id : nil } ?? database.ensureMainChat(projectId: projectId).id
+        let parentChat = try database.task(id: parentChatId).flatMap { $0.isMainChat ? $0 : nil } ?? database.ensureMainChat(projectId: projectId)
         let task = try database.insert(Chat(
             projectId: projectId, title: NewChat.title(for: prompt), body: "", source: .chat, status: .incoming,
-            kind: .task, parentChatId: parent, createdAt: now, updatedAt: now
+            chatModel: Self.pilotModel(parent: parentChat), chatEffort: .medium,
+            kind: .task, parentChatId: parentChat.id, createdAt: now, updatedAt: now
         ))
         try await send(prompt, to: task, in: project, now: now)
         return task
+    }
+
+    static func pilotModel(parent: Chat) -> String {
+        ModelCatalog.midModel(for: ModelCatalog.agentProvider(for: parent.chatModel ?? AgentModel.opus.rawValue))
     }
 
     func seedPrompt(for task: Chat) -> String? {

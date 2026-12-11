@@ -113,11 +113,12 @@ public final class RunEngine {
         return run
     }
 
-    public func approvePlan(_ run: Run, plan: Plan) throws {
+    public func approvePlan(_ run: Run, plan proposed: Plan, models: [String: String] = [:]) throws {
         var loaded = try load(run)
         let hold = try requireHold(loaded, .planApproval)
         guard let runStepId = hold.runStepId, var runStep = try database.runStep(id: runStepId),
               let step = loaded.workflow.step(hold.stepId) else { throw RunEngineError.invalidState("The plan step is missing.") }
+        let plan = try approvedModels(models, on: proposed, run: loaded.run)
         var output = decodeOutput(runStep.output)
         output.plan = plan
         output.summary = plan.summary
@@ -128,6 +129,16 @@ public final class RunEngine {
         if try route(&loaded, from: step, outcome: hold.outcome ?? StepOutcome.done, output: output, steps: [runStep]) {
             launch(try loaded.id)
         }
+    }
+
+    private func approvedModels(_ models: [String: String], on plan: Plan, run: Run) throws -> Plan {
+        guard let chat = try database.task(id: run.taskId), chat.kind == .task || !models.isEmpty else { return plan }
+        let provider = PlanModels.provider(of: chat)
+        let approved = plan.applying(models: models)
+        let checked = chat.kind == .task ? approved.models.merging(models) { $1 } : models
+        let problems = PlanModels.overrideProblems(checked, plan: plan, provider: provider)
+        guard problems.isEmpty else { throw RunEngineError.invalidState(problems.joined(separator: " ")) }
+        return approved
     }
 
     public func rejectPlan(_ run: Run, note: String) throws {

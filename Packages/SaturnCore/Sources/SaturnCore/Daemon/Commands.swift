@@ -542,10 +542,12 @@ public enum RunCommands {
         public var runID: Int64
         public var plan: Plan
         public var requestID: Int64?
-        public init(runID: Int64, plan: Plan, requestID: Int64? = nil) {
+        public var models: [String: String]?
+        public init(runID: Int64, plan: Plan, requestID: Int64? = nil, models: [String: String]? = nil) {
             self.runID = runID
             self.plan = plan
             self.requestID = requestID
+            self.models = models
         }
     }
 

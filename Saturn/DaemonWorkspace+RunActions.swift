@@ -8,7 +8,8 @@ extension DaemonWorkspace {
 
     func approvePlan(_ run: Run, plan: Plan) {
         guard let id = run.id else { return }
-        dispatch("Couldn’t approve the plan", RunCommands.ApprovePlan(runID: id, plan: plan, requestID: heldRequestID(run)))
+        let models = plan.proposesModels ? plan.models : nil
+        dispatch("Couldn’t approve the plan", RunCommands.ApprovePlan(runID: id, plan: plan, requestID: heldRequestID(run), models: models))
     }
 
     func rejectPlan(_ run: Run, note: String) {

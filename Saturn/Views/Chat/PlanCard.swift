@@ -49,6 +49,10 @@ struct PlanCard: View {
                 )
                 .overlay(alignment: .top) { Divider().overlay(Tokens.hair) }
             }
+            if plan.proposesModels {
+                PlanCrewModels(plan: $plan)
+                    .overlay(alignment: .top) { Divider().overlay(Tokens.hair) }
+            }
             if plan.tasks.isEmpty {
                 Text("Every task was removed. Ask for a new plan.")
                     .font(.system(size: 12.5))
@@ -212,6 +216,50 @@ private struct PlanTaskRow: View {
         .accessibilityLabel("\(role.name), skills: \(skillsLabel)")
     }
 
+}
+
+struct PlanCrewModels: View {
+    @Binding var plan: Plan
+
+    var body: some View {
+        let choices = plan.crewChoices
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Crew models")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(Theme.secondaryText)
+            ForEach(plan.workers) { worker in
+                PlanWorkerModelRow(worker: worker, choices: choices) { plan.setModel($0, forWorker: worker.id) }
+            }
+        }
+        .padding(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+    }
+}
+
+private struct PlanWorkerModelRow: View {
+    let worker: PlanWorker
+    let choices: [String]
+    let choose: (String) -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            RoleBadge(role: worker.kind.builtInRole, size: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(worker.title).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                if let reason = worker.reason {
+                    Text(reason).font(.system(size: 11.5)).foregroundStyle(Theme.secondaryText).lineLimit(2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Picker("Model", selection: Binding(get: { worker.model ?? choices.first ?? "" }, set: { choose($0) })) {
+                ForEach(choices, id: \.self) { Text(ModelCatalog.title(for: $0)).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .help("Choose the model this \(worker.kind.rawValue) runs on")
+            .accessibilityLabel("Model for \(worker.title)")
+        }
+    }
 }
 
 struct PlanSpecView: View {

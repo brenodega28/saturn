@@ -45,3 +45,15 @@ import Testing
         #expect(!ModelCatalog.isValid("gpt-5"))
     }
 }
+
+@Suite struct ModelTierTests {
+    @Test func midModelIsTheFirstCrewModelOfEachProvider() {
+        #expect(ModelCatalog.midModel(for: .claude) == "opus")
+        #expect(ModelCatalog.midModel(for: .antigravity) == "agy:gemini-4-neon-medium")
+        #expect(ModelCatalog.crewModels(for: .claude) == ["opus", "sonnet"])
+        #expect(ModelCatalog.crewModels(for: .antigravity) == ["agy:gemini-4-neon-medium", "agy:gemini-4-carbon-medium"])
+        for provider in AgentProvider.allCases {
+            #expect(ModelCatalog.crewModels(for: provider).allSatisfy { ModelCatalog.agentProvider(for: $0) == provider && ModelCatalog.isValid($0) })
+        }
+    }
+}

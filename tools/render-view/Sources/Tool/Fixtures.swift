@@ -253,7 +253,7 @@ enum ActivityFixtures {
             tool("7", "Read", "web/AGENTS.md", [read]),
         ])
         return VStack(alignment: .leading, spacing: 14) {
-            ActivityLineRow(line: running, initiallyExpanded: [edited.key]) {}
+            ActivityLineRow(line: running, appearance: RoleAppearance(palette: .claude, symbol: "macwindow", face: .frontend), initiallyExpanded: [edited.key]) {}
             ActivityLineRow(line: done) {}
         }
         .padding(16)

@@ -4,13 +4,14 @@ import SwiftUI
 
 struct ActivityLineRow: View {
     let line: TaskActivityLine
+    var appearance: RoleAppearance = .claude
     var initiallyExpanded: Set<String> = []
     var openTranscript: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                AgentAvatar(size: 16).shadow(radius: 0)
+                AgentAvatar(size: 16, appearance: appearance).shadow(radius: 0)
                 Text(line.agentName)
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.secondaryText)

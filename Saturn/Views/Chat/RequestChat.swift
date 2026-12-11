@@ -207,10 +207,15 @@ struct RequestChat: View {
         case .notice(let request):
             ChatRequestCard(item: request)
         case .activity(let line):
-            ActivityLineRow(line: line) { workspace.openAgentTranscript(agentId: line.agentId, in: project) }
+            ActivityLineRow(line: line, appearance: activityAppearance(line)) { workspace.openAgentTranscript(agentId: line.agentId, in: project) }
         case .taskApproval(let taskId, let runId, let stepId):
             TaskApprovalCard(taskId: taskId, runId: runId, stepId: stepId)
         }
+    }
+
+    private func activityAppearance(_ line: TaskActivityLine) -> RoleAppearance {
+        guard let agent = workspace.agentSessions(in: project).first(where: { $0.agent.id == line.agentId })?.agent else { return .claude }
+        return RoleAppearance(role: workspace.role(for: agent, in: project))
     }
 
     @ViewBuilder

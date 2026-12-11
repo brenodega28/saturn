@@ -13,11 +13,7 @@ struct AddProjectButton: View {
             Divider()
             Button("New Project…") { model.newProject() }
         } label: {
-            Image(systemName: "folder.badge.plus")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Tokens.text2)
-                .frame(width: 30, height: 30)
-                .contentShape(.rect)
+            SidebarIconLabel(symbol: "folder.badge.plus")
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -59,7 +55,7 @@ struct NewChatPicker: View {
             ForEach(Array(matches.enumerated()), id: \.offset) { index, match in
                 Button { start(match) } label: {
                     HStack(spacing: 10) {
-                        ProjectTile(project: match.project, size: 22)
+                        CommanderGlyph(badge: .none)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(match.project.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tokens.text)
                             Text(match.project.isRemote ? match.project.location : (match.project.path as NSString).abbreviatingWithTildeInPath)
@@ -137,21 +133,37 @@ struct SidebarFooter: View {
     @State private var showsSpend = false
 
     var body: some View {
-        HStack(spacing: 4) {
-            footerButton("Usage", symbol: "chart.bar") { model.open(.usage) }
-            footerButton("Settings (⌘,)", symbol: "gearshape") { openSettings() }
+        SidebarFooterBar(weeklySpend: model.weeklySpend, usage: { model.open(.usage) }, settings: { openSettings() }) {
+            showsSpend.toggle()
+        }
+        .popover(isPresented: $showsSpend, arrowEdge: .top) { SpendPopover() }
+    }
+}
+
+struct SidebarFooterBar: View {
+    let weeklySpend: Double
+    let usage: () -> Void
+    let settings: () -> Void
+    let spend: () -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            footerButton("Usage", symbol: "chart.bar", action: usage)
+            footerButton("Settings (⌘,)", symbol: "gearshape", action: settings)
             Spacer()
-            Button { showsSpend.toggle() } label: {
-                Text(String(format: "$%.0f · wk", model.weeklySpend))
-                    .font(Tokens.mono(11.5))
-                    .foregroundStyle(Tokens.text2)
-                    .contentShape(.rect)
+            Button(action: spend) {
+                HStack(spacing: 0) {
+                    Text(String(format: "$%.0f", weeklySpend)).font(Tokens.mono(12)).foregroundStyle(Tokens.text)
+                    Text(" · wk").font(.system(size: 12)).foregroundStyle(Tokens.text2)
+                }
+                .padding(.trailing, 6)
+                .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .help("Spend this week")
-            .popover(isPresented: $showsSpend, arrowEdge: .top) { SpendPopover() }
         }
-        .padding(.horizontal, 4)
+        .padding(EdgeInsets(top: 8, leading: 4, bottom: 2, trailing: 4))
+        .overlay(alignment: .top) { Rectangle().fill(Tokens.hair).frame(height: 1) }
     }
 
     private func footerButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
@@ -159,7 +171,7 @@ struct SidebarFooter: View {
             Image(systemName: symbol)
                 .font(.system(size: 14))
                 .foregroundStyle(Tokens.text2)
-                .frame(width: 34, height: 32)
+                .frame(width: 32, height: 32)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)

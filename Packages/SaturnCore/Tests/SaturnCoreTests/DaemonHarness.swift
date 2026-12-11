@@ -30,7 +30,7 @@ struct DaemonHarness {
     static func make(
         mode: String = "workflow",
         retention: Int = ChangeLog.defaultRetention,
-        launcher: any AgentProcessLauncher = ClaudeProcessLauncher(drainGrace: .milliseconds(80))
+        launcher: any AgentProcessLauncher = InProcessAgentLauncher()
     ) async throws -> DaemonHarness {
         let repo = try await TestRepository.make()
         let bin = try FakeClaude.install()

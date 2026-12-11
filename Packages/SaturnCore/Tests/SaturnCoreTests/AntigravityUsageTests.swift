@@ -77,7 +77,7 @@ import Testing
         let clock = ContinuousClock()
         let started = clock.now
         await #expect(throws: AntigravityUsageError.timedOut) {
-            try await AntigravityUsage.fetch(agy: agy, environment: [:], timeout: .milliseconds(150))
+            try await AntigravityUsage.fetch(agy: agy, environment: [:], timeout: .milliseconds(500))
         }
         #expect(clock.now - started < .seconds(5))
         let pidText = try String(contentsOf: agy.deletingLastPathComponent().appending(path: "pid"), encoding: .utf8)

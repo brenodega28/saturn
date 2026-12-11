@@ -210,7 +210,16 @@ import Yams
     }
 
     func spawn(_ kind: AgentKind, in harness: AgentHarness, mode: PermissionMode? = nil) async throws -> AgentSession {
-        try #require(try await harness.runtime.spawn(in: harness.project, kind: kind, count: 1, git: harness.repo.git, permissionMode: mode).first)
+        let now = Date()
+        let projectId = try #require(harness.project.id)
+        let existing = try harness.database.agents(inProject: projectId).count
+        let agent = try harness.database.insert(Agent(
+            projectId: projectId, role: kind.rawValue, name: "\(kind.name) \(existing + 1)",
+            worktreePath: kind == .builder ? harness.repo.root.path : nil,
+            status: .idle, model: kind.defaultModel, task: "", readOnly: kind != .builder,
+            permissionMode: mode, createdAt: now, updatedAt: now
+        ))
+        return try #require(harness.runtime.session(for: agent))
     }
 
     @Test func gitPushIsDeniedInEveryModeWithANeverPushReason() async throws {

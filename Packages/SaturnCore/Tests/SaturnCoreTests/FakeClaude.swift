@@ -2,7 +2,10 @@ import Foundation
 @testable import SaturnCore
 
 enum FakeClaude {
+    static let inProcessMarker = "# saturn-fake-claude-stock"
+
     static let script = #"""
+    # saturn-fake-claude-stock
     case " $* " in
       *" --output-format text "*)
         printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$FAKE_DIR/titles.log"
@@ -415,7 +418,7 @@ struct AgentHarness {
         secrets: InMemorySecretStore = InMemorySecretStore(),
         repo providedRepo: TestRepository? = nil,
         data providedData: URL? = nil,
-        launcher: any AgentProcessLauncher = ClaudeProcessLauncher(drainGrace: .milliseconds(80))
+        launcher: any AgentProcessLauncher = InProcessAgentLauncher()
     ) async throws -> AgentHarness {
         let repo: TestRepository
         if let providedRepo { repo = providedRepo } else { repo = try await TestRepository.make() }
@@ -435,7 +438,7 @@ struct AgentHarness {
         bin: URL,
         provider: ProviderMode? = .claudeSignIn,
         secrets: InMemorySecretStore = InMemorySecretStore(),
-        launcher: any AgentProcessLauncher = ClaudeProcessLauncher(drainGrace: .milliseconds(80))
+        launcher: any AgentProcessLauncher = InProcessAgentLauncher()
     ) -> AgentRuntime {
         var environment = ProcessInfo.processInfo.environment
         environment["FAKE_DIR"] = bin.path

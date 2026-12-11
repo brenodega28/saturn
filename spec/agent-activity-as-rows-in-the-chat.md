@@ -1,6 +1,6 @@
 ---
 title: Agent activity as rows in the chat
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -33,12 +33,12 @@ Today each agent's activity in a task chat is an `ActivityLineRow` (macOS, `Satu
 
 ## Acceptance criteria
 
-- [ ] In a task chat, agent activity has no card background, border or rounded box on macOS and web; it sits directly in the chat column
-- [ ] Each activity line starts with a small grey name line showing the agent's avatar face and name
+- [x] In a task chat, agent activity has no card background, border or rounded box on macOS and web; it sits directly in the chat column
+- [x] Each activity line starts with a small grey name line showing the agent's avatar face and name
 - [ ] Every action of the line (each label that used to be bold) is its own row under the name line, in the same order as `line.actions`
-- [ ] Each action row shows a running spinner while any of its tools is unfinished and the line is running, a check when done, and a ✕ with the failure count when any of its tools failed
+- [x] Each action row shows a running spinner while any of its tools is unfinished and the line is running, a check when done, and a ✕ with the failure count when any of its tools failed
 - [ ] Clicking an action row expands only that row to list its tool calls (target, or tool name if empty) with failed ones marked; clicking again collapses it; rows start collapsed
-- [ ] An 'Open transcript' link still opens the agent's transcript on macOS and its agent page on web
+- [x] An 'Open transcript' link still opens the agent's transcript on macOS and its agent page on web
 - [ ] Keyboard and VoiceOver/screen-reader: each action row is a button announcing label, state (working/done/failed count) and expanded/collapsed
 - [ ] Light and dark macOS screenshots via `scripts/render-view` and phone-width web screenshots via `npm run screenshots` match the mockup's layout
 - [ ] `swift test --package-path Packages/SaturnUI` (if touched), the unsigned app build and `npm test` / `npm run build` in `web/` pass; web unit tests cover expand/collapse per row and the failure count

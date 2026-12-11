@@ -20,10 +20,14 @@ public protocol AgentProcessLauncher: Sendable {
 }
 
 public struct ClaudeProcessLauncher: AgentProcessLauncher {
-    public init() {}
+    public let drainGrace: Duration
+
+    public init(drainGrace: Duration = .seconds(2)) {
+        self.drainGrace = drainGrace
+    }
 
     public func launch(_ launch: ClaudeLaunch) throws -> (AgentProcessHandle, AsyncStream<ProcessOutput>) {
-        let process = ClaudeProcess()
+        let process = ClaudeProcess(drainGrace: drainGrace)
         let stream = try process.start(launch)
         return (process, stream)
     }

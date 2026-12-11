@@ -33,7 +33,7 @@ import Testing
         try await waitUntil { !reports(setup, in: main).isEmpty }
         try question(setup, task: task)
         chat.taskReport.check()
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(40))
 
         let posted = reports(setup, in: main)
         #expect(posted.map(\.text) == ["Task “Colours” needs you — saturn://chat/\(task.id!)"])
@@ -98,7 +98,7 @@ import Testing
         try await waitUntil { !reports(setup, in: main).isEmpty }
         #expect(reports(setup, in: main).map(\.text) == ["Task “Ship it” is ready to merge — saturn://chat/\(task.id!)"])
         #expect(reports(setup, in: main).first?.title == "task-report:\(task.id!):ready-to-merge")
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(40))
         #expect(!helper.sent(setup, to: owner).contains { $0.contains("is ready to merge") })
 
         // Silent ready-to-merge update is batched onto the next user message.
@@ -131,7 +131,7 @@ import Testing
         #expect(thread.items.filter { if case .taskApproval = $0 { true } else { false } }.map(\.id) == ["task-approval-\(runId)-30", "task-approval-\(runId)-44"])
 
         chat.taskReport.check()
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(40))
         #expect(reports(setup, in: main).count == 2)
     }
 
@@ -177,7 +177,7 @@ import Testing
         try database.setFinished(taskId: task.id!, at: .now)
         try await waitUntil { reports(setup, in: main).count == 1 }
         try database.setFinished(taskId: task.id!, at: .now)
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(40))
         #expect(reports(setup, in: main).count == 1)
 
         try database.setClosed(taskId: task.id!, reason: nil, at: .now)

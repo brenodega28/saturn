@@ -27,7 +27,11 @@ struct DaemonHarness {
 
     var paths: AppPaths { AppPaths(root: data) }
 
-    static func make(mode: String = "workflow", retention: Int = ChangeLog.defaultRetention) async throws -> DaemonHarness {
+    static func make(
+        mode: String = "workflow",
+        retention: Int = ChangeLog.defaultRetention,
+        launcher: any AgentProcessLauncher = ClaudeProcessLauncher(drainGrace: .milliseconds(80))
+    ) async throws -> DaemonHarness {
         let repo = try await TestRepository.make()
         let bin = try FakeClaude.install()
         try mode.write(to: bin.appending(path: "mode"), atomically: true, encoding: .utf8)
@@ -37,6 +41,7 @@ struct DaemonHarness {
         environment["PATH"] = ToolLocator().searchPath
         let options = HostOptions(
             claudeExecutable: bin.appending(path: "claude"),
+            launcher: launcher,
             processEnvironment: environment,
             changeRetention: retention,
             stopGracePeriod: .milliseconds(150),

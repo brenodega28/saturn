@@ -653,7 +653,7 @@ public final class AgentRuntime {
     }
 
     public func noteProviderSucceeded(_ provider: AgentProvider) {
-        providerLimitStreaks[provider] = nil
+        clearProviderLimit(provider)
     }
 
     public func clearProviderLimit(_ provider: AgentProvider) {

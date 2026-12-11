@@ -136,7 +136,7 @@ import Testing
         let agents = fixture.queue.mergeAgents
 
         _ = try await fixture.driver.receive(.reportToCommander(MergeReport(summary: "Gold or Premium?", needsUser: true, question: "Which name?")), from: merger.id!)
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(60))
         #expect(fixture.mergerPrompts.count == 1)
         #expect(agents.current[fixture.projectId] == second.taskId)
         #expect(agents.awaitingUser == [fixture.projectId])

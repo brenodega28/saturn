@@ -14,7 +14,7 @@ import Testing
 
     @Test func questionsInsideTheWindowAreDeliveredTogetherOncePerRun() async throws {
         let deliveries = Deliveries()
-        let relay = QuestionRelay(window: .milliseconds(50)) { runId, batch in deliveries.batches.append((runId, batch)) }
+        let relay = QuestionRelay(window: .milliseconds(25)) { runId, batch in deliveries.batches.append((runId, batch)) }
 
         relay.enqueue(question("Postgres is down", from: "Dev 1", agentId: 1))
         relay.enqueue(question("Docker isn’t allowed", from: "Dev 2", agentId: 2))
@@ -22,7 +22,7 @@ import Testing
         #expect(deliveries.batches.isEmpty)
 
         try await waitUntil { deliveries.batches.count == 2 }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(40))
 
         #expect(deliveries.batches.count == 2)
         #expect(deliveries.batches.first { $0.runId == 1 }?.questions.map(\.agentName) == ["Dev 1", "Dev 2"])
@@ -33,14 +33,14 @@ import Testing
 
     @Test func flushingEarlyDeliversAtOnceAndCancelsTheTimer() async throws {
         let deliveries = Deliveries()
-        let relay = QuestionRelay(window: .milliseconds(50)) { runId, batch in deliveries.batches.append((runId, batch)) }
+        let relay = QuestionRelay(window: .milliseconds(25)) { runId, batch in deliveries.batches.append((runId, batch)) }
 
         relay.enqueue(question("Which port?", from: "Dev 1", agentId: 1))
         relay.flush(runId: 1)
 
         #expect(deliveries.batches.count == 1)
         #expect(!relay.hasPendingTimers)
-        try await Task.sleep(for: .milliseconds(150))
+        try await Task.sleep(for: .milliseconds(50))
         #expect(deliveries.batches.count == 1)
 
         relay.flush(runId: 1)
@@ -107,7 +107,7 @@ import Testing
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         driver.pollInterval = .milliseconds(20)
-        driver.questionWindow = .milliseconds(50)
+        driver.questionWindow = .milliseconds(25)
 
         let projectId = try #require(harness.project.id)
         let now = Date()
@@ -160,7 +160,7 @@ import Testing
         _ = try await setup.driver.receive(.question("The database is down for me too."), from: setup.builders[1].id!)
 
         try await waitUntil { setup.chatTranscript().contains("Questions from your run’s agents") }
-        try await Task.sleep(for: .milliseconds(150))
+        try await Task.sleep(for: .milliseconds(50))
         let transcript = setup.chatTranscript()
         #expect(transcript.components(separatedBy: "Questions from your run’s agents").count == 2)
         #expect(transcript.contains("Dev 1 asks:"))
@@ -234,7 +234,7 @@ import Testing
 
         _ = try await setup.driver.receive(.question("Which database?"), from: builder.id)
         let follow = Task { try await setup.driver.follow(builder, expected: .verdict) }
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(80))
         #expect(!transcript().contains("You ended your turn"))
 
         let sent = try await setup.driver.receive(.agentMessage(agent: "Dev 1", message: "Use SQLite."), from: setup.owner.id!)

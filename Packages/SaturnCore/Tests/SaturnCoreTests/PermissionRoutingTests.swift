@@ -71,6 +71,7 @@ import Testing
         let workflow = try #require(ProjectConfigLoader.load(repository: harness.repo.root).workflow(workflowName))
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
+        driver.pollInterval = .milliseconds(15)
         let projectId = try #require(harness.project.id)
         let now = Date()
         let task = try harness.database.insert(Chat(
@@ -169,7 +170,7 @@ import Testing
 
         #expect(Self.reason(again) == AgentRuntime.waitingReason)
         try await waitUntil { Self.userTexts(setup.owner).contains { $0.contains("asked to run") } }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(40))
         #expect(Self.occurrences(of: "asked to run", in: setup.owner) == 1)
         #expect(Self.userTexts(setup.owner).contains { $0.contains("Dev 1 asked to run `rm -rf build`. The user sees an Allow/Deny card in this chat; don’t answer it yourself.") })
         #expect(try setup.cards().count == 1)
@@ -194,7 +195,7 @@ import Testing
         #expect(try setup.requests().allSatisfy { $0.status == .allowed })
         #expect(Self.decision(await setup.hook("rm notes.txt", from: setup.builders[1])) == "allow")
         try await waitUntil { Self.occurrences(of: "The user answered", in: setup.owner) == 1 }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(40))
         #expect(Self.occurrences(of: "asked to run", in: setup.owner) == 1)
         #expect(Self.occurrences(of: "The user answered", in: setup.owner) == 1)
     }
@@ -285,7 +286,7 @@ import Testing
         try setup.answerLatestCard(.allow)
 
         try await waitUntil { Self.userTexts(setup.owner).contains { $0.hasPrefix("The user allowed you to run `rm -rf build`") } }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(40))
         #expect(Self.occurrences(of: "asked to run", in: setup.owner) == 0)
         #expect(Self.occurrences(of: "The user answered", in: setup.owner) == 0)
         #expect(try setup.cards().first?.permissionStatus == .allowed)
@@ -507,7 +508,7 @@ import Testing
         try setup.answerLatestCard(.allow)
 
         try await waitUntil { Self.occurrences(of: "The user answered", in: setup.owner) == 1 }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(40))
         let request = try #require(try setup.requests().first)
         #expect(request.status == .allowed && request.scope == .chat)
         #expect(try setup.cards().first?.permissionStatus == .allowed)

@@ -47,7 +47,7 @@ import Testing
     @Test func aRateLimitedTurnWaitsOutTheCooldownAndContinues() async throws {
         let harness = try await AgentHarness.make(mode: "ratelimit")
         defer { harness.cleanUp() }
-        harness.runtime.apiRetryDelays = [.seconds(1), .seconds(1)]
+        harness.runtime.apiRetryDelays = [.milliseconds(80), .milliseconds(80)]
         var replies: [String] = []
         harness.runtime.observeReplies { _, reply in replies.append(reply) }
 
@@ -68,7 +68,7 @@ import Testing
     @Test func theCooldownHoldsOtherAgentsBackToo() async throws {
         let harness = try await AgentHarness.make(mode: "ratelimit")
         defer { harness.cleanUp() }
-        harness.runtime.apiRetryDelays = [.seconds(1)]
+        harness.runtime.apiRetryDelays = [.milliseconds(80)]
 
         let first = try await harness.spawn("Dev 1")
         try await waitUntil { first.retryingAt != nil }

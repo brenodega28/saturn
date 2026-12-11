@@ -180,6 +180,7 @@ import Testing
 
         try setup.engine.resolveApproval(run, approved: true)
         try await waitUntil(timeout: .seconds(60)) { (try? setup.harness.database.run(id: run.id!))??.status == .succeeded }
+        await setup.driver.backgroundWork(runId: run.id!)
 
         let builderMemory = AgentMemory(repository: setup.harness.repo.root, agentName: builder.agent.name)
         #expect(builderMemory.notes == ["Run the tests with make test", "Keep commits small"])

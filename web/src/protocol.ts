@@ -410,6 +410,16 @@ export interface LiveStateWire {
   mergeQueue?: MergeQueueEntry[]
   spend?: SpendSummary
   planLimits?: PlanLimits
+  finishProgress?: FinishProgress[]
+}
+
+export type FinishPhase = 'preparingDelivery' | 'queueing' | 'queued' | 'failed'
+
+export interface FinishProgress {
+  runId: number
+  phase: FinishPhase
+  position?: number
+  error?: string
 }
 
 export interface SpendSummary {
@@ -477,6 +487,7 @@ export interface LiveState {
   autoFailover: boolean
   providerLimits: Record<string, ISODate>
   mergeQueue: MergeQueueEntry[]
+  finishProgress: FinishProgress[]
   spend: SpendSummary | null
   planLimits: PlanLimits | null
 }
@@ -568,6 +579,7 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     autoFailover: wire.environment?.autoFailover ?? true,
     providerLimits: wire.providerLimits ?? {},
     mergeQueue: wire.mergeQueue ?? [],
+    finishProgress: wire.finishProgress ?? [],
     spend: wire.spend ?? null,
     planLimits: wire.planLimits ?? null,
   }
@@ -584,6 +596,7 @@ export function emptyLive(): LiveState {
     autoFailover: true,
     providerLimits: {},
     mergeQueue: [],
+    finishProgress: [],
     spend: null,
     planLimits: null,
   }

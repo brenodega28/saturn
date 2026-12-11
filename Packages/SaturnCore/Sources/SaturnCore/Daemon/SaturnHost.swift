@@ -188,6 +188,7 @@ public final class SaturnHost {
         updater.observe(engine)
         mergeQueue.wakeCommander = { [weak chatSession] chat, prompt in chatSession?.wakeCommander(chat, with: prompt) }
         mergeQueue.onChange = { [weak self] in self?.publishLive() }
+        driver.onFinishProgress = { [weak self] in self?.publishLive() }
         wirePlanLimits()
         wireSpecReviews()
         wireChatRelay()
@@ -423,6 +424,7 @@ public final class SaturnHost {
         state.drivingRunIDs = Set(engine.runs.keys.filter { engine.isDriving(runID: $0) })
         state.mcpReady = runtime.mcpServer != nil
         state.mergeQueue = mergeQueue.entries.isEmpty ? nil : mergeQueue.entries
+        state.finishProgress = driver.publishedFinishProgress(activeRunIDs: Set(engine.runs.keys))
         state.spend = currentSpend()
         state.planLimits = planLimits.limits
         let updating = driver.memoryUpdater?.updatingAgentIDs ?? []

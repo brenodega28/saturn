@@ -2,6 +2,32 @@ import SaturnCore
 import SaturnUI
 import SwiftUI
 
+struct ProjectMerge: Equatable {
+    var queued: [ChatSummary] = []
+    var ready: [ChatSummary] = []
+
+    var isEmpty: Bool { queued.isEmpty && ready.isEmpty }
+
+    static func split(_ open: [ChatSummary], key: (ChatSummary) -> String) -> (byProject: [String: ProjectMerge], rest: [ChatSummary]) {
+        let groups = ChatGroup.groupedTasks(open, chat: \.chat, stage: \.stage, lastActivity: \.lastActivity, queueEntry: \.queueEntry)
+        let queued = groups[.mergeQueue] ?? []
+        let ready = groups[.readyToMerge] ?? []
+        var byProject: [String: ProjectMerge] = [:]
+        for summary in queued { byProject[key(summary), default: ProjectMerge()].queued.append(summary) }
+        for summary in ready { byProject[key(summary), default: ProjectMerge()].ready.append(summary) }
+        let taken = Set((queued + ready).map(\.id))
+        return (byProject, open.filter { !taken.contains($0.id) })
+    }
+
+    static func rank(_ base: Int, queuedCount: Int) -> Int {
+        queuedCount > 0 ? min(base, 1) : base
+    }
+
+    static func sortedByRank<Item>(_ items: [Item], rank: (Item) -> Int) -> [Item] {
+        items.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+    }
+}
+
 extension ChatGroup {
     static let sidebarGroups: [ChatGroup] = [.mergeQueue, .readyToMerge, .needsYou, .inProgress, .notStarted]
 
@@ -63,6 +89,58 @@ struct GroupHeader: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(title), \(count)")
         .accessibilityValue(isOpen ? "expanded" : "collapsed")
+    }
+}
+
+struct MergeSubGroup<Row: View>: View {
+    let title: String
+    let summaries: [ChatSummary]
+    @ViewBuilder let row: (ChatSummary) -> Row
+
+    var body: some View {
+        if !summaries.isEmpty {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(title).foregroundStyle(Tokens.ready)
+                    Text("\(summaries.count)").font(Tokens.mono(11)).foregroundStyle(Tokens.text3)
+                }
+                .font(.system(size: 11.5, weight: .semibold))
+                .padding(EdgeInsets(top: 4, leading: 8, bottom: 2, trailing: 8))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(title), \(summaries.count)")
+                .accessibilityAddTraits(.isHeader)
+                ForEach(summaries) { row($0) }
+            }
+        }
+    }
+}
+
+struct ProjectMergeGroups<Row: View>: View {
+    let merge: ProjectMerge
+    @ViewBuilder let row: (ChatSummary) -> Row
+
+    var body: some View {
+        MergeSubGroup(title: "Merge queue", summaries: merge.queued, row: row)
+        MergeSubGroup(title: "Ready to merge", summaries: merge.ready, row: row)
+    }
+}
+
+struct MergeBadge: View {
+    let count: Int
+
+    var body: some View {
+        if count > 0 {
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.triangle.merge").font(.system(size: 10, weight: .semibold))
+                Text("\(count)").font(.system(size: 11, weight: .semibold)).monospacedDigit()
+            }
+            .foregroundStyle(Tokens.ready)
+            .padding(.horizontal, 6)
+            .frame(minHeight: 18)
+            .background(Tokens.ready.opacity(0.16), in: Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(count) \(count == 1 ? "task" : "tasks") in the merge queue")
+        }
     }
 }
 

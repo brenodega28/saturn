@@ -7,6 +7,7 @@ import { createServer } from 'node:http'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
+import { DEMO_CHECK_COUNT, DEMO_REPORT_TEXT, DEMO_TOP_APPS, demoDetail, demoReport } from './machine-demo.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const portIndex = process.argv.indexOf('--port')
@@ -120,6 +121,28 @@ function withHostHealth(line) {
 }
 const ANSWERS = { 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'run.push': 'Pushed.', 'chat.repoRating': RATING_DETAIL }
 
+const STEP_MS = Number(process.env.DEMO_DIAGNOSTICS_STEP_MS ?? 1500)
+const machineOverrides = {}
+
+function sendReport(socket, report) {
+  socket.send(JSON.stringify({ event: { _0: { machineDiagnostics: { _0: report } } } }))
+}
+
+function runDiagnostics(socket, id) {
+  const startedAt = new Date().toISOString().replace(/\.\d+Z$/, 'Z')
+  let finished = 0
+  sendReport(socket, demoReport(finished, startedAt))
+  const timer = setInterval(() => {
+    finished += 1
+    const report = demoReport(finished, startedAt)
+    sendReport(socket, report)
+    if (finished < DEMO_CHECK_COUNT) return
+    clearInterval(timer)
+    const ok = Buffer.from(JSON.stringify(report)).toString('base64')
+    socket.send(JSON.stringify({ result: { _0: { id, ok } } }))
+  }, STEP_MS)
+}
+
 const server = createServer((request, response) => {
   if (request.method === 'POST' && request.url === '/pair') {
     let body = ''
@@ -150,7 +173,11 @@ sockets.on('connection', (socket, request) => {
       const { id, name, args } = message.command._0
       const parsed = JSON.parse(Buffer.from(args, 'base64').toString())
       if (name === 'approval.answerQuestion') return
-      const answer = name === 'chat.startFixChats' ? parsed.fixIDs.map((_, index) => 100 + index)
+      if (name === 'machine.runDiagnostics') return runDiagnostics(socket, id)
+      const answer = name === 'machine.detail' ? demoDetail(machineOverrides)
+        : name === 'machine.fix' ? (parsed.fixID === 'showTopApps' ? { topApps: DEMO_TOP_APPS } : {})
+          : name === 'machine.report' ? { text: DEMO_REPORT_TEXT }
+            : name === 'chat.startFixChats' ? parsed.fixIDs.map((_, index) => 100 + index)
         : name === 'chat.activity' ? (parsed.chatID === 3 ? ACTIVITY : [])
           : ANSWERS[name] ?? {}
       const ok = Buffer.from(JSON.stringify(answer)).toString('base64')

@@ -55,6 +55,12 @@ public final class DaemonConnection: Identifiable {
 
     public var isConnected: Bool { client.state.isConnected }
 
+    public var disconnectedAt: Date? { client.disconnectedAt }
+
+    public func hostHealth(now: Date = .now) -> HostHealth? {
+        HostHealth.shown(reported: live.hostHealth, isConnected: isConnected, disconnectedAt: disconnectedAt, now: now)
+    }
+
     public var environment: DaemonEnvironment { live.environment }
 
     public func start() { client.start() }

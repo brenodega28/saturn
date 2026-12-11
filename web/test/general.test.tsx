@@ -93,7 +93,8 @@ describe('General in the chats drawer', () => {
     const drawer = screen.getByRole('navigation', { name: 'Chats' })
     const row = within(drawer).getByRole('button', { name: /^General, all projects/ })
     const body = drawer.querySelector('.drawer-body')!
-    expect(body.firstElementChild).toBe(row)
+    expect(body.firstElementChild).toHaveAttribute('aria-label', 'Machines')
+    expect(body.children[1]).toBe(row)
     expect(within(row).getByText('All projects')).toBeInTheDocument()
     expect(within(drawer).queryByRole('button', { name: /^General, Open/ })).not.toBeInTheDocument()
     expect(within(within(drawer).getByRole('group', { name: 'Filter by project' })).queryAllByRole('button').map((chip) => chip.textContent))

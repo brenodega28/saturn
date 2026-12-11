@@ -61,6 +61,7 @@ for (const scheme of ['dark', 'light']) {
   await page.waitForTimeout(200)
   await audit(page, `${scheme} chats drawer`)
   await page.screenshot({ path: `${out}/chats-drawer-${scheme}.png` })
+  await page.getByRole('region', { name: 'Machines' }).screenshot({ path: `${out}/machines-${scheme}.png` })
   await page.getByRole('button', { name: /^Spend & limits,/ }).click()
   await page.getByRole('dialog', { name: 'Spend & limits' }).waitFor()
   await page.waitForTimeout(200)

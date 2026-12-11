@@ -3,6 +3,7 @@ import type { ChatGroup, ChatSummary } from '../chats'
 import type { CommanderBadge } from '../chats'
 import { GROUP_TITLES, GROUPS, STAGE_TITLES, STAGE_TONE, filterChats, generalChat, groupChats, commanderBadge, needsAttention, visibleProjects, withoutGlobal } from '../chats'
 import { formatCost, hostTitle, shortTime } from '../format'
+import { machineRow } from '../health'
 import { agentKind } from '../records'
 import { selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import { Avatar, Icon, IconButton, ProjectTile } from '../ui'
@@ -48,6 +49,7 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
         )}
       </div>
       <div className="drawer-body">
+        <MachinesSection />
         <GeneralRow badge={global ? commanderBadge(records, global) : 'none'} current={current !== null && current.chat.id === global?.id} />
         {total === 0 && (
           <p className="drawer-empty">{searching || state.projectFilter !== null ? 'No chats match.' : 'No chats yet. Start one with the + button.'}</p>
@@ -79,6 +81,36 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
     </nav>
   )
 }
+
+export function MachinesSection() {
+  const live = useApp((state) => state.live)
+  const status = useApp((state) => state.status)
+  const offlineSince = useApp((state) => state.offlineSince)
+  const daemonName = useApp((state) => state.daemonName)
+  const row = machineRow(live, status, offlineSince, daemonName)
+  const [open, setOpen] = useState<boolean | null>(null)
+  const showsProblems = open ?? (row.level === 'amber' || row.level === 'red')
+  return (
+    <section className="machines" aria-label="Machines">
+      <h3 className="machines-title">Machines</h3>
+      <div className="machine">
+        <button type="button" className="machine-row hover" aria-expanded={showsProblems} onClick={() => setOpen(!showsProblems)}
+          aria-label={`${row.name}, ${row.summary}${row.level ? `, ${LEVEL_TITLE[row.level]}` : ''}`}>
+          <span className={`light ${row.level ?? ''}`} aria-hidden="true" />
+          <span className="name" aria-hidden="true">{row.name}</span>
+          <span className={`numbers ${row.summary === 'Offline' ? 'offline' : ''}`} aria-hidden="true">{row.summary}</span>
+        </button>
+        {showsProblems && (
+          <ul className="machine-problems" aria-label={`${row.name} problems`}>
+            {row.problems.map((problem) => <li key={problem}>{problem}</li>)}
+          </ul>
+        )}
+      </div>
+    </section>
+  )
+}
+
+const LEVEL_TITLE = { green: 'healthy', amber: 'needs attention', red: 'unhealthy' } as const
 
 const BADGE_LABEL: Record<CommanderBadge, string> = { none: '', unread: ', new updates', readyToMerge: ', a task is ready to merge', needsYou: ', a task needs you' }
 const BADGE_TONE: Record<CommanderBadge, string> = { none: '', unread: 'fill-accent', readyToMerge: 'fill-ready', needsYou: 'fill-need' }

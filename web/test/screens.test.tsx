@@ -26,7 +26,7 @@ describe('Chats drawer', () => {
     const drawer = screen.getByRole('navigation', { name: 'Chats' })
     const group = (name: string) => within(drawer).getByRole('region', { name })
     const titles = (name: string) => within(group(name)).queryAllByRole('button', { name: /,/ }).map((row) => row.querySelector('.name')!.textContent)
-    expect(within(drawer).getAllByRole('region').map((region) => region.getAttribute('aria-label')).slice(0, 2)).toEqual(['Ready to merge', 'Needs you'])
+    expect(within(drawer).getAllByRole('region').map((region) => region.getAttribute('aria-label')).slice(0, 3)).toEqual(['Machines', 'Ready to merge', 'Needs you'])
     expect(titles('Ready to merge')).toEqual(['Hamburger menu for mobile'])
     expect(within(group('Ready to merge')).getByRole('button', { name: /^Ready to merge/, expanded: true })).toHaveClass('ready')
     expect(titles('Needs you')).toEqual(['Rate-limit the public API before the launch', 'Add a CHANGELOG entry for 2.4', 'Let’s work on phase 1'])

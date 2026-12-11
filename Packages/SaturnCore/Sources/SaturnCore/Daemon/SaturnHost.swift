@@ -94,6 +94,8 @@ public final class SaturnHost {
     private var lock: InstanceLock?
     private var loops: [Task<Void, Never>] = []
     private var gitExecutable: URL?
+    private lazy var healthSampler = HostHealthSampler(volume: paths.root)
+    public private(set) var hostHealth: HostHealth?
     private var stopped = false
     private var spendCache: (key: SpendKey, summary: SpendSummary)?
     public var onStop: (@MainActor () -> Void)?
@@ -240,6 +242,12 @@ public final class SaturnHost {
     private func startLoops() {
         idleCleanup.start()
         planLimits.start()
+        loops.append(Task { [weak self] in
+            while !Task.isCancelled {
+                self?.sampleHostHealth()
+                try? await Task.sleep(for: HostHealthSampler.interval)
+            }
+        })
         loops.append(Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
@@ -412,8 +420,14 @@ public final class SaturnHost {
         }
     }
 
+    func sampleHostHealth() {
+        hostHealth = healthSampler.sample()
+        publishLive()
+    }
+
     func publishLive() {
         var state = LiveState()
+        state.hostHealth = hostHealth
         state.startedAt = live.startedAt
         state.environment = environment
         state.usageRevision = runtime.usageRevision

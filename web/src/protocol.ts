@@ -411,6 +411,23 @@ export interface LiveStateWire {
   spend?: SpendSummary
   planLimits?: PlanLimits
   finishProgress?: FinishProgress[]
+  hostHealth?: HostHealth
+}
+
+export type HostHealthLevel = 'green' | 'amber' | 'red'
+
+export interface HostHealth {
+  cpuPercent: number
+  load1: number
+  load5: number
+  cores: number
+  memoryPercent: number
+  memoryPressure: 'normal' | 'warn' | 'critical'
+  diskPercent: number
+  diskFreeBytes: number
+  level: HostHealthLevel
+  problems: string[]
+  sampledAt: ISODate
 }
 
 export type FinishPhase = 'preparingDelivery' | 'queueing' | 'queued' | 'failed'
@@ -487,6 +504,7 @@ export interface LiveState {
   autoFailover: boolean
   providerLimits: Record<string, ISODate>
   mergeQueue: MergeQueueEntry[]
+  hostHealth: HostHealth | null
   finishProgress: FinishProgress[]
   spend: SpendSummary | null
   planLimits: PlanLimits | null
@@ -579,6 +597,7 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     autoFailover: wire.environment?.autoFailover ?? true,
     providerLimits: wire.providerLimits ?? {},
     mergeQueue: wire.mergeQueue ?? [],
+    hostHealth: wire.hostHealth ?? null,
     finishProgress: wire.finishProgress ?? [],
     spend: wire.spend ?? null,
     planLimits: wire.planLimits ?? null,
@@ -596,6 +615,7 @@ export function emptyLive(): LiveState {
     autoFailover: true,
     providerLimits: {},
     mergeQueue: [],
+    hostHealth: null,
     finishProgress: [],
     spend: null,
     planLimits: null,

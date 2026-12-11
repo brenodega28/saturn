@@ -35,6 +35,7 @@ struct ChatSidebar: View {
             }
             .frame(height: 30)
             SearchChatsButton()
+            SidebarMachines()
             GeneralRow()
             if model.hasOpenProjects { ProjectFilterBar(filter: $projectFilter) }
             CommanderRows(filter: filter)

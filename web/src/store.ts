@@ -37,6 +37,7 @@ export interface AppState {
   status: ConnectionStatus
   statusDetail?: string
   everOnline: boolean
+  offlineSince: Date | null
   version: number
   live: LiveState
   daemonName: string
@@ -73,6 +74,7 @@ export const useApp = create<AppState>((set, get) => ({
   token: readStored(TOKEN_KEY),
   status: 'connecting',
   everOnline: false,
+  offlineSince: null,
   version: 0,
   live: emptyLive(),
   daemonName: '',
@@ -103,7 +105,10 @@ export const useApp = create<AppState>((set, get) => ({
       socket: options.socket,
       delays: options.delays,
       onStatus: (status, detail) => {
-        set((state) => ({ status, statusDetail: detail, everOnline: state.everOnline || status === 'online' }))
+        set((state) => ({
+          status, statusDetail: detail, everOnline: state.everOnline || status === 'online',
+          offlineSince: status === 'online' ? null : state.offlineSince ?? (state.status === 'online' ? new Date() : null),
+        }))
         if (status === 'unauthorized') get().setToken(null)
       },
       onReplica: () => set({ version: replica.version }),

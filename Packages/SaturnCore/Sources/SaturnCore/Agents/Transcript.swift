@@ -137,6 +137,7 @@ public struct TranscriptEntry: Sendable, Hashable, Identifiable {
 public struct Transcript: Sendable, Hashable {
     public private(set) var entries: [TranscriptEntry] = []
     public private(set) var session: SessionInfo?
+    public private(set) var lastContextTokens: Int = 0
     private var toolIndex: [String: Int] = [:]
     private var openBlocks: [Int: Int] = [:]
     private var awaitingFinal: [Int] = []
@@ -172,6 +173,7 @@ public struct Transcript: Sendable, Hashable {
     private mutating func apply(_ event: ClaudeEvent, at now: Date?) {
         switch event {
         case .sessionStarted(let info):
+            if session?.sessionID != info.sessionID { lastContextTokens = 0 }
             session = info
         case .userMessage(let text):
             closeStreaming(at: now)
@@ -242,6 +244,8 @@ public struct Transcript: Sendable, Hashable {
             closeStreaming(at: now)
             closeUnfinishedTools(at: now)
             append(.notice(notice, detail: detail))
+        case .contextUsage(let tokens):
+            lastContextTokens = tokens
         case .apiRetry, .apiError:
             break
         }

@@ -21,8 +21,8 @@ import Testing
         ]))
     }
 
-    func makeRunner(grace: Duration = .seconds(5)) -> AppRunner {
-        AppRunner(projectId: 42, log: log, environment: environment, killGracePeriod: grace)
+    func makeRunner(grace: Duration = .milliseconds(250)) -> AppRunner {
+        AppRunner(projectId: 42, log: log, environment: environment, killGracePeriod: grace, portPollInterval: .milliseconds(50))
     }
 
     static func freePort() -> Int {
@@ -146,7 +146,7 @@ import Testing
 
     @Test func childrenIgnoringTermAreKilledAfterTheGracePeriod() async throws {
         let port = Self.freePort()
-        let runner = makeRunner(grace: .seconds(1))
+        let runner = makeRunner(grace: .milliseconds(250))
         let stubborn = #"perl -MIO::Socket::INET -e '$SIG{TERM} = "IGNORE"; my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => $ENV{PORT}, Listen => 5, ReuseAddr => 1) or die; sleep 600' &"# + "\nwait"
         await runner.start(command: stubborn, in: folder, branch: "main", port: port)
         let group = try #require(runner.processGroup)
@@ -155,7 +155,7 @@ import Testing
         let started = ContinuousClock.now
         await runner.stop()
 
-        #expect(ContinuousClock.now - started >= .seconds(1))
+        #expect(ContinuousClock.now - started >= .milliseconds(250))
         #expect(!ProcessGroup.isAlive(group))
         #expect(!(await PortProbe.isListening(port: port)))
         #expect(runner.state == .stopped(exitCode: nil))

@@ -238,7 +238,9 @@ import Testing
                 let count = polls.withLock { $0 += 1; return $0 }
                 return PlanLimits.Claude(session: PlanLimits.Window(utilization: Double(count * 10)))
             },
-            antigravityLimits: { .signedOut }
+            antigravityLimits: { .signedOut },
+            skipsInitialEnvironmentCheck: true,
+            remoteAccessShutdownGrace: .milliseconds(100)
         )
         let host = try await SaturnHost.start(paths: AppPaths(root: data), secrets: InMemorySecretStore(), options: options)
         let client = DaemonClient(

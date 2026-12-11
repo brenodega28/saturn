@@ -213,11 +213,11 @@ import Testing
     @Test func claudeExitingAfterItsResultRecordsNoLingerNotice() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
-        harness.runtime.lingerGrace = .milliseconds(200)
+        harness.runtime.lingerGrace = .milliseconds(80)
 
         let session = try await harness.spawn()
         try await waitUntil { session.agent.status == .idle }
-        try await Task.sleep(for: .milliseconds(500))
+        try await Task.sleep(for: .milliseconds(180))
 
         #expect(transcriptKinds(session) == ["notice:started", "user", "assistant", "tool:Edit", "assistant", "finished"])
         #expect(lingerNotices(session).isEmpty)
@@ -226,14 +226,14 @@ import Testing
     @Test func lingerTimerLeavesTheNextTurnRunning() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
-        harness.runtime.lingerGrace = .milliseconds(800)
+        harness.runtime.lingerGrace = .milliseconds(150)
 
         let session = try await harness.spawn()
         try await waitUntil { session.agent.status == .idle }
         try harness.setMode("slow")
         session.send("Run the tests")
         try await waitUntil { session.transcript.activeTool?.name == "Bash" }
-        try await Task.sleep(for: .milliseconds(1200))
+        try await Task.sleep(for: .milliseconds(300))
 
         #expect(session.isRunning)
         #expect(session.agent.status == .working)

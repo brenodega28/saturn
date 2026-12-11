@@ -797,6 +797,19 @@ public final class AgentRuntime {
         }
     }
 
+    public func terminateAllAsync(gracePeriod: Duration = .seconds(2)) async {
+        let handles = sessions.values
+            .filter(\.isRunning)
+            .compactMap { $0.markInterrupted(detail: "Saturn quit during this turn.") }
+        let deadline = ContinuousClock.now + gracePeriod
+        while handles.contains(where: \.isRunning), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        for handle in handles where handle.isRunning {
+            handle.kill()
+        }
+    }
+
     func launchEnvironment() throws -> [String: String] {
         switch providerMode {
         case nil:

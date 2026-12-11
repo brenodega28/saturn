@@ -4,6 +4,7 @@ import SwiftUI
 
 struct MergeQueueCard: View {
     let entries: [MergeQueueEntry]
+    var remove: ((MergeQueueEntry) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -13,7 +14,7 @@ struct MergeQueueCard: View {
                 Spacer(minLength: 0)
             }
             ForEach(entries) { entry in
-                MergeQueueRow(entry: entry)
+                MergeQueueRow(entry: entry, remove: remove)
             }
             if let conflict = entries.first(where: { !$0.currentConflict.isEmpty }) {
                 Text("\(Text("Conflict").foregroundStyle(Tokens.stuck)) in \(Text(conflict.currentConflict.joined(separator: ", ")).font(.system(size: 11.5, design: .monospaced)))")
@@ -34,6 +35,8 @@ struct MergeQueueCard: View {
 
 private struct MergeQueueRow: View {
     let entry: MergeQueueEntry
+    let remove: ((MergeQueueEntry) -> Void)?
+    @State private var isConfirming = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -49,6 +52,27 @@ private struct MergeQueueRow: View {
             }
             Spacer(minLength: 8)
             MergeQueueChip(state: entry.state)
+            if let remove, entry.state.isRemovable {
+                ActionButton(key: ActionKey.removeFromQueue(entry), role: .destructive) {
+                    isConfirming = true
+                } label: {
+                    Image(systemName: "xmark").font(.system(size: 9.5, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Tokens.text3)
+                .frame(width: 18, height: 18)
+                .contentShape(.rect)
+                .help("Remove from queue")
+                .accessibilityLabel("Remove \(entry.title) from queue")
+                .confirmationDialog("Remove “\(entry.title)” from the merge queue?", isPresented: $isConfirming, titleVisibility: .visible) {
+                    Button("Remove from Queue", role: .destructive) { remove(entry) }
+                    Button("Keep in Queue", role: .cancel) {}
+                } message: {
+                    Text("Its run is cancelled and its worktrees are cleaned up. The delivery branch is kept.")
+                }
+            } else if remove != nil {
+                Color.clear.frame(width: 18, height: 18)
+            }
         }
     }
 
@@ -75,7 +99,7 @@ private struct MergeQueueChip: View {
 
     private var color: Color {
         switch state {
-        case .queued: Tokens.idle
+        case .queued, .removed: Tokens.idle
         case .merging: Tokens.build
         case .conflict, .failed: Tokens.stuck
         case .resolving: Tokens.need
@@ -86,7 +110,7 @@ private struct MergeQueueChip: View {
 
     private var background: Color {
         switch state {
-        case .queued: Tokens.hair
+        case .queued, .removed: Tokens.hair
         case .merging: Tokens.buildBackground
         case .conflict, .failed: Tokens.stuckBackground
         case .resolving: Tokens.needBackground

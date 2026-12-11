@@ -189,9 +189,9 @@ import Testing
         let merger = try #require(fixture.merger)
 
         let tools = fixture.driver.tools(for: commander)
-        #expect(tools.isSuperset(of: [.mergeQueue, .reorderMergeQueue, .holdMerge, .messageMergeAgent]))
+        #expect(tools.isSuperset(of: [.mergeQueue, .reorderMergeQueue, .holdMerge, .removeFromMergeQueue, .messageMergeAgent]))
         #expect(tools.isDisjoint(with: [.takeMergeConflict, .requeueMerge, .reportToCommander]))
-        #expect(fixture.driver.tools(for: merger) == [.mergeQueue, .takeMergeConflict, .requeueMerge, .reportToCommander, .readChat])
+        #expect(fixture.driver.tools(for: merger) == [.mergeQueue, .takeMergeConflict, .requeueMerge, .removeFromMergeQueue, .reportToCommander, .readChat])
 
         for message in [HandoffMessage.takeMergeConflict(taskID: second.taskId), .requeueMerge(taskID: second.taskId, summary: "x", checks: [])] {
             do {

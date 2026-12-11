@@ -101,7 +101,7 @@ struct RequestChat: View {
             ? MergeQueueEntry.shown(in: task, isGlobal: project.isGlobal, entries: workspace.live.mergeQueue ?? [])
             : []
         if !entries.isEmpty {
-            MergeQueueCard(entries: entries)
+            MergeQueueCard(entries: entries, remove: workspace.removeFromMergeQueue)
                 .frame(maxWidth: .infinity)
                 .padding(EdgeInsets(top: 6, leading: 28, bottom: 8, trailing: 28))
                 .transition(.opacity)

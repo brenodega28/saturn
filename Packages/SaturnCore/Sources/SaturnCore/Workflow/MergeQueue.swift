@@ -9,6 +9,7 @@ public enum MergeQueueState: String, Codable, Sendable, Hashable, CaseIterable {
     case held
     case merged
     case failed
+    case removed
 
     public var chip: String {
         switch self {
@@ -27,10 +28,13 @@ public enum MergeQueueState: String, Codable, Sendable, Hashable, CaseIterable {
         case .held: "Held"
         case .merged: "Merged"
         case .failed: "Failed"
+        case .removed: "Removed"
         }
     }
 
-    var holdsPlace: Bool { self != .merged && self != .failed }
+    public var isRemovable: Bool { ![.merging, .merged, .removed].contains(self) }
+
+    var holdsPlace: Bool { ![.merged, .failed, .removed].contains(self) }
 }
 
 public struct MergeQueueItem: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
@@ -283,6 +287,39 @@ public final class MergeQueue {
         kick(projectId: item.projectId)
     }
 
+    public func remove(taskId: Int64, stopMergeAgent: Bool = true) async throws {
+        var item = try requireItem(taskId: taskId)
+        guard item.state != .merging else {
+            throw MergeQueueError.invalid("Task \(taskId) is merging right now, so it can’t be removed. Wait for the merge to finish.")
+        }
+        item.state = .removed
+        item.holdUntilTaskId = nil
+        item.conflictFiles = []
+        try save([item])
+        try releaseHolds(waitingFor: item)
+        mergeAgents.cancel(taskId: taskId, projectId: item.projectId, runId: item.runId, stopSession: stopMergeAgent)
+        let title = title(of: item)
+        let branch = (try? database.run(id: item.runId))??.deliveryBranch
+        post("Removed “\(title)” from the merge queue.", for: item)
+        postInTask(Self.removedNote(branch: branch), for: item)
+        await cancelRun(of: item)
+        refresh()
+        kick(projectId: item.projectId)
+    }
+
+    private func cancelRun(of item: MergeQueueItem) async {
+        guard let engine, let run = try? database.run(id: item.runId), run.isActive else { return }
+        try? await engine.cancel(run)
+        guard let driver, let project = try? database.project(id: item.projectId), let git = try? driver.requireGit(for: project),
+              let cancelled = try? database.run(id: item.runId) else { return }
+        await driver.cleanUpQueuedRun(cancelled, project: project, git: git)
+    }
+
+    static func removedNote(branch: String?) -> String {
+        let kept = branch.map { " Its delivery branch \($0) is kept." } ?? ""
+        return "Removed from the merge queue; the run is cancelled and won’t merge.\(kept)"
+    }
+
     // MARK: Processing
 
     public func kick(projectId: Int64) {
@@ -424,7 +461,7 @@ public final class MergeQueue {
         post(summary, for: item)
         try releaseHolds(waitingFor: item)
         if let completed = try engine.completeQueuedMerge(runID: item.runId, summary: summary) {
-            await driver?.cleanUpAfterMerge(completed, project: target.project, git: target.git)
+            await driver?.cleanUpQueuedRun(completed, project: target.project, git: target.git)
         }
         return item
     }
@@ -589,7 +626,7 @@ public final class MergeQueue {
     }
 
     private func requireItem(taskId: Int64) throws -> MergeQueueItem {
-        guard let item = try item(taskId: taskId), item.state != .merged else { throw MergeQueueError.notQueued(taskId) }
+        guard let item = try item(taskId: taskId), item.state != .merged, item.state != .removed else { throw MergeQueueError.notQueued(taskId) }
         return item
     }
 
@@ -637,9 +674,9 @@ public final class MergeQueue {
                 JOIN task ON task.id = mergeQueue.taskId
                 LEFT JOIN task AS blocker ON blocker.id = mergeQueue.holdUntilTaskId
                 LEFT JOIN task AS parent ON parent.id = mergeQueue.parentChatId
-                WHERE mergeQueue.state <> ? AND run.status = ?
+                WHERE mergeQueue.state NOT IN (?, ?) AND run.status = ?
                 ORDER BY mergeQueue.projectId, mergeQueue.position, mergeQueue.id
-                """, arguments: [MergeQueueState.merged.rawValue, RunStatus.queuedToMerge.rawValue])
+                """, arguments: [MergeQueueState.merged.rawValue, MergeQueueState.removed.rawValue, RunStatus.queuedToMerge.rawValue])
             var places: [Int64: Int] = [:]
             return try rows.map { row in
                 let item = try MergeQueueItem(row: row)
@@ -671,6 +708,10 @@ public final class MergeQueue {
     private func post(_ text: String, for item: MergeQueueItem) {
         guard let chat = ownerChat(of: item), let chatId = chat.id else { return }
         _ = try? database.insert(ChatMessage(projectId: chat.projectId, taskId: chatId, kind: .note, text: text, createdAt: clock()))
+    }
+
+    private func postInTask(_ text: String, for item: MergeQueueItem) {
+        _ = try? database.insert(ChatMessage(projectId: item.projectId, taskId: item.taskId, kind: .note, text: text, createdAt: clock()))
     }
 
     private func wakeMergeAgent(_ item: MergeQueueItem, _ prompt: String) {

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { ChatGroup, ChatSummary } from './chats'
-import { chatSummaries, filterChats, groupChats, withoutGlobal } from './chats'
+import { chatSummaries, filterChats, groupChats, isHiddenAgent, withoutGlobal } from './chats'
 import type { Commands, DiffInfo } from './commands'
 import { commands } from './commands'
 import type { ConnectionStatus } from './connection'
@@ -187,7 +187,8 @@ let recordsCache: { replica: Replica | null; version: number; records: Records }
 export function selectRecords(state: AppState): Records {
   const replica = state.session?.replica ?? null
   if (recordsCache && recordsCache.replica === replica && recordsCache.version === state.version) return recordsCache.records
-  const records = replica ? readRecords(replica) : readRecords(new Replica(async () => new Map()))
+  const read = replica ? readRecords(replica) : readRecords(new Replica(async () => new Map()))
+  const records = { ...read, agents: read.agents.filter((agent) => !isHiddenAgent(agent)) }
   recordsCache = { replica, version: state.version, records }
   return records
 }

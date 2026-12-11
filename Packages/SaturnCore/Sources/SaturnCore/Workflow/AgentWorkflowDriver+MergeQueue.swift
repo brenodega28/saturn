@@ -2,21 +2,21 @@ import Foundation
 
 extension AgentWorkflowDriver {
     func runMergeQueueTool(_ message: HandoffMessage, from agent: Agent) async throws -> String {
+        if agent.kind == .merger { return try await runMergerTool(message, from: agent) }
+        switch message {
+        case .takeMergeConflict, .requeueMerge, .reportToCommander:
+            throw HandoffError.notAllowed(Self.mergeAgentOnly)
+        default:
+            break
+        }
         guard let chat = mainChat(of: agent) else { throw HandoffError.notAllowed("Only the Commander of a project’s main chat, or the General, runs the merge queue.") }
         guard let mergeQueue else { throw HandoffError.notAllowed("Saturn’s merge queue isn’t running here.") }
         do {
             switch message {
             case .mergeQueue:
                 return listMergeQueue(mergeQueue, for: chat)
-            case .takeMergeConflict(let taskID):
-                try requireOwner(taskID, chat: chat, queue: mergeQueue)
-                let checkout = try await mergeQueue.takeConflict(taskId: taskID)
-                return try await handOver(checkout, taskID: taskID, to: agent)
-            case .requeueMerge(let taskID, let summary, let checks):
-                try requireOwner(taskID, chat: chat, queue: mergeQueue)
-                try await mergeQueue.requeue(taskId: taskID, summary: summary, checks: checks)
-                releaseMergeWorktree(of: agent)
-                return "Task \(taskID) is back in the merge queue at its old place. Saturn posts a note here when it merges or conflicts again."
+            case .messageMergeAgent(let text):
+                return try messageMergeAgent(text, chat: chat, queue: mergeQueue)
             case .reorderMergeQueue(let taskIDs):
                 let items = try taskIDs.map { try requireManaged($0, chat: chat, queue: mergeQueue) }
                 guard let projectId = items.first?.projectId, items.allSatisfy({ $0.projectId == projectId }) else {
@@ -37,6 +37,62 @@ extension AgentWorkflowDriver {
         } catch let error as MergeQueueError {
             throw HandoffError.notAllowed(error.localizedDescription)
         }
+    }
+
+    static let mergeAgentOnly = "The project’s merge agent resolves merge conflicts and requeues them; Commanders don’t. It reports back here when it’s done or blocked. If it needs something from the user, relay their answer with `\(HandoffTool.messageMergeAgent.qualifiedName)`."
+
+    private func runMergerTool(_ message: HandoffMessage, from agent: Agent) async throws -> String {
+        guard let mergeQueue else { throw HandoffError.notAllowed("Saturn’s merge queue isn’t running here.") }
+        guard let chat = mergeQueue.commanderChat(projectId: agent.projectId) else { throw HandoffError.notAllowed("This project has no Commander chat.") }
+        do {
+            switch message {
+            case .mergeQueue:
+                return listMergeQueue(mergeQueue, for: chat)
+            case .takeMergeConflict(let taskID):
+                try requireProject(taskID, agent: agent, queue: mergeQueue)
+                mergeQueue.mergeAgents.working(on: taskID, projectId: agent.projectId)
+                let checkout = try await mergeQueue.takeConflict(taskId: taskID)
+                return try await handOver(checkout, taskID: taskID, to: agent)
+            case .requeueMerge(let taskID, let summary, let checks):
+                try requireProject(taskID, agent: agent, queue: mergeQueue)
+                mergeQueue.mergeAgents.working(on: taskID, projectId: agent.projectId)
+                try await mergeQueue.requeue(taskId: taskID, summary: summary, checks: checks)
+                releaseMergeWorktree(of: agent)
+                return "Task \(taskID) is back in the merge queue at its old place. Now call `\(HandoffTool.reportToCommander.qualifiedName)` with what you resolved and the checks you ran."
+            case .reportToCommander(let report):
+                guard let taskID = reportedTask(of: agent, queue: mergeQueue) else {
+                    throw HandoffError.notAllowed("There’s no merge conflict in this project to report on.")
+                }
+                let state = mergeQueue.report(report, taskId: taskID, projectId: agent.projectId)
+                return state == .needsUser
+                    ? "Reported to the Commander, who will ask the user. End your turn now; the answer arrives as your next message."
+                    : "Reported to the Commander. End your turn now."
+            default:
+                throw HandoffError.notAllowed("The merge agent only resolves the merge queue’s conflicts.")
+            }
+        } catch let error as MergeQueueError {
+            throw HandoffError.notAllowed(error.localizedDescription)
+        }
+    }
+
+    private func requireProject(_ taskID: Int64, agent: Agent, queue: MergeQueue) throws {
+        guard let item = try queue.item(taskId: taskID), item.state != .merged else {
+            throw HandoffError.notAllowed("Task \(taskID) isn’t waiting in a merge queue. Use \(HandoffTool.mergeQueue.rawValue) to see the queue.")
+        }
+        guard item.projectId == agent.projectId else { throw HandoffError.notAllowed("Task \(taskID) merges into another project.") }
+    }
+
+    private func reportedTask(of agent: Agent, queue: MergeQueue) -> Int64? {
+        if let task = queue.mergeAgents.current[agent.projectId] ?? queue.mergeAgents.lastTask[agent.projectId] { return task }
+        let items = (try? queue.items(projectId: agent.projectId)) ?? []
+        return items.filter { [.conflict, .resolving, .failed].contains($0.state) }.max { $0.updatedAt < $1.updatedAt }?.taskId
+    }
+
+    private func messageMergeAgent(_ text: String, chat: Chat, queue: MergeQueue) throws -> String {
+        guard !isGlobal(chat) else { throw HandoffError.notAllowed("Message a project’s merge agent from that project’s Commander chat.") }
+        let sent = try queue.mergeAgents.send("Message from the Commander, passing on the user’s answer:\n\n\(text)", projectId: chat.projectId)
+        guard sent else { throw HandoffError.notAllowed("This project has no merge agent yet; Saturn starts one when a merge conflicts.") }
+        return "Sent to the merge agent. It reports back here when it’s done."
     }
 
     private func listMergeQueue(_ queue: MergeQueue, for chat: Chat) -> String {
@@ -65,18 +121,11 @@ extension AgentWorkflowDriver {
         return item
     }
 
-    private func requireOwner(_ taskID: Int64, chat: Chat, queue: MergeQueue) throws {
-        let item = try requireManaged(taskID, chat: chat, queue: queue)
-        guard queue.ownerChat(of: item)?.id == chat.id else {
-            throw HandoffError.notAllowed("Task \(taskID) reports to another Commander chat, which resolves its merge.")
-        }
-    }
-
     private func handOver(_ checkout: MergeConflictCheckout, taskID: Int64, to agent: Agent) async throws -> String {
         let files = checkout.files.isEmpty
             ? "The latest \(checkout.base) merged in cleanly, so check that both changes still work together."
             : "Conflicts in: \(checkout.files.joined(separator: ", "))."
-        let steps = "Resolve them, run the touched suites (with timeouts) and builds, commit, then call `\(HandoffTool.requeueMerge.qualifiedName)` with task_id \(taskID), a summary and the commands you ran."
+        let steps = "Resolve them, run the touched suites (with timeouts) and builds, commit, then call `\(HandoffTool.requeueMerge.qualifiedName)` with task_id \(taskID), a summary and the commands you ran, and finally `\(HandoffTool.reportToCommander.qualifiedName)`."
         let place = "Worktree \(checkout.path.path) on branch \(checkout.branch), with \(checkout.base) merged in. \(files)"
         guard let session = runtime.session(for: agent), let project = try runtime.database.project(id: agent.projectId), !project.isGlobal,
               session.agent.worktreeURL.map(realPath(of:)) != realPath(of: checkout.path) else {

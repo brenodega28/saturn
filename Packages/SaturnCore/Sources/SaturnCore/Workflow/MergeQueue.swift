@@ -18,6 +18,18 @@ public enum MergeQueueState: String, Codable, Sendable, Hashable, CaseIterable {
         }
     }
 
+    public var title: String {
+        switch self {
+        case .queued: "Queued"
+        case .merging: "Merging"
+        case .conflict: "Conflict"
+        case .resolving: "Resolving"
+        case .held: "Held"
+        case .merged: "Merged"
+        case .failed: "Failed"
+        }
+    }
+
     var holdsPlace: Bool { self != .merged && self != .failed }
 }
 
@@ -143,6 +155,7 @@ public final class MergeQueue {
     private weak var driver: AgentWorkflowDriver?
     private weak var engine: RunEngine?
     public var wakeCommander: Wake?
+    public let mergeAgents: MergeAgents
     public var onChange: (@MainActor () -> Void)?
     public private(set) var entries: [MergeQueueEntry] = []
     private var drains: [Int64: Task<Void, Never>] = [:]
@@ -152,7 +165,10 @@ public final class MergeQueue {
         self.database = driver.runtime.database
         self.driver = driver
         self.engine = engine
+        mergeAgents = MergeAgents(runtime: driver.runtime)
+        mergeAgents.prepare = { [weak driver] in try await driver?.ensureServer() }
         driver.mergeQueue = self
+        mergeAgents.onStopped = { [weak self] projectId, taskId, reason in self?.mergeAgentStopped(projectId: projectId, taskId: taskId, reason: reason) }
         engine.queuedToMerge = { [weak self] run in self?.kick(projectId: run.projectId) }
         refresh()
     }
@@ -432,8 +448,8 @@ public final class MergeQueue {
         item.conflictFiles = files
         try save([item])
         let title = title(of: item)
-        post("Conflict merging “\(title)” in \(files.joined(separator: ", ")). Resolving.", for: item)
-        wake(item, Self.conflictPrompt(item, title: title, base: (try? database.run(id: item.runId))??.baseBranch ?? "the base branch"))
+        post("Conflict merging “\(title)” in \(files.joined(separator: ", ")). The merge agent is resolving it.", for: item)
+        wakeMergeAgent(item, Self.conflictPrompt(item, title: title, base: (try? database.run(id: item.runId))??.baseBranch ?? "the base branch"))
         return item
     }
 
@@ -443,7 +459,7 @@ public final class MergeQueue {
         item.error = Self.blockedPrefix + reason
         try save([item])
         post("Merge queue blocked: \(reason)", for: item)
-        wake(item, Self.blockedPrompt(item, title: title(of: item), reason: reason))
+        wakeMergeAgent(item, Self.blockedPrompt(item, title: title(of: item), reason: reason))
         return item
     }
 
@@ -454,7 +470,7 @@ public final class MergeQueue {
         try save([item])
         let title = title(of: item)
         post("Couldn’t merge “\(title)”: \(message)", for: item)
-        wake(item, Self.failurePrompt(item, title: title, error: message))
+        wakeMergeAgent(item, Self.failurePrompt(item, title: title, error: message))
         return item
     }
 
@@ -656,33 +672,116 @@ public final class MergeQueue {
         _ = try? database.insert(ChatMessage(projectId: chat.projectId, taskId: chatId, kind: .note, text: text, createdAt: clock()))
     }
 
-    private func wake(_ item: MergeQueueItem, _ prompt: String) {
-        guard let chat = ownerChat(of: item) else { return }
-        wakeCommander?(chat, prompt)
+    private func wakeMergeAgent(_ item: MergeQueueItem, _ prompt: String) {
+        mergeAgents.assign(taskId: item.taskId, projectId: item.projectId, prompt: prompt)
+    }
+
+    func commanderChat(projectId: Int64) -> Chat? {
+        try? database.ensureMainChat(projectId: projectId)
+    }
+
+    private func mergeAgentStopped(projectId: Int64, taskId: Int64, reason: String) {
+        guard let chat = commanderChat(projectId: projectId), let chatId = chat.id else { return }
+        _ = try? database.insert(ChatMessage(
+            projectId: projectId, taskId: chatId, kind: .note, text: "\(reason) Task \(taskId) waits in the merge queue.",
+            title: MergeReportTitle(taskId: taskId, state: .blocked).text, createdAt: clock()
+        ))
+        wakeCommander?(chat, Self.stoppedPrompt(taskId: taskId, reason: reason))
+    }
+
+    func report(_ report: MergeReport, taskId: Int64, projectId: Int64) -> MergeReportState {
+        let item = try? item(taskId: taskId)
+        let state = MergeReportState.of(report, item: item)
+        let title = item.map { self.title(of: $0) } ?? "task \(taskId)"
+        if let chat = commanderChat(projectId: projectId), let chatId = chat.id {
+            var text = "Merge agent · “\(title)”: \(report.summary)"
+            if let question = report.question, report.needsUser { text += "\nNeeds you: \(question)" }
+            _ = try? database.insert(ChatMessage(
+                projectId: projectId, taskId: chatId, kind: .note, text: text, title: MergeReportTitle(taskId: taskId, state: state).text, createdAt: clock()
+            ))
+            wakeCommander?(chat, Self.reportPrompt(report, taskId: taskId, title: title, state: state))
+        }
+        mergeAgents.finish(projectId: projectId)
+        return state
     }
 
     static func conflictPrompt(_ item: MergeQueueItem, title: String, base: String) -> String {
         """
-        Saturn merge queue (not written by the user): merging task \(item.taskId) “\(title)” into \(base) conflicts in \(item.conflictFiles.joined(separator: ", ")). The queue moved on to the next item. Resolve it yourself:
+        Saturn merge queue (not written by the user): merging task \(item.taskId) “\(title)” into \(base) conflicts in \(item.conflictFiles.joined(separator: ", ")). The queue moved on to the next item. Resolve it:
         1. Call `\(HandoffTool.takeMergeConflict.qualifiedName)` with task_id \(item.taskId). It gives you a worktree on the task’s delivery branch with the latest \(base) merged in and the conflict markers left in.
         2. Resolve every conflict so both sides’ changes keep working, and remove every marker.
-        3. Run the test suites for the areas the conflicting files touch, with timeouts (start long suites in the background and wait with an until-loop, as AGENTS.md says), plus the builds of those areas.
+        3. Run the test suites for the areas the conflicting files touch, each under `timeout` (start long suites in the background and wait with an until-loop, as AGENTS.md says), plus the builds of those areas.
         4. Commit, then call `\(HandoffTool.requeueMerge.qualifiedName)` with a short summary and the commands you ran. The task goes back to its old place in the queue.
-        Use `\(HandoffTool.askHuman.qualifiedName)` only if the two sides make incompatible product choices you can’t reconcile. Never ask the user about merge mechanics.
+        5. Call `\(HandoffTool.reportToCommander.qualifiedName)` with what you resolved and the checks you ran.
+        Report with needs_user only if the two sides make incompatible product choices you can’t reconcile. Never ask about merge mechanics.
         """
     }
 
     static func blockedPrompt(_ item: MergeQueueItem, title: String, reason: String) -> String {
         """
         Saturn merge queue (not written by the user): the project’s main checkout is blocked, so task \(item.taskId) “\(title)” can’t merge and the queue has stopped. \(reason)
-        Ask the user once with `\(HandoffTool.askHuman.qualifiedName)` to fix the checkout; don’t change it yourself. When they say it’s fixed, call `\(HandoffTool.requeueMerge.qualifiedName)` with task_id \(item.taskId) and the queue resumes.
+        Don’t change the main checkout yourself. Call `\(HandoffTool.reportToCommander.qualifiedName)` once with needs_user true and a question asking the user to fix it. When the Commander tells you it’s fixed, call `\(HandoffTool.requeueMerge.qualifiedName)` with task_id \(item.taskId) and the queue resumes, then report again.
         """
     }
 
     static func failurePrompt(_ item: MergeQueueItem, title: String, error: String) -> String {
         """
         Saturn merge queue (not written by the user): task \(item.taskId) “\(title)” couldn’t merge: \(error)
-        The queue moved on. Find the cause with `\(HandoffTool.readChat.qualifiedName)` or git, fix it, then call `\(HandoffTool.requeueMerge.qualifiedName)` with task_id \(item.taskId). Ask the user only if it needs their decision.
+        The queue moved on. Find the cause with `\(HandoffTool.readChat.qualifiedName)` or git, fix it, call `\(HandoffTool.requeueMerge.qualifiedName)` with task_id \(item.taskId), then `\(HandoffTool.reportToCommander.qualifiedName)`. Report with needs_user only if it needs the user’s decision.
         """
+    }
+
+    static func reportPrompt(_ report: MergeReport, taskId: Int64, title: String, state: MergeReportState) -> String {
+        let head = "Saturn merge report (not written by the user): the project’s merge agent \(state.phrase) task \(taskId) “\(title)”: \(report.summary)"
+        guard report.needsUser, let question = report.question else {
+            return "\(head)\nTell the user what matters in a line or two. The merge agent handles conflicts; don’t resolve them yourself."
+        }
+        return """
+            \(head)
+            It needs the user: \(question)
+            Ask the user with `\(HandoffTool.askHuman.qualifiedName)`, then pass their answer to the merge agent with `\(HandoffTool.messageMergeAgent.qualifiedName)`.
+            """
+    }
+
+    static func stoppedPrompt(taskId: Int64, reason: String) -> String {
+        "Saturn merge queue (not written by the user): \(reason) Task \(taskId) waits in the merge queue. Tell the user briefly; when they want it retried, ask the merge agent with `\(HandoffTool.messageMergeAgent.qualifiedName)`."
+    }
+}
+
+public enum MergeReportState: String, Sendable, Hashable, CaseIterable {
+    case resolved
+    case blocked
+    case needsUser = "needs-user"
+
+    var phrase: String {
+        switch self {
+        case .resolved: "resolved"
+        case .blocked: "is blocked on"
+        case .needsUser: "needs the user for"
+        }
+    }
+
+    static func of(_ report: MergeReport, item: MergeQueueItem?) -> MergeReportState {
+        if report.needsUser { return .needsUser }
+        return [.queued, .merging, .merged].contains(item?.state) ? .resolved : .blocked
+    }
+}
+
+public struct MergeReportTitle: Sendable, Hashable {
+    public nonisolated static let marker = "merge-report"
+    public var taskId: Int64
+    public var state: MergeReportState
+
+    public init(taskId: Int64, state: MergeReportState) {
+        self.taskId = taskId
+        self.state = state
+    }
+
+    public var text: String { "\(Self.marker):\(taskId):\(state.rawValue)" }
+
+    public static func parse(_ title: String?) -> MergeReportTitle? {
+        let parts = title?.split(separator: ":", omittingEmptySubsequences: false).map(String.init) ?? []
+        guard parts.count == 3, parts[0] == marker, let taskId = Int64(parts[1]), let state = MergeReportState(rawValue: parts[2]) else { return nil }
+        return MergeReportTitle(taskId: taskId, state: state)
     }
 }

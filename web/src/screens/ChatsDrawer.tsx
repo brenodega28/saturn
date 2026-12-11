@@ -5,6 +5,7 @@ import { GROUP_TITLES, GROUPS, STAGE_TITLES, STAGE_TONE, filterChats, generalCha
 import { formatCost, hostTitle, shortTime } from '../format'
 import { machineRow } from '../health'
 import { agentKind } from '../records'
+import { MERGE_QUEUE_STATE_TITLES, MERGE_QUEUE_STATE_TONE } from '../protocol'
 import { selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import { Avatar, Icon, IconButton, ProjectTile } from '../ui'
 import { SpendLimitsPanel, replicaMonthSpend, replicaWeekSpend } from './SpendLimitsPanel'
@@ -21,7 +22,7 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
     open.finished = [...open.finished, ...filterChats(withoutGlobal(summaries.closed), state.projectFilter, state.search)]
     return open
   }, [summaries, state.projectFilter, state.search])
-  const [expanded, setExpanded] = useState<Record<ChatGroup, boolean>>({ readyToMerge: true, needsYou: true, inProgress: true, notStarted: true, finished: false })
+  const [expanded, setExpanded] = useState<Record<ChatGroup, boolean>>({ mergeQueue: true, readyToMerge: true, needsYou: true, inProgress: true, notStarted: true, finished: false })
   const total = GROUPS.reduce((count, group) => count + groups[group].length, 0)
   const searching = state.search.trim().length > 0
   return (
@@ -56,6 +57,7 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
         )}
         {GROUPS.map((group) => {
           const items = groups[group]
+          if (group === 'mergeQueue' && items.length === 0) return null
           const isOpen = expanded[group] || (searching && items.length > 0)
           return (
             <section key={group} aria-label={GROUP_TITLES[group]}>
@@ -134,17 +136,18 @@ export function GeneralRow({ badge, current }: { badge: CommanderBadge; current:
   )
 }
 
-const GROUP_TOGGLE_TONE: Record<ChatGroup, string> = { readyToMerge: 'ready', needsYou: 'attention', inProgress: '', notStarted: '', finished: '' }
+const GROUP_TOGGLE_TONE: Record<ChatGroup, string> = { mergeQueue: 'ready', readyToMerge: 'ready', needsYou: 'attention', inProgress: '', notStarted: '', finished: '' }
 
 function ChatRow({ summary, current, onOpen }: { summary: ChatSummary; current: boolean; onOpen: () => void }) {
-  const tone = STAGE_TONE[summary.stage]
+  const tone = summary.queueEntry ? MERGE_QUEUE_STATE_TONE[summary.queueEntry.state] : STAGE_TONE[summary.stage]
   const showCrew = summary.stage !== 'finished' && summary.stage !== 'done' && summary.stage !== 'dropped'
   const busy = summary.stage === 'building' || summary.stage === 'inReview'
   const crew = showCrew ? summary.workers.slice(0, 3) : []
   const classes = ['chat-row', 'hover', needsAttention(summary.stage) ? 'attention' : '', summary.isUnread ? 'unread' : ''].join(' ')
+  const queueState = summary.queueEntry ? MERGE_QUEUE_STATE_TITLES[summary.queueEntry.state] : null
   return (
     <button type="button" className={classes} aria-current={current ? 'page' : undefined} onClick={onOpen}
-      aria-label={`${summary.chat.title}, ${STAGE_TITLES[summary.stage]}, ${summary.project.name}${summary.isUnread ? ', unread' : ''}`}>
+      aria-label={`${summary.chat.title}, ${queueState ?? STAGE_TITLES[summary.stage]}, ${summary.project.name}${summary.isUnread ? ', unread' : ''}`}>
       <span className={`state fill-${tone}`} aria-hidden="true" />
       <span className="body" aria-hidden="true">
         <span className="top">
@@ -152,6 +155,8 @@ function ChatRow({ summary, current, onOpen }: { summary: ChatSummary; current: 
           <span className="time">{shortTime(summary.lastActivity)}</span>
         </span>
         <span className="meta">
+          {queueState && <span className="queue-state" style={{ flex: 'none', color: `var(--${tone})`, fontWeight: 600 }}>{queueState}</span>}
+          {queueState && <span style={{ flex: 'none', color: 'var(--text3)' }}>·</span>}
           <ProjectTile name={summary.project.name} />
           <span style={{ flex: 'none' }}>{summary.project.name}</span>
           <span style={{ flex: 'none', color: 'var(--text3)' }}>·</span>

@@ -121,8 +121,13 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     func tools(for agent: Agent) -> Set<HandoffTool> {
+        if agent.kind == .merger { return HandoffTool.mergerTools }
         let ownsChat = agent.ownsChat
-        if ownsChat, let request = mainChat(of: agent) { return commanderTools(agent, chat: request) }
+        if ownsChat, let request = mainChat(of: agent) {
+            var tools = commanderTools(agent, chat: request)
+            if !isGlobal(request) { tools.insert(.messageMergeAgent) }
+            return tools
+        }
         var chatOwnerTools: Set<HandoffTool> = ownsChat ? HandoffTool.chatOwnerTools : []
         if ownsChat, agent.readOnly, agent.worktreePath == nil { chatOwnerTools.insert(.openWorktree) }
         var chatTools: Set<HandoffTool> = agent.taskId == nil ? [] : [.proposeRun, .draftSpec, .messageAgent, .askHuman]
@@ -277,7 +282,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             return "Sent to \(displayName(of: target))."
         case .listAgents:
             try requireChatOwner(agent)
-            let agents = try runtime.database.agents(inProject: agent.projectId).filter { $0.archivedAt == nil }
+            let agents = try runtime.database.agents(inProject: agent.projectId).filter { $0.archivedAt == nil && !$0.isHidden }
             let labels = distinctNames(of: agents, config: try projectConfig(for: agent))
             return zip(agents, labels).map { listing(of: $0, label: $1, isCaller: $0.id == agentID) }.joined(separator: "\n")
         case .spawnAgent(let request):
@@ -345,7 +350,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             return try await messageTask(taskID, message: message, daemon: daemon, from: agent)
         case .listProjects:
             return try listProjects(from: agent)
-        case .mergeQueue, .takeMergeConflict, .requeueMerge, .reorderMergeQueue, .holdMerge:
+        case .mergeQueue, .takeMergeConflict, .requeueMerge, .reorderMergeQueue, .holdMerge, .reportToCommander, .messageMergeAgent:
             return try await runMergeQueueTool(message, from: agent)
         }
     }
@@ -495,7 +500,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     private func otherAgent(named name: String, from agent: Agent) throws -> Agent {
-        let candidates = try runtime.database.agents(inProject: agent.projectId).filter { $0.id != agent.id && $0.archivedAt == nil }
+        let candidates = try runtime.database.agents(inProject: agent.projectId).filter { $0.id != agent.id && $0.archivedAt == nil && !$0.isHidden }
         return try resolveAgent(named: name, among: candidates, config: try projectConfig(for: agent), missing: "No other agent named “\(name)” in this project.")
     }
 
@@ -956,6 +961,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             case .general, .commander, .pilot: return !agent.readOnly || agent.worktreePath == nil
             case .builder: return !agent.readOnly
             case .checker: return agent.readOnly && agent.worktreePath == nil
+            case .merger: return false
             }
         }
         if let reusable {

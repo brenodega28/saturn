@@ -16,9 +16,8 @@ struct ChatGroupTests {
         ChatGroup.grouped(items, stage: \.stage) { now.addingTimeInterval(-$0.minutesAgo * 60) }.mapValues { $0.map(\.name) }
     }
 
-    @Test func readyToMergeComesFirst() {
-        #expect(ChatGroup.allCases.first == .readyToMerge)
-        #expect(ChatGroup.allCases.prefix(2) == [.readyToMerge, .needsYou])
+    @Test func mergeQueueComesBeforeReadyToMergeAndNeedsYou() {
+        #expect(ChatGroup.allCases.prefix(3) == [.mergeQueue, .readyToMerge, .needsYou])
     }
 
     @Test func stagesMapToGroups() {

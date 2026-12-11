@@ -41,8 +41,8 @@ describe('chatStage mirrors ChatStage.of', () => {
     expect(needsAttention('readyToMerge')).toBe(false)
   })
 
-  it('puts Ready to merge above Needs you', () => {
-    expect(GROUPS.slice(0, 2)).toEqual(['readyToMerge', 'needsYou'])
+  it('puts Merge Queue, then Ready to merge, above Needs you', () => {
+    expect(GROUPS.slice(0, 3)).toEqual(['mergeQueue', 'readyToMerge', 'needsYou'])
     expect(GROUP_TITLES.readyToMerge).toBe('Ready to merge')
     expect(STAGE_TITLES.readyToMerge).toBe('Ready to merge')
     expect(STAGE_TONE.readyToMerge).toBe('ready')

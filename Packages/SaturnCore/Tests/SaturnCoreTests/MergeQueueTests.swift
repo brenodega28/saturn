@@ -12,6 +12,7 @@ import Testing
         var queue: MergeQueue
         let mainChat: Chat
         var wakes: [(chat: Chat, prompt: String)] = []
+        var mergerPrompts: [(agent: Agent, prompt: String)] = []
 
         init(harness: AgentHarness) throws {
             self.harness = harness
@@ -26,24 +27,37 @@ import Testing
 
         func listen() {
             queue.wakeCommander = { [weak self] chat, prompt in self?.wakes.append((chat, prompt)) }
+            queue.mergeAgents.prepare = {}
+            queue.mergeAgents.deliver = { [weak self] session, prompt in self?.mergerPrompts.append((session.agent, prompt)) }
+        }
+
+        func waitForMerger(prompts count: Int = 1) async throws {
+            try await waitUntil { self.mergerPrompts.count >= count }
+        }
+
+        var merger: Agent? {
+            try? harness.runtime.mergeAgent(inProject: projectId)?.agent
         }
 
         var projectId: Int64 { harness.project.id! }
         var git: GitClient { harness.repo.git }
         var root: URL { harness.repo.root }
 
-        func approvedRun(_ title: String, files: [String: String], parent: Chat? = nil) async throws -> Run {
+        func approvedRun(_ title: String, files: [String: String], parent: Chat? = nil, in project: Project? = nil) async throws -> Run {
             let now = Date()
+            let projectId = project?.id ?? projectId
+            let manager = project.map { WorktreeManager(project: $0, git: git) } ?? harness.repo.manager
+            let parentChat = try parent ?? (project == nil ? mainChat : harness.database.ensureMainChat(projectId: projectId))
             let task = try harness.database.insert(Chat(
                 projectId: projectId, title: title, body: "", source: .chat, status: .running, kind: .task,
-                parentChatId: (parent ?? mainChat).id, createdAt: now, updatedAt: now
+                parentChatId: parentChat.id, createdAt: now, updatedAt: now
             ))
             var run = try harness.database.insert(Run(
                 projectId: projectId, taskId: task.id!, workflow: "small-task", currentStep: WorkflowDefinition.endStepID, status: .queuedToMerge,
                 startedAt: now, title: title, workflowSnapshot: "name: Small\nsteps: []\nend:\n  action: merge\n  clean_up_worktrees: true\n"
             ), state: RunEngineState())
             _ = try harness.database.insert(RunStep(runId: run.id!, stepId: WorkflowDefinition.endStepID, status: .running, startedAt: now))
-            let worktree = try await harness.repo.manager.create(agent: "delivery-run-\(run.id!)", slug: Slug.make(title), from: "main")
+            let worktree = try await manager.create(agent: "delivery-run-\(run.id!)", slug: Slug.make(title), from: "main")
             for (file, contents) in files {
                 try contents.write(to: worktree.path.appending(path: file), atomically: true, encoding: .utf8)
             }
@@ -158,7 +172,7 @@ import Testing
         #expect(finish?.status == .succeeded)
     }
 
-    @Test func aConflictMovesOnAndWakesTheCommanderWithItsFiles() async throws {
+    @Test func aConflictMovesOnAndWakesTheMergeAgentWithItsFiles() async throws {
         let fixture = try await makeFixture()
         defer { fixture.harness.cleanUp() }
         let first = try await fixture.approvedRun("Rewrite readme", files: ["README.md": "first\n"])
@@ -173,11 +187,14 @@ import Testing
         #expect(conflicted.state == .conflict)
         #expect(conflicted.conflictFiles == ["README.md"])
         #expect(try fixture.harness.database.run(id: second.id!)?.status == .queuedToMerge)
-        #expect(try fixture.notes().contains("Conflict merging “Also rewrite readme” in README.md. Resolving."))
-        #expect(fixture.wakes.count == 1)
-        #expect(fixture.wakes.first?.chat.id == fixture.mainChat.id)
-        #expect(fixture.wakes.first?.prompt.contains(HandoffTool.takeMergeConflict.qualifiedName) == true)
-        #expect(fixture.wakes.first?.prompt.contains("README.md") == true)
+        #expect(try fixture.notes().contains("Conflict merging “Also rewrite readme” in README.md. The merge agent is resolving it."))
+        try await fixture.waitForMerger()
+        #expect(fixture.wakes.isEmpty)
+        #expect(fixture.mergerPrompts.count == 1)
+        #expect(fixture.mergerPrompts.first?.agent.kind == .merger)
+        #expect(fixture.mergerPrompts.first?.prompt.contains(HandoffTool.takeMergeConflict.qualifiedName) == true)
+        #expect(fixture.mergerPrompts.first?.prompt.contains(HandoffTool.reportToCommander.qualifiedName) == true)
+        #expect(fixture.mergerPrompts.first?.prompt.contains("README.md") == true)
         #expect(!FileManager.default.fileExists(atPath: fixture.root.appending(path: ".git/MERGE_HEAD").path))
         #expect(try await fixture.mainFile("README.md") == "first\n")
         #expect(fixture.queue.entries.map(\.state) == [.conflict])
@@ -187,41 +204,42 @@ import Testing
         #expect(ChatStage.of(fixture.driver.taskFacts(task)) == .queuedToMerge)
     }
 
-    @Test func theCommanderTakesAConflictResolvesItRequeuesAndItMerges() async throws {
+    @Test func theMergeAgentTakesAConflictResolvesItRequeuesAndItMerges() async throws {
         let fixture = try await makeFixture()
         defer { fixture.harness.cleanUp() }
         _ = try await fixture.approvedRun("Rewrite readme", files: ["README.md": "first\n"])
         let second = try await fixture.approvedRun("Also rewrite readme", files: ["README.md": "second\n", "notes.txt": "n\n"])
         await fixture.drain()
-        let owner = try fixture.harness.runtime.createChatOwner(in: fixture.harness.project, taskId: fixture.mainChat.id!).agent
+        try await fixture.waitForMerger()
+        let merger = try #require(fixture.merger)
 
-        let tools = fixture.driver.tools(for: owner)
-        #expect(HandoffTool.mergeQueueTools.isSubset(of: tools))
-        let listing = try await fixture.driver.receive(.mergeQueue, from: owner.id!)
+        #expect(fixture.driver.tools(for: merger) == HandoffTool.mergerTools)
+        let listing = try await fixture.driver.receive(.mergeQueue, from: merger.id!)
         #expect(listing.contains("task \(second.taskId) “Also rewrite readme”: conflict; conflicts in README.md"))
 
-        let taken = try await fixture.driver.receive(.takeMergeConflict(taskID: second.taskId), from: owner.id!)
+        let taken = try await fixture.driver.receive(.takeMergeConflict(taskID: second.taskId), from: merger.id!)
         #expect(taken.contains("Conflicts in: README.md"))
         let item = try #require(try fixture.queue.item(runId: second.id!))
         #expect(item.state == .resolving)
-        let adopted = try #require(try fixture.harness.database.agent(id: owner.id!))
+        let adopted = try #require(try fixture.harness.database.agent(id: merger.id!))
         let worktree = try #require(adopted.worktreeURL)
         #expect(!adopted.readOnly)
         #expect(adopted.branch == second.deliveryBranch)
         #expect(try String(contentsOf: worktree.appending(path: "README.md"), encoding: .utf8).contains("<<<<<<<"))
 
         await #expect(throws: HandoffError.self) {
-            _ = try await fixture.driver.receive(.requeueMerge(taskID: second.taskId, summary: "Too early", checks: []), from: owner.id!)
+            _ = try await fixture.driver.receive(.requeueMerge(taskID: second.taskId, summary: "Too early", checks: []), from: merger.id!)
         }
 
         try "first\nsecond\n".write(to: worktree.appending(path: "README.md"), atomically: true, encoding: .utf8)
         try await fixture.git.run(["add", "README.md"], in: worktree)
         try await fixture.git.run(["commit", "--no-edit"], in: worktree)
         let reply = try await fixture.driver.receive(
-            .requeueMerge(taskID: second.taskId, summary: "Kept both lines", checks: ["swift test --filter Readme (passed)"]), from: owner.id!
+            .requeueMerge(taskID: second.taskId, summary: "Kept both lines", checks: ["swift test --filter Readme (passed)"]), from: merger.id!
         )
         #expect(reply.contains("back in the merge queue"))
-        #expect(try fixture.harness.database.agent(id: owner.id!)?.readOnly == true)
+        #expect(reply.contains(HandoffTool.reportToCommander.qualifiedName))
+        #expect(try fixture.harness.database.agent(id: merger.id!)?.readOnly == true)
         await fixture.queue.waitUntilIdle(projectId: fixture.projectId)
 
         #expect(try fixture.state(of: second) == .merged)
@@ -230,6 +248,7 @@ import Testing
         #expect(try fixture.notes().contains { $0.hasPrefix("Requeued “Also rewrite readme” to merge: Kept both lines") })
         #expect(try fixture.notes().contains { $0.hasPrefix("Merged “Also rewrite readme” into main · ") })
         #expect(try fixture.queue.item(runId: second.id!)?.note?.contains("swift test --filter Readme") == true)
+        #expect(fixture.wakes.isEmpty)
     }
 
     @Test func reorderingChangesWhichTaskMergesFirst() async throws {
@@ -283,7 +302,7 @@ import Testing
         #expect(try fixture.state(of: alpha) == .merged)
     }
 
-    @Test func aDirtyCheckoutBlocksTheQueueAndWakesTheCommanderOnceToAskTheUser() async throws {
+    @Test func aDirtyCheckoutBlocksTheQueueAndWakesTheMergeAgentOnceToReportIt() async throws {
         let fixture = try await makeFixture()
         defer { fixture.harness.cleanUp() }
         try "local edit\n".write(to: fixture.root.appending(path: "README.md"), atomically: true, encoding: .utf8)
@@ -297,9 +316,12 @@ import Testing
         #expect(blocked.state == .failed)
         #expect(blocked.error?.contains("uncommitted changes") == true)
         #expect(try fixture.state(of: beta) == .queued)
-        #expect(fixture.wakes.count == 1)
-        #expect(fixture.wakes.first?.prompt.contains(HandoffTool.askHuman.qualifiedName) == true)
-        #expect(fixture.wakes.first?.prompt.contains("once") == true)
+        try await fixture.waitForMerger()
+        #expect(fixture.mergerPrompts.count == 1)
+        #expect(fixture.mergerPrompts.first?.prompt.contains(HandoffTool.reportToCommander.qualifiedName) == true)
+        #expect(fixture.mergerPrompts.first?.prompt.contains("needs_user") == true)
+        #expect(fixture.mergerPrompts.first?.prompt.contains("once") == true)
+        #expect(fixture.wakes.isEmpty)
         #expect(try fixture.notes().filter { $0.hasPrefix("Merge queue blocked") }.count == 1)
         #expect(try await fixture.git.run(["status", "--porcelain", "--untracked-files=no"], in: fixture.root).contains("README.md"))
         #expect(fixture.queue.entries.first?.state == .failed)
@@ -308,7 +330,7 @@ import Testing
         try await fixture.queue.requeue(taskId: alpha.taskId, summary: "The user committed their change")
         await fixture.queue.waitUntilIdle(projectId: fixture.projectId)
         #expect(mergedTitles(try await fixture.mainLog()).count == 3)
-        #expect(fixture.wakes.count == 1)
+        #expect(fixture.mergerPrompts.count == 1)
     }
 
     @Test func aTaskQueuedWhileFinishIsStillRunningWaitsInsteadOfFailing() async throws {
@@ -363,7 +385,7 @@ import Testing
         #expect(try fixture.notes().filter { $0.hasPrefix("Merged “Add alpha”") }.count == 1)
     }
 
-    @Test func globalCommanderTasksQueueInTheirProjectAndConflictsGoToTheGlobalChat() async throws {
+    @Test func globalCommanderTasksQueueInTheirProjectAndConflictsGoToTheProjectsMergeAgent() async throws {
         let fixture = try await makeFixture()
         defer { fixture.harness.cleanUp() }
         _ = try fixture.harness.database.globalProject(home: fixture.harness.data)
@@ -379,19 +401,21 @@ import Testing
 
         await fixture.drain()
         #expect(try fixture.state(of: theirs) == .conflict)
-        #expect(fixture.wakes.map(\.chat.id) == [global.id])
-        #expect(try fixture.notes(in: global).contains("Conflict merging “Global readme” in README.md. Resolving."))
+        #expect(fixture.wakes.isEmpty)
+        #expect(try fixture.notes(in: global).contains("Conflict merging “Global readme” in README.md. The merge agent is resolving it."))
+        try await fixture.waitForMerger()
+        #expect(fixture.mergerPrompts.first?.agent.projectId == fixture.projectId)
 
-        let projectOwner = try fixture.harness.runtime.createChatOwner(in: fixture.harness.project, taskId: fixture.mainChat.id!).agent
-        await #expect(throws: HandoffError.self) {
-            _ = try await fixture.driver.receive(.takeMergeConflict(taskID: theirs.taskId), from: projectOwner.id!)
-        }
         let globalProject = try #require(try fixture.harness.database.existingGlobalProject())
         let general = try fixture.harness.runtime.createChatOwner(in: globalProject, taskId: global.id!).agent
-        #expect(HandoffTool.mergeQueueTools.isSubset(of: fixture.driver.tools(for: general)))
-        let taken = try await fixture.driver.receive(.takeMergeConflict(taskID: theirs.taskId), from: general.id!)
+        let generalTools = fixture.driver.tools(for: general)
+        #expect(HandoffTool.mergeQueueTools.isSubset(of: generalTools))
+        #expect(!generalTools.contains(.takeMergeConflict) && !generalTools.contains(.requeueMerge) && !generalTools.contains(.messageMergeAgent))
+        await #expect(throws: HandoffError.notAllowed(AgentWorkflowDriver.mergeAgentOnly)) {
+            _ = try await fixture.driver.receive(.takeMergeConflict(taskID: theirs.taskId), from: general.id!)
+        }
+        let taken = try await fixture.driver.receive(.takeMergeConflict(taskID: theirs.taskId), from: fixture.merger!.id!)
         #expect(taken.contains("Conflicts in: README.md"))
-        #expect(try fixture.harness.database.agent(id: general.id!)?.worktreePath == nil)
     }
 
     @Test func approvingTheFinalStepQueuesTheRunAndItMerges() async throws {

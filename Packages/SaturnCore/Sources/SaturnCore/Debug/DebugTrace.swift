@@ -228,6 +228,8 @@ final class DebugTrace: @unchecked Sendable {
         case .requeueMerge(let taskID, let summary, let checks): (HandoffTool.requeueMerge.rawValue, .object(["taskId": JSONValue(taskID), "summary": JSONValue(summary), "checks": JSONValue(encoding: checks) ?? .null]))
         case .reorderMergeQueue(let taskIDs): (HandoffTool.reorderMergeQueue.rawValue, .object(["taskIds": JSONValue(encoding: taskIDs) ?? .null]))
         case .holdMerge(let taskID, let until): (HandoffTool.holdMerge.rawValue, .object(["taskId": JSONValue(taskID), "untilTaskId": JSONValue(until)]))
+        case .reportToCommander(let report): (HandoffTool.reportToCommander.rawValue, .object(["summary": JSONValue(report.summary), "needsUser": JSONValue(report.needsUser), "question": JSONValue(report.question)]))
+        case .messageMergeAgent(let text): (HandoffTool.messageMergeAgent.rawValue, .object(["text": JSONValue(text)]))
         case .replySpec(let text, let draftId): (HandoffTool.replySpec.rawValue, .object(["text": JSONValue(text), "draftId": JSONValue(draftId)]))
         case .setChatStatus(let status, let reason): (HandoffTool.setChatStatus.rawValue, .object(["status": JSONValue(status.rawValue), "reason": JSONValue(reason)]))
         case .resolveRunHold(let runID, let action, let note): (HandoffTool.resolveRunHold.rawValue, .object(["runId": JSONValue(runID), "action": JSONValue(action.rawValue), "note": JSONValue(note)]))

@@ -169,7 +169,7 @@ final class SpecGateDriver: WorkflowDriver {
         let transcript = try String(contentsOf: setup.harness.runtime.paths.transcript(leadAgent.id!), encoding: .utf8)
         #expect(transcript.contains("The user’s spec"))
 
-        let planner = Plan(summary: "x", tasks: plan.tasks, spec: PlanSpec(interfaces: ["gamma()"], acceptanceCriteria: ["Something else"], verification: "Other"))
+        let planner = Plan(summary: "x", tasks: plan.tasks, spec: PlanSpec(interfaces: ["gamma()"], acceptanceCriteria: ["Something else"], verification: "Other"), checkers: plan.checkers)
         _ = try await setup.driver.receive(.plan(planner), from: leadAgent.id!)
         try await setup.engine.cancel(try #require(setup.engine.runs[runID]))
     }

@@ -38,6 +38,7 @@ public final class RunEngine {
     @ObservationIgnored public var approvedWorkers: @MainActor (_ runID: Int64) -> [SpecWorker]? = { _ in nil }
     @ObservationIgnored public var leadShouldHandle: (@MainActor (_ run: Run, _ hold: RunHold, _ brief: String) -> Void)?
     @ObservationIgnored public var mergeFailed: (@MainActor (_ run: Run, _ error: String) -> Void)?
+    @ObservationIgnored public var queuedToMerge: (@MainActor (_ run: Run) -> Void)?
 
     @ObservationIgnored let driver: any WorkflowDriver
     @ObservationIgnored let minute: Duration
@@ -112,11 +113,12 @@ public final class RunEngine {
         return run
     }
 
-    public func approvePlan(_ run: Run, plan: Plan) throws {
+    public func approvePlan(_ run: Run, plan proposed: Plan, models: [String: String] = [:]) throws {
         var loaded = try load(run)
         let hold = try requireHold(loaded, .planApproval)
         guard let runStepId = hold.runStepId, var runStep = try database.runStep(id: runStepId),
               let step = loaded.workflow.step(hold.stepId) else { throw RunEngineError.invalidState("The plan step is missing.") }
+        let plan = try approvedModels(models, on: proposed, run: loaded.run)
         var output = decodeOutput(runStep.output)
         output.plan = plan
         output.summary = plan.summary
@@ -127,6 +129,16 @@ public final class RunEngine {
         if try route(&loaded, from: step, outcome: hold.outcome ?? StepOutcome.done, output: output, steps: [runStep]) {
             launch(try loaded.id)
         }
+    }
+
+    private func approvedModels(_ models: [String: String], on plan: Plan, run: Run) throws -> Plan {
+        guard let chat = try database.task(id: run.taskId), chat.kind == .task || !models.isEmpty else { return plan }
+        let provider = PlanModels.provider(of: chat)
+        let approved = plan.applying(models: models)
+        let checked = chat.kind == .task ? approved.models.merging(models) { $1 } : models
+        let problems = PlanModels.overrideProblems(checked, plan: plan, provider: provider)
+        guard problems.isEmpty else { throw RunEngineError.invalidState(problems.joined(separator: " ")) }
+        return approved
     }
 
     public func rejectPlan(_ run: Run, note: String) throws {
@@ -367,6 +379,30 @@ public final class RunEngine {
         refresh(updated, state: try database.engineState(runId: runID))
     }
 
+    @discardableResult
+    public func completeQueuedMerge(runID: Int64, summary: String) throws -> Run? {
+        var loaded = try load(runID)
+        guard loaded.run.status == .queuedToMerge else { return nil }
+        let now = clock()
+        let steps = try database.runSteps(runId: runID)
+            .filter { $0.stepId == WorkflowDefinition.endStepID && $0.status == .running }
+            .map { step in
+                var done = step
+                done.status = .succeeded
+                done.outcome = StepOutcome.done
+                done.output = encode(StepOutput(summary: summary))
+                done.endedAt = now
+                return done
+            }
+        loaded.run.status = .succeeded
+        loaded.run.mergedAt = now
+        loaded.run.outcome = summary
+        loaded.run.lastError = nil
+        loaded.run.endedAt = now
+        try commit(loaded, steps: steps)
+        return loaded.run
+    }
+
     public func push(_ run: Run) async throws -> String {
         guard let runID = run.id, let current = try database.run(id: runID) else { throw RunEngineError.runNotFound }
         guard current.mergedAt != nil else { throw RunEngineError.invalidState("Only a run merged into its base branch can be pushed.") }
@@ -402,7 +438,7 @@ public final class RunEngine {
                 failures.append("“\(run.title.isEmpty ? run.workflow : run.title)”: \(error.localizedDescription)")
             }
         }
-        for run in try database.runs(status: [.waitingOnYou, .paused]) {
+        for run in try database.runs(status: [.waitingOnYou, .paused, .queuedToMerge]) {
             guard let runID = run.id else { continue }
             do {
                 refresh(run, state: try database.engineState(runId: runID))
@@ -601,7 +637,7 @@ extension RunEngine {
 
     static func taskStatus(for status: RunStatus) -> ChatStatus {
         switch status {
-        case .pending, .running, .interrupted: .running
+        case .pending, .running, .interrupted, .queuedToMerge: .running
         case .waitingOnYou, .paused: .waitingOnYou
         case .succeeded: .done
         case .failed: .failed

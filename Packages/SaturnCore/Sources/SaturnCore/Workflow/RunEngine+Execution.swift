@@ -191,23 +191,26 @@ extension RunEngine {
             var done = try load(runID)
             guard var row = try database.runStep(id: runStepID) else { throw RunEngineError.runNotFound }
             let now = clock()
-            row.status = .succeeded
-            row.outcome = StepOutcome.done
             row.output = encode(StepOutput(summary: finished.summary))
-            row.endedAt = now
+            if !finished.queuedToMerge {
+                row.status = .succeeded
+                row.outcome = StepOutcome.done
+                row.endedAt = now
+                done.run.endedAt = now
+            }
             done.run.deliveryBranch = finished.deliveryBranch ?? done.run.deliveryBranch
             done.run.baseBranch = finished.baseBranch ?? done.run.baseBranch
             if finished.mergedIntoBase { done.run.mergedAt = now }
-            done.run.status = .succeeded
+            done.run.status = finished.queuedToMerge ? .queuedToMerge : .succeeded
             done.run.linesChanged = size.lines
             done.run.filesChanged = size.paths.count
             done.run.currentStep = WorkflowDefinition.endStepID
             done.run.lastError = nil
-            done.run.endedAt = now
             done.state.cursor = nil
             done.state.feedback = nil
             try commit(done, steps: [row])
             loaded = done
+            if finished.queuedToMerge { queuedToMerge?(done.run) }
             return false
         }
     }
@@ -452,7 +455,10 @@ extension RunEngine {
     }
 
     func planCheck(_ plan: Plan, run: Run) -> PlanCheck {
-        SpecApproval.check(plan, workers: run.id.flatMap { approvedWorkers($0) }, approvesPlans: approvesPlans(projectID: run.projectId))
+        SpecApproval.check(
+            plan, workers: run.id.flatMap { approvedWorkers($0) }, approvesPlans: approvesPlans(projectID: run.projectId),
+            approvesModels: PlanModels.needsApproval(plan, chat: try? database.task(id: run.taskId))
+        )
     }
 
     func approvesPlans(projectID: Int64) -> Bool {
@@ -497,9 +503,15 @@ extension RunEngine {
     }
 
     static func describe(_ plan: Plan) -> String {
-        let tasks = ([plan.summary] + plan.tasks.map { "• \($0.title) (\($0.label))" }).joined(separator: "\n")
+        let tasks = ([plan.summary] + plan.tasks.map { "• \($0.title) (\($0.label))" + modelNote($0.model, $0.modelReason) }
+            + plan.checkers.map { "• Checker step \($0.step)" + modelNote($0.model, $0.modelReason) }).joined(separator: "\n")
         guard let spec = plan.spec else { return tasks }
         return tasks + "\n\n" + spec.markdown
+    }
+
+    private static func modelNote(_ model: String?, _ reason: String?) -> String {
+        guard let model else { return "" }
+        return " · \(ModelCatalog.title(for: model))" + (reason.map { ": \($0)" } ?? "")
     }
 
     func race<Value: Sendable>(stepId: String, timeoutMinutes: Int?, _ operation: @escaping @MainActor () async throws -> Value) async -> Result<Value, any Error> {

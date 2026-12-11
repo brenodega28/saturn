@@ -29,7 +29,20 @@ extension AppDatabase {
     public func clearChatMessages(chatId: Int64, note: String, at date: Date) throws -> Chat? {
         try writer.write { db in
             guard var chat = try Chat.fetchOne(db, id: chatId) else { return nil }
-            try db.execute(sql: "UPDATE chatMessage SET clearedAt = ? WHERE taskId = ? AND clearedAt IS NULL", arguments: [date, chatId])
+            try db.execute(
+                sql: """
+                    UPDATE chatMessage SET clearedAt = ?
+                    WHERE taskId = ? AND clearedAt IS NULL
+                      AND NOT (kind IN (?, ?, ?) AND status IN (?, ?))
+                      AND NOT (kind = ? AND ifnull(permissionStatus, '') = ?)
+                    """,
+                arguments: [
+                    date, chatId,
+                    ChatMessageKind.proposal.rawValue, ChatMessageKind.specDraft.rawValue, ChatMessageKind.setupProposal.rawValue,
+                    ProposalStatus.open.rawValue, ProposalStatus.starting.rawValue,
+                    ChatMessageKind.permission.rawValue, PermissionCardStatus.pending.rawValue,
+                ]
+            )
             var message = ChatMessage(projectId: chat.projectId, taskId: chatId, kind: .note, text: note, createdAt: date)
             try message.insert(db)
             try db.execute(sql: "UPDATE task SET lastClearedAt = ?, updatedAt = ? WHERE id = ?", arguments: [date, date, chatId])

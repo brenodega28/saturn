@@ -150,6 +150,34 @@ import Testing
         }
     }
 
+    @Test func clearingKeepsOpenSpecDraftsAndProposalsInTheThread() async throws {
+        try await withHarness { h in
+            let main = try commanderChat(h)
+            let db = h.host.database
+            let now = Date()
+            try db.insert(ChatMessage(projectId: main.projectId, taskId: main.id!, kind: .user, text: "draft a spec", createdAt: now))
+            try db.insert(ChatMessage(projectId: main.projectId, taskId: main.id!, kind: .proposal, text: "old idea", workflow: "build", title: "Old", status: .dismissed, createdAt: now))
+            let proposal = try db.insert(ChatMessage(projectId: main.projectId, taskId: main.id!, kind: .proposal, text: "build it", workflow: "build", title: "Build", status: .open, createdAt: now))
+            let draft = try db.insertSpecDraft(
+                projectId: main.projectId, taskId: main.id!, title: "Refunds",
+                info: SpecDraftInfo(document: SpecDocument(title: "Refunds"), review: SpecReviewStatus(), draftId: "refunds"), at: now
+            )
+
+            _ = try await h.host.perform(ChatCommands.Clear(chatID: main.id!))
+
+            let ids = try db.chatMessages(taskId: main.id!).map(\.id)
+            #expect(ids.contains(proposal.id) && ids.contains(draft.id))
+            #expect(try visible(h, main).filter { $0 == "draft a spec" || $0 == "old idea" }.isEmpty)
+            #expect(try db.openSpecDraft(taskId: main.id!)?.id == draft.id)
+            #expect(try db.openProposalChatIDs(projectId: main.projectId).contains(main.id!))
+            let cleared = try #require(try db.task(id: main.id!))
+            let thread = RequestThread(task: cleared, messages: try db.chatMessages(taskId: main.id!), runs: [], timelines: [:], requests: [], heldRunIDs: [])
+            let threadIDs = thread.items.map(\.id)
+            #expect(threadIDs.contains("message-\(proposal.id!)"))
+            #expect(threadIDs.contains("message-\(draft.id!)"))
+        }
+    }
+
     @Test func clearedHistoryGroupsEachClearNewestFirst() async throws {
         try await withHarness { h in
             let chat = try commanderChat(h)

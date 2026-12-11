@@ -86,6 +86,8 @@ describe('Chat screen', () => {
     await renderApp(server, 1)
     const user = userEvent.setup()
     const card = screen.getByRole('region', { name: 'Question from the chat' })
+    expect(card).toHaveClass('bg-ready')
+    expect(within(card).getByText('Needs you')).toHaveClass('bg-ready', 'tone-ready')
     expect(within(card).getByText('Which limit should anonymous clients get?')).toBeInTheDocument()
     await user.click(within(card).getByRole('button', { name: '60 per minute' }))
     await waitFor(() => expect(lastCommand('approval.answerQuestion')?.args).toEqual({ requestID: 11, text: '60 per minute' }))

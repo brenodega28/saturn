@@ -24,6 +24,14 @@ public enum ChatSpendWarning {
     static func highestMilestone(reachedBy spent: Double) -> Double? {
         milestonesUSD.last { spent >= $0 - 0.000_001 }
     }
+
+    static func removeNoticesOutsideTasks(_ db: Database) throws {
+        try db.execute(sql: """
+            DELETE FROM chatRequest
+            WHERE kind = ? AND title IN (\(milestonesUSD.map { _ in "?" }.joined(separator: ", ")))
+              AND taskId IN (SELECT id FROM task WHERE kind <> ?)
+            """, arguments: StatementArguments([ChatRequestKind.notice.rawValue] + milestonesUSD.map(title) + [RequestKind.task.rawValue]))
+    }
 }
 
 extension AppDatabase {
@@ -47,7 +55,7 @@ extension AppDatabase {
     public func recordChatSpendWarnings(at date: Date = .now) throws -> [ChatRequest] {
         try writer.write { db in
             var posted: [ChatRequest] = []
-            for (chatId, spent) in try Self.openChatSpend(db) {
+            for (chatId, spent) in try Self.openTaskSpend(db) {
                 guard let milestone = ChatSpendWarning.highestMilestone(reachedBy: spent),
                       let projectId = try Int64.fetchOne(db, sql: "SELECT projectId FROM task WHERE id = ?", arguments: [chatId])
                 else { continue }
@@ -68,14 +76,14 @@ extension AppDatabase {
     }
 
     public func chatSpend() throws -> [Int64: Double] {
-        try writer.read { db in try Self.chatSpend(db, onlyOpen: false) }
+        try writer.read { db in try Self.chatSpend(db) }
     }
 
-    private static func openChatSpend(_ db: Database) throws -> [Int64: Double] {
-        try chatSpend(db, onlyOpen: true)
+    private static func openTaskSpend(_ db: Database) throws -> [Int64: Double] {
+        try chatSpend(db, onlyOpenTasks: true)
     }
 
-    private static func chatSpend(_ db: Database, onlyOpen: Bool) throws -> [Int64: Double] {
+    private static func chatSpend(_ db: Database, onlyOpenTasks: Bool = false) throws -> [Int64: Double] {
         let rows = try Row.fetchAll(db, sql: """
             SELECT t.id AS chatId, SUM(u.costUSD) AS spent
             FROM usage u
@@ -83,7 +91,7 @@ extension AppDatabase {
             LEFT JOIN agent a ON a.id = u.agentId
             LEFT JOIN run ar ON ar.id = a.runId
             JOIN task t ON t.id = COALESCE(r.taskId, a.taskId, ar.taskId)
-            \(onlyOpen ? "WHERE t.closedAt IS NULL" : "")
+            \(onlyOpenTasks ? "WHERE t.closedAt IS NULL AND t.kind = '\(RequestKind.task.rawValue)'" : "")
             GROUP BY t.id
             """)
         return Dictionary(uniqueKeysWithValues: rows.map { ($0["chatId"], $0["spent"] ?? 0) })

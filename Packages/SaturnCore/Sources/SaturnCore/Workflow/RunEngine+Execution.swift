@@ -265,6 +265,31 @@ extension RunEngine {
         return true
     }
 
+    public static func isFailedFinish(_ hold: RunHold?) -> Bool {
+        guard let hold else { return false }
+        return hold.stepId == WorkflowDefinition.endStepID && (hold.reason == .stepFailed || hold.reason == .timedOut)
+    }
+
+    public func resolveFailedFinish(_ run: Run, approved: Bool, note: String? = nil) throws {
+        var loaded = try load(run)
+        guard Self.isFailedFinish(loaded.state.hold) else { throw RunEngineError.notWaiting(.stepFailed) }
+        if approved {
+            try retryStep(run)
+            return
+        }
+        let runID = try loaded.id
+        guard let approval = try database.runSteps(runId: runID).last(where: { $0.outcome == StepOutcome.approved }),
+              let step = loaded.workflow.step(approval.stepId) else {
+            throw RunEngineError.invalidState("There is no approval to send the work back from.")
+        }
+        let verdict = Verdict(outcome: StepOutcome.changesRequested, summary: note ?? "Changes requested")
+        try release(&loaded, response: note ?? StepOutcome.changesRequested, decision: StepOutcome.changesRequested)
+        driver.settleFinish(runId: runID)
+        if try route(&loaded, from: step, outcome: StepOutcome.changesRequested, output: StepOutput(verdict: verdict, summary: verdict.summary), steps: []) {
+            launch(runID)
+        }
+    }
+
     func handleFailure(runID: Int64, stepId: String, onFailure: FailureAction, runStepID: Int64, error: any Error) throws -> Bool {
         var loaded = try load(runID)
         let message = error.localizedDescription

@@ -4,14 +4,14 @@ import { chatOwner, ownerKind, ownerTitle, projectLabel, STAGE_TITLES, STAGE_TON
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
 import { slashCommand, slashSuggestions } from '../commands'
 import { clockTime, effortTitle, formatCost, hostTitle, modelSupportsEffort, modelTitle, plural, workflowTitle } from '../format'
-import type { ActivityAction, TaskActivityLine } from '../protocol'
+import type { ActivityAction, FinishProgress, TaskActivityLine } from '../protocol'
 import { newUUID, toBase64 } from '../protocol'
 import type { LiveState } from '../protocol'
 import type { AgentKind, ChatRequest, ChatMessage, Records } from '../records'
-import { KIND_NAMES } from '../records'
+import { KIND_NAMES, runHold } from '../records'
 import { selectAttentionCount, selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
-import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady, specTargetLabel, taskApprovalState } from '../thread'
+import { chatChecks, chatThread, checksLabel, currentActivity, finishProgressLabel, reviewReady, shownFinishProgress, specTargetLabel, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
 import { MergeQueueCard, shownMergeQueue } from '../components/MergeQueueCard'
 import { PlanApprovalCard } from '../components/PlanApprovalCard'
@@ -432,18 +432,27 @@ function QuestionCard({ request }: { request: ChatRequest }) {
 }
 
 function ApprovalCard({ request }: { request: ChatRequest }) {
-  const run = useApp((state) => state.run)
+  const state = useApp()
   const [busy, setBusy] = useState(false)
-  const open = request.status === 'open' && request.runId !== null
+  const target = selectRecords(state).runs.find((candidate) => candidate.id === request.runId)
+  const [approvedState, setApprovedState] = useState<string | null>(null)
+  const approving = approvedState !== null && approvedState === (target?.engineState ?? '')
+  const finishing = approving ? preparing(request.runId!) : request.status !== 'open' && target ? shownFinishProgress(target, runHold(target), state.live) : null
+  const failed = finishing?.phase === 'failed'
+  const open = (request.status === 'open' && request.runId !== null && !approving) || failed
   const resolve = async (approved: boolean) => {
     setBusy(true)
-    await run((commands) => commands.resolveApproval(request.runId!, approved, undefined, request.id), 'Couldn’t answer the approval')
+    const before = target?.engineState ?? ''
+    const done = await state.run(async (commands) => { await commands.resolveApproval(request.runId!, approved, undefined, request.id); return true }, 'Couldn’t answer the approval')
+    setApprovedState(done && approved ? before : null)
     setBusy(false)
   }
+  const [tone, pill] = failed ? ['stuck', 'Couldn’t merge'] : open ? ['need', 'Needs you'] : ['idle', 'Answered']
   return (
-    <section className={`card ${open ? 'bg-need' : ''}`} aria-label="Approval">
-      <span className="card-title"><span>{request.title}</span><span className={`pill ${open ? 'bg-need tone-need' : 'bg-idle tone-idle'}`}>{open ? 'Needs you' : 'Answered'}</span></span>
+    <section className={`card ${open ? `bg-${tone}` : ''}`} aria-label="Approval">
+      <span className="card-title"><span>{request.title}</span><span className={`pill bg-${tone} tone-${tone}`}>{pill}</span></span>
       {request.body && <p className="agent-text">{request.body}</p>}
+      {finishing && <FinishProgressLine progress={finishing} />}
       {open && (
         <div className="card-actions">
           <button type="button" className="button primary" disabled={busy} onClick={() => resolve(true)}>Approve</button>
@@ -454,11 +463,21 @@ function ApprovalCard({ request }: { request: ChatRequest }) {
   )
 }
 
+function preparing(runId: number): FinishProgress {
+  return { runId, phase: 'preparingDelivery' }
+}
+
+function FinishProgressLine({ progress }: { progress: FinishProgress }) {
+  const tone = progress.phase === 'failed' ? 'stuck' : progress.phase === 'queued' ? 'done' : 'build'
+  return <span className={`task-approval-progress tone-${tone}`} role="status">{finishProgressLabel(progress)}</span>
+}
+
 export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
   const state = useApp()
   const records = selectRecords(state)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const [approvedState, setApprovedState] = useState<string | null>(null)
   const run = records.runs.find((candidate) => candidate.id === approval.runId)
   if (!run) return null
   const task = records.chats.find((chat) => chat.id === approval.taskId)
@@ -468,34 +487,41 @@ export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
   const openTask = (
     <button type="button" className="text-link" onClick={() => state.openChat(approval.taskId)}>Open task</button>
   )
-  if (outcome.kind !== 'waiting') {
+  const approving = approvedState === run.engineState
+  const finishing = approving ? preparing(run.id) : shownFinishProgress(run, runHold(run), state.live)
+  const failed = finishing?.phase === 'failed'
+  if (outcome.kind !== 'waiting' && !failed && !approving) {
     const [tone, icon, label] = outcome.kind === 'changesRequested' ? ['idle', '↩', 'Changes requested']
       : outcome.merged ? ['done', '✓', 'Approved · merged']
-      : outcome.error ? ['stuck', '✗', `Merge failed: ${outcome.error}`] : ['build', '✓', 'Approved · merging…']
+      : outcome.error ? ['stuck', '✗', `Merge failed: ${outcome.error}`] : ['build', '✓', `Approved · ${finishing ? finishProgressLabel(finishing) : 'merging…'}`]
     return (
       <section className="task-approval-outcome" aria-label={`Approval for ${title}`}>
         <span className={`tone-${tone}`} aria-hidden="true">{icon}</span>
-        <span className="task-approval-text"><b>{title}</b> <span className={`tone-${tone}`}>{label}</span></span>
+        <span className="task-approval-text"><b>{title}</b> <span className={`tone-${tone}`} role="status">{label}</span></span>
         {openTask}
       </section>
     )
   }
   const resolve = async (approved: boolean) => {
     setBusy(true)
+    const before = run.engineState
     const trimmed = note?.trim() || undefined
     const done = await state.run(async (commands) => {
       await commands.resolveApproval(run.id, approved, approved ? undefined : trimmed, request?.id)
       return true
     }, 'Couldn’t answer the approval')
     if (done) setNote(null)
+    setApprovedState(done && approved ? before : null)
     setBusy(false)
   }
+  const tone = failed ? 'stuck' : 'need'
   return (
-    <section className="card bg-need" aria-label={`Approval for ${title}`}>
-      <span className="card-title"><span>{request?.title ?? runHoldTitle(run)}</span><span className="pill bg-need tone-need">Ready to merge</span></span>
+    <section className={`card bg-${tone}`} aria-label={`Approval for ${title}`}>
+      <span className="card-title"><span>{request?.title ?? runHoldTitle(run)}</span><span className={`pill bg-${tone} tone-${tone}`}>{failed ? 'Couldn’t merge' : 'Ready to merge'}</span></span>
       <span className="task-approval-task"><span>{title}</span> · {openTask}</span>
       {request?.body && <p className="agent-text">{request.body}</p>}
-      {note === null ? (
+      {finishing && <FinishProgressLine progress={finishing} />}
+      {approving ? null : note === null ? (
         <div className="card-actions">
           <button type="button" className="button primary" disabled={busy} onClick={() => resolve(true)}>Approve & merge into {run.baseBranch ?? 'main'}</button>
           <button type="button" className="button" disabled={busy} onClick={() => setNote('')}>Request changes</button>

@@ -408,6 +408,9 @@ export interface LiveStateWire {
   mcpReady: boolean
   startedAt: ISODate
   mergeQueue?: MergeQueueEntry[]
+  spend?: SpendSummary
+  planLimits?: PlanLimits
+  finishProgress?: FinishProgress[]
   hostHealth?: HostHealth
 }
 
@@ -425,6 +428,53 @@ export interface HostHealth {
   level: HostHealthLevel
   problems: string[]
   sampledAt: ISODate
+}
+
+export type FinishPhase = 'preparingDelivery' | 'queueing' | 'queued' | 'failed'
+
+export interface FinishProgress {
+  runId: number
+  phase: FinishPhase
+  position?: number
+  error?: string
+}
+
+export interface SpendSummary {
+  weekUSD: number
+  monthUSD: number
+}
+
+export interface PlanWindow {
+  utilization: number
+  resetsAt?: ISODate
+}
+
+export interface ClaudeLimits {
+  session?: PlanWindow
+  week?: PlanWindow
+  needsSignIn: boolean
+  needsKeychainAccess?: boolean
+}
+
+export type AntigravityWindow = 'fiveHour' | 'weekly'
+
+export interface AntigravityQuota {
+  group: string
+  window: AntigravityWindow
+  remaining: number
+  resetsAt?: ISODate
+}
+
+export interface AntigravityLimits {
+  quotas: AntigravityQuota[]
+  needsSignIn: boolean
+  notInstalled: boolean
+}
+
+export interface PlanLimits {
+  claude?: ClaudeLimits
+  antigravity?: AntigravityLimits
+  updatedAt: ISODate
 }
 
 export type MergeQueueState = 'queued' | 'merging' | 'conflict' | 'resolving' | 'held' | 'merged' | 'failed'
@@ -455,6 +505,9 @@ export interface LiveState {
   providerLimits: Record<string, ISODate>
   mergeQueue: MergeQueueEntry[]
   hostHealth: HostHealth | null
+  finishProgress: FinishProgress[]
+  spend: SpendSummary | null
+  planLimits: PlanLimits | null
 }
 
 export type DaemonEvent =
@@ -545,6 +598,9 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     providerLimits: wire.providerLimits ?? {},
     mergeQueue: wire.mergeQueue ?? [],
     hostHealth: wire.hostHealth ?? null,
+    finishProgress: wire.finishProgress ?? [],
+    spend: wire.spend ?? null,
+    planLimits: wire.planLimits ?? null,
   }
 }
 
@@ -560,6 +616,9 @@ export function emptyLive(): LiveState {
     providerLimits: {},
     mergeQueue: [],
     hostHealth: null,
+    finishProgress: [],
+    spend: null,
+    planLimits: null,
   }
 }
 

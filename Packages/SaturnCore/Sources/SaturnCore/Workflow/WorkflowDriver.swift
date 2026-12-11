@@ -11,6 +11,11 @@ public protocol WorkflowDriver: AnyObject, Sendable {
     func cancel(_ run: Run) async
     func mergeDelivery(_ run: Run, method: MergeMethod) async throws -> String
     func pushBase(_ run: Run) async throws -> String
+    func settleFinish(runId: Int64)
+}
+
+extension WorkflowDriver {
+    public func settleFinish(runId: Int64) {}
 }
 
 public enum MergeMethod: String, Sendable, Codable, CaseIterable {

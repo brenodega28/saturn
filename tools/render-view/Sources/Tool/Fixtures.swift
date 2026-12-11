@@ -50,6 +50,21 @@ enum FixtureCatalog {
                 .frame(maxHeight: .infinity, alignment: .top)
                 .background(Tokens.side)
         },
+        ViewFixture(view: "SpendLimitsCard", name: "every-mac", size: CGSize(width: 360, height: 440)) {
+            SpendLimitsCard(macs: SpendFixtures.macs, limits: SpendFixtures.limits)
+        },
+        ViewFixture(view: "SpendLimitsCard", name: "not-signed-in", size: CGSize(width: 360, height: 300)) {
+            SpendLimitsCard(
+                macs: [SpendFixtures.macs[0]],
+                limits: PlanLimits(claude: .signedOut, antigravity: .notInstalledLimits)
+            )
+        },
+        ViewFixture(view: "SpendLimitsCard", name: "keychain-locked", size: CGSize(width: 360, height: 360)) {
+            SpendLimitsCard(
+                macs: [SpendFixtures.macs[0]],
+                limits: PlanLimits(claude: .keychainLocked, antigravity: SpendFixtures.limits.antigravity)
+            )
+        },
         ViewFixture(view: "CommanderRowLabel", name: "sidebar", size: CGSize(width: 300, height: 190)) {
             VStack(alignment: .leading, spacing: 4) {
                 CommanderRowLabel(title: GeneralRow.title, subtitle: GeneralRow.subtitle, badge: .needsYou)
@@ -94,6 +109,15 @@ enum FixtureCatalog {
                 }
             }
         },
+        ViewFixture(view: "ApprovalCardContent", name: "preparing", size: CGSize(width: 640, height: 150)) {
+            approvalCard(FinishProgress(runId: 7, phase: .preparingDelivery))
+        },
+        ViewFixture(view: "ApprovalCardContent", name: "queued", size: CGSize(width: 640, height: 150)) {
+            approvalCard(FinishProgress(runId: 7, phase: .queued, position: 2))
+        },
+        ViewFixture(view: "ApprovalCardContent", name: "failed", size: CGSize(width: 640, height: 190)) {
+            approvalCard(FinishProgress(runId: 7, phase: .failed, error: "Merge conflict in crew/builder-1/refunds: refunds.py"))
+        },
         ViewFixture(view: "ModelPicker", name: "default", size: CGSize(width: 260, height: 60)) {
             ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelCatalog.providers)
         },
@@ -108,6 +132,14 @@ enum FixtureCatalog {
             )
         },
     ]
+
+    static func approvalCard(_ progress: FinishProgress) -> some View {
+        ApprovalCardContent(
+            title: "Approve the work", detail: nil, baseBranch: "main", progress: progress,
+            resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}
+        )
+        .padding(16)
+    }
 
     static func find(view: String, name: String?) -> ViewFixture? {
         all.first { $0.view == view && (name == nil || $0.name == name) }
@@ -148,4 +180,29 @@ enum MachineFixtures {
         MachineHealthEntry(id: "studio", name: "studio", systemImage: "server.rack", health: health(cpu: 97, load: 31, memory: 93, pressure: .critical, disk: 92, free: 34_000_000_000, heldFor: 6)),
         MachineHealthEntry(id: "old", name: "old-imac", systemImage: "server.rack", health: .offline(since: now.addingTimeInterval(-600))),
     ]
+}
+
+enum SpendFixtures {
+    static let macs = [
+        MacSpend(id: "local", name: "This Mac", spend: SpendSummary(weekUSD: 0, monthUSD: 12)),
+        MacSpend(id: "studio", name: "SSH · studio.local", spend: SpendSummary(weekUSD: 257, monthUSD: 642)),
+        MacSpend(id: "mini", name: "SSH · mini", spend: SpendSummary(weekUSD: 18, monthUSD: 75), isOffline: true),
+    ]
+
+    static let limits = PlanLimits(
+        claude: PlanLimits.Claude(
+            session: PlanLimits.Window(utilization: 27, resetsAt: date("2026-12-10T22:00:00Z")),
+            week: PlanLimits.Window(utilization: 41, resetsAt: date("2026-12-14T01:00:00Z"))
+        ),
+        antigravity: AntigravityLimits(quotas: AntigravityUsage.parse("""
+            Gemini Models\tWeekly Limit Remaining\t74%\t2026-12-17T19:40:07Z
+            Gemini Models\tFive Hour Limit Remaining\t1%\t2026-12-11T00:40:07Z
+            Claude and GPT models\tWeekly Limit Remaining\t100%\t
+            Claude and GPT models\tFive Hour Limit Remaining\t100%\t
+            """))
+    )
+
+    static func date(_ text: String) -> Date {
+        ISO8601DateFormatter().date(from: text)!
+    }
 }

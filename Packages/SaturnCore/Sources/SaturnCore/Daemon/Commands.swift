@@ -926,6 +926,14 @@ public enum SettingsCommands {
     }
 }
 
+public enum UsageCommands {
+    public struct RefreshLimits: DaemonCommand {
+        public static let name = "usage.refreshLimits"
+        public typealias Response = PlanLimits
+        public init() {}
+    }
+}
+
 public struct DaemonStatus: Codable, Sendable, Hashable {
     public var identity: DaemonIdentity
     public var buildVersion: String

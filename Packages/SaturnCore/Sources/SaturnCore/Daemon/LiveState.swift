@@ -105,6 +105,9 @@ public struct LiveState: Codable, Sendable, Hashable {
     public var startedAt = Date()
     public var mergeQueue: [MergeQueueEntry]? = nil
     public var hostHealth: HostHealth?
+    public var finishProgress: [FinishProgress]? = nil
+    public var spend: SpendSummary?
+    public var planLimits: PlanLimits?
 
     public init() {}
 
@@ -120,8 +123,11 @@ public struct LiveState: Codable, Sendable, Hashable {
         environment = try container.decode(.environment, or: defaults.environment)
         mcpReady = try container.decode(.mcpReady, or: defaults.mcpReady)
         startedAt = try container.decode(.startedAt, or: defaults.startedAt)
-        mergeQueue = try container.decodeIfPresent([MergeQueueEntry].self, forKey: .mergeQueue)
-        hostHealth = try container.decodeIfPresent(HostHealth.self, forKey: .hostHealth)
+        mergeQueue = try? container.decodeIfPresent([MergeQueueEntry].self, forKey: .mergeQueue)
+        spend = try? container.decodeIfPresent(SpendSummary.self, forKey: .spend)
+        planLimits = try? container.decodeIfPresent(PlanLimits.self, forKey: .planLimits)
+        finishProgress = try? container.decodeIfPresent([FinishProgress].self, forKey: .finishProgress)
+        hostHealth = try? container.decodeIfPresent(HostHealth.self, forKey: .hostHealth)
     }
 
     public func agent(_ id: Int64?) -> LiveAgent {

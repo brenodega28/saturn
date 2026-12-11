@@ -24,7 +24,7 @@ describe('Replica', () => {
     const replica = await loadedReplica()
     expect(replica.isReady).toBe(true)
     expect(replica.seq).toBe(120)
-    expect(replica.rows('project').map((row) => row.name)).toEqual(['monorepo', 'ensemble', 'perigee'])
+    expect(replica.rows('project').map((row) => row.name)).toEqual(['monorepo', 'ensemble', 'perigee', 'atlas'])
     expect(replica.row('task', 3)?.title).toBe('Hamburger menu for mobile')
     expect(replica.row('run', 3)?.deliveryBranch).toBe('saturn/hamburger-menu')
     expect(replica.tables.has('changeLog')).toBe(false)

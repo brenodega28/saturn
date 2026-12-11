@@ -625,7 +625,7 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
   const textarea = useRef<HTMLTextAreaElement>(null)
   const suggestions = slashSuggestions(text)
   const records = selectRecords(state)
-  const projectID = summary?.project.id ?? state.projectFilter ?? visibleProjects(records)[0]?.id ?? null
+  const projectID = summary?.project.id ?? state.composingProjectID ?? state.projectFilter ?? visibleProjects(records)[0]?.id ?? null
   const canSend = (text.trim().length > 0 || attachments.length > 0) && !busy && projectID !== null
 
   const send = async () => {

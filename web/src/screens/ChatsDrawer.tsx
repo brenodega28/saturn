@@ -1,13 +1,22 @@
 import { useMemo, useState } from 'react'
-import type { ChatGroup, ChatSummary } from '../chats'
 import type { CommanderBadge } from '../chats'
-import { GROUP_TITLES, GROUPS, STAGE_TITLES, STAGE_TONE, filterChats, generalChat, groupChats, commanderBadge, needsAttention, visibleProjects, withoutGlobal } from '../chats'
-import { formatCost, hostTitle, shortTime } from '../format'
-import { machineRow } from '../health'
-import { agentKind } from '../records'
+import { commanderBadge, filterChats, generalChat, groupChats, historyCounts, projectSections, visibleProjects, withoutGlobal } from '../chats'
+import { MachinesStrip } from '../components/MachinesStrip'
+import { NeedsYouToggle } from '../components/NeedsYouToggle'
+import { ProjectRow, TaskChatRow } from '../components/ProjectRow'
+import { formatCost } from '../format'
 import { selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
-import { Avatar, Icon, IconButton, ProjectTile } from '../ui'
+import { readStored, writeStored } from '../storage'
+import { Icon, IconButton } from '../ui'
 import { SpendLimitsPanel, replicaMonthSpend, replicaWeekSpend } from './SpendLimitsPanel'
+
+const NEEDS_YOU_KEY = 'sidebar.needsYouOnly'
+const projectOpenKey = (daemonID: string, projectID: number) => `sidebar.projectOpen.${daemonID}-${projectID}`
+
+function readOpen(key: string): boolean | null {
+  const stored = readStored(key)
+  return stored === null ? null : stored === 'true'
+}
 
 export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
   const state = useApp()
@@ -16,14 +25,42 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
   const projects = visibleProjects(records)
   const global = generalChat(records)
   const current = selectCurrent(state)
-  const groups = useMemo(() => {
-    const open = groupChats(filterChats(withoutGlobal(summaries.open), state.projectFilter, state.search))
-    open.finished = [...open.finished, ...filterChats(withoutGlobal(summaries.closed), state.projectFilter, state.search)]
-    return open
-  }, [summaries, state.projectFilter, state.search])
-  const [expanded, setExpanded] = useState<Record<ChatGroup, boolean>>({ readyToMerge: true, needsYou: true, inProgress: true, notStarted: true, finished: false })
-  const total = GROUPS.reduce((count, group) => count + groups[group].length, 0)
-  const searching = state.search.trim().length > 0
+  const [needsYouOnly, setNeedsYouOnly] = useState(() => readStored(NEEDS_YOU_KEY) === 'true')
+  const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>({})
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const search = state.search.trim().toLowerCase()
+  const openChats = useMemo(() => filterChats(withoutGlobal(summaries.open), null, state.search), [summaries, state.search])
+  const sidebar = useMemo(() => {
+    const result = projectSections(projects, openChats, needsYouOnly)
+    if (!search) return result
+    return { ...result, projects: result.projects.filter((entry) => entry.project.name.toLowerCase().includes(search) || entry.chats.length > 0 || entry.commander) }
+  }, [projects, openChats, needsYouOnly, search])
+  const needsYouTotal = useMemo(() => projectSections(projects, withoutGlobal(summaries.open), false).needsYouTotal, [projects, summaries])
+  const ready = useMemo(() => groupChats(openChats).readyToMerge, [openChats])
+  const history = useMemo(() => [...withoutGlobal(summaries.open).filter((summary) => summary.stage === 'finished'), ...withoutGlobal(summaries.closed)], [summaries])
+  const counts = historyCounts(history)
+  const daemonID = state.daemonID || 'daemon'
+
+  const toggleNeedsYou = () => {
+    setNeedsYouOnly(!needsYouOnly)
+    writeStored(NEEDS_YOU_KEY, String(!needsYouOnly))
+  }
+  const isOpen = (projectID: number, rank: number) => {
+    if (needsYouOnly || search) return true
+    const key = projectOpenKey(daemonID, projectID)
+    return openOverrides[key] ?? readOpen(key) ?? rank < 2
+  }
+  const toggleOpen = (projectID: number, rank: number) => {
+    const key = projectOpenKey(daemonID, projectID)
+    const next = !isOpen(projectID, rank)
+    setOpenOverrides((overrides) => ({ ...overrides, [key]: next }))
+    writeStored(key, String(next))
+  }
+  const openCommander = (entry: (typeof sidebar.projects)[number]) => {
+    if (entry.commander) state.openChat(entry.commander.chat.id)
+    else void state.openCommanderChat(entry.projectId)
+  }
+
   return (
     <nav className="drawer left" aria-label="Chats">
       <div className="drawer-header">
@@ -32,85 +69,61 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
         <IconButton label="Close chats" icon="close" className="muted close-drawer" onClick={() => state.setDrawer('none')} />
       </div>
       <div className="drawer-tools">
-        <label className="search">
-          <Icon name="search" size={17} />
-          <input type="search" placeholder="Search" aria-label="Search chats and projects" value={state.search} onChange={(event) => state.setSearch(event.target.value)} />
-        </label>
-        {projects.length > 1 && (
-          <div className="chips" role="group" aria-label="Filter by project">
-            <button type="button" className="chip" aria-pressed={state.projectFilter === null} onClick={() => state.setProjectFilter(null)}>All projects</button>
-            {projects.map((project) => (
-              <button key={project.id} type="button" className="chip" aria-pressed={state.projectFilter === project.id}
-                onClick={() => state.setProjectFilter(state.projectFilter === project.id ? null : project.id)}>
-                <ProjectTile name={project.name} />{project.name}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="search-row">
+          <label className="search">
+            <Icon name="search" size={17} />
+            <input type="search" placeholder="Search" aria-label="Search chats and projects" value={state.search} onChange={(event) => state.setSearch(event.target.value)} />
+          </label>
+          <NeedsYouToggle count={needsYouTotal} on={needsYouOnly} onToggle={toggleNeedsYou} />
+        </div>
       </div>
       <div className="drawer-body">
-        <MachinesSection />
         <GeneralRow badge={global ? commanderBadge(records, global) : 'none'} current={current !== null && current.chat.id === global?.id} />
-        {total === 0 && (
-          <p className="drawer-empty">{searching || state.projectFilter !== null ? 'No chats match.' : 'No chats yet. Start one with the + button.'}</p>
+        {ready.length > 0 && (
+          <section aria-label="Ready to merge">
+            <h3 className="section-head ready">Ready to merge<span className="count">{ready.length}</span></h3>
+            <ul className="group-list">
+              {ready.map((summary) => (
+                <li key={summary.chat.id}><TaskChatRow summary={summary} current={current?.chat.id === summary.chat.id} onOpen={() => state.openChat(summary.chat.id)} /></li>
+              ))}
+            </ul>
+          </section>
         )}
-        {GROUPS.map((group) => {
-          const items = groups[group]
-          const isOpen = expanded[group] || (searching && items.length > 0)
-          return (
-            <section key={group} aria-label={GROUP_TITLES[group]}>
-              <button type="button" className={`group-toggle ${items.length > 0 ? GROUP_TOGGLE_TONE[group] : ''}`} aria-expanded={isOpen}
-                onClick={() => setExpanded((current) => ({ ...current, [group]: !isOpen }))}>
-                <Icon name="chevronDown" size={13} stroke={2.4} />
-                {GROUP_TITLES[group]}<span className="count">{items.length}</span>
-              </button>
-              {isOpen && (
-                <ul className="group-list">
-                  {items.map((summary) => (
-                    <li key={summary.chat.id}>
-                      <ChatRow summary={summary} current={current?.chat.id === summary.chat.id} onOpen={() => state.openChat(summary.chat.id)} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          )
-        })}
+        <section aria-label="Projects">
+          <h3 className="section-head">
+            {needsYouOnly ? 'Needs you' : 'Projects'}<span className="count">{sidebar.projects.length}</span>
+            <span className="hint">{needsYouOnly ? 'Tap again to show all' : 'Active first'}</span>
+          </h3>
+          {sidebar.projects.length === 0 && (
+            <p className="drawer-empty">{needsYouOnly ? 'Nothing needs you.' : search ? 'No chats match.' : 'No projects yet.'}</p>
+          )}
+          {sidebar.projects.map((entry) => (
+            <ProjectRow key={entry.projectId} entry={entry} open={isOpen(entry.projectId, entry.rank)} current={current?.chat.id ?? null}
+              onToggle={() => toggleOpen(entry.projectId, entry.rank)} onOpenCommander={() => openCommander(entry)}
+              onNewChat={() => state.setComposing(true, entry.projectId)} onOpenChat={state.openChat} />
+          ))}
+        </section>
+        {!needsYouOnly && history.length > 0 && (
+          <section aria-label="Finished">
+            <button type="button" className="finished-row hover" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>
+              <span>Finished {counts.finished} · Closed {counts.closed}</span>
+              <Icon name="chevronRight" size={15} stroke={2.2} />
+            </button>
+            {historyOpen && (
+              <ul className="group-list">
+                {history.map((summary) => (
+                  <li key={summary.chat.id}><TaskChatRow summary={summary} current={current?.chat.id === summary.chat.id} onOpen={() => state.openChat(summary.chat.id)} /></li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
       </div>
+      <MachinesStrip />
       <WeekSpend />
     </nav>
   )
 }
-
-export function MachinesSection() {
-  const live = useApp((state) => state.live)
-  const status = useApp((state) => state.status)
-  const offlineSince = useApp((state) => state.offlineSince)
-  const daemonName = useApp((state) => state.daemonName)
-  const row = machineRow(live, status, offlineSince, daemonName)
-  const [open, setOpen] = useState<boolean | null>(null)
-  const showsProblems = open ?? (row.level === 'amber' || row.level === 'red')
-  return (
-    <section className="machines" aria-label="Machines">
-      <h3 className="machines-title">Machines</h3>
-      <div className="machine">
-        <button type="button" className="machine-row hover" aria-expanded={showsProblems} onClick={() => setOpen(!showsProblems)}
-          aria-label={`${row.name}, ${row.summary}${row.level ? `, ${LEVEL_TITLE[row.level]}` : ''}`}>
-          <span className={`light ${row.level ?? ''}`} aria-hidden="true" />
-          <span className="name" aria-hidden="true">{row.name}</span>
-          <span className={`numbers ${row.summary === 'Offline' ? 'offline' : ''}`} aria-hidden="true">{row.summary}</span>
-        </button>
-        {showsProblems && (
-          <ul className="machine-problems" aria-label={`${row.name} problems`}>
-            {row.problems.map((problem) => <li key={problem}>{problem}</li>)}
-          </ul>
-        )}
-      </div>
-    </section>
-  )
-}
-
-const LEVEL_TITLE = { green: 'healthy', amber: 'needs attention', red: 'unhealthy' } as const
 
 const BADGE_LABEL: Record<CommanderBadge, string> = { none: '', unread: ', new updates', readyToMerge: ', a task is ready to merge', needsYou: ', a task needs you' }
 const BADGE_TONE: Record<CommanderBadge, string> = { none: '', unread: 'fill-accent', readyToMerge: 'fill-ready', needsYou: 'fill-need' }
@@ -129,40 +142,6 @@ export function GeneralRow({ badge, current }: { badge: CommanderBadge; current:
       <span className="body" aria-hidden="true">
         <span className="top"><span className="name">General</span></span>
         <span className="meta"><span>All projects</span></span>
-      </span>
-    </button>
-  )
-}
-
-const GROUP_TOGGLE_TONE: Record<ChatGroup, string> = { readyToMerge: 'ready', needsYou: 'attention', inProgress: '', notStarted: '', finished: '' }
-
-function ChatRow({ summary, current, onOpen }: { summary: ChatSummary; current: boolean; onOpen: () => void }) {
-  const tone = STAGE_TONE[summary.stage]
-  const showCrew = summary.stage !== 'finished' && summary.stage !== 'done' && summary.stage !== 'dropped'
-  const busy = summary.stage === 'building' || summary.stage === 'inReview'
-  const crew = showCrew ? summary.workers.slice(0, 3) : []
-  const classes = ['chat-row', 'hover', needsAttention(summary.stage) ? 'attention' : '', summary.isUnread ? 'unread' : ''].join(' ')
-  return (
-    <button type="button" className={classes} aria-current={current ? 'page' : undefined} onClick={onOpen}
-      aria-label={`${summary.chat.title}, ${STAGE_TITLES[summary.stage]}, ${summary.project.name}${summary.isUnread ? ', unread' : ''}`}>
-      <span className={`state fill-${tone}`} aria-hidden="true" />
-      <span className="body" aria-hidden="true">
-        <span className="top">
-          <span className="name">{summary.chat.title || 'New chat'}</span>
-          <span className="time">{shortTime(summary.lastActivity)}</span>
-        </span>
-        <span className="meta">
-          <ProjectTile name={summary.project.name} />
-          <span style={{ flex: 'none' }}>{summary.project.name}</span>
-          <span style={{ flex: 'none', color: 'var(--text3)' }}>·</span>
-          <span className="host">{hostTitle(summary.project.host)}</span>
-          {summary.costUSD > 0 && <span className="mono">{formatCost(summary.costUSD)}</span>}
-          {crew.length > 0 && (
-            <span className="crew">
-              {crew.map((agent) => <span key={agent.id}><Avatar kind={agentKind(agent)} name={agent.name} size={18} busy={busy} /></span>)}
-            </span>
-          )}
-        </span>
       </span>
     </button>
   )

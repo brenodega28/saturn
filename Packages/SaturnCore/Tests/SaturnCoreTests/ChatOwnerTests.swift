@@ -136,23 +136,23 @@ struct NewChatTests {
 @Suite(.serialized) struct RunTimelineTests {
     typealias H = WorkflowHarness
 
-    @Test func planHoldExposesThePendingPlanAndStages() async throws {
+    @Test func aPlanGoesStraightToBuildWithoutAHold() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
         h.driver.script("plan", .result(.plan(H.plan, costUSD: 0.5)))
+        h.driver.script("build", .hang)
         let workflow = try h.workflow("feature-delivery")
-        let id = try await h.start(workflow)
+        let id = try h.launch(workflow)
+        try await waitUntil { h.driver.spawnCalls.count == 1 }
 
         let timeline = try h.database.timeline(for: try h.run(id), workflow: try h.engine.workflow(for: try h.run(id)))
-        #expect(timeline.pendingPlan == H.plan)
-        #expect(timeline.holdItem?.kind == .planApproval)
-        #expect(timeline.holdItem?.body.contains("Refund API") == true)
-        #expect(timeline.approvedPlan == nil)
-        #expect(timeline.currentStepTitle == "Plan & split the task")
+        #expect(timeline.holdItem == nil)
+        #expect(timeline.approvedPlan == H.plan)
         #expect(timeline.stages.map(\.id) == ["plan", "build", "review", "qa", "approve", "end"])
-        #expect(timeline.stages.map(\.state) == [.waiting, .upcoming, .upcoming, .upcoming, .upcoming, .upcoming])
-        #expect(timeline.entries.map(\.status) == [.waitingOnYou])
+        #expect(timeline.stages.first?.state == .done)
         #expect(timeline.entries.first?.costUSD == 0.5)
+        #expect(try h.database.chatRequests(runId: id).isEmpty)
+        try await h.engine.cancel(try h.run(id))
     }
 
     @Test func historyShowsLoopsOutcomesAndSummaries() async throws {
@@ -165,10 +165,6 @@ struct NewChatTests {
             H.verdict(StepOutcome.approved, "Looks good"))
         h.driver.script("qa", H.verdict(StepOutcome.passed, "All green"))
         let id = try await h.start(try h.workflow("feature-delivery"))
-        var edited = H.plan
-        edited.removeTask(id: "ui")
-        try h.engine.approvePlan(try h.run(id), plan: edited)
-        await h.settle(id)
 
         let run = try h.run(id)
         let timeline = try h.database.timeline(for: run, workflow: try h.engine.workflow(for: run))
@@ -178,8 +174,7 @@ struct NewChatTests {
         #expect(timeline.entries[2].summary == "Rounding is wrong")
         #expect(timeline.entries[2].issues.first?.file == "refunds.py")
         #expect(timeline.entries[3].summary == "Fixed rounding")
-        #expect(timeline.approvedPlan == edited)
-        #expect(timeline.pendingPlan == nil)
+        #expect(timeline.approvedPlan == H.plan)
         #expect(timeline.currentStepTitle == "You approve the pins")
         #expect(timeline.stages.map(\.state) == [.done, .done, .done, .done, .waiting, .upcoming])
 

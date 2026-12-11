@@ -2,7 +2,6 @@ import Foundation
 import Yams
 
 public enum HoldReason: String, Sendable, Hashable, Codable, CaseIterable {
-    case planApproval = "plan_approval"
     case approval
     case loopLimit = "loop_limit"
     case stepFailed = "step_failed"
@@ -11,7 +10,6 @@ public enum HoldReason: String, Sendable, Hashable, Codable, CaseIterable {
 
     public var requestKind: ChatRequestKind {
         switch self {
-        case .planApproval: .planApproval
         case .approval: .approval
         case .loopLimit: .loopLimit
         case .stepFailed, .timedOut: .failure
@@ -25,7 +23,7 @@ public enum HoldReason: String, Sendable, Hashable, Codable, CaseIterable {
         switch self {
         case .stepFailed, .timedOut: [.retry, .fail]
         case .loopLimit: [.continue, .fail]
-        case .planApproval, .approval, .gates: []
+        case .approval, .gates: []
         }
     }
 }
@@ -139,7 +137,7 @@ public struct RunEngineState: Sendable, Hashable, Codable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.cursor = try container.decodeIfPresent(RunCursor.self, forKey: .cursor)
-        self.hold = try container.decodeIfPresent(RunHold.self, forKey: .hold)
+        self.hold = try container.decodeIfPresent(StoredHold.self, forKey: .hold)?.hold
         self.loopCounts = try container.decodeIfPresent([String: Int].self, forKey: .loopCounts) ?? [:]
         self.extraLoops = try container.decodeIfPresent([String: Int].self, forKey: .extraLoops) ?? [:]
         self.feedback = try container.decodeIfPresent(Feedback.self, forKey: .feedback)
@@ -150,6 +148,19 @@ public struct RunEngineState: Sendable, Hashable, Codable {
 
     private enum LegacyKeys: String, CodingKey {
         case leadAttempts
+    }
+
+    private struct StoredHold: Decodable {
+        var hold: RunHold?
+
+        private enum Keys: String, CodingKey {
+            case reason
+        }
+
+        init(from decoder: Decoder) throws {
+            let reason = try decoder.container(keyedBy: Keys.self).decode(String.self, forKey: .reason)
+            hold = HoldReason(rawValue: reason) == nil ? nil : try RunHold(from: decoder)
+        }
     }
 
     public static let pilotAttemptLimit = 2

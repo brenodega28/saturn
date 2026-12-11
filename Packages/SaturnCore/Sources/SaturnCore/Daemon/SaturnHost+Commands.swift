@@ -404,14 +404,6 @@ extension SaturnHost {
             chatSession.record(adapted.expectations, problem: adapted.problem, on: run)
             return run
         }
-        router.register(RunCommands.ApprovePlan.self) { [unowned self] command in
-            try engine.approvePlan(try heldRun(command.runID, requestID: command.requestID, reasons: [.planApproval]), plan: command.plan, models: command.models ?? [:])
-            return Done()
-        }
-        router.register(RunCommands.RejectPlan.self) { [unowned self] command in
-            try engine.rejectPlan(try heldRun(command.runID, requestID: command.requestID, reasons: [.planApproval]), note: command.note)
-            return Done()
-        }
         router.register(RunCommands.ResolveApproval.self) { [unowned self] command in
             let run = try requireRun(command.runID)
             if RunEngine.isFailedFinish(engine.holds[command.runID] ?? (try? database.engineState(runId: command.runID))?.hold) {

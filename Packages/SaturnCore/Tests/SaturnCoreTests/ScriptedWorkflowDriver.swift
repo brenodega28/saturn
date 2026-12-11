@@ -164,6 +164,10 @@ struct WorkflowHarness {
         return id
     }
 
+    func launch(_ workflow: WorkflowDefinition) throws -> Int64 {
+        try #require(try engine.start(task: try makeTask(), workflow: workflow, project: project).id)
+    }
+
     func run(_ id: Int64) throws -> Run {
         try #require(try database.run(id: id))
     }

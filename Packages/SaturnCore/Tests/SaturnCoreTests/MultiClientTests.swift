@@ -24,10 +24,9 @@ import Testing
 
         let run = try await first.send(RunCommands.Start(chatID: chat.id!, workflow: "feature-delivery"))
         let runID = try #require(run.id)
-        func openApprovals(_ client: DaemonClient) -> [ChatRequest] {
-            ((try? client.database?.openChatRequests(projectId: projectID)) ?? []).filter { $0.kind == .planApproval }
-        }
-        try await waitUntil(timeout: .seconds(30)) { !openApprovals(first).isEmpty && !openApprovals(second).isEmpty }
+        try await waitUntil(timeout: .seconds(60)) { first.database.flatMap { try? $0.engineState(runId: runID).hold?.reason } == .approval }
+        let owner = try #require(try first.database?.agents(inProject: projectID).first { $0.role == "pilot" && $0.runId == runID })
+        try await waitUntil(timeout: .seconds(1)) { second.database.flatMap { try? $0.engineState(runId: runID).hold?.reason } == .approval }
         #expect(try first.database?.run(id: runID)?.status == .waitingOnYou)
         #expect(try second.database?.run(id: runID)?.status == .waitingOnYou)
 
@@ -35,20 +34,6 @@ import Testing
         feed.start()
         defer { feed.stop() }
 
-        let request = try #require(openApprovals(second).first)
-        let planStep = try #require(try first.database?.runSteps(runId: runID).first { $0.stepId == "plan" })
-        let plan = try #require(planStep.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
-
-        try await first.send(RunCommands.ApprovePlan(runID: runID, plan: plan, requestID: request.id))
-        try await waitUntil(timeout: .seconds(1)) { openApprovals(second).isEmpty }
-        #expect(try second.database?.chatRequest(id: request.id!)?.status == .answered)
-
-        await #expect(throws: CommandFailure.alreadyAnswered("This approval")) {
-            try await second.send(RunCommands.ApprovePlan(runID: runID, plan: plan, requestID: request.id))
-        }
-
-        let owner = try #require(try first.database?.agents(inProject: projectID).first { $0.role == "pilot" && $0.runId == runID })
-        try await waitUntil(timeout: .seconds(30)) { first.database.flatMap { try? $0.engineState(runId: runID).hold?.reason } == .approval }
         _ = try await h.host.driver.receive(.question("Which name?"), from: owner.id!)
         try await waitUntil { ((try? second.database?.openChatRequests(projectId: projectID)) ?? []).contains { $0.kind == .question } }
         let question = try #require(try second.database?.openChatRequests(projectId: projectID).first { $0.kind == .question })

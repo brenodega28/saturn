@@ -156,13 +156,9 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             }
             let (project, config) = try projectAndConfig(for: agent)
             try runtime.checkSkills(plan.tasks.flatMap(\.skills), in: project)
-            let chat = taskChat(of: agent)
-            if let chat, chat.kind == .task {
-                try validateModels(plan, chat: chat, agent: agent, config: config)
-            }
-            let merged = mergedPlan(plan, runId: agent.runId)
-            plans[agentID] = merged
-            return Self.planReceipt(count: plan.tasks.count, check: planCheck(merged, runId: agent.runId, project: project, chat: chat), models: PlanModels.needsApproval(merged, chat: chat))
+            let crewed = try crewModels(for: plan, agent: agent, config: config)
+            plans[agentID] = mergedPlan(crewed, runId: agent.runId)
+            return Self.planReceipt(count: plan.tasks.count)
         case .verdict(let verdict):
             verdicts[agentID] = verdict
             return "Verdict “\(verdict.outcome)” recorded. End your turn now."
@@ -951,7 +947,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         }
         let reusable = sessions.first { session in
             let agent = session.agent
-            guard agent.kind == kind, agent.planTaskId == nil, expected != .verdict || agent.taskId == nil else { return false }
+            guard agent.kind == kind, agent.planTaskId == nil, expected != .verdict || agent.taskId == nil, approved == nil || agent.model == approved else { return false }
             switch kind {
             case .general, .commander, .pilot: return !agent.readOnly || agent.worktreePath == nil
             case .builder: return !agent.readOnly
@@ -1093,6 +1089,9 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         """
 
     func crewModelGuide(for context: StepContext) -> String? {
+        if let runId = context.run.id, SpecApproval.workers(runId: runId, paths: runtime.paths) != nil {
+            return "## Crew models\n\(Self.specModelsGuide)"
+        }
         guard context.task.kind == .task else { return nil }
         let provider = PlanModels.provider(of: context.task)
         let config = ProjectConfigLoader.load(repository: context.project.filesRoot)
@@ -1100,9 +1099,11 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         let checkers = steps.isEmpty ? "" : " Also list each checker step in `checkers` with its model and reason: \(steps.joined(separator: ", "))."
         return """
         ## Crew models
-        This task runs on \(provider.title). Give every task a `model` (\(ModelCatalog.crewModelList(for: provider))) and a one-line `model_reason`.\(checkers) \(PlanModels.rule) The user approves the models before anyone starts.
+        This task has no approved spec and runs on \(provider.title): give every task a `model` (\(ModelCatalog.crewModelList(for: provider))) and a one-line `model_reason`.\(checkers) \(PlanModels.rule)
         """
     }
+
+    static let specModelsGuide = "Use the models approved in the spec: leave `model` out of your tasks and checkers, and Saturn fills in each builder's and checker step's approved model. A plan that names a model the spec didn't approve is rejected."
 
     static let planGuide = """
         ## How to plan
@@ -1191,27 +1192,30 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         try projectAndConfig(for: agent).1
     }
 
-    private func planCheck(_ plan: Plan, runId: Int64?, project: Project, chat: Chat?) -> PlanCheck {
-        let workers = runId.flatMap { SpecApproval.workers(runId: $0, paths: runtime.paths) }
-        return SpecApproval.check(
-            plan, workers: workers, approvesPlans: ProjectPreferences.load(repository: project.filesRoot).approvePlans,
-            approvesModels: PlanModels.needsApproval(plan, chat: chat)
-        )
+    static func planReceipt(count: Int) -> String {
+        "Plan received with \(count) tasks. The build starts now. End your turn; don’t ask the user to approve the plan."
     }
 
-    static func planReceipt(count: Int, check: PlanCheck, models: Bool = false) -> String {
-        let received = "Plan received with \(count) tasks."
-        let wait = models ? "it waits for the user’s OK on each worker’s model before anyone builds; they may switch a model" : "it waits for the user’s approval before anyone builds"
-        switch check {
-        case .proceed:
-            return "\(received) The build starts now. End your turn; don’t ask the user to approve the plan."
-        case .hold(let excess?):
-            return "\(received) \(excess), so \(wait). End your turn now."
-        case .hold(nil) where models:
-            return "\(received) The plan, with each worker’s model, \(wait). End your turn now."
-        case .hold(nil):
-            return "\(received) End your turn now; the user reviews it before anyone builds."
+    private func crewModels(for plan: Plan, agent: Agent, config: ProjectConfig) throws -> Plan {
+        let steps = checkerSteps(runId: agent.runId, config: config)
+        guard let workers = agent.runId.flatMap({ SpecApproval.workers(runId: $0, paths: runtime.paths) }) else {
+            if let chat = taskChat(of: agent), chat.kind == .task { try validateModels(plan, chat: chat, agent: agent, checkerSteps: steps) }
+            return plan
         }
+        if let excess = SpecApproval.excess(plan: plan, workers: workers) {
+            throw HandoffError.notAllowed("\(excess). Plan within the approved workers, or ask the user with `\(HandoffTool.askHuman.qualifiedName)` whether to go back to the Commander to revise the spec.")
+        }
+        let crew = SpecCrew(workers: workers, checkerSteps: steps)
+        let problems = crew.offSpecProblems(in: plan)
+        guard problems.isEmpty else {
+            throw HandoffError.notAllowed((problems + ["Fix the plan and call `\(HandoffTool.submitPlan.qualifiedName)` again."]).joined(separator: "\n"))
+        }
+        return crew.filling(plan)
+    }
+
+    private func checkerSteps(runId: Int64?, config: ProjectConfig) -> [String] {
+        let workflow = runId.flatMap { try? runtime.database.run(id: $0) }.flatMap(workflowSnapshot)
+        return workflow.map { PlanModels.checkerSteps(in: $0, config: config) } ?? []
     }
 
     func taskChat(of agent: Agent) -> Chat? {
@@ -1219,9 +1223,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         return taskId.flatMap { try? runtime.database.task(id: $0) }
     }
 
-    private func validateModels(_ plan: Plan, chat: Chat, agent: Agent, config: ProjectConfig) throws {
-        let workflow = agent.runId.flatMap { try? runtime.database.run(id: $0) }.flatMap(workflowSnapshot)
-        let steps = workflow.map { PlanModels.checkerSteps(in: $0, config: config) } ?? []
+    private func validateModels(_ plan: Plan, chat: Chat, agent: Agent, checkerSteps steps: [String]) throws {
         let problems = PlanModels.problems(in: plan, provider: PlanModels.provider(of: chat, fallback: agent.model), checkerSteps: steps)
         guard problems.isEmpty else {
             throw HandoffError.notAllowed((problems + ["Fix the plan and call `\(HandoffTool.submitPlan.qualifiedName)` again."]).joined(separator: "\n"))

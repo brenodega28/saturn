@@ -189,6 +189,7 @@ export interface SpecWorkerArgs {
   reason?: string
   skills?: string[]
   model?: string
+  model_reason?: string
 }
 
 export interface CreateTaskFromSpecArgs {
@@ -229,6 +230,7 @@ export interface SpecDraftInfo {
   projectId?: number
   projectName?: string
   host?: string
+  workers?: SpecWorkerArgs[]
 }
 
 export interface RecheckHostCapabilitiesArgs { projectID: number }
@@ -298,18 +300,6 @@ export interface Plan {
   tasks: PlanTask[]
   spec?: Record<string, unknown>
   checkers?: PlanChecker[]
-}
-
-export interface ApprovePlanArgs {
-  runID: number
-  plan: Plan
-  requestID?: number
-  models?: Record<string, string>
-}
-
-export const CREW_MODELS: Record<'claude' | 'antigravity', string[]> = {
-  claude: ['opus', 'sonnet'],
-  antigravity: ['agy:gemini-4-neon-medium', 'agy:gemini-4-carbon-medium'],
 }
 
 export interface ApproveSpecArgs {

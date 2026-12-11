@@ -259,12 +259,6 @@ public enum DryRun {
     ) throws {
         let title = workflow.step(hold.stepId)?.displayTitle ?? hold.stepId
         switch hold.reason {
-        case .planApproval:
-            let output = try hold.runStepId.flatMap { try database.runStep(id: $0) }?.output
-            let plan = output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan
-            guard let plan else { throw RunEngineError.invalidState("The dry-run plan is missing.") }
-            notes.append("Plan from “\(title)” approved automatically.")
-            try engine.approvePlan(run, plan: plan)
         case .approval:
             let iteration = try hold.runStepId.flatMap { try database.runStep(id: $0) }?.iteration ?? 1
             let outcome = workflow.step(hold.stepId).map { script.outcome(for: $0, iteration: iteration) } ?? StepOutcome.approved

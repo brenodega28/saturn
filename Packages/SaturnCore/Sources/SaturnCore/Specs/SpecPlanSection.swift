@@ -26,7 +26,7 @@ struct SpecPlanSection {
         }
         var lines = fromSteps
         if workflow?.steps.contains(where: { $0.type == .spawn }) == true {
-            lines.insert("The plan: goes straight to build when it fits the approved workers; a plan with more builders or a new role waits for you", at: 0)
+            lines.insert("The plan: goes straight to build with the approved workers and models; a plan beyond them is sent back to the Pilot, who asks you", at: 0)
         }
         return lines + [Self.permissionLine]
     }
@@ -57,12 +57,13 @@ struct SpecPlanSection {
                 worker.reason.map(SpecPageRenderer.inline) ?? "",
                 worker.skills.map { "<code>\(SpecPageRenderer.escape($0))</code>" }.joined(separator: " "),
                 worker.model.map(SpecPageRenderer.escape) ?? "",
+                worker.modelReason.map(SpecPageRenderer.inline) ?? "",
             ]
             return "<tr>" + cells.map { "<td>\($0)</td>" }.joined() + "</tr>"
         }
         return """
             <div class="table"><table class="workers">
-            <thead><tr><th>Role</th><th>Name</th><th>Reason</th><th>Skills</th><th>Model</th></tr></thead>
+            <thead><tr><th>Role</th><th>Name</th><th>Reason</th><th>Skills</th><th>Model</th><th>Why this model</th></tr></thead>
             <tbody>
             \(rows.joined(separator: "\n"))
             </tbody>

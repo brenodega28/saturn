@@ -112,8 +112,8 @@ import Testing
         #expect(try store.draft(projectId: main.projectId, taskId: main.id!, draftId: "alpha") == nil)
         #expect(try store.draft(projectId: main.projectId, taskId: task.id!)?.status == .inProgress)
 
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
-        #expect(try database.chatRequests(runId: run.id!).contains { $0.kind == .planApproval && $0.taskId == task.id })
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
+        #expect(setup.engine.holds[run.id!] == nil)
         #expect(try database.chatRequests(taskId: main.id!).isEmpty)
         try await setup.engine.cancel(try #require(try database.run(id: run.id!)))
     }
@@ -129,7 +129,7 @@ import Testing
         let database = setup.harness.database
         let run = try #require(try database.runs(taskId: task.id!).first)
         let subLead = try #require(try database.chatOwner(taskId: task.id!))
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
         let launches = setup.harness.launches().filter { $0.contains("/mcp-agent-\(subLead.id!).json") }
         #expect(!launches.isEmpty)
         #expect(launches.allSatisfy { $0.contains(HandoffTool.submitPlan.qualifiedName) })

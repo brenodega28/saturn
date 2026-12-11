@@ -227,7 +227,6 @@ import Testing
         h.driver.script("review", H.verdict(StepOutcome.approved, "Fine"), H.verdict(StepOutcome.approved, "Fine"))
         h.driver.script("qa", H.verdict(StepOutcome.passed, "Green"), H.verdict(StepOutcome.passed, "Green"))
         let id = try await h.start(try h.workflow("feature-delivery"))
-        try h.engine.approvePlan(try h.run(id), plan: H.plan)
         await h.settle(id)
         #expect(h.engine.waitingReason(runID: id)?.reason == .approval)
 

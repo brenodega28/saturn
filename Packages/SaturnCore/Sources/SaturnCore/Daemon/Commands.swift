@@ -537,32 +537,6 @@ public enum RunCommands {
         }
     }
 
-    public struct ApprovePlan: DaemonCommand {
-        public static let name = "run.approvePlan"
-        public var runID: Int64
-        public var plan: Plan
-        public var requestID: Int64?
-        public var models: [String: String]?
-        public init(runID: Int64, plan: Plan, requestID: Int64? = nil, models: [String: String]? = nil) {
-            self.runID = runID
-            self.plan = plan
-            self.requestID = requestID
-            self.models = models
-        }
-    }
-
-    public struct RejectPlan: DaemonCommand {
-        public static let name = "run.rejectPlan"
-        public var runID: Int64
-        public var note: String
-        public var requestID: Int64?
-        public init(runID: Int64, note: String, requestID: Int64? = nil) {
-            self.runID = runID
-            self.note = note
-            self.requestID = requestID
-        }
-    }
-
     public struct ResolveApproval: DaemonCommand {
         public static let name = "run.resolveApproval"
         public var runID: Int64

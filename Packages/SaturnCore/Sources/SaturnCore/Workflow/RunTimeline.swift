@@ -36,7 +36,6 @@ public struct RunTimeline: Sendable, Hashable {
     public var entries: [Entry]
     public var stages: [Stage]
     public var currentStepTitle: String?
-    public var pendingPlan: Plan?
     public var questions: [ChatRequest]
     public var holdItem: ChatRequest?
     public var pilotFixing: String?
@@ -54,11 +53,6 @@ public struct RunTimeline: Sendable, Hashable {
         }
         self.stages = Self.stages(run: run, workflow: workflow, steps: steps, hold: hold)
         self.currentStepTitle = run.currentStep.map { Self.title(ofStep: $0, in: workflow) }
-        if hold?.reason == .planApproval, let planStepID = hold?.runStepId {
-            self.pendingPlan = steps.first { $0.id == planStepID }.flatMap { Self.decodeOutput($0.output).plan }
-        } else {
-            self.pendingPlan = nil
-        }
         self.questions = inbox.filter { $0.kind == .question && $0.status == .open }
         self.holdItem = hold?.requestId.flatMap { id in inbox.first { $0.id == id } }
         self.pilotFixing = hold?.pilotFixingTitle

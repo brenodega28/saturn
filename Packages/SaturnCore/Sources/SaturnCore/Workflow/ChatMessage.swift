@@ -137,11 +137,13 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
     public var projectId: Int64?
     public var projectName: String?
     public var host: String?
+    public var workers: [SpecWorker]?
 
     public init(
         version: Int, criteria: Int, review: SpecReviewStatus, draftId: String? = nil, brief: String? = nil, criteriaText: [String]? = nil,
-        target: Project? = nil
+        target: Project? = nil, workers: [SpecWorker]? = nil
     ) {
+        self.workers = workers.flatMap { $0.isEmpty ? nil : $0 }
         self.draftId = draftId
         self.projectId = target?.id
         self.projectName = target?.name
@@ -158,7 +160,7 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
         let texts = document.acceptanceCriteria.map(\.text)
         self.init(
             version: document.version, criteria: texts.count, review: review, draftId: draftId,
-            brief: document.brief, criteriaText: texts.isEmpty ? nil : texts, target: target
+            brief: document.brief, criteriaText: texts.isEmpty ? nil : texts, target: target, workers: document.workers
         )
     }
 

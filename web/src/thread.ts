@@ -6,7 +6,7 @@ import { agentKind, isActiveRun, ownsChat, runWorkflow } from './records'
 
 export type Tone = 'need' | 'stuck' | 'build' | 'review' | 'done' | 'idle'
 
-export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText' | 'draftId' | 'projectName'>
+export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText' | 'draftId' | 'projectName' | 'host'>
 
 export type ThreadItem =
   | { type: 'user'; id: string; at: Date; message: ChatMessage }
@@ -106,6 +106,11 @@ export function stepSummary(step: RunStep): string | undefined {
   }
 }
 
+export function specTargetLabel(info: Pick<SpecInfo, 'projectName' | 'host'>): string | undefined {
+  if (!info.projectName) return undefined
+  return info.host ? `${info.projectName} · SSH · ${info.host.replace(/^ssh:\/\//, '')}` : info.projectName
+}
+
 function specInfo(message: ChatMessage): SpecInfo {
   try {
     const info = JSON.parse(message.text) as Partial<SpecInfo>
@@ -114,7 +119,7 @@ function specInfo(message: ChatMessage): SpecInfo {
       version: info.version ?? 1, criteria: info.criteria ?? 0, url: info.url,
       brief: typeof info.brief === 'string' && info.brief.trim() ? info.brief : undefined,
       criteriaText: criteriaText.length > 0 ? criteriaText : undefined,
-      draftId: info.draftId, projectName: info.projectName,
+      draftId: info.draftId, projectName: info.projectName, host: info.host,
     }
   } catch {
     return { version: 1, criteria: 0 }

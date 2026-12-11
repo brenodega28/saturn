@@ -11,7 +11,7 @@ import type { AgentKind, ChatRequest, ChatMessage, Records } from '../records'
 import { KIND_NAMES } from '../records'
 import { selectAttentionCount, selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
-import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady, taskApprovalState } from '../thread'
+import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady, specTargetLabel, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
 import { MergeQueueCard, shownMergeQueue } from '../components/MergeQueueCard'
 import { Avatar, Dots, Icon, IconButton, ProjectTile, StatusDot } from '../ui'
@@ -310,7 +310,7 @@ function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
         <span>Spec · {message.title ?? 'Untitled'}</span>
         <span className={`pill bg-${tone} tone-${tone}`}>{label}</span>
       </span>
-      {info.projectName && <div className="kv"><span>Project</span><span>in {info.projectName}</span></div>}
+      {info.projectName && <div className="kv"><span>Project</span><span>in {specTargetLabel(info)}</span></div>}
       <div className="kv"><span>Version</span><span>v{version}</span></div>
       <div className="kv"><span>Done when</span><span>{criteria} acceptance criteri{criteria === 1 ? 'on' : 'a'}</span></div>
       <SpecQuickView brief={info.brief} criteria={info.criteriaText ?? []} />

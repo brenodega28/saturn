@@ -3,9 +3,8 @@ import SaturnUI
 import SwiftUI
 
 struct LegacyAgentNamesHint: View {
-    @Environment(DaemonWorkspace.self) private var workspace
-    let project: Project
     let files: [String]
+    let update: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -17,7 +16,7 @@ struct LegacyAgentNamesHint: View {
                 .foregroundStyle(Tokens.text2)
                 .help("The old ids still work. Updating renames them to General, Commander and Pilot in \(files.joined(separator: ", ")).")
             Spacer()
-            Button("Update .saturn files") { workspace.updateAgentNames(in: project) }
+            Button("Update .saturn files") { update() }
                 .buttonStyle(SecondaryPillStyle())
         }
         .padding(12)

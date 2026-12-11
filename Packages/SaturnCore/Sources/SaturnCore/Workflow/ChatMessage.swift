@@ -136,6 +136,7 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
     public var criteriaText: [String]?
     public var projectId: Int64?
     public var projectName: String?
+    public var host: String?
 
     public init(
         version: Int, criteria: Int, review: SpecReviewStatus, draftId: String? = nil, brief: String? = nil, criteriaText: [String]? = nil,
@@ -144,6 +145,7 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
         self.draftId = draftId
         self.projectId = target?.id
         self.projectName = target?.name
+        self.host = target?.host
         self.version = version
         self.criteria = criteria
         self.url = review.url
@@ -158,6 +160,10 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
             version: document.version, criteria: texts.count, review: review, draftId: draftId,
             brief: document.brief, criteriaText: texts.isEmpty ? nil : texts, target: target
         )
+    }
+
+    public var targetLabel: String? {
+        projectName.map { name in host.map { "\(name) · SSH · \(SSHDestination.displayName($0))" } ?? name }
     }
 
     public var hasQuickView: Bool { brief != nil || criteriaText?.isEmpty == false }

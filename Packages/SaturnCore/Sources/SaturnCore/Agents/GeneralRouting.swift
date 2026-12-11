@@ -69,12 +69,13 @@ extension AgentWorkflowDriver {
             }
             return nil
         }
+        if let remote = try remoteTasks?.remoteTarget(reference, local: try GlobalTargets.taskProjects(runtime.database)) { return remote }
         return try GlobalTargets.resolve(reference, in: runtime.database)
     }
 
     func listProjects(from agent: Agent) throws -> String {
         guard generalChat(of: agent) != nil else { throw HandoffError.notAllowed("Only the General lists projects.") }
-        let listing = try GlobalTargets.taskProjects(runtime.database).map(ProjectListing.init)
+        let listing = try GlobalTargets.taskProjects(runtime.database).map(ProjectListing.init) + (remoteTasks?.remoteProjectListings() ?? [])
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return String(decoding: try encoder.encode(listing), as: UTF8.self)

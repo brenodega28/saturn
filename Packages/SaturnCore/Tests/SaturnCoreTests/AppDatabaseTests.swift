@@ -9,7 +9,7 @@ import Testing
         let tables = try database.writer.read { db in
             try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'grdb_%' ORDER BY name")
         }
-        #expect(tables == ["agent", "changeLog", "chatMessage", "chatRequest", "correction", "evidence", "hostCapabilities", "mergeQueue", "permissionRequest", "pin", "project", "repoRating", "reviewViewedFile", "run", "runStep", "task", "usage"])
+        #expect(tables == ["agent", "changeLog", "chatMessage", "chatRequest", "correction", "evidence", "fleetHost", "hostCapabilities", "mergeQueue", "permissionRequest", "pin", "project", "remoteTask", "repoRating", "reviewViewedFile", "run", "runStep", "task", "taskOrigin", "usage"])
     }
 
     @Test func agentTiersMigrationRewritesPilotsByChatKindAndKeepsEveryMessage() throws {

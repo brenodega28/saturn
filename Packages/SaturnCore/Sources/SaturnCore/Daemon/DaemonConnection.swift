@@ -40,6 +40,11 @@ public final class DaemonConnection: Identifiable {
 
     public var database: AppDatabase { replica.database }
 
+    public var needsDaemonUpgrade: Bool {
+        _ = revision
+        return replica.isBehindApp
+    }
+
     public var identity: DaemonIdentity? { client.identity }
 
     public var name: String { client.identity?.name ?? "Saturn daemon" }

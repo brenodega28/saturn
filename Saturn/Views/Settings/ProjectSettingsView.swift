@@ -333,7 +333,7 @@ private struct GeneralSettings: View {
                 InstallDefaultsCard(project: project)
             }
             if config.usesLegacyAgentNames {
-                LegacyAgentNamesHint(project: project, files: config.legacyAgentNameFiles)
+                LegacyAgentNamesHint(files: config.legacyAgentNameFiles) { workspace.updateAgentNames(in: project) }
             }
             IssueList(issues: config.issues)
             Button("Reload Config") { workspace.reloadConfig(for: project) }

@@ -161,7 +161,7 @@ final class ClientSession {
             guard isHandshaken else { return }
             Task { @MainActor [weak self] in
                 guard let self, let host = self.host else { return }
-                let result = await host.handle(envelope, origin: self.origin)
+                let result = await CommandCaller.$clientID.withValue(self.clientID) { await host.handle(envelope, origin: self.origin) }
                 await self.pumpState.flushThenSend(.result(result))
             }
         case .file(let request):

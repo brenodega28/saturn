@@ -292,14 +292,28 @@ import Testing
 
         let relaunched = h.client("a", knownDaemon: identity)
         #expect(relaunched.replica?.schema != AppDatabase.latestMigration)
+        #expect(relaunched.replica?.isBehindApp == true)
+        let connection = DaemonConnection(client: relaunched, replica: try #require(relaunched.replica))
+        #expect(connection.needsDaemonUpgrade)
         #expect(throws: (any Error).self) { try replicaChats(relaunched) }
         relaunched.start()
         try await relaunched.waitUntilConnected()
         #expect(relaunched.snapshotsReceived == 1)
         #expect(relaunched.replica?.schema == AppDatabase.latestMigration)
+        #expect(relaunched.replica?.isBehindApp == false)
+        #expect(!connection.needsDaemonUpgrade)
         #expect(try replicaChats(relaunched).map(\.id) == [chat.id])
         relaunched.stop()
         await h.cleanUp()
+    }
+
+    @Test func onlyAKnownEarlierMigrationCountsAsOlderThanTheApp() {
+        let migrations = AppDatabase.migrator.migrations
+        #expect(AppDatabase.isOlderThanApp(schema: migrations[migrations.count - 2]))
+        #expect(AppDatabase.isOlderThanApp(schema: "v1"))
+        #expect(!AppDatabase.isOlderThanApp(schema: AppDatabase.latestMigration))
+        #expect(!AppDatabase.isOlderThanApp(schema: "v99-from-a-newer-daemon"))
+        #expect(!AppDatabase.isOlderThanApp(schema: nil))
     }
 
     @Test func transcriptsStreamAsFiles() async throws {

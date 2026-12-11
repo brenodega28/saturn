@@ -1,6 +1,6 @@
 ---
 title: Machine health list in the sidebar
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -47,14 +47,14 @@ The top of the sidebar, above the Lead rows (the Global Lead and each project's 
 
 ## Acceptance criteria
 
-- [ ] The sidebar shows a Machines list above the Lead rows with one row per connected daemon, including this Mac, each with its name, CPU · RAM · Disk percentages and a status light
-- [ ] HostHealth.status returns red for disk ≥ 90%, memory pressure warn or critical, load > 2× cores held for 5 min, or offline; amber for disk ≥ 80% or load ≥ 1× cores; and green otherwise. Unit tests cover each threshold and the 5-minute window (a short spike stays amber, not red)
-- [ ] Hovering a row shows each problem in plain words with numbers (e.g. 'Disk 92% used (34 GB free)'); a green row's hover says 'Healthy'
-- [ ] A disconnected daemon's row turns red within 30 s with 'Offline since <time>' on hover
-- [ ] The sampler's numbers on this Mac match `df -h` for the data volume, `sysctl -n vm.loadavg` and `memory_pressure` to within a few percent (QA records the comparison)
-- [ ] Saturn Remote's drawer shows the same row for its daemon at phone width
-- [ ] Touched SaturnCore suites (under timeout), SaturnUI tests, web npm test and npm run build pass, and the unsigned xcodebuild succeeds
-- [ ] Light and dark render-view screenshots of the Machines section with green, amber, red and offline fixture rows, plus a phone-width web screenshot, are attached
+- [x] The sidebar shows a Machines list above the Lead rows with one row per connected daemon, including this Mac, each with its name, CPU · RAM · Disk percentages and a status light
+- [x] HostHealth.status returns red for disk ≥ 90%, memory pressure warn or critical, load > 2× cores held for 5 min, or offline; amber for disk ≥ 80% or load ≥ 1× cores; and green otherwise. Unit tests cover each threshold and the 5-minute window (a short spike stays amber, not red)
+- [x] Hovering a row shows each problem in plain words with numbers (e.g. 'Disk 92% used (34 GB free)'); a green row's hover says 'Healthy'
+- [x] A disconnected daemon's row turns red within 30 s with 'Offline since <time>' on hover
+- [x] The sampler's numbers on this Mac match `df -h` for the data volume, `sysctl -n vm.loadavg` and `memory_pressure` to within a few percent (QA records the comparison)
+- [x] Saturn Remote's drawer shows the same row for its daemon at phone width
+- [x] Touched SaturnCore suites (under timeout), SaturnUI tests, web npm test and npm run build pass, and the unsigned xcodebuild succeeds
+- [x] Light and dark render-view screenshots of the Machines section with green, amber, red and offline fixture rows, plus a phone-width web screenshot, are attached
 
 ## Verification
 

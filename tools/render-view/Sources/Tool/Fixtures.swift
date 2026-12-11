@@ -109,6 +109,28 @@ enum FixtureCatalog {
                 }
             }
         },
+        ViewFixture(view: "ApprovalCardContent", name: "waiting", size: CGSize(width: 640, height: 130)) {
+            approvalCard(nil)
+        },
+        ViewFixture(view: "TaskApprovalCard", name: "waiting", size: CGSize(width: 640, height: 160)) {
+            TaskApprovalFrame(taskTitle: "Refunds via Stripe", openTask: {}) {
+                ApprovalCardContent(
+                    title: "Approve “Refunds via Stripe”", detail: "All checks passed. Ready to merge into main.", baseBranch: "main", progress: nil,
+                    resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}
+                )
+            }
+            .padding(16)
+        },
+        ViewFixture(view: "TaskApprovalCard", name: "failed", size: CGSize(width: 640, height: 200)) {
+            TaskApprovalFrame(taskTitle: "Refunds via Stripe", openTask: {}) {
+                ApprovalCardContent(
+                    title: "Approve “Refunds via Stripe”", detail: nil, baseBranch: "main",
+                    progress: FinishProgress(runId: 7, phase: .failed, error: "Merge conflict in refunds.py"),
+                    resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}
+                )
+            }
+            .padding(16)
+        },
         ViewFixture(view: "ApprovalCardContent", name: "preparing", size: CGSize(width: 640, height: 150)) {
             approvalCard(FinishProgress(runId: 7, phase: .preparingDelivery))
         },
@@ -133,7 +155,7 @@ enum FixtureCatalog {
         },
     ]
 
-    static func approvalCard(_ progress: FinishProgress) -> some View {
+    static func approvalCard(_ progress: FinishProgress?) -> some View {
         ApprovalCardContent(
             title: "Approve the work", detail: nil, baseBranch: "main", progress: progress,
             resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}

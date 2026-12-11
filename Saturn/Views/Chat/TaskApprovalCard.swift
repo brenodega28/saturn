@@ -81,12 +81,24 @@ struct TaskApprovalLiveCard: View {
     let reload: () -> Void
 
     var body: some View {
+        TaskApprovalFrame(taskTitle: taskTitle, openTask: openTask) {
+            ApprovalCard(run: run, title: title, detail: detail, reload: reload)
+        }
+    }
+}
+
+struct TaskApprovalFrame<Card: View>: View {
+    let taskTitle: String
+    let openTask: () -> Void
+    @ViewBuilder let card: Card
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text(taskTitle).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tokens.text2).lineLimit(1)
                 OpenTaskButton(action: openTask)
             }
-            ApprovalCard(run: run, title: title, detail: detail, reload: reload)
+            card
         }
     }
 }

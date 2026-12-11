@@ -58,6 +58,7 @@ struct TranscriptEntryView: View {
         case .restoringWorktree: "Restoring the worktree"
         case .permissionModeLowered: "Permission mode lowered"
         case .failed: "Failed"
+        case .cleared: "Chat cleared · fresh session"
         }
         return detail.map { "\(base) · \($0)" } ?? base
     }

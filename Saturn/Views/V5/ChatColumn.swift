@@ -7,6 +7,7 @@ struct ChatColumn: View {
     @Environment(DaemonWorkspace.self) private var workspace
     let project: Project
     var draftID: UUID?
+    @State private var clearedHistoryChat: Chat?
 
     var body: some View {
         if workspace.isShowingRequestPage(in: project) {
@@ -43,6 +44,15 @@ struct ChatColumn: View {
                 .padding(.horizontal, 28)
                 .padding(.top, 8)
             }
+            if let selected, selected.canClear, selected.hasClearedHistory {
+                HStack {
+                    Spacer()
+                    ClearedHistoryButton { clearedHistoryChat = selected }
+                }
+                .frame(maxWidth: Tokens.Size.transcript)
+                .padding(.horizontal, 28)
+                .padding(.top, 8)
+            }
             Group {
                 if let selected {
                     RequestChat(task: selected, project: project)
@@ -69,6 +79,7 @@ struct ChatColumn: View {
                 .padding(.bottom, 16)
             }
         }
+        .sheet(item: $clearedHistoryChat) { ClearedHistorySheet(chat: $0) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(selected.map { "Chat: \($0.title)" } ?? draftID.flatMap(workspace.draftStore.newDraft(id:))?.title ?? "New chat")
     }

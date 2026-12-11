@@ -6,17 +6,6 @@ extension DaemonWorkspace {
         run.id.flatMap { connection.hold(runID: $0)?.requestId }
     }
 
-    func approvePlan(_ run: Run, plan: Plan) {
-        guard let id = run.id else { return }
-        let models = plan.proposesModels ? plan.models : nil
-        dispatch("Couldn’t approve the plan", RunCommands.ApprovePlan(runID: id, plan: plan, requestID: heldRequestID(run), models: models))
-    }
-
-    func rejectPlan(_ run: Run, note: String) {
-        guard let id = run.id else { return }
-        dispatch("Couldn’t send the plan back", RunCommands.RejectPlan(runID: id, note: note, requestID: heldRequestID(run)))
-    }
-
     func resolveApproval(_ run: Run, approved: Bool, note: String?) {
         guard let id = run.id else { return }
         dispatch("Couldn’t answer the approval", key: ActionKey.approval(run, approved: approved), RunCommands.ResolveApproval(runID: id, approved: approved, note: note, requestID: heldRequestID(run)))

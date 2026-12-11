@@ -35,7 +35,6 @@ public final class RunEngine {
     public private(set) var holds: [Int64: RunHold] = [:]
     public internal(set) var waitingForCapacity: Set<Int64> = []
     @ObservationIgnored public var capacityPollInterval: Duration = .seconds(2)
-    @ObservationIgnored public var approvedWorkers: @MainActor (_ runID: Int64) -> [SpecWorker]? = { _ in nil }
     @ObservationIgnored public var pilotShouldHandle: (@MainActor (_ run: Run, _ hold: RunHold, _ brief: String) -> Void)?
     @ObservationIgnored public var mergeFailed: (@MainActor (_ run: Run, _ error: String) -> Void)?
     @ObservationIgnored public var queuedToMerge: (@MainActor (_ run: Run) -> Void)?
@@ -58,9 +57,6 @@ public final class RunEngine {
         self.driver = driver
         self.minute = minute
         self.clock = clock
-        if let paths = (driver as? AgentWorkflowDriver)?.runtime.paths {
-            self.approvedWorkers = { runID in SpecApproval.workers(runId: runID, paths: paths) }
-        }
         #if DEBUG
         self.debugTrace = (driver as? AgentWorkflowDriver)?.runtime.debugTrace
         #endif
@@ -111,50 +107,6 @@ public final class RunEngine {
         #endif
         launch(runID)
         return run
-    }
-
-    public func approvePlan(_ run: Run, plan proposed: Plan, models: [String: String] = [:]) throws {
-        var loaded = try load(run)
-        let hold = try requireHold(loaded, .planApproval)
-        guard let runStepId = hold.runStepId, var runStep = try database.runStep(id: runStepId),
-              let step = loaded.workflow.step(hold.stepId) else { throw RunEngineError.invalidState("The plan step is missing.") }
-        let plan = try approvedModels(models, on: proposed, run: loaded.run)
-        var output = decodeOutput(runStep.output)
-        output.plan = plan
-        output.summary = plan.summary
-        runStep.output = encode(output)
-        runStep.status = .succeeded
-        runStep.endedAt = clock()
-        try release(&loaded, response: "approved")
-        if try route(&loaded, from: step, outcome: hold.outcome ?? StepOutcome.done, output: output, steps: [runStep]) {
-            launch(try loaded.id)
-        }
-    }
-
-    private func approvedModels(_ models: [String: String], on plan: Plan, run: Run) throws -> Plan {
-        guard let chat = try database.task(id: run.taskId), chat.kind == .task || !models.isEmpty else { return plan }
-        let provider = PlanModels.provider(of: chat)
-        let approved = plan.applying(models: models)
-        let checked = chat.kind == .task ? approved.models.merging(models) { $1 } : models
-        let problems = PlanModels.overrideProblems(checked, plan: plan, provider: provider)
-        guard problems.isEmpty else { throw RunEngineError.invalidState(problems.joined(separator: " ")) }
-        return approved
-    }
-
-    public func rejectPlan(_ run: Run, note: String) throws {
-        var loaded = try load(run)
-        let hold = try requireHold(loaded, .planApproval)
-        guard let runStepId = hold.runStepId, var runStep = try database.runStep(id: runStepId) else {
-            throw RunEngineError.invalidState("The plan step is missing.")
-        }
-        runStep.status = .failed
-        runStep.outcome = "rejected"
-        runStep.endedAt = clock()
-        try release(&loaded, response: note, decision: "rejected")
-        loaded.state.feedback = Feedback(fromStep: hold.stepId, outcome: "rejected", summary: note)
-        loaded.state.cursor = RunCursor(stepId: hold.stepId, iteration: try nextIteration(of: hold.stepId, runID: loaded.id))
-        try commit(loaded, steps: [runStep])
-        launch(try loaded.id)
     }
 
     public func resolveApproval(_ run: Run, approved: Bool, note: String? = nil) throws {

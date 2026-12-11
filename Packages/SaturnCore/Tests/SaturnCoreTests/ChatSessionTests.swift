@@ -158,7 +158,7 @@ import Testing
         #expect(try setup.harness.database.runs(taskId: task.id!).isEmpty)
 
         let run = try await chat.start(proposal, in: setup.project)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
 
         let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
         #expect(chatOwner.runId == run.id)
@@ -242,10 +242,6 @@ import Testing
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
-        let plan = try #require(try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }?.output
-            .flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
-        try setup.engine.approvePlan(run, plan: plan)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
         let runPilots = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id && $0.ownsChat }
@@ -288,10 +284,11 @@ import Testing
     }
 
     func startedRun(_ setup: Setup, _ chat: ChatSession) async throws -> (Chat, Run) {
+        try "".write(to: setup.harness.bin.appending(path: "plan-stall"), atomically: true, encoding: .utf8)
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "plan")
         return (task, run)
     }
 
@@ -378,7 +375,7 @@ import Testing
         #expect(try setup.harness.database.previousRunAgents(taskId: task.id!).isEmpty)
         let run = try await chat.start(try openProposal(setup, task), in: setup.project)
         #expect(!messages(setup, task).contains { $0.kind == .note && $0.text.hasPrefix("Cleared") })
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 
@@ -584,7 +581,7 @@ import Testing
         let reopened = try stored(setup, task)
         #expect(!reopened.isClosed && reopened.closeReason == nil)
         #expect(NewChat.partition(try setup.harness.database.chats(projectId: setup.project.id!)).open.map(\.id) == [task.id])
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 

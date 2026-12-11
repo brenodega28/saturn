@@ -435,22 +435,22 @@ import Testing
         #expect(!reply.contains("reviews"))
     }
 
-    @Test func aPlanBeyondTheApprovedSpecWaitsAndNamesTheExcess() async throws {
+    @Test func aPlanBeyondTheApprovedSpecIsRejectedAndNamesTheExcess() async throws {
         let (setup, owner) = try await pilotInRun(withSpecWorkers: [SpecWorker(role: "builder", name: "Dev 1")])
         defer { setup.harness.cleanUp() }
-        let reply = try await setup.driver.receive(.plan(twoBuilders), from: owner)
-        #expect(reply.contains("Exceeds the approved spec: 2 builders planned, 1 approved"))
-        #expect(reply.contains("waits for the user’s approval"))
+        await #expect {
+            try await setup.driver.receive(.plan(twoBuilders), from: owner)
+        } throws: { error in
+            let text = (error as? HandoffError)?.localizedDescription ?? ""
+            return text.contains("Exceeds the approved spec: 2 builders planned, 1 approved") && text.contains("ask the user")
+        }
     }
 
-    @Test func withoutASpecTheReceiptFollowsApprovePlans() async throws {
+    @Test func withoutASpecThePlanBuildsRightAway() async throws {
         let (setup, owner) = try await pilotInRun(withSpecWorkers: nil)
         defer { setup.harness.cleanUp() }
-        #expect(try await setup.driver.receive(.plan(twoBuilders), from: owner).contains("the user reviews it before anyone builds"))
-        try ProjectConfigLoader.write(ProjectPreferences(approvePlans: false), repository: setup.project.filesRoot)
         let reply = try await setup.driver.receive(.plan(twoBuilders), from: owner)
         #expect(reply.contains("The build starts now"))
-        #expect(!reply.contains("reviews"))
     }
 
     static let buildCappedAtFour = """

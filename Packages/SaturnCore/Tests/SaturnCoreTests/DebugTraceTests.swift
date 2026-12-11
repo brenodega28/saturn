@@ -236,21 +236,22 @@ import Testing
         defer { try? FileManager.default.removeItem(at: root) }
         let trace = DebugTrace(paths: AppPaths(root: root))
         h.engine.debugTrace = trace
-        h.driver.script("plan", .result(.plan(WorkflowHarness.plan)), .result(.plan(WorkflowHarness.plan)))
-        h.driver.script("build", .hang)
+        let workflow = WorkflowDefinition(id: "refunds-v2", name: "Refunds", steps: [
+            WorkflowStep(id: "approve", type: .approval, routes: [StepOutcome.approved: WorkflowRoute(to: "end"), StepOutcome.changesRequested: WorkflowRoute(to: "approve")]),
+        ])
 
-        let id = try await h.start(try h.workflow("feature-delivery"))
-        try h.engine.rejectPlan(try h.run(id), note: "Split the UI out")
+        let id = try await h.start(workflow)
+        try h.engine.resolveApproval(try h.run(id), approved: false, note: "Split the UI out")
         await h.settle(id)
         try await h.engine.cancel(try h.run(id))
         trace.flush()
 
         let events = try Self.events(trace.runsDirectory.appending(path: "\(id)-refunds-v2/trace.jsonl"))
         let hold = try #require(events.first { $0["type"]?.string == "hold" })
-        #expect(hold["reason"]?.string == HoldReason.planApproval.rawValue)
+        #expect(hold["reason"]?.string == HoldReason.approval.rawValue)
         #expect(hold["requestId"]?.int != nil)
         let resolved = try #require(events.first { $0["type"]?.string == "hold_resolved" })
-        #expect(resolved["decision"]?.string == "rejected")
+        #expect(resolved["decision"]?.string == StepOutcome.changesRequested)
         #expect(resolved["response"]?.string == "Split the UI out")
         #expect(resolved["waitMS"]?.int != nil)
         #expect(events.contains { $0["type"]?.string == "run_finished" && $0["status"]?.string == "cancelled" })

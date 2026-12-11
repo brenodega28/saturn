@@ -74,7 +74,7 @@ import Yams
         #expect(owner.prompt.contains("Every split names each task's owned files"))
         #expect(owner.prompt.contains("Always propose how many agents to start, with a one-line reason for each"))
         #expect(owner.prompt.contains("an explicit yes in chat before an ad-hoc spawn_agent"))
-        #expect(owner.prompt.contains("A plan with more builders than the user approved waits for them"))
+        #expect(owner.prompt.contains("Saturn rejects a plan with more builders than the user approved"))
         #expect(!owner.prompt.contains("ask questions instead of guessing"))
         #expect(owner.prompt.contains("Whenever the user proposes a new feature or task"))
         #expect(owner.prompt.contains("with ask_human"))

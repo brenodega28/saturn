@@ -36,15 +36,12 @@ const TOKEN = 'demo-token'
 const DIFF = { paths: ['src/Hamburger.tsx', 'src/MobileMenu.tsx', 'src/nav.module.css', 'src/nav.spec.ts', 'src/App.tsx', 'src/index.css', 'e2e/menu.spec.ts'], added: 186, deleted: 24 }
 const RATING = JSON.parse(readFileSync(resolve(root, 'fixtures/repo-rating.json'), 'utf8'))
 const RATING_DETAIL = { ...RATING.payload, report: RATING.report, fixes: RATING.payload.fixes.map((fix) => ({ ...fix, prompt: RATING.prompts[fix.id] })) }
-const PLAN = {
-  summary: 'Split the footer work: data in the engine, the card in the app.',
-  tasks: [
-    { id: 'engine', title: 'Footer links in the engine', agent: 'builder', skills: [], files: ['Sources/Footer.swift'], model: 'opus', model_reason: 'Changes the daemon protocol' },
-    { id: 'card', title: 'Footer card', agent: 'builder', skills: [], files: ['web/src/Footer.tsx'], model: 'sonnet', model_reason: 'UI tweak in two files' },
-  ],
-  checkers: [{ step: 'review', model: 'sonnet', model_reason: 'Reads a small diff' }],
-}
-const PLAN_WORKFLOW = 'name: Delivery\nsteps:\n  - id: plan\n    type: agent\n    agent: lead\n  - id: build\n    type: spawn\n    agent: builder\n  - id: review\n    type: agent\n    agent: checker\n'
+const SPEC_WORKERS = [
+  { role: 'builder', name: 'Engine Dev', reason: 'Footer links in the daemon', model: 'opus', model_reason: 'Changes the daemon protocol' },
+  { role: 'builder', name: 'Front-end Dev', reason: 'The footer card', model: 'sonnet', model_reason: 'UI tweak in two files' },
+  { role: 'code-reviewer', name: 'Reviewer', reason: 'Reviews both branches', model: 'sonnet', model_reason: 'Reads a small diff' },
+  { role: 'qa-tester', name: 'QA', reason: 'Tests the footer end to end', model: 'opus', model_reason: 'Runs the full app flow' },
+]
 
 function row(table, id, values) {
   const encoded = {}
@@ -56,14 +53,12 @@ function row(table, id, values) {
 
 function demoBatch(seq) {
   const changes = [
-    row('task', 20, { projectId: 1, title: 'Tidy the footer', body: '', source: 'chat', status: 'running', kind: 'task', parentChatId: 1, leadModel: 'opus', leadEffort: 'medium', createdAt: '2026-11-25 14:40:00.000', updatedAt: '2026-11-25 14:45:00.000' }),
-    row('run', 20, {
-      projectId: 1, taskId: 20, workflow: 'delivery', currentStep: 'plan', status: 'waitingOnYou', costUSD: 0.4, startedAt: '2026-11-25 14:41:00.000', title: 'Tidy the footer', workflowSnapshot: PLAN_WORKFLOW,
-      engineState: JSON.stringify({ hold: { reason: 'plan_approval', stepId: 'plan', runStepId: 200, requestId: 200, message: 'Approve the plan for “Tidy the footer”' } }),
+    row('task', 20, { projectId: 1, title: 'Tidy the footer', body: '', source: 'chat', status: 'incoming', kind: 'task', parentChatId: 1, chatModel: 'opus', createdAt: '2026-11-25 14:40:00.000', updatedAt: '2026-11-25 14:45:00.000' }),
+    row('chatMessage', 200, { projectId: 1, taskId: 20, kind: 'user', text: 'Tidy the footer: links from the engine and a card in the app', createdAt: '2026-11-25 14:40:00.000' }),
+    row('chatMessage', 201, {
+      projectId: 1, taskId: 20, kind: 'specDraft', title: 'Tidy the footer', status: 'open', createdAt: '2026-11-25 14:44:00.000',
+      text: JSON.stringify({ version: 1, criteria: 2, brief: 'Footer links come from the engine; the app shows them in a card.', criteriaText: ['The footer lists every link', 'The card fits a phone'], workers: SPEC_WORKERS }),
     }),
-    row('runStep', 200, { runId: 20, stepId: 'plan', iteration: 1, status: 'waitingOnYou', outcome: 'done', output: JSON.stringify({ plan: PLAN, summary: PLAN.summary }), costUSD: 0.4, startedAt: '2026-11-25 14:41:00.000' }),
-    row('leadMessage', 200, { projectId: 1, taskId: 20, kind: 'lead', text: 'Two builders and a review. The plan waits for your OK on each worker’s model.', createdAt: '2026-11-25 14:44:00.000' }),
-    row('chatRequest', 200, { projectId: 1, taskId: 20, runId: 20, kind: 'plan_approval', title: 'Approve the plan for “Tidy the footer”', body: PLAN.summary, status: 'open', createdAt: '2026-11-25 14:45:00.000' }),
     ...mergeApprovalRows(),
   ].map((change, index) => ({ ...change, seq: seq + index + 1 }))
   return JSON.stringify({ changes: { _0: { changes, seq: seq + changes.length } } })
@@ -73,7 +68,7 @@ function mergeApprovalRows() {
   return [
     row('runStep', 33, { runId: 3, stepId: 'approve', iteration: 1, status: 'waitingOnYou', costUSD: 0, startedAt: '2026-11-25 14:22:00.000' }),
     row('chatMessage', 300, {
-      projectId: 1, taskId: 10, kind: 'note', text: 'Task “Hamburger menu for mobile” is ready to merge — saturn://chat/3', title: 'task-report:3:ready-to-merge:3:33', createdAt: '2026-11-25 14:22:01.000',
+      projectId: 1, taskId: 11, kind: 'note', text: 'Task “Hamburger menu for mobile” is ready to merge — saturn://chat/3', title: 'task-report:3:ready-to-merge:3:33', createdAt: '2026-11-25 14:22:01.000',
     }),
   ]
 }

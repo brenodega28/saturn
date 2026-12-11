@@ -18,25 +18,89 @@ function lastCommand(name: string) {
 }
 
 describe('Chats drawer', () => {
-  it('groups chats into Ready to merge, Needs you, In progress, Not started and Finished', async () => {
+  it('lists Ready to merge, then projects with their chats, the Finished row and the machines', async () => {
     server = await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open chats' }))
     const drawer = screen.getByRole('navigation', { name: 'Chats' })
-    const group = (name: string) => within(drawer).getByRole('region', { name })
-    const titles = (name: string) => within(group(name)).queryAllByRole('button', { name: /,/ }).map((row) => row.querySelector('.name')!.textContent)
-    expect(within(drawer).getAllByRole('region').map((region) => region.getAttribute('aria-label')).slice(0, 3)).toEqual(['Machines', 'Ready to merge', 'Needs you'])
-    expect(titles('Ready to merge')).toEqual(['Hamburger menu for mobile'])
-    expect(within(group('Ready to merge')).getByRole('button', { name: /^Ready to merge/, expanded: true })).toHaveClass('ready')
-    expect(titles('Needs you')).toEqual(['Rate-limit the public API before the launch', 'Add a CHANGELOG entry for 2.4', 'Let’s work on phase 1'])
-    expect(titles('In progress')).toEqual(['Check the deploy script on the build box'])
-    expect(titles('Not started')).toEqual(['Document the environment variables', 'Rate the repo', 'Verify if there’s an e2e test for the complete flow', 'Analyze t3code and list what we could borrow'])
-    const finished = within(group('Finished')).getByRole('button', { name: /Finished/ })
-    expect(finished).toHaveAttribute('aria-expanded', 'false')
-    await user.click(finished)
-    expect(titles('Finished')).toEqual(['Given the new pricing table, update the checkout copy', 'Try a WebGL renderer'])
-    expect(within(drawer).getByText('$4.15')).toBeInTheDocument()
+    expect(within(drawer).getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['Ready to merge', 'Projects', 'Finished', 'Machines'])
+    const ready = within(drawer).getByRole('region', { name: 'Ready to merge' })
+    expect(within(ready).getByRole('button', { name: /^Hamburger menu for mobile/ })).toBeInTheDocument()
+    const projects = within(within(drawer).getByRole('region', { name: 'Projects' }))
+    expect(projects.getByRole('heading', { name: 'Projects 4 Active first' })).toBeInTheDocument()
+    const names = projects.getAllByRole('button', { name: /, Commander · / }).map((row) => row.getAttribute('aria-label')!.split(',')[0])
+    expect(names).toEqual(['perigee', 'ensemble', 'monorepo', 'atlas'])
+    expect(projects.getByRole('button', { name: 'perigee, Commander · Local, 2 need you' })).toBeInTheDocument()
+    expect(projects.getByRole('button', { name: 'ensemble, Commander · SSH · dev@buildbox, 1 running' })).toBeInTheDocument()
+    const titles = (project: string) => within(projects.getByRole('list', { name: `${project} chats` })).queryAllByRole('button', { name: /,/ }).map((row) => row.querySelector('.name')?.textContent)
+    expect(titles('perigee')).toEqual(['Add a CHANGELOG entry for 2.4', 'Let’s work on phase 1'])
+    expect(titles('ensemble')).toEqual(['Check the deploy script on the build box'])
+    expect(projects.queryByRole('list', { name: 'monorepo chats' })).toBeNull()
+    expect(within(drawer).getByRole('button', { name: /^Finished 1 · Closed 1/ })).toBeInTheDocument()
+    expect(within(drawer).getByRole('img', { name: 'Stuck · needs you' })).toBeInTheDocument()
+    expect(within(drawer).getByText('$0.62')).toBeInTheDocument()
+  })
+
+  it('expands and collapses a project with its chevron and remembers it', async () => {
+    server = await startFixture()
+    await renderApp(server)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Open chats' }))
+    const drawer = screen.getByRole('navigation', { name: 'Chats' })
+    await user.click(within(drawer).getByRole('button', { name: 'Expand monorepo' }))
+    expect(within(drawer).getByRole('list', { name: 'monorepo chats' })).toHaveTextContent('No active chats · New chat')
+    expect(localStorage.getItem(`sidebar.projectOpen.${useApp.getState().daemonID}-1`)).toBe('true')
+    await user.click(within(drawer).getByRole('button', { name: 'Collapse perigee' }))
+    expect(within(drawer).queryByRole('list', { name: 'perigee chats' })).toBeNull()
+    expect(localStorage.getItem(`sidebar.projectOpen.${useApp.getState().daemonID}-3`)).toBe('false')
+  })
+
+  it('shows a worker dropdown under a chat', async () => {
+    server = await startFixture()
+    await renderApp(server)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Open chats' }))
+    const drawer = screen.getByRole('navigation', { name: 'Chats' })
+    await user.click(within(within(drawer).getByRole('list', { name: 'ensemble chats' })).getByRole('button', { name: '1 subtask · 0 done' }))
+    expect(within(drawer).getByText('Read the deploy script and list what breaks')).toBeInTheDocument()
+    expect(within(drawer).getByText('Running')).toBeInTheDocument()
+  })
+
+  it('filters to what needs you, lists only those chats and restores on a second tap', async () => {
+    server = await startFixture()
+    await renderApp(server)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Open chats' }))
+    const drawer = screen.getByRole('navigation', { name: 'Chats' })
+    const toggle = within(drawer).getByRole('button', { name: 'Needs you, 2 waiting' })
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(localStorage.getItem('sidebar.needsYouOnly')).toBe('true')
+    const projects = within(within(drawer).getByRole('region', { name: 'Projects' }))
+    expect(projects.getByRole('heading', { name: 'Needs you 1 Tap again to show all' })).toBeInTheDocument()
+    expect(projects.getAllByRole('button', { name: /, Commander · / })).toHaveLength(1)
+    expect(within(projects.getByRole('list', { name: 'perigee chats' })).getAllByRole('button', { name: /,/ })).toHaveLength(2)
+    expect(within(drawer).queryByRole('region', { name: 'Finished' })).toBeNull()
+    await user.click(toggle)
+    expect(localStorage.getItem('sidebar.needsYouOnly')).toBe('false')
+    expect(projects.getAllByRole('button', { name: /, Commander · / })).toHaveLength(4)
+  })
+
+  it('opens the Commander chat from the project row and starts a new chat from an empty project', async () => {
+    server = await startFixture()
+    await renderApp(server)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Open chats' }))
+    const drawer = screen.getByRole('navigation', { name: 'Chats' })
+    await user.click(within(drawer).getByRole('button', { name: 'Expand atlas' }))
+    await user.click(within(within(drawer).getByRole('list', { name: 'atlas chats' })).getByRole('button', { name: 'New chat' }))
+    expect(useApp.getState().composing).toBe(true)
+    expect(useApp.getState().composingProjectID).toBe(4)
+    await user.click(screen.getByRole('button', { name: 'Open chats' }))
+    await user.click(within(screen.getByRole('navigation', { name: 'Chats' })).getByRole('button', { name: /^monorepo, Commander/ }))
+    expect(useApp.getState().chatID).toBe(11)
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).not.toBeInTheDocument()
   })
 
   it('opens the first chat in drawer order when none is chosen', async () => {
@@ -45,23 +109,18 @@ describe('Chats drawer', () => {
     expect(await screen.findByRole('heading', { name: 'Hamburger menu for mobile', level: 1 })).toBeInTheDocument()
   })
 
-  it('filters by search and by project chip, and opens a tapped chat', async () => {
+  it('filters by search and opens a tapped chat', async () => {
     server = await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open chats' }))
     const drawer = screen.getByRole('navigation', { name: 'Chats' })
-    await user.click(within(drawer).getByRole('button', { name: 'ensemble' }))
-    expect(within(drawer).getByRole('button', { name: 'ensemble' })).toHaveAttribute('aria-pressed', 'true')
-    const rows = () => within(drawer).queryAllByRole('button', { name: /, (Needs you|Stuck|Building|In review|Open|Finished|Closed)/ }).map((row) => row.querySelector('.name')!.textContent)
-    expect(rows()).toEqual(['Check the deploy script on the build box', 'Analyze t3code and list what we could borrow'])
-    await user.click(within(drawer).getByRole('button', { name: 'All projects' }))
-    await user.type(within(drawer).getByRole('searchbox', { name: 'Search chats and projects' }), 'rate-limit')
-    expect(rows()).toEqual(['Rate-limit the public API before the launch'])
-    await user.click(within(drawer).getByRole('button', { name: /Rate-limit the public API/ }))
+    await user.type(within(drawer).getByRole('searchbox', { name: 'Search chats and projects' }), 'deploy')
+    expect(within(drawer).queryByRole('button', { name: /^perigee/ })).toBeNull()
+    await user.click(within(drawer).getByRole('button', { name: /Check the deploy script/ }))
     expect(screen.queryByRole('navigation', { name: 'Chats' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Rate-limit the public API before the launch' })).toBeInTheDocument()
-    await waitFor(() => expect(lastCommand('chat.markViewed')?.args).toEqual({ chatID: 1 }))
+    expect(screen.getByRole('heading', { name: 'Check the deploy script on the build box' })).toBeInTheDocument()
+    await waitFor(() => expect(lastCommand('chat.markViewed')?.args).toEqual({ chatID: 4 }))
   })
 })
 
@@ -185,6 +244,30 @@ describe('Chat screen', () => {
     await user.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(body).not.toBeVisible()
+  })
+
+  it('lists each spec worker with its approved model and reason', async () => {
+    server = await startFixture()
+    await renderApp(server, 5)
+    const old = screen.getByRole('region', { name: /Spec E2E coverage check/ })
+    expect(within(old).queryByRole('list', { name: 'Crew and models' })).not.toBeInTheDocument()
+    const workers = [
+      { role: 'builder', name: 'Front-end Dev', model: 'sonnet', model_reason: 'UI tweak in two files' },
+      { role: 'qa-tester', name: 'QA', model: 'opus', model_reason: 'Runs the full app flow' },
+      { role: 'builder', name: 'Docs' },
+      { name: 'broken' },
+    ]
+    server.pushChanges([upsert('chatMessage', 701, {
+      projectId: 1, taskId: 5, kind: 'specDraft', title: 'Crew spec', status: 'open', createdAt: '2026-11-24 16:10:00.000',
+      text: JSON.stringify({ criteria: 1, version: 1, workers }),
+    })])
+    const spec = await screen.findByRole('region', { name: /Spec Crew spec/ })
+    const rows = within(within(spec).getByRole('list', { name: 'Crew and models' })).getAllByRole('listitem')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Front-end Devbuildersonnet' + 'UI tweak in two files',
+      'QAqa-testeropus' + 'Runs the full app flow',
+      'Docsbuilder',
+    ])
   })
 
   it('shows a command failure, including forbidden', async () => {

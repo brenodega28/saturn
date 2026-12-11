@@ -86,7 +86,7 @@ extension DaemonWorkspace {
         }
     }
 
-    static let needsYouKinds: Set<ChatRequestKind> = [.question, .planApproval, .approval, .permission]
+    static let needsYouKinds: Set<ChatRequestKind> = [.question, .approval, .permission]
 
     var needsYouItems: [ChatRequest] {
         requests.items.filter { Self.needsYouKinds.contains($0.kind) }
@@ -232,7 +232,6 @@ final class RequestNotifier: NSObject, UNUserNotificationCenterDelegate {
     static func kindTitle(_ kind: ChatRequestKind) -> String {
         switch kind {
         case .question: "Question"
-        case .planApproval: "Plan approval"
         case .pinReview: "Pin review"
         case .approval: "Approval"
         case .failure: "Failure"

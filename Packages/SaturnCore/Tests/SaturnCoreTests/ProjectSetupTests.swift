@@ -47,7 +47,6 @@ import Testing
         plan.baseBranch = "develop"
         plan.branchPrefix = "agents/"
         plan.endAction = .push
-        plan.approvePlans = false
         plan.networkWithoutAsking = true
 
         try plan.apply(to: root)
@@ -59,7 +58,7 @@ import Testing
         #expect(SkillLibrary.installedSkills(in: root, home: root).isSuperset(of: ["django-developer", "react-developer"]))
         #expect(config.workflows.map(\.id).sorted() == ["feature-delivery", "hotfix", "small-task"])
         #expect(config.workflows.allSatisfy { $0.end.action == .push })
-        #expect(config.preferences == ProjectPreferences(baseBranch: "develop", branchPrefix: "agents", defaultWorkflow: "feature-delivery", approvePlans: false))
+        #expect(config.preferences == ProjectPreferences(baseBranch: "develop", branchPrefix: "agents", defaultWorkflow: "feature-delivery"))
         #expect(config.permissions.profile("developer")?.level(.network) == .allow)
         #expect(config.permissions.profile("developer")?.level(.installPackages) == .ask)
         #expect(config.checks?.checks.contains { $0.kind == .test } == true)
@@ -100,22 +99,6 @@ import Testing
 
         try ProjectConfigLoader.write(ProjectPreferences(baseBranch: "gone"), repository: repo.root)
         #expect(try await repo.git.baseBranch(of: repo.root) == repo.git.currentBranch(in: repo.root))
-    }
-
-    @Test func plansStartWithoutApprovalWhenTheProjectSaysSo() async throws {
-        let h = try WorkflowHarness.make()
-        defer { h.cleanUp() }
-        try ProjectConfigLoader.write(ProjectPreferences(approvePlans: false), repository: h.repository)
-        h.driver.script("plan", .result(.plan(WorkflowHarness.plan, costUSD: 0.5)))
-        h.driver.script("build", WorkflowHarness.done("Built", cost: 1))
-        h.driver.script("review", WorkflowHarness.verdict(StepOutcome.approved, "Fine", cost: 0.25))
-        h.driver.script("qa", WorkflowHarness.verdict(StepOutcome.passed, "Green", cost: 0.25))
-
-        let id = try await h.start(try h.workflow("feature-delivery"))
-        await h.settle(id)
-
-        #expect(try h.hold(id)?.reason == .approval)
-        #expect(try h.database.openChatRequests(projectId: try #require(h.project.id)).map(\.kind) == [.approval])
     }
 
     @Test func pilotGuideMarksTheDefaultWorkflow() {

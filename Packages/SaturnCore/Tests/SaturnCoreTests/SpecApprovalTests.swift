@@ -1,12 +1,13 @@
 import Foundation
 import Testing
+import Yams
 @testable import SaturnCore
 
 @Suite struct SpecPlanSectionTests {
     let document = SpecDocument(
         title: "One-stop approval", status: .draft,
         workers: [
-            SpecWorker(role: "builder", name: "Swift Dev 1", reason: "Builds it", skills: ["swift"], model: "opus"),
+            SpecWorker(role: "builder", name: "Swift Dev 1", reason: "Builds it", skills: ["swift"], model: "opus", modelReason: "Engine work"),
             SpecWorker(role: "checker", name: "QA 1", reason: "Tests it end to end", skills: ["qa-engineer"]),
         ],
         workflow: "delivery",
@@ -28,8 +29,8 @@ import Testing
         #expect(html.contains("<section id=\"section-plan-approvals\""))
         #expect(html.contains("<strong>Delivery v1</strong> <code>delivery</code>"))
         for step in ["Plan the work", "Build the plan", "AI review", "QA", "You approve"] { #expect(html.contains("<li>\(step) <span")) }
-        #expect(html.contains("<td>builder</td><td><strong>Swift Dev 1</strong></td><td>Builds it</td><td><code>swift</code></td><td>opus</td>"))
-        #expect(html.contains("<td>checker</td><td><strong>QA 1</strong></td><td>Tests it end to end</td><td><code>qa-engineer</code></td><td></td>"))
+        #expect(html.contains("<td>builder</td><td><strong>Swift Dev 1</strong></td><td>Builds it</td><td><code>swift</code></td><td>opus</td><td>Engine work</td>"))
+        #expect(html.contains("<td>checker</td><td><strong>QA 1</strong></td><td>Tests it end to end</td><td><code>qa-engineer</code></td><td></td><td></td>"))
         #expect(html.contains("<strong>3 agents total</strong> (the Pilot and 2 workers)"))
         #expect(!html.contains("{{"))
 
@@ -42,6 +43,15 @@ import Testing
         #expect(remaining.first?.hasPrefix("The plan: goes straight to build") == true)
         #expect(remaining.last == SpecPlanSection.permissionLine)
         #expect(html.contains(SpecPlanSection.permissionLine))
+    }
+
+    @Test func theSpecCardCarriesEachWorkersModelAndReason() throws {
+        let info = SpecDraftInfo(document: document, review: SpecReviewStatus())
+        #expect(info.workers == document.workers)
+        #expect(info.json.contains(#""model":"opus","model_reason":"Engine work""#))
+        let old = try JSONDecoder().decode(SpecDraftInfo.self, from: Data(#"{"version":1,"criteria":2}"#.utf8))
+        #expect(old.workers == nil)
+        #expect(SpecDraftInfo(document: SpecDocument(title: "T"), review: SpecReviewStatus()).workers == nil)
     }
 
     @Test func draftsGetTheApproveControlAndCommittedSpecsDoNot() {
@@ -76,9 +86,10 @@ import Testing
         #expect(old.workers == [SpecWorker(role: "builder", name: "Dev")])
         #expect(old.workers[0].skills.isEmpty && old.workers[0].model == nil)
 
-        let request = try JSONDecoder().decode(SpecDraftRequest.self, from: Data(#"{"title":"T","summary":"S","acceptance_criteria":["a"],"workflow":" delivery ","workers":[{"role":"builder","name":"Dev","skills":["swift",""],"model":"opus"}]}"#.utf8))
+        let request = try JSONDecoder().decode(SpecDraftRequest.self, from: Data(#"{"title":"T","summary":"S","acceptance_criteria":["a"],"workflow":" delivery ","workers":[{"role":"builder","name":"Dev","skills":["swift",""],"model":"opus","model_reason":" Engine work "}]}"#.utf8))
         #expect(request.workflow == "delivery")
-        #expect(request.workers == [SpecWorker(role: "builder", name: "Dev", skills: ["swift"], model: "opus")])
+        #expect(request.workers == [SpecWorker(role: "builder", name: "Dev", skills: ["swift"], model: "opus", modelReason: "Engine work")])
+        #expect(String(decoding: try JSONEncoder().encode(request.workers[0]), as: UTF8.self).contains(#""model_reason":"Engine work""#))
         let schema = HandoffTool.draftSpec.inputSchema
         guard case .object(let root) = schema, case .object(let properties)? = root["properties"] else { Issue.record("no schema"); return }
         #expect(properties["workflow"] != nil)
@@ -86,7 +97,7 @@ import Testing
             Issue.record("no worker schema")
             return
         }
-        #expect(fields["skills"] != nil && fields["model"] != nil)
+        #expect(fields["skills"] != nil && fields["model"] != nil && fields["model_reason"] != nil)
     }
 }
 
@@ -232,70 +243,57 @@ final class ApprovalLog {
         #expect(reviews.session(taskId: task.id!) == nil)
 
         let run = try #require(try setup.harness.database.runs(taskId: task.id!).first)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
-        let hold = try #require(try setup.harness.database.chatRequests(runId: run.id!).first { $0.kind == .planApproval })
-        #expect(hold.body.hasPrefix("Exceeds the approved spec: 2 builders planned, 1 approved"))
         try await setup.engine.cancel(run)
     }
 
-    @Test func aTaskChatPlanWithModelsHoldsEvenWhenTheApprovedSpecCoversIt() async throws {
+    @Test func aTaskChatPlanWithinTheApprovedSpecBuildsWithoutAHold() async throws {
         let (setup, chat, reviews, _) = try await SpecReviewTests().make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
         try await waitUntil { SpecReviewTests().messages(setup, task).contains { $0.kind == .agent } }
         let owner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
         var request = SpecReviewTests().request
-        request.workers = [SpecWorker(role: "builder", name: "Alpha"), SpecWorker(role: "builder", name: "Beta")]
+        request.workers = [SpecWorker(role: "builder", name: "Alpha", model: "sonnet"), SpecWorker(role: "builder", name: "Beta", model: "sonnet")]
         _ = try await setup.driver.receive(.draftSpec(request), from: owner.id!)
 
         let run = try await chat.approveSpec(taskId: task.id!, in: setup.project)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
-        let hold = try #require(try setup.harness.database.chatRequests(runId: run.id!).first { $0.kind == .planApproval })
-        #expect(!hold.body.hasPrefix("Exceeds"))
-        #expect(try setup.harness.database.runSteps(runId: run.id!).allSatisfy { $0.stepId != "build" })
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
+        #expect(setup.engine.holds[run.id!] == nil)
+        #expect(try setup.harness.database.chatRequests(runId: run.id!).isEmpty)
         try await setup.engine.cancel(try #require(try setup.harness.database.run(id: run.id!)))
     }
 }
 
 @MainActor
-@Suite(.serialized) struct SpecPlanHoldTests {
-    typealias H = WorkflowHarness
-
-    @Test func aPlanThatFitsTheApprovedSpecGoesStraightToBuild() async throws {
-        let h = try H.make()
-        defer { h.cleanUp() }
-        h.engine.approvedWorkers = { _ in [SpecWorker(role: "builder", name: "Dev 1"), SpecWorker(role: "builder", name: "Dev 2"), SpecWorker(role: "checker", name: "QA")] }
-        h.driver.script("plan", .result(.plan(H.plan)))
-        h.driver.script("build", H.done("Built"))
-        h.driver.script("review", H.verdict(StepOutcome.approved))
-        h.driver.script("qa", H.verdict(StepOutcome.passed))
-
-        let id = try await h.start(try h.workflow("feature-delivery"))
-        #expect(h.driver.spawnCalls.first?.plan == H.plan)
-        #expect(try h.hold(id)?.reason == .approval)
-        #expect(try h.database.chatRequests(runId: id).map(\.kind) == [.approval])
-        #expect(try h.steps(id).first { $0.stepId == "plan" }?.status == .succeeded)
+@Suite struct RetiredPlanApprovalTests {
+    @Test func anOldPlanApprovalHoldReadsAsResolved() throws {
+        let json = #"{"cursor":{"stepId":"plan","iteration":1,"attempt":1,"start":{"fresh":{}}},"hold":{"reason":"plan_approval","stepId":"plan","runStepId":4,"requestId":9,"message":"Approve the plan"},"loopCounts":{}}"#
+        let state = try JSONDecoder().decode(RunEngineState.self, from: Data(json.utf8))
+        #expect(state.hold == nil)
+        #expect(state.cursor?.stepId == "plan")
+        let approval = #"{"hold":{"reason":"approval","stepId":"approve","message":"Ship it"}}"#
+        #expect(try JSONDecoder().decode(RunEngineState.self, from: Data(approval.utf8)).hold?.reason == .approval)
     }
 
-    @Test func aPlanThatExceedsTheApprovedSpecHoldsAndNamesTheExcess() async throws {
-        let h = try H.make()
-        defer { h.cleanUp() }
-        h.engine.approvedWorkers = { _ in [SpecWorker(role: "builder", name: "Dev 1")] }
-        h.driver.script("plan", .result(.plan(H.plan)))
-
-        let id = try await h.start(try h.workflow("feature-delivery"))
-        #expect(try h.hold(id)?.reason == .planApproval)
-        let request = try #require(try h.database.chatRequests(runId: id).first)
-        #expect(request.body.hasPrefix("Exceeds the approved spec: 2 builders planned, 1 approved"))
-        #expect(h.driver.spawnCalls.isEmpty)
+    @Test func anOldPlanApprovalRequestReadsAsResolved() throws {
+        let database = try AppDatabase.inMemory()
+        let project = try database.openProject(at: URL(fileURLWithPath: "/tmp/retired-\(UUID().uuidString)"))
+        let task = try database.insert(Chat(projectId: try #require(project.id), title: "Old", body: "", source: .chat, status: .waitingOnYou, createdAt: .now, updatedAt: .now))
+        try database.writer.write { db in
+            try db.execute(
+                sql: "INSERT INTO chatRequest (projectId, taskId, kind, title, body, status, createdAt) VALUES (?, ?, 'plan_approval', 'Approve the plan', '', 'open', ?)",
+                arguments: [project.id, task.id, Date()]
+            )
+            try ChatRequestKind.resolveRetired(db)
+        }
+        #expect(try database.openChatRequests(projectId: try #require(project.id)).isEmpty)
+        let stored = try #require(try database.writer.read { db in try ChatRequest.fetchOne(db) })
+        #expect(stored.status == .dismissed && stored.kind == .notice && stored.resolvedAt != nil)
     }
 
-    @Test func runsWithoutASpecFollowApprovePlans() async throws {
-        let h = try H.make()
-        defer { h.cleanUp() }
-        h.driver.script("plan", .result(.plan(H.plan)))
-        let held = try await h.start(try h.workflow("feature-delivery"))
-        #expect(try h.hold(held)?.reason == .planApproval)
-        #expect(try h.database.chatRequests(runId: held).first?.body.hasPrefix("Exceeds") == false)
+    @Test func anOldApprovePlansSettingIsIgnored() throws {
+        let preferences = try YAMLDecoder().decode(ProjectPreferences.self, from: "base_branch: develop\napprove_plans: false\n")
+        #expect(preferences == ProjectPreferences(baseBranch: "develop"))
+        #expect(!(try YAMLEncoder().encode(preferences)).contains("approve_plans"))
     }
 }

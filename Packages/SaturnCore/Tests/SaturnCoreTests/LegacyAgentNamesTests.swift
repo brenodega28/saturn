@@ -148,13 +148,14 @@ import Yams
             status: .incoming, kind: .task, createdAt: now, updatedAt: now
         ))
         let run = try setup.engine.start(task: task, workflow: try #require(config.workflow("feature-delivery")), project: setup.project)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
 
         let pilot = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.runId == run.id && $0.ownsChat })
         #expect(pilot.role == "pilot" && pilot.kind == .pilot)
         let steps = try setup.harness.database.runSteps(runId: run.id!)
-        #expect(steps.map(\.stepId) == ["plan"] && steps.allSatisfy { $0.status != .failed })
-        #expect(setup.engine.holds[run.id!]?.reason == .planApproval)
+        #expect(steps.prefix(2).map(\.stepId) == ["plan", "build"] && steps.allSatisfy { $0.status != .failed })
+        #expect(setup.engine.holds[run.id!] == nil)
+        try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 
     @Test func theDaemonCommandRewritesAnOpenProject() async throws {

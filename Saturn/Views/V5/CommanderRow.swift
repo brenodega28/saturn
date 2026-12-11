@@ -47,7 +47,7 @@ struct CommanderRowLabel: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            commanderGlyph(badge)
+            CommanderGlyph(badge: badge)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(title)
@@ -69,11 +69,15 @@ struct CommanderRowLabel: View {
             }
             Spacer(minLength: 4)
         }
-        .padding(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 4))
+        .padding(EdgeInsets(top: 7, leading: 8, bottom: 7, trailing: 4))
         .contentShape(.rect)
     }
+}
 
-    private func commanderGlyph(_ badge: CommanderBadge) -> some View {
+struct CommanderGlyph: View {
+    let badge: CommanderBadge
+
+    var body: some View {
         Image(systemName: "sparkles")
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(Tokens.accent)
@@ -187,22 +191,6 @@ struct ChatHistoryItems: View {
                     Button("\(chat.title) · \((chat.closedAt ?? chat.updatedAt).formatted(.dateTime.month(.abbreviated).day()))") {
                         workspace.openChat(chat)
                     }
-                }
-            }
-        }
-    }
-}
-
-struct CommanderRows: View {
-    @Environment(AppModel.self) private var model
-    let filter: String
-
-    var body: some View {
-        let projects = model.allOpenProjects.filter { filter == ProjectFilterKey.all || ProjectFilterBar.key($0.workspace, $0.project) == filter }
-        if !projects.isEmpty {
-            VStack(alignment: .leading, spacing: 1) {
-                ForEach(projects, id: \.project.id) { workspace, project in
-                    CommanderRow(project: project).environment(workspace).actionTracker(workspace)
                 }
             }
         }

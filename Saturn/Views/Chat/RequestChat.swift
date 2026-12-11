@@ -271,7 +271,6 @@ struct RequestChat: View {
         switch hold.reason {
         case _ where RunEngine.isFailedFinish(hold) && timeline.approvedEntry != nil:
             return "Delivering the approved work failed. Approve again to retry, or request changes."
-        case .planApproval: return "Here’s the plan. Reorder tasks, change their skills, or drop tasks before I start."
         case .approval: return "It’s ready for your approval at “\(step)”."
         case .loopLimit: return "The work keeps going back and forth. Tell me whether to try once more."
         case .stepFailed, .timedOut: return "“\(step)” didn’t finish. Retry it, or stop the run."
@@ -542,6 +541,9 @@ struct SpecCard: View {
                         .font(.system(size: 12.5)).foregroundStyle(Theme.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let workers = info.workers {
+                    SpecWorkerTable(workers: workers)
+                }
                 if info.hasQuickView {
                     SpecQuickView(brief: info.brief, criteria: info.criteriaText ?? [])
                 }
@@ -585,6 +587,45 @@ struct SpecCard: View {
             let status = spec?.status ?? .draft
             Text(status.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(status.color)
         }
+    }
+}
+
+struct SpecWorkerTable: View {
+    let workers: [SpecWorker]
+
+    var body: some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
+            GridRow {
+                header("Worker")
+                header("Model")
+                header("Why this model")
+            }
+            ForEach(Array(workers.enumerated()), id: \.offset) { _, worker in
+                GridRow {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(worker.name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tokens.text)
+                        Text(worker.role).font(.system(size: 11)).foregroundStyle(Tokens.text2)
+                    }
+                    Text(worker.model.map { ModelCatalog.title(for: $0) } ?? "Default")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(worker.model == nil ? Tokens.text2 : Tokens.text)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(Tokens.fill, in: Capsule())
+                    Text(worker.modelReason ?? "")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Tokens.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .accessibilityLabel("Crew and models")
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.text2)
     }
 }
 

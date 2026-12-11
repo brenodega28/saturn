@@ -202,7 +202,6 @@ public struct Evidence: Codable, Sendable, Hashable, Identifiable, FetchableReco
 
 public enum ChatRequestKind: String, Codable, Sendable, CaseIterable {
     case question
-    case planApproval = "plan_approval"
     case pinReview = "pin_review"
     case approval
     case failure
@@ -211,6 +210,21 @@ public enum ChatRequestKind: String, Codable, Sendable, CaseIterable {
     case budget
     case gate
     case permission
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = ChatRequestKind(rawValue: raw) ?? .notice
+    }
+
+    static let retiredKinds = ["plan_approval"]
+
+    static func resolveRetired(_ db: Database) throws {
+        let kinds = retiredKinds.map { "'\($0)'" }.joined(separator: ", ")
+        try db.execute(
+            sql: "UPDATE chatRequest SET status = ?, resolvedAt = COALESCE(resolvedAt, ?) WHERE kind IN (\(kinds)) AND status = ?",
+            arguments: [ChatRequestState.dismissed.rawValue, Date(), ChatRequestState.open.rawValue]
+        )
+    }
 }
 
 public enum ChatRequestState: String, Codable, Sendable, CaseIterable {

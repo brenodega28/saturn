@@ -1,5 +1,5 @@
-import type { ApprovePlanArgs, ApproveSpecArgs, ChatActivityArgs, ChatReply, Plan, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
-import { CHAT_ACTIVITY, GENERAL_CHAT, NEW_GENERAL_CHAT, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
+import type { ApproveSpecArgs, ChatActivityArgs, ChatReply, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
+import { CHAT_ACTIVITY, GENERAL_CHAT, MAIN_CHAT, NEW_GENERAL_CHAT, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
 
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
 export type PermissionDecision = 'allow' | 'deny'
@@ -47,6 +47,7 @@ export function commands(sender: Sender) {
     rerunOnboarding: (chatID: number) => sender.send<ChatReply>(RERUN_ONBOARDING, { chatID }),
     approveSpec: (chatID: number, draftID?: string) =>
       sender.send<number>('chat.approveSpec', { chatID, ...(draftID ? { draftID } : {}) } satisfies ApproveSpecArgs),
+    mainChat: (projectID: number) => sender.send<ChatReply>(MAIN_CHAT, { projectID }),
     generalChat: () => sender.send<ChatReply>(GENERAL_CHAT, {}),
     newGeneralChat: () => sender.send<ChatReply>(NEW_GENERAL_CHAT, {}),
     markViewed: (chatID: number) => sender.send<Record<string, never>>('chat.markViewed', { chatID }),
@@ -57,10 +58,6 @@ export function commands(sender: Sender) {
       sender.send<Record<string, never>>('run.resolveApproval', {
         runID, approved, ...(note ? { note } : {}), ...(requestID !== undefined ? { requestID } : {}),
       }),
-    approvePlan: (runID: number, plan: Plan, requestID?: number, models?: Record<string, string>) =>
-      sender.send<Record<string, never>>('run.approvePlan', {
-        runID, plan, ...(requestID !== undefined ? { requestID } : {}), ...(models ? { models } : {}),
-      } satisfies ApprovePlanArgs),
     merge: (runID: number, method: MergeMethod = 'mergeCommit') => sender.send<Record<string, never>>('run.merge', { runID, method }),
     push: (runID: number) => sender.send<string>('run.push', { runID }),
     diffSummary: (runID: number) => sender.send<DiffInfo>('run.diffSummary', { runID }),

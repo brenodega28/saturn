@@ -4,7 +4,7 @@ import { chatOwner, ownerKind, ownerTitle, projectLabel, STAGE_TITLES, STAGE_TON
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
 import { slashCommand, slashSuggestions } from '../commands'
 import { clockTime, effortTitle, formatCost, hostTitle, modelSupportsEffort, modelTitle, plural, workflowTitle } from '../format'
-import type { ActivityAction, FinishProgress, TaskActivityLine } from '../protocol'
+import type { ActivityAction, FinishProgress, SpecWorkerArgs, TaskActivityLine } from '../protocol'
 import { newUUID, toBase64 } from '../protocol'
 import type { LiveState } from '../protocol'
 import type { AgentKind, ChatRequest, ChatMessage, Records } from '../records'
@@ -14,7 +14,6 @@ import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
 import { chatChecks, chatThread, checksLabel, currentActivity, finishProgressLabel, reviewReady, shownFinishProgress, specTargetLabel, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
 import { MergeQueueCard, shownMergeQueue } from '../components/MergeQueueCard'
-import { PlanApprovalCard } from '../components/PlanApprovalCard'
 import { Avatar, Dots, Icon, IconButton, ProjectTile, StatusDot, usePendingAction } from '../ui'
 
 export function ChatScreen({ composing, onComposed }: { composing: boolean; onComposed: () => void }) {
@@ -223,7 +222,6 @@ function ThreadRow({ item, queued, owner }: { item: ThreadItem; queued: Set<numb
     case 'repoRating': return <RepoRatingMessage message={item.message} />
     case 'question': return <QuestionCard request={item.request} />
     case 'approval': return <ApprovalCard request={item.request} />
-    case 'planApproval': return <PlanApprovalCard request={item.request} />
     case 'problem': return <ProblemCard request={item.request} />
     case 'events': return <EventRows events={item.events} />
     case 'activity': return <ActivityLine line={item.line} />
@@ -319,6 +317,7 @@ function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
       {info.projectName && <div className="kv"><span>Project</span><span>in {specTargetLabel(info)}</span></div>}
       <div className="kv"><span>Version</span><span>v{version}</span></div>
       <div className="kv"><span>Done when</span><span>{criteria} acceptance criteri{criteria === 1 ? 'on' : 'a'}</span></div>
+      {info.workers && <SpecWorkers workers={info.workers} />}
       <SpecQuickView brief={info.brief} criteria={info.criteriaText ?? []} />
       {text !== null && <pre className="spec-text">{text}</pre>}
       <div className="card-actions">
@@ -329,6 +328,23 @@ function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
       </div>
       {message.status === 'open' && <p className="muted-text">To change it, say what to change below.</p>}
     </section>
+  )
+}
+
+function SpecWorkers({ workers }: { workers: SpecWorkerArgs[] }) {
+  return (
+    <ul className="spec-workers" aria-label="Crew and models">
+      {workers.map((worker, index) => (
+        <li key={index} className="spec-worker">
+          <span className="spec-worker-head">
+            <span className="spec-worker-name">{worker.name}</span>
+            <span className="spec-worker-role">{worker.role}</span>
+            {worker.model && <span className="spec-worker-model">{worker.model}</span>}
+          </span>
+          {worker.model_reason && <span className="spec-worker-reason">{worker.model_reason}</span>}
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -629,7 +645,7 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
   const textarea = useRef<HTMLTextAreaElement>(null)
   const suggestions = slashSuggestions(text)
   const records = selectRecords(state)
-  const projectID = summary?.project.id ?? state.projectFilter ?? visibleProjects(records)[0]?.id ?? null
+  const projectID = summary?.project.id ?? state.composingProjectID ?? state.projectFilter ?? visibleProjects(records)[0]?.id ?? null
   const canSend = (text.trim().length > 0 || attachments.length > 0) && !busy && projectID !== null
 
   const send = async () => {

@@ -100,8 +100,11 @@ public final class SaturnHost {
     private var lock: InstanceLock?
     private var loops: [Task<Void, Never>] = []
     private var gitExecutable: URL?
-    private lazy var healthSampler = HostHealthSampler(volume: paths.root)
-    public private(set) var hostHealth: HostHealth?
+    lazy var healthSampler = HostHealthSampler(volume: paths.root, historyStore: HealthHistoryStore(url: paths.healthHistory))
+    public private(set) lazy var machine = MachineService(
+        probe: SystemMachineProbe(environment: options.processEnvironment ?? locator.environment()), reportURL: paths.machineDiagnostics
+    )
+    public internal(set) var hostHealth: HostHealth?
     private var stopped = false
     private var spendCache: (key: SpendKey, summary: SpendSummary)?
     public var onStop: (@MainActor () -> Void)?
@@ -201,6 +204,7 @@ public final class SaturnHost {
         wireSpecReviews()
         wireChatRelay()
         wireFleet()
+        machine.onProgress = { [weak self] report in self?.server?.broadcast(.event(.machineDiagnostics(report))) }
         registerCommands()
     }
 

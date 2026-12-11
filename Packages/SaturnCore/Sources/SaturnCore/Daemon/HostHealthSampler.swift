@@ -7,22 +7,46 @@ public struct HostHealthSampler {
 
     public let volume: URL
     public private(set) var history: [HostHealthSample] = []
+    public private(set) var healthHistory: HealthHistory
+    public private(set) var network = MachineNetwork(interface: "")
+    private let historyStore: HealthHistoryStore?
     private var previousTicks: CPUTicks?
+    private var previousTraffic: NetworkTraffic?
 
-    public init(volume: URL) {
+    public init(volume: URL, historyStore: HealthHistoryStore? = nil, now: Date = .now) {
         self.volume = volume
+        self.historyStore = historyStore
+        healthHistory = historyStore?.load(now: now) ?? HealthHistory(now: now)
         previousTicks = CPUTicks.read()
+        previousTraffic = NetworkTraffic.read(at: now)
     }
 
     public mutating func sample(now: Date = .now) -> HostHealth {
-        record(read(now: now))
+        let traffic = NetworkTraffic.read(at: now)
+        if let traffic { network = traffic.rate(since: previousTraffic) }
+        previousTraffic = traffic ?? previousTraffic
+        return record(read(now: now))
     }
 
     public mutating func record(_ sample: HostHealthSample) -> HostHealth {
         let health = HostHealth(sample: sample, history: history)
         history.append(sample)
         history.removeAll { sample.sampledAt.timeIntervalSince($0.sampledAt) > Self.historyWindow }
+        recordHistory(sample)
         return health
+    }
+
+    public mutating func record(network: MachineNetwork) {
+        self.network = network
+    }
+
+    private mutating func recordHistory(_ sample: HostHealthSample) {
+        guard healthHistory.isDue(at: sample.sampledAt) else { return }
+        healthHistory.append(HealthPoint(
+            at: sample.sampledAt, cpu: sample.cpuPercent, memory: sample.memoryPercent, disk: sample.diskPercent,
+            netBytesPerSec: network.totalBytesPerSec
+        ))
+        historyStore?.save(healthHistory)
     }
 
     private mutating func read(now: Date) -> HostHealthSample {

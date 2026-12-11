@@ -67,7 +67,7 @@ extension JSONValue {
         try await SaturnMCPServer.start(sink: sink)
     }
 
-    @Test func leadRunsTheWholeHandshakeAndEveryTool() async throws {
+    @Test func pilotRunsTheWholeHandshakeAndEveryTool() async throws {
         let server = try await startServer()
         defer { server.stop() }
         let endpoint = server.register(agent: 7, tools: Set(HandoffTool.allCases))

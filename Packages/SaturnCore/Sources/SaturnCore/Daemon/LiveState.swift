@@ -31,16 +31,37 @@ public struct LiveAgent: Codable, Sendable, Hashable {
     public var apiRetry: LiveRetry?
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = LiveAgent()
+        isRunning = try container.decode(.isRunning, or: defaults.isRunning)
+        isStopping = try container.decode(.isStopping, or: defaults.isStopping)
+        isQueued = try container.decode(.isQueued, or: defaults.isQueued)
+        canResume = try container.decode(.canResume, or: defaults.canResume)
+        isSettingUp = try container.decode(.isSettingUp, or: defaults.isSettingUp)
+        setupFailed = try container.decode(.setupFailed, or: defaults.setupFailed)
+        isUpdatingMemory = try container.decode(.isUpdatingMemory, or: defaults.isUpdatingMemory)
+        queuedMessages = try container.decode(.queuedMessages, or: defaults.queuedMessages)
+        queuedMessageIds = try container.decode(.queuedMessageIds, or: defaults.queuedMessageIds)
+        lastOutputAt = try container.decodeIfPresent(Date.self, forKey: .lastOutputAt)
+        retryingAt = try container.decodeIfPresent(Date.self, forKey: .retryingAt)
+        apiRetry = try container.decodeIfPresent(LiveRetry.self, forKey: .apiRetry)
+    }
 }
 
 public struct DaemonEnvironment: Codable, Sendable, Hashable {
     public var gitPath: String?
     public var claudePath: String?
     public var claudeProblem: String?
+    public var agyPath: String?
+    public var agyProblem: String?
+    public var agyModels: [ModelOption]?
     public var gitProblem: String?
     public var providerMode: ProviderMode?
     public var providerReady: Bool
     public var providerProblem: String?
+    public var autoFailover: Bool?
     public var hostName: String
     public var homeDirectory: String
     public var fileVaultOn: Bool?
@@ -50,16 +71,22 @@ public struct DaemonEnvironment: Codable, Sendable, Hashable {
 
     public init(
         gitPath: String? = nil, claudePath: String? = nil, claudeProblem: String? = nil, gitProblem: String? = nil,
+        agyPath: String? = nil, agyProblem: String? = nil, agyModels: [ModelOption]? = nil,
         providerMode: ProviderMode? = nil, providerReady: Bool = false, providerProblem: String? = nil,
+        autoFailover: Bool? = nil,
         hostName: String = ProcessInfo.processInfo.hostName, homeDirectory: String = NSHomeDirectory(), fileVaultOn: Bool? = nil
     ) {
         self.gitPath = gitPath
         self.claudePath = claudePath
         self.claudeProblem = claudeProblem
+        self.agyPath = agyPath
+        self.agyProblem = agyProblem
+        self.agyModels = agyModels
         self.gitProblem = gitProblem
         self.providerMode = providerMode
         self.providerReady = providerReady
         self.providerProblem = providerProblem
+        self.autoFailover = autoFailover
         self.hostName = hostName
         self.homeDirectory = homeDirectory
         self.fileVaultOn = fileVaultOn
@@ -71,12 +98,28 @@ public struct LiveState: Codable, Sendable, Hashable {
     public var drivingRunIDs: Set<Int64> = []
     public var waitingForCapacity: Set<Int64> = []
     public var apiCooldownUntil: Date?
+    public var providerLimits: [String: Date]?
     public var usageRevision = 0
     public var environment = DaemonEnvironment()
     public var mcpReady = false
     public var startedAt = Date()
+    public var mergeQueue: [MergeQueueEntry]? = nil
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = LiveState()
+        agents = try container.decode(.agents, or: defaults.agents)
+        drivingRunIDs = try container.decode(.drivingRunIDs, or: defaults.drivingRunIDs)
+        waitingForCapacity = try container.decode(.waitingForCapacity, or: defaults.waitingForCapacity)
+        apiCooldownUntil = try container.decodeIfPresent(Date.self, forKey: .apiCooldownUntil)
+        providerLimits = try container.decodeIfPresent([String: Date].self, forKey: .providerLimits)
+        usageRevision = try container.decode(.usageRevision, or: defaults.usageRevision)
+        environment = try container.decode(.environment, or: defaults.environment)
+        mcpReady = try container.decode(.mcpReady, or: defaults.mcpReady)
+        startedAt = try container.decode(.startedAt, or: defaults.startedAt)
+    }
 
     public func agent(_ id: Int64?) -> LiveAgent {
         id.flatMap { agents[$0] } ?? LiveAgent()
@@ -106,4 +149,10 @@ extension DaemonEnvironment {
     }
 
     public var isLoginReady: Bool { report?.provider.isOK ?? false }
+}
+
+extension KeyedDecodingContainer {
+    func decode<Value: Decodable>(_ key: Key, or fallback: Value) throws -> Value {
+        try decodeIfPresent(Value.self, forKey: key) ?? fallback
+    }
 }

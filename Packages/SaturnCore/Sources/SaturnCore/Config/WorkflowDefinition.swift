@@ -57,7 +57,7 @@ public struct WorkflowDefinition: Sendable, Hashable, Identifiable, Codable {
     public var firstStep: WorkflowStep? { steps.first }
 
     public var needsPlan: Bool {
-        steps.contains { $0.agent == .lead || $0.type == .spawn }
+        steps.contains { $0.agent == .pilot || $0.type == .spawn }
     }
 
     public func step(_ id: String) -> WorkflowStep? {
@@ -251,7 +251,7 @@ public struct WorkflowStep: Sendable, Hashable, Identifiable, Codable {
         self.legacyRole = try container.decodeIfPresent(String.self, forKey: .role)
         let named = try container.decodeIfPresent(String.self, forKey: .agent)?.trimmingCharacters(in: .whitespaces).nilIfEmpty
         if let named {
-            self.agent = AgentKind(rawValue: named)
+            self.agent = AgentKind(id: named)
             self.profile = agent == nil ? named : nil
         } else {
             self.agent = legacyRole.map(AgentKind.guessing(roleID:))
@@ -300,7 +300,7 @@ public struct WorkflowStep: Sendable, Hashable, Identifiable, Codable {
     public var agentChoice: String? {
         get { profile ?? agent?.rawValue }
         set {
-            if let newValue, let kind = AgentKind(rawValue: newValue) {
+            if let newValue, let kind = AgentKind(id: newValue) {
                 agent = kind
             } else {
                 agent = nil

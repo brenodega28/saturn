@@ -65,18 +65,18 @@ import Testing
         #expect(steps.first { $0.stepId == "qa" }?.outcome == "passed")
 
         let agents = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id }
-        #expect(agents.filter { $0.role == "lead" }.count == 1)
+        #expect(agents.filter { $0.role == "pilot" }.count == 1)
         #expect(agents.filter { $0.planTaskId != nil }.count == 2)
         #expect(agents.filter { $0.role == "checker" }.count == 1)
 
-        let lead = try #require(agents.first { $0.role == "lead" })
-        let leadLaunches = setup.harness.launches().filter { $0.contains("You are \(lead.name),") }
-        #expect(leadLaunches.count == 3)
-        #expect(leadLaunches.allSatisfy { $0.contains("--session-id") && !$0.contains("--resume") })
-        let leadTranscript = try String(contentsOf: setup.harness.runtime.paths.transcript(lead.id!), encoding: .utf8)
-        #expect(leadTranscript.components(separatedBy: "Your last check (round 1)").count == 2)
-        #expect(leadTranscript.contains("Add a second line to alpha.txt (alpha.txt)"))
-        #expect(leadTranscript.contains("` was at `"))
+        let owner = try #require(agents.first { $0.role == "pilot" })
+        let ownerLaunches = setup.harness.launches().filter { $0.contains("You are \(owner.name),") }
+        #expect(ownerLaunches.count == 3)
+        #expect(ownerLaunches.allSatisfy { $0.contains("--session-id") && !$0.contains("--resume") })
+        let chatTranscript = try String(contentsOf: setup.harness.runtime.paths.transcript(owner.id!), encoding: .utf8)
+        #expect(chatTranscript.components(separatedBy: "Your last check (round 1)").count == 2)
+        #expect(chatTranscript.contains("Add a second line to alpha.txt (alpha.txt)"))
+        #expect(chatTranscript.contains("` was at `"))
 
         let alphaBuilder = try #require(agents.first { $0.planTaskId != nil && $0.task == "Add alpha" })
         let alpha = try String(contentsOf: alphaBuilder.worktreeURL!.appending(path: "alpha.txt"), encoding: .utf8)
@@ -137,14 +137,14 @@ import Testing
         defer { setup.harness.cleanUp() }
         let run = try startRun(setup)
         try await waitForHold(setup, run: run, .planApproval)
-        let lead = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.role == "lead" })
+        let owner = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.role == "pilot" })
 
-        let reply = try await setup.driver.receive(.question("Which database?"), from: lead.id!)
+        let reply = try await setup.driver.receive(.question("Which database?"), from: owner.id!)
 
         #expect(reply.contains("End your turn"))
         let open = try setup.harness.database.openChatRequests(projectId: setup.project.id!).filter { $0.kind == .question }
         #expect(open.map(\.body) == ["Which database?"])
-        #expect(open.first?.agentId == lead.id)
+        #expect(open.first?.agentId == owner.id)
     }
 
     @Test func plansWithUnknownSkillsOrCheckerTasksAreRejectedToTheAgent() async throws {
@@ -152,14 +152,35 @@ import Testing
         defer { setup.harness.cleanUp() }
         let run = try startRun(setup)
         try await waitForHold(setup, run: run, .planApproval)
-        let lead = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.kind == .lead })
+        let owner = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.ownsChat })
 
         await #expect(throws: AgentError.unknownSkills(["rust-wizard"])) {
-            try await setup.driver.receive(.plan(Plan(summary: "x", tasks: [PlanTask(title: "t", skills: ["rust-wizard"])])), from: lead.id!)
+            try await setup.driver.receive(.plan(Plan(summary: "x", tasks: [PlanTask(title: "t", skills: ["rust-wizard"])])), from: owner.id!)
         }
         await #expect(throws: HandoffError.self) {
-            try await setup.driver.receive(.plan(Plan(summary: "x", tasks: [PlanTask(title: "t", agent: .checker)])), from: lead.id!)
+            try await setup.driver.receive(.plan(Plan(summary: "x", tasks: [PlanTask(title: "t", agent: .checker)])), from: owner.id!)
         }
+    }
+
+    @Test func qaIntegrationWorktreeRunsTheProjectSetupScript() async throws {
+        let setup = try await makeSetup()
+        defer { setup.harness.cleanUp() }
+        var settings = setup.project.settings
+        settings.setupScript = "echo \"$SATURN_AGENT\" > warmed.txt"
+        try setup.harness.database.updateSettings(settings, forProject: setup.project.id!)
+        let project = try #require(try setup.harness.database.project(id: setup.project.id!))
+        setup.harness.runtime.worktreePrepared = { [runtime = setup.harness.runtime] in try await runtime.runSetupScript($0) }
+        let run = try startRun(setup)
+        try await waitForHold(setup, run: run, .planApproval)
+
+        let qa = try await setup.driver.prepareIntegrationWorktree(for: run, project: project, git: setup.harness.repo.git, purpose: "qa")
+        guard case .ready(let qaPath, _) = qa else { Issue.record("QA worktree had a conflict"); return }
+        let marker = try String(contentsOf: qaPath.appending(path: "warmed.txt"), encoding: .utf8)
+        #expect(marker == "qa-run-\(run.id!)\n")
+
+        let delivery = try await setup.driver.prepareIntegrationWorktree(for: run, project: project, git: setup.harness.repo.git, purpose: "delivery")
+        guard case .ready(let deliveryPath, _) = delivery else { Issue.record("Delivery worktree had a conflict"); return }
+        #expect(!FileManager.default.fileExists(atPath: deliveryPath.appending(path: "warmed.txt").path))
     }
 
     @Test func conflictingBranchesAreResolvedByTheBuilderAfterQAFails() async throws {

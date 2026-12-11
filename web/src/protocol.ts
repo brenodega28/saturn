@@ -70,6 +70,53 @@ export interface CommandEnvelope {
 
 export const RERUN_ONBOARDING = 'chat.rerunOnboarding'
 
+export const CHAT_ACTIVITY = 'chat.activity'
+
+export interface ChatActivityArgs { chatID: number }
+
+export type ActivityKind = 'edited' | 'ranTests' | 'ranE2ETests' | 'builtApp' | 'tookScreenshots' | 'checkedScreenshots'
+  | 'ranCommands' | 'read' | 'searched' | 'fetchedWeb' | 'other'
+
+export interface ActivityAction {
+  kind: ActivityKind
+  key: string
+  label: string
+  count: number
+  files?: string[]
+  name?: string
+}
+
+export interface ActivityToolCall {
+  id: string
+  name: string
+  target: string
+  isError: boolean
+  isFinished: boolean
+  actionKeys: string[]
+}
+
+export interface TaskActivityLineWire {
+  id: string
+  agentId: number
+  agentName: string
+  role: string
+  startedAt: ISODate
+  updatedAt: ISODate
+  isRunning: boolean
+  failureCount: number
+  actions: ActivityAction[]
+  tools: ActivityToolCall[]
+}
+
+export interface TaskActivityLine extends Omit<TaskActivityLineWire, 'startedAt' | 'updatedAt'> {
+  startedAt: Date
+  updatedAt: Date
+}
+
+export function decodeActivityLine(wire: TaskActivityLineWire): TaskActivityLine {
+  return { ...wire, startedAt: new Date(wire.startedAt), updatedAt: new Date(wire.updatedAt) }
+}
+
 export const RERATE_REPO = 'chat.rerateRepo'
 export const START_FIX_CHATS = 'chat.startFixChats'
 export const REPO_RATING = 'chat.repoRating'
@@ -115,6 +162,60 @@ export interface RepoRatingDetail extends Omit<RepoRatingPayload, 'fixes'> {
   fixes: Array<RepoRatingFix & { prompt: string }>
 }
 
+export const FLEET_REGISTER = 'fleet.register'
+export const FLEET_UNREGISTER = 'fleet.unregister'
+export const FLEET_LIST = 'fleet.list'
+export const CREATE_TASK_FROM_SPEC = 'chat.createTaskFromSpec'
+export const TASK_SUMMARIES = 'chat.taskSummaries'
+export const MESSAGE_TASK = 'chat.messageTask'
+
+export const REMOTE_DEVICE_DENIED_COMMANDS = [CREATE_TASK_FROM_SPEC, MESSAGE_TASK, FLEET_REGISTER, FLEET_UNREGISTER, FLEET_LIST]
+
+export interface FleetDestinationArgs { destination: string }
+
+export interface FleetHostStatus {
+  destination: string
+  name?: string
+  daemon?: UUID
+  state: 'connecting' | 'connected' | 'disconnected'
+  error?: string
+}
+
+export interface TaskOriginRef { daemon: UUID; chatId: number; name?: string }
+
+export interface SpecWorkerArgs {
+  role: string
+  name: string
+  reason?: string
+  skills?: string[]
+  model?: string
+}
+
+export interface CreateTaskFromSpecArgs {
+  projectId: number
+  spec: string
+  workflow?: string
+  workers?: SpecWorkerArgs[]
+  origin: TaskOriginRef
+}
+
+export interface CreatedTask { taskId: number; title?: string }
+
+export interface TaskSummariesArgs { taskIds: number[] }
+
+export interface RemoteTaskSummary {
+  taskId: number
+  projectId: number
+  title: string
+  status: string
+  stage: string
+  step?: string
+  report?: 'ready-to-merge' | 'needs-you' | 'finished' | 'failed'
+  cost: number
+}
+
+export interface MessageTaskArgs { taskId: number; message: string }
+
 export const RECHECK_HOST_CAPABILITIES = 'project.recheckHostCapabilities'
 
 export interface SpecDraftInfo {
@@ -127,6 +228,7 @@ export interface SpecDraftInfo {
   criteriaText?: string[]
   projectId?: number
   projectName?: string
+  host?: string
 }
 
 export interface RecheckHostCapabilitiesArgs { projectID: number }
@@ -169,8 +271,8 @@ export interface EffectiveExpectations {
   note?: string
 }
 
-export const GLOBAL_CHAT = 'chat.globalChat'
-export const NEW_GLOBAL_CHAT = 'chat.newGlobalChat'
+export const GENERAL_CHAT = 'chat.generalChat'
+export const NEW_GENERAL_CHAT = 'chat.newGeneralChat'
 
 export type ProjectKind = 'project' | 'global'
 
@@ -241,10 +343,21 @@ export interface LiveAgent {
   apiRetry?: LiveRetry
 }
 
+export interface ModelOption {
+  id: string
+  title: string
+  detail: string
+  providerID: string
+}
+
 export interface DaemonEnvironment {
   hostName: string
   homeDirectory: string
   providerReady: boolean
+  autoFailover?: boolean
+  agyPath?: string
+  agyProblem?: string
+  agyModels?: ModelOption[]
   [key: string]: unknown
 }
 
@@ -253,10 +366,29 @@ export interface LiveStateWire {
   drivingRunIDs: number[]
   waitingForCapacity: number[]
   apiCooldownUntil?: ISODate
+  providerLimits?: Record<string, ISODate>
   usageRevision: number
   environment: DaemonEnvironment
   mcpReady: boolean
   startedAt: ISODate
+  mergeQueue?: MergeQueueEntry[]
+}
+
+export type MergeQueueState = 'queued' | 'merging' | 'conflict' | 'resolving' | 'held' | 'merged' | 'failed'
+
+export interface MergeQueueEntry {
+  id: number
+  projectId: number
+  taskId: number
+  runId: number
+  ownerChatId?: number
+  title: string
+  state: MergeQueueState
+  position: number
+  conflictFiles: string[]
+  holdUntilTaskId?: number
+  holdUntilTitle?: string
+  error?: string
 }
 
 export interface LiveState {
@@ -265,16 +397,21 @@ export interface LiveState {
   waitingForCapacity: Set<number>
   usageRevision: number
   hostName: string
+  agyModels: ModelOption[]
+  autoFailover: boolean
+  providerLimits: Record<string, ISODate>
+  mergeQueue: MergeQueueEntry[]
 }
 
 export type DaemonEvent =
-  | { leadTurnEnded: { taskId: number } }
+  | { chatTurnEnded: { taskId: number } }
   | { worktreeRemoving: { path: string } }
   | { agentReplied: { agentId: number } }
   | { specDrafted: { projectId: number; taskId: number; path: string } }
   | { specReviewEnded: { taskId: number } }
   | { specFeedbackSent: { taskId: number } }
   | { readChat: Record<string, unknown> }
+  | { taskActivity: { taskId: number; lines: TaskActivityLineWire[] } }
   | { shuttingDown: Record<string, never> }
 
 type Payload<T> = { _0: T }
@@ -349,11 +486,25 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     waitingForCapacity: new Set(wire.waitingForCapacity ?? []),
     usageRevision: wire.usageRevision ?? 0,
     hostName: wire.environment?.hostName ?? '',
+    agyModels: wire.environment?.agyModels ?? [],
+    autoFailover: wire.environment?.autoFailover ?? true,
+    providerLimits: wire.providerLimits ?? {},
+    mergeQueue: wire.mergeQueue ?? [],
   }
 }
 
 export function emptyLive(): LiveState {
-  return { agents: new Map(), drivingRunIDs: new Set(), waitingForCapacity: new Set(), usageRevision: 0, hostName: '' }
+  return {
+    agents: new Map(),
+    drivingRunIDs: new Set(),
+    waitingForCapacity: new Set(),
+    usageRevision: 0,
+    hostName: '',
+    agyModels: [],
+    autoFailover: true,
+    providerLimits: {},
+    mergeQueue: [],
+  }
 }
 
 export function toBase64(bytes: Uint8Array): string {

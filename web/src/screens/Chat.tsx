@@ -1,16 +1,19 @@
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ChatSummary } from '../chats'
-import { leadAgent, projectLabel, STAGE_TITLES, STAGE_TONE, visibleProjects, withoutGlobal } from '../chats'
+import { chatOwner, ownerKind, ownerTitle, projectLabel, STAGE_TITLES, STAGE_TONE, visibleProjects, withoutGlobal } from '../chats'
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
 import { slashCommand, slashSuggestions } from '../commands'
-import { clockTime, effortTitle, formatCost, hostTitle, modelTitle, plural, workflowTitle } from '../format'
+import { clockTime, effortTitle, formatCost, hostTitle, modelSupportsEffort, modelTitle, plural, workflowTitle } from '../format'
+import type { ActivityAction, TaskActivityLine } from '../protocol'
 import { newUUID, toBase64 } from '../protocol'
 import type { LiveState } from '../protocol'
-import type { ChatRequest, LeadMessage, Records } from '../records'
+import type { AgentKind, ChatRequest, ChatMessage, Records } from '../records'
+import { KIND_NAMES } from '../records'
 import { selectAttentionCount, selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
-import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady, taskApprovalState } from '../thread'
+import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady, specTargetLabel, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
+import { MergeQueueCard, shownMergeQueue } from '../components/MergeQueueCard'
 import { Avatar, Dots, Icon, IconButton, ProjectTile, StatusDot } from '../ui'
 
 export function ChatScreen({ composing, onComposed }: { composing: boolean; onComposed: () => void }) {
@@ -41,9 +44,17 @@ export function ChatScreen({ composing, onComposed }: { composing: boolean; onCo
           <IconButton label="Dismiss" icon="close" className="muted" onClick={() => state.showNotice(null)} />
         </div>
       )}
+      {summary && !composing && <MergeQueueDock summary={summary} />}
       <Composer summary={composing ? null : summary} onComposed={onComposed} />
     </main>
   )
+}
+
+function MergeQueueDock({ summary }: { summary: ChatSummary }) {
+  const entries = useApp((state) => state.live.mergeQueue)
+  const shown = shownMergeQueue(summary.chat, summary.project, entries)
+  if (shown.length === 0) return null
+  return <div className="merge-queue-dock"><MergeQueueCard entries={shown} /></div>
 }
 
 export function OfflineBanner() {
@@ -67,6 +78,7 @@ function ChatHeading({ summary }: { summary: ChatSummary }) {
         <h1 className="chat-title">{summary.chat.title || 'New chat'}</h1>
       </span>
       <span className="chat-subtitle">
+        <span className="owner-tier">{ownerTitle(summary)}</span> ·
         <ProjectTile name={projectLabel(summary)} size={12} />
         {projectLabel(summary)} · {hostTitle(summary.project.host)}
         {summary.costUSD > 0 && <> · <span className="mono">{formatCost(summary.costUSD)}</span></>}
@@ -79,7 +91,7 @@ function NewChatHeading() {
   return (
     <div className="chat-heading">
       <span className="chat-title-line"><h1 className="chat-title">New chat</h1></span>
-      <span className="chat-subtitle">Tell the Lead what you need</span>
+      <span className="chat-subtitle">Tell the Commander what you need</span>
     </div>
   )
 }
@@ -94,21 +106,26 @@ function useStickToBottom(dependency: unknown) {
 }
 
 function ChatLog({ summary }: { summary: ChatSummary }) {
+  const owner = ownerTitle(summary)
   const state = useApp()
   const records = selectRecords(state)
   const review = reviewReady(records, summary)
+  const lines = state.activity[summary.chat.id]
+  useEffect(() => {
+    if (!lines && state.status === 'online') state.loadActivity(summary.chat.id)
+  }, [lines, state.status, summary.chat.id])
   const items = useMemo(
-    () => chatThread(records, summary.chat.id).filter((item) => !(item.type === 'approval' && item.request.id === review?.requestID)),
-    [records, summary.chat.id, review?.requestID],
+    () => chatThread(records, summary.chat.id, lines).filter((item) => !(item.type === 'approval' && item.request.id === review?.requestID)),
+    [records, summary.chat.id, lines, review?.requestID],
   )
   const activity = currentActivity(records, summary, state.live)
   const queued = queuedMessageIDs(records, summary.chat.id, state.live)
   const ref = useStickToBottom(`${summary.chat.id}-${items.length}-${activity?.text}-${review?.run.id}`)
   return (
-    <div className="chat-log" role="log" aria-label="Chat with the Lead" ref={ref}>
+    <div className="chat-log" role="log" aria-label={`Chat with the ${owner}`} ref={ref}>
       <div className="chat-log-inner">
         {items.length === 0 && <p className="note-line">No messages yet.</p>}
-        {items.map((item) => <ThreadRow key={item.id} item={item} queued={queued} />)}
+        {items.map((item) => <ThreadRow key={item.id} item={item} queued={queued} owner={ownerKind(summary)} />)}
         {review && <ReviewCard summary={summary} />}
         {activity && (
           <span className="typing" role="status">
@@ -133,15 +150,15 @@ function NewChatLog() {
         <h2>{empty ? 'No chats yet' : 'Start a chat'}</h2>
         {projects.length === 0
           ? <span>Open a project in Saturn on your Mac. Chats and workers live inside a project.</span>
-          : <span>Tell the Lead what you need. It writes a spec, starts the workers and brings the result back here.</span>}
+          : <span>Tell the Commander what you need. It writes a spec, and a Pilot runs it with its crew and brings the result back here.</span>}
       </div>
     </div>
   )
 }
 
 export function queuedMessageIDs(records: Records, chatID: number, live: LiveState): Set<number> {
-  const lead = leadAgent(records, chatID)
-  return new Set(lead ? live.agents.get(lead.id)?.queuedMessageIds ?? [] : [])
+  const owner = chatOwner(records, chatID)
+  return new Set(owner ? live.agents.get(owner.id)?.queuedMessageIds ?? [] : [])
 }
 
 export type NotePart = { text: string } | { text: string; chatID: number; messageID?: number }
@@ -173,7 +190,7 @@ function NoteLine({ text }: { text: string }) {
   )
 }
 
-function UserBubble({ message, queued }: { message: LeadMessage; queued: boolean }) {
+function UserBubble({ message, queued }: { message: ChatMessage; queued: boolean }) {
   if (!queued) return <div className="bubble">{message.text}</div>
   return (
     <div className="user-message">
@@ -188,10 +205,10 @@ function UserBubble({ message, queued }: { message: LeadMessage; queued: boolean
   )
 }
 
-function ThreadRow({ item, queued }: { item: ThreadItem; queued: Set<number> }) {
+function ThreadRow({ item, queued, owner }: { item: ThreadItem; queued: Set<number>; owner: AgentKind }) {
   switch (item.type) {
     case 'user': return <UserBubble message={item.message} queued={queued.has(item.message.id)} />
-    case 'lead': return <LeadText message={item.message} />
+    case 'agent': return <AgentText message={item.message} kind={owner} />
     case 'note': return <NoteLine text={item.text} />
     case 'spec': return <SpecCard message={item.message} info={item.info} />
     case 'proposal': return <ProposalCard message={item.message} />
@@ -201,15 +218,60 @@ function ThreadRow({ item, queued }: { item: ThreadItem; queued: Set<number> }) 
     case 'approval': return <ApprovalCard request={item.request} />
     case 'problem': return <ProblemCard request={item.request} />
     case 'events': return <EventRows events={item.events} />
+    case 'activity': return <ActivityLine line={item.line} />
     case 'taskApproval': return <TaskApprovalCard approval={item.approval} />
   }
 }
 
-function LeadText({ message }: { message: LeadMessage }) {
+export function ActivityLine({ line, agentHref }: { line: TaskActivityLine; agentHref?: string }) {
+  const [expanded, setExpanded] = useState(false)
+  const summary = line.actions.map((action) => action.label).join(' · ')
+  const detailsID = `activity-details-${line.id}`
   return (
-    <div className="lead-message">
-      <span className="lead-byline"><Avatar kind="lead" size={22} /><b>Lead</b><span className="time">· {clockTime(message.createdAt)}</span></span>
-      <p className="lead-text">{message.text}</p>
+    <section className={`activity-line${expanded ? ' expanded' : ''}`} aria-label={`${line.agentName} activity`}>
+      <button type="button" className="activity-toggle" aria-expanded={expanded} aria-controls={detailsID} onClick={() => setExpanded(!expanded)}>
+        {line.isRunning
+          ? <span className="activity-status running" role="img" aria-label="Working" />
+          : <span className="activity-status done" role="img" aria-label="Done">✓</span>}
+        <span className="activity-text">
+          <b>{line.agentName}</b>
+          {summary && <span className="activity-summary"> · {summary}</span>}
+        </span>
+        {line.failureCount > 0 && <span className="activity-failures" aria-label={`${line.failureCount} failed`}>✕ {line.failureCount}</span>}
+        <span className="activity-chevron" aria-hidden="true">›</span>
+      </button>
+      {expanded && (
+        <div className="activity-details" id={detailsID}>
+          {line.actions.map((action) => <ActivityGroup key={action.key} action={action} line={line} />)}
+          {agentHref && <a className="activity-transcript" href={agentHref}>Open transcript</a>}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function ActivityGroup({ action, line }: { action: ActivityAction; line: TaskActivityLine }) {
+  const tools = line.tools.filter((tool) => tool.actionKeys.includes(action.key))
+  return (
+    <div className="activity-group">
+      <span className="activity-group-title">{action.label}</span>
+      <ul>
+        {tools.map((tool) => (
+          <li key={`${action.key}-${tool.id}`} className={tool.isError ? 'failed' : undefined}>
+            {tool.isError && <span className="sr-only">Failed: </span>}
+            <code>{tool.target || tool.name}</code>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function AgentText({ message, kind }: { message: ChatMessage; kind: AgentKind }) {
+  return (
+    <div className="agent-message">
+      <span className="agent-byline"><Avatar kind={kind} size={22} /><b>{KIND_NAMES[kind]}</b><span className="time">· {clockTime(message.createdAt)}</span></span>
+      <p className="agent-text">{message.text}</p>
     </div>
   )
 }
@@ -218,7 +280,7 @@ const SPEC_STATUS: Record<string, [string, string]> = {
   open: ['Needs approval', 'need'], starting: ['Starting', 'build'], started: ['Approved', 'done'], applied: ['Approved', 'done'], dismissed: ['Replaced', 'idle'],
 }
 
-function SpecCard({ message, info }: { message: LeadMessage; info: SpecInfo }) {
+function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
   const { criteria, version } = info
   const run = useApp((state) => state.run)
   const session = useApp((state) => state.session)
@@ -248,7 +310,7 @@ function SpecCard({ message, info }: { message: LeadMessage; info: SpecInfo }) {
         <span>Spec · {message.title ?? 'Untitled'}</span>
         <span className={`pill bg-${tone} tone-${tone}`}>{label}</span>
       </span>
-      {info.projectName && <div className="kv"><span>Project</span><span>in {info.projectName}</span></div>}
+      {info.projectName && <div className="kv"><span>Project</span><span>in {specTargetLabel(info)}</span></div>}
       <div className="kv"><span>Version</span><span>v{version}</span></div>
       <div className="kv"><span>Done when</span><span>{criteria} acceptance criteri{criteria === 1 ? 'on' : 'a'}</span></div>
       <SpecQuickView brief={info.brief} criteria={info.criteriaText ?? []} />
@@ -259,7 +321,7 @@ function SpecCard({ message, info }: { message: LeadMessage; info: SpecInfo }) {
         )}
         <button type="button" className="button" aria-expanded={text !== null} onClick={toggle}>{text !== null ? 'Hide spec' : 'Read spec'}</button>
       </div>
-      {message.status === 'open' && <p className="muted-text">To change it, tell the Lead what to change below.</p>}
+      {message.status === 'open' && <p className="muted-text">To change it, say what to change below.</p>}
     </section>
   )
 }
@@ -281,14 +343,14 @@ function SpecQuickView({ brief, criteria }: { brief?: string; criteria: string[]
   )
 }
 
-function ProposalCard({ message }: { message: LeadMessage }) {
+function ProposalCard({ message }: { message: ChatMessage }) {
   const [label, tone] = SPEC_STATUS[message.status ?? 'open'] ?? SPEC_STATUS.open
   return (
     <section className="card" aria-label={`Proposal ${message.title ?? ''}`}>
       <span className="card-title"><span>{message.title ?? 'Proposed run'}</span><span className={`pill bg-${tone} tone-${tone}`}>{label}</span></span>
       {message.workflow && <div className="kv"><span>Workflow</span><span>{workflowTitle(message.workflow)}</span></div>}
-      <p className="lead-text">{message.text}</p>
-      {message.status === 'open' && <p className="muted-text">Answer the Lead below to start or change it.</p>}
+      <p className="agent-text">{message.text}</p>
+      {message.status === 'open' && <p className="muted-text">Answer below to start or change it.</p>}
     </section>
   )
 }
@@ -297,7 +359,7 @@ const PERMISSION_STATUS: Record<string, [string, string]> = {
   pending: ['Needs you', 'need'], allowed: ['Allowed', 'done'], allowedOnce: ['Allowed once', 'done'], allowedForRun: ['Allowed for run', 'done'], denied: ['Denied', 'stuck'],
 }
 
-function PermissionCard({ message }: { message: LeadMessage }) {
+function PermissionCard({ message }: { message: ChatMessage }) {
   const run = useApp((state) => state.run)
   const [busy, setBusy] = useState(false)
   const status = message.permissionStatus ?? 'pending'
@@ -311,7 +373,7 @@ function PermissionCard({ message }: { message: LeadMessage }) {
   return (
     <section className="card" aria-label="Permission request">
       <span className="card-title"><span>Permission · {message.capability ?? 'access'}</span><span className={`pill bg-${tone} tone-${tone}`}>{label}</span></span>
-      <p className="lead-text">{message.text}</p>
+      <p className="agent-text">{message.text}</p>
       {status === 'pending' && (
         <div className="card-actions">
           <button type="button" className="button primary" disabled={busy} onClick={() => answer('allow')}>Allow</button>
@@ -339,7 +401,7 @@ function QuestionCard({ request }: { request: ChatRequest }) {
   }
   const questions = request.questions.length > 0 ? request.questions : [{ question: request.body || request.title, options: [] }]
   return (
-    <section className={`card ${open ? 'bg-need' : ''}`} aria-label="Question from the Lead">
+    <section className={`card ${open ? 'bg-need' : ''}`} aria-label="Question from the chat">
       <span className="card-title"><span>{request.title}</span>{open && <span className="pill bg-need tone-need">Needs you</span>}</span>
       {questions.map((question, index) => (
         <div key={index} className="section">
@@ -379,7 +441,7 @@ function ApprovalCard({ request }: { request: ChatRequest }) {
   return (
     <section className={`card ${open ? 'bg-need' : ''}`} aria-label="Approval">
       <span className="card-title"><span>{request.title}</span><span className={`pill ${open ? 'bg-need tone-need' : 'bg-idle tone-idle'}`}>{open ? 'Needs you' : 'Answered'}</span></span>
-      {request.body && <p className="lead-text">{request.body}</p>}
+      {request.body && <p className="agent-text">{request.body}</p>}
       {open && (
         <div className="card-actions">
           <button type="button" className="button primary" disabled={busy} onClick={() => resolve(true)}>Approve</button>
@@ -430,7 +492,7 @@ export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
     <section className="card bg-need" aria-label={`Approval for ${title}`}>
       <span className="card-title"><span>{request?.title ?? runHoldTitle(run)}</span><span className="pill bg-need tone-need">Ready to merge</span></span>
       <span className="task-approval-task"><span>{title}</span> · {openTask}</span>
-      {request?.body && <p className="lead-text">{request.body}</p>}
+      {request?.body && <p className="agent-text">{request.body}</p>}
       {note === null ? (
         <div className="card-actions">
           <button type="button" className="button primary" disabled={busy} onClick={() => resolve(true)}>Approve & merge into {run.baseBranch ?? 'main'}</button>
@@ -463,8 +525,8 @@ function ProblemCard({ request }: { request: ChatRequest }) {
   return (
     <section className={`card ${open ? 'bg-stuck' : ''}`} aria-label="Problem">
       <span className="card-title"><span>{request.title}</span>{open && <span className="pill bg-stuck tone-stuck">Stuck</span>}</span>
-      {request.body && <p className="lead-text">{request.body}</p>}
-      {open && <p className="muted-text">Tell the Lead how to continue, or retry it from the Mac.</p>}
+      {request.body && <p className="agent-text">{request.body}</p>}
+      {open && <p className="muted-text">Tell the Pilot how to continue, or retry it from the Mac.</p>}
     </section>
   )
 }
@@ -525,6 +587,7 @@ function ReviewCard({ summary }: { summary: ChatSummary }) {
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 
 function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComposed: () => void }) {
+  const owner = summary ? ownerTitle(summary) : KIND_NAMES.commander
   const state = useApp()
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState<ChatAttachment[]>([])
@@ -562,12 +625,12 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
 
   const rerunOnboarding = async (commands: Commands) => {
     if (summary) {
-      if (summary.project.host) throw new Error('Remote projects can’t be onboarded with the Lead.')
+      if (summary.project.host) throw new Error('Remote projects can’t be onboarded with the Commander.')
       await commands.rerunOnboarding(summary.chat.id)
       return
     }
     const project = records.projects.find((item) => item.id === projectID)
-    if (!project || project.host) throw new Error('Remote projects can’t be onboarded with the Lead.')
+    if (!project || project.host) throw new Error('Remote projects can’t be onboarded with the Commander.')
     const chat = await commands.createEmptyChat(project.id, `Set up ${project.name}`)
     try {
       await commands.rerunOnboarding(chat.id)
@@ -630,8 +693,8 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
               </div>
             )}
             <label>
-              <span className="sr-only">Message the Lead</span>
-              <textarea ref={textarea} rows={1} placeholder="Message the Lead" value={text}
+              <span className="sr-only">{`Message the ${owner}`}</span>
+              <textarea ref={textarea} rows={1} placeholder={`Message the ${owner}`} value={text}
                 aria-autocomplete="list" aria-expanded={suggestions.length > 0} aria-controls={suggestions.length > 0 ? 'slash-commands' : undefined}
                 onChange={(event) => {
                   setText(event.target.value)
@@ -652,7 +715,10 @@ function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComp
         </form>
         <div className="composer-meta">
           <span><Icon name="workflow" size={13} />{workflowTitle(chat?.workflow ?? summary?.latestRun?.workflow)}</span>
-          <span>{modelTitle(chat?.leadModel)} · {effortTitle(chat?.leadEffort)}</span>
+          <span>
+            {modelTitle(chat?.chatModel, state.live.agyModels)}
+            {modelSupportsEffort(chat?.chatModel) && <> · {effortTitle(chat?.chatEffort)}</>}
+          </span>
         </div>
       </div>
     </div>

@@ -70,14 +70,14 @@ struct ChatStageTests {
         #expect(ChatStage.of(Facts(isFinished: true, latestRun: run(.failed))) == .stuck)
         #expect(ChatStage.of(Facts(isFinished: true, openRequests: [.question])) == .needsYou)
         #expect(ChatStage.of(Facts(isFinished: true, latestRun: run(.waitingOnYou), hold: hold(.approval))) == .readyToMerge)
-        #expect(ChatStage.of(Facts(isFinished: true, leadIsWorking: true)) == .building)
+        #expect(ChatStage.of(Facts(isFinished: true, commanderIsWorking: true)) == .building)
         #expect(ChatStage.of(Facts(isFinished: true, latestRun: run(.cancelled))) == .finished)
     }
 
-    @Test func runningWorkOrAWorkingLeadIsBuilding() {
+    @Test func runningWorkOrAWorkingPilotIsBuilding() {
         let build = WorkflowStep(id: "build", type: .agent, agent: .builder)
         #expect(ChatStage.of(Facts(latestRun: run(.running), currentStep: build)) == .building)
-        #expect(ChatStage.of(Facts(leadIsWorking: true)) == .building)
+        #expect(ChatStage.of(Facts(commanderIsWorking: true)) == .building)
     }
 
     @Test func aSucceededRunOrAFinishedChatIsFinishedAndAQuietChatIsIdle() {

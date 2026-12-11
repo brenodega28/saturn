@@ -125,29 +125,57 @@ public struct PermissionsConfig: Sendable, Hashable, Codable {
         PermissionProfileDefinition(id: "tester", name: "Tester", levels: [
             .editFiles: .never, .runShell: .allow, .network: .allow, .installPackages: .never, .gitPush: .never, .riskyCommands: .ask,
         ]),
-        PermissionProfileDefinition(id: "lead", name: "Lead", levels: [
-            .editFiles: .never, .runShell: .allow, .network: .allow, .installPackages: .never, .gitPush: .never, .riskyCommands: .ask,
-        ]),
+        PermissionProfileDefinition(id: AgentKind.commander.permissionProfileID, name: AgentKind.commander.name, levels: chatOwnerLevels),
+        PermissionProfileDefinition(id: AgentKind.pilot.permissionProfileID, name: AgentKind.pilot.name, levels: chatOwnerLevels),
         PermissionProfileDefinition(id: "app_testing", name: "App testing", levels: [
             .editFiles: .allow, .runShell: .allow, .network: .allow, .installPackages: .ask, .gitPush: .never, .riskyCommands: .ask,
         ], extraCommands: ["xcodegen", "open", "screencapture", "pkill", "killall"]),
     ]
 
-    public static let globalLeadProfile = PermissionProfileDefinition(id: GlobalLead.permissionProfileID, name: "Global Lead", levels: [
+    static let chatOwnerLevels: [PermissionCapability: PermissionLevel] = [
+        .editFiles: .never, .runShell: .allow, .network: .allow, .installPackages: .never, .gitPush: .never, .riskyCommands: .ask,
+    ]
+
+    public static let generalProfile = PermissionProfileDefinition(id: General.permissionProfileID, name: AgentKind.general.name, levels: [
         .editFiles: .ask, .runShell: .allow, .network: .allow, .installPackages: .ask, .gitPush: .ask, .riskyCommands: .ask,
     ])
 
-    public func globalLeadPolicy() -> PermissionPolicy {
-        PermissionPolicy(profile: profile(GlobalLead.permissionProfileID) ?? Self.globalLeadProfile, readOnly: false, writeGuard: .worktree)
+    public func generalPolicy() -> PermissionPolicy {
+        PermissionPolicy(profile: profile(General.permissionProfileID) ?? Self.generalProfile, readOnly: false, writeGuard: .worktree)
     }
 
     public func profile(_ id: String) -> PermissionProfileDefinition? {
-        profiles.first { $0.id == id }
+        if let exact = profiles.first(where: { $0.id == id }) { return exact }
+        guard let kind = AgentKind(rawValue: id), kind.ownsChat else { return nil }
+        return kind.legacyIDs.lazy.compactMap { legacy in profiles.first { $0.id == legacy } }.first
     }
 
     public func resolve(for kind: AgentKind?, readOnly: Bool = false) -> PermissionProfileDefinition {
-        let id = kind == .lead && !readOnly ? AgentKind.builder.permissionProfileID : kind?.permissionProfileID ?? (readOnly ? "reviewer" : "developer")
+        let id = kind?.ownsChat == true && !readOnly ? AgentKind.builder.permissionProfileID : kind?.permissionProfileID ?? (readOnly ? "reviewer" : "developer")
         return profile(id) ?? Self.builtIn.first { $0.id == id }!
+    }
+
+
+    public var usesLegacyAgentNames: Bool {
+        profiles.contains { AgentKind.legacyAliases[$0.id] != nil }
+    }
+
+    public var withCanonicalAgentNames: PermissionsConfig {
+        var rewritten: [PermissionProfileDefinition] = []
+        for profile in profiles {
+            guard let kind = AgentKind.legacyAliases[profile.id] else {
+                rewritten.append(profile)
+                continue
+            }
+            let kinds: [AgentKind] = kind == .general ? [.general] : [.commander, .pilot]
+            for kind in kinds where !profiles.contains(where: { $0.id == kind.rawValue }) && !rewritten.contains(where: { $0.id == kind.rawValue }) {
+                var copy = profile
+                copy.id = kind.rawValue
+                if copy.name.caseInsensitiveCompare("lead") == .orderedSame || copy.name.lowercased().hasSuffix(" lead") { copy.name = kind.name }
+                rewritten.append(copy)
+            }
+        }
+        return PermissionsConfig(profiles: rewritten)
     }
 
     public func policy(for kind: AgentKind?, readOnly: Bool, repository: String?) -> PermissionPolicy {

@@ -36,8 +36,9 @@ public final class RunEngine {
     public internal(set) var waitingForCapacity: Set<Int64> = []
     @ObservationIgnored public var capacityPollInterval: Duration = .seconds(2)
     @ObservationIgnored public var approvedWorkers: @MainActor (_ runID: Int64) -> [SpecWorker]? = { _ in nil }
-    @ObservationIgnored public var leadShouldHandle: (@MainActor (_ run: Run, _ hold: RunHold, _ brief: String) -> Void)?
+    @ObservationIgnored public var pilotShouldHandle: (@MainActor (_ run: Run, _ hold: RunHold, _ brief: String) -> Void)?
     @ObservationIgnored public var mergeFailed: (@MainActor (_ run: Run, _ error: String) -> Void)?
+    @ObservationIgnored public var queuedToMerge: (@MainActor (_ run: Run) -> Void)?
 
     @ObservationIgnored let driver: any WorkflowDriver
     @ObservationIgnored let minute: Duration
@@ -254,12 +255,12 @@ public final class RunEngine {
         launch(try loaded.id)
     }
 
-    public func resolveLeadHold(_ run: Run, action: HoldAction) throws {
+    public func resolvePilotHold(_ run: Run, action: HoldAction) throws {
         let loaded = try load(run)
-        guard let hold = loaded.state.hold, hold.isLeadFixing else {
-            throw RunEngineError.invalidState("Run \(try loaded.id) has no hold for the lead to resolve.")
+        guard let hold = loaded.state.hold, hold.isPilotFixing else {
+            throw RunEngineError.invalidState("Run \(try loaded.id) has no hold for the Pilot to resolve.")
         }
-        let allowed = hold.reason.leadActions
+        let allowed = hold.reason.pilotActions
         guard allowed.contains(action) else {
             throw RunEngineError.invalidState("“\(action.rawValue)” doesn’t fit this hold (\(hold.reason.rawValue)). Use \(allowed.map(\.rawValue).joined(separator: " or ")).")
         }
@@ -273,18 +274,18 @@ public final class RunEngine {
 
     public func escalateToUser(_ run: Run, note: String?) throws {
         var loaded = try load(run)
-        guard var hold = loaded.state.hold, hold.isLeadFixing else {
-            throw RunEngineError.invalidState("Run \(try loaded.id) has no hold the lead is handling.")
+        guard var hold = loaded.state.hold, hold.isPilotFixing else {
+            throw RunEngineError.invalidState("Run \(try loaded.id) has no hold the Pilot is handling.")
         }
         hold.handledBy = .user
         loaded.state.hold = hold
-        let body = [hold.body ?? hold.message, note.map { "The lead asks: \($0)" }].compactMap(\.self).joined(separator: "\n\n")
+        let body = [hold.body ?? hold.message, note.map { "The Pilot asks: \($0)" }].compactMap(\.self).joined(separator: "\n\n")
         let item = ChatRequest(projectId: loaded.run.projectId, runId: loaded.run.id, kind: hold.reason.requestKind, title: hold.message, body: body, createdAt: clock())
         try commit(loaded, request: item)
     }
 
-    public func leadHeldRuns(taskId: Int64) -> [Run] {
-        runs.values.filter { $0.taskId == taskId && holds[$0.id ?? -1]?.isLeadFixing == true }
+    public func pilotHeldRuns(taskId: Int64) -> [Run] {
+        runs.values.filter { $0.taskId == taskId && holds[$0.id ?? -1]?.isPilotFixing == true }
     }
 
     public func pause(_ run: Run) async throws {
@@ -367,6 +368,30 @@ public final class RunEngine {
         refresh(updated, state: try database.engineState(runId: runID))
     }
 
+    @discardableResult
+    public func completeQueuedMerge(runID: Int64, summary: String) throws -> Run? {
+        var loaded = try load(runID)
+        guard loaded.run.status == .queuedToMerge else { return nil }
+        let now = clock()
+        let steps = try database.runSteps(runId: runID)
+            .filter { $0.stepId == WorkflowDefinition.endStepID && $0.status == .running }
+            .map { step in
+                var done = step
+                done.status = .succeeded
+                done.outcome = StepOutcome.done
+                done.output = encode(StepOutput(summary: summary))
+                done.endedAt = now
+                return done
+            }
+        loaded.run.status = .succeeded
+        loaded.run.mergedAt = now
+        loaded.run.outcome = summary
+        loaded.run.lastError = nil
+        loaded.run.endedAt = now
+        try commit(loaded, steps: steps)
+        return loaded.run
+    }
+
     public func push(_ run: Run) async throws -> String {
         guard let runID = run.id, let current = try database.run(id: runID) else { throw RunEngineError.runNotFound }
         guard current.mergedAt != nil else { throw RunEngineError.invalidState("Only a run merged into its base branch can be pushed.") }
@@ -402,7 +427,7 @@ public final class RunEngine {
                 failures.append("“\(run.title.isEmpty ? run.workflow : run.title)”: \(error.localizedDescription)")
             }
         }
-        for run in try database.runs(status: [.waitingOnYou, .paused]) {
+        for run in try database.runs(status: [.waitingOnYou, .paused, .queuedToMerge]) {
             guard let runID = run.id else { continue }
             do {
                 refresh(run, state: try database.engineState(runId: runID))
@@ -443,7 +468,7 @@ public final class RunEngine {
         let stepID = run.currentStep ?? loaded.state.cursor?.stepId ?? ""
         let stepTitle = loaded.workflow.step(stepID)?.displayTitle ?? stepID
         let text = "Run “\(run.title)” had stopped moving at “\(stepTitle)”, so Saturn picked it up again."
-        try database.insert(LeadMessage(projectId: run.projectId, taskId: run.taskId, kind: .note, text: text, runId: try loaded.id, createdAt: now))
+        try database.insert(ChatMessage(projectId: run.projectId, taskId: run.taskId, kind: .note, text: text, runId: try loaded.id, createdAt: now))
     }
 
     public func startOrphanWatchdog(interval: Duration = .seconds(30)) {
@@ -601,7 +626,7 @@ extension RunEngine {
 
     static func taskStatus(for status: RunStatus) -> ChatStatus {
         switch status {
-        case .pending, .running, .interrupted: .running
+        case .pending, .running, .interrupted, .queuedToMerge: .running
         case .waitingOnYou, .paused: .waitingOnYou
         case .succeeded: .done
         case .failed: .failed

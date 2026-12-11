@@ -6,7 +6,9 @@ Only what an agent can't work out from the code. Keep this under a page; enforce
 Run from the repo root unless noted:
 - Engine and daemon tests: `swift test --package-path Packages/SaturnCore`
 - Generate the Xcode project: `xcodegen generate`
-- Build the app: `xcodebuild -scheme Saturn build`
+- Build the app as an agent (unsigned, never the user's signed build): `xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO -derivedDataPath .build/DerivedData COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$HOME/Library/Developer/Xcode/DerivedData/CompilationCache.noindex"`
+- In a new worktree, first clone the main checkout's package checkouts (seconds): `scripts/warm-worktree.sh`
+- Screenshot a macOS view in light and dark without a display: `scripts/render-view --list`, then `scripts/render-view --view <TypeName> --out <dir>`; fixtures live in `tools/render-view/Sources/Tool/Fixtures.swift`
 - SaturnUI tests: `swift test --package-path Packages/SaturnUI`
 - Web client (in `web/`): `npm test`, `npm run build`, `npm run screenshots`
 
@@ -20,7 +22,8 @@ There is no separate linter; the Swift compiler's warnings and `tsc` in `npm run
 ## Gotchas
 - `Saturn.xcodeproj` is generated and git-ignored: run `xcodegen generate` after adding or removing files.
 - A daemon protocol change must be mirrored in `web/src/protocol.ts`, and `web/` is often built by a different agent: state the exact command names and JSON shapes in your report.
-- `swift test` for SaturnCore spawns fake `claude` processes and takes several minutes; filter to a suite while iterating.
+- `swift test` for SaturnCore spawns fake `claude` processes and takes several minutes; filter to a suite while iterating and wrap every test command in `timeout`.
+- Agent hosts have no display: don't launch the app or use `osascript`, `find /` or a broad `pkill -f`. Use `scripts/render-view` for macOS screenshots, never an ad-hoc package.
 
 ## Stack
 
@@ -34,14 +37,16 @@ Kind of app: a native macOS desktop app with a backend daemon and a small web cl
 
 ## Purpose
 
-Saturn's own source: the native macOS ADE (agentic development environment), its `saturnd` daemon and its remote web client. Together they let a solo developer chat with a Lead that plans work and runs builder and checker agents in isolated git worktrees, on this Mac or over SSH, with deterministic checks, AI review pins and human approval before anything reaches `main`. Mission and specs live in `spec/`.
+Saturn's own source: the native macOS ADE (agentic development environment), its `saturnd` daemon and its remote web client. Together they let a solo developer chat with a General across all projects and a Commander per project, whose Pilots plan each task and run the crew (builder and checker agents) in isolated git worktrees, on this Mac or over SSH, with deterministic checks, AI review pins and human approval before anything reaches `main`. Mission and specs live in `spec/`.
 
 ## Testing
 
 Every change must include:
 
 - **End-to-end tests of the user flow**: exercise the full flow the spec describes, across app, daemon and web client where they're involved.
-- **Use the app**: build (`xcodegen generate`, then `xcodebuild -scheme Saturn build`), launch Saturn and use the changed feature.
-- **Screenshots** of every UI change, attached as evidence: light and dark for the macOS app, phone width for `web/`.
+- **Use the app**: build (`xcodegen generate`, then the unsigned agent build above) and use the changed feature; on a host without a display, exercise it through the daemon, `npm run demo` or `scripts/render-view` instead of launching Saturn.
+- **Screenshots** of every UI change, attached as evidence: light and dark for the macOS app (`scripts/render-view`), phone width for `web/` (`npm run screenshots`).
 
 Also add unit tests for new logic and keep the suites green: `swift test --package-path Packages/SaturnCore` and, in `web/`, `npm test`.
+
+QA runs only the suites for the areas the diff touches (map in `.claude/skills/qa-engineer/SKILL.md`), each under `timeout`, and the full SaturnCore suite only when its tree differs from what the builder tested (several branches merged, or main moved).

@@ -210,7 +210,7 @@ private struct TriggerSection: View {
                 TokenEditor(items: $trigger.labels, placeholder: "Add a label, e.g. hotfix", suggestions: suggestedLabels)
             }
             InspectorField("Receives") {
-                Text("A request from a Lead chat. \(trigger.labels.isEmpty ? "Any label matches." : "At least one of these labels must match.")")
+                Text("A request from a Commander chat. \(trigger.labels.isEmpty ? "Any label matches." : "At least one of these labels must match.")")
                     .font(.system(size: 12.5))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -244,6 +244,7 @@ private struct EndSection: View {
 }
 
 private struct StepSection: View {
+    @Environment(AppModel.self) private var appModel: AppModel?
     @Bindable var editor: WorkflowEditor
     @Binding var step: WorkflowStep
     let roles: [RoleDefinition]
@@ -314,10 +315,8 @@ private struct StepSection: View {
         .onChange(of: step.id) { _, newValue in idText = newValue }
     }
 
-    private var modelChoices: [String] {
-        let base = AgentModel.allCases.map(\.rawValue)
-        guard let current = step.model, !base.contains(current) else { return base }
-        return base + [current]
+    private var modelProviders: [ModelProvider] {
+        appModel?.modelProviders ?? ModelCatalog.providers
     }
 
     @ViewBuilder
@@ -343,20 +342,22 @@ private struct StepSection: View {
                         }
                     }
                     .labelsHidden()
-                    .help("Lead plans and reviews, a builder writes code, a checker reviews or tests from a fresh context")
+                    .help("The Pilot plans and reviews, a builder writes code, a checker reviews or tests from a fresh context")
                     Text(step.type == .spawn ? "Each task in the plan gets its own builder and worktree." : (profile.flatMap { $0.description.isEmpty ? nil : $0.description } ?? step.agent?.summary ?? "Pick who runs this step."))
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
-                    Picker("Model", selection: Binding(
-                        get: { step.model ?? "" },
-                        set: { step.model = $0.isEmpty ? nil : $0 }
-                    )) {
-                        Text("Default (\((profile?.model ?? (step.agent ?? profile?.kind ?? .builder).defaultModel).modelTitle))").tag("")
-                        ForEach(modelChoices, id: \.self) { model in
-                            Text(model.modelTitle).tag(model)
-                        }
-                    }
+                    let defaultModel = profile?.model ?? (step.agent ?? profile?.kind ?? .builder).defaultModel
+                    ModelPicker(
+                        selection: step.model ?? "",
+                        onSelect: { step.model = $0.isEmpty ? nil : $0 },
+                        defaultOptionTitle: "Default (\(ModelCatalog.title(for: defaultModel, in: modelProviders)))"
+                    )
+                    .padding(.horizontal, 4)
+                    .frame(height: 30)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Tokens.fill, in: .rect(cornerRadius: 7, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.hairline))
                     .help("The model this step’s agents use")
                 }
             case .approval:
@@ -402,7 +403,7 @@ private struct StepSection: View {
                                 Text("\(step.maxAgents ?? AgentLimits.ceiling)").monospacedDigit()
                             }
                         }
-                        .help("The most builders this step starts. A plan with more tasks goes back to the Lead to merge them")
+                        .help("The most builders this step starts. A plan with more tasks goes back to the Pilot to merge them")
                         Toggle("Reuse pinned builders", isOn: $step.reusePinned)
                             .help("Give tasks to idle pinned agents first, so their memory carries over, before spawning new ones")
                     }

@@ -14,10 +14,10 @@ import Testing
     )
 
     let workflow = WorkflowDefinition(id: "delivery", name: "Delivery", description: "Plan, build, review, approve.", steps: [
-        WorkflowStep(id: "plan", type: .agent, title: "Plan the work", agent: .lead, next: "build"),
+        WorkflowStep(id: "plan", type: .agent, title: "Plan the work", agent: .pilot, next: "build"),
         WorkflowStep(id: "build", type: .spawn, title: "Build the plan", agent: .builder, next: "gates"),
         WorkflowStep(id: "gates", type: .gates, title: "Gates", routes: ["passed": WorkflowRoute(to: "review"), "changes_requested": WorkflowRoute(to: "build")]),
-        WorkflowStep(id: "review", type: .agent, title: "AI review", agent: .lead, routes: ["approved": WorkflowRoute(to: "qa"), "changes_requested": WorkflowRoute(to: "build")]),
+        WorkflowStep(id: "review", type: .agent, title: "AI review", agent: .pilot, routes: ["approved": WorkflowRoute(to: "qa"), "changes_requested": WorkflowRoute(to: "build")]),
         WorkflowStep(id: "qa", type: .agent, title: "QA", agent: .checker, routes: ["passed": WorkflowRoute(to: "approve"), "failed": WorkflowRoute(to: "build")]),
         WorkflowStep(id: "approve", type: .approval, title: "You approve", routes: ["approved": WorkflowRoute(to: "end")]),
     ])
@@ -30,7 +30,7 @@ import Testing
         for step in ["Plan the work", "Build the plan", "AI review", "QA", "You approve"] { #expect(html.contains("<li>\(step) <span")) }
         #expect(html.contains("<td>builder</td><td><strong>Swift Dev 1</strong></td><td>Builds it</td><td><code>swift</code></td><td>opus</td>"))
         #expect(html.contains("<td>checker</td><td><strong>QA 1</strong></td><td>Tests it end to end</td><td><code>qa-engineer</code></td><td></td>"))
-        #expect(html.contains("<strong>3 agents total</strong> (the lead and 2 workers)"))
+        #expect(html.contains("<strong>3 agents total</strong> (the Pilot and 2 workers)"))
         #expect(!html.contains("{{"))
 
         let remaining = SpecPlanSection(document: document, workflow: workflow).remainingApprovals
@@ -147,17 +147,17 @@ final class ApprovalLog {
         return ##"{"session":{"status":"feedback"},"prompts":[{"uid":"1","prompt":"approve","selector":"#spec-approve","tag":"button","text":"Approve & start"}\##(extra)]}"##
     }
 
-    func drafted() async throws -> (Setup, LeadChat, SpecReviews, FakeLavish, Chat) {
+    func drafted() async throws -> (Setup, ChatSession, SpecReviews, FakeLavish, Chat) {
         let (setup, chat, reviews, fake) = try await SpecReviewTests().make()
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
-        try await waitUntil { SpecReviewTests().messages(setup, task).contains { $0.kind == .lead } }
-        let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
-        _ = try await setup.driver.receive(.draftSpec(SpecReviewTests().request), from: lead.id!)
+        try await waitUntil { SpecReviewTests().messages(setup, task).contains { $0.kind == .agent } }
+        let owner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
+        _ = try await setup.driver.receive(.draftSpec(SpecReviewTests().request), from: owner.id!)
         try await waitUntil { fake.commands("poll").count == 1 }
         return (setup, chat, reviews, fake, task)
     }
 
-    @Test func anApprovePromptApprovesAndRepliesWithoutReachingTheLead() async throws {
+    @Test func anApprovePromptApprovesAndRepliesWithoutReachingThePilot() async throws {
         let (setup, _, reviews, fake, task) = try await drafted()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let log = ApprovalLog()
@@ -192,7 +192,7 @@ final class ApprovalLog {
         let (setup, _, reviews, fake, task) = try await drafted()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let sent = DraftLog()
-        reviews.approve = { _ in throw LeadChatError.runInProgress }
+        reviews.approve = { _ in throw ChatSessionError.runInProgress }
         reviews.deliver = { _, _ in }
         reviews.feedbackSent = { sent.ids.append($0) }
 
@@ -207,12 +207,12 @@ final class ApprovalLog {
         let (setup, _, reviews, fake, _) = try await drafted()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let log = ApprovalLog()
-        reviews.approve = { _ in throw LeadChatError.runInProgress }
+        reviews.approve = { _ in throw ChatSessionError.runInProgress }
         reviews.deliver = { _, message in log.delivered.append(message) }
 
         fake.queuePoll(approvePoll())
         try await waitUntil { !fake.commands("reply").isEmpty }
-        #expect(fake.commands("reply").last?.last == "Not started: " + (LeadChatError.runInProgress.errorDescription ?? ""))
+        #expect(fake.commands("reply").last?.last == "Not started: " + (ChatSessionError.runInProgress.errorDescription ?? ""))
         #expect(log.delivered.isEmpty)
         #expect(fake.commands("end").isEmpty)
     }
@@ -242,11 +242,11 @@ final class ApprovalLog {
         let (setup, chat, reviews, _) = try await SpecReviewTests().make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
-        try await waitUntil { SpecReviewTests().messages(setup, task).contains { $0.kind == .lead } }
-        let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
+        try await waitUntil { SpecReviewTests().messages(setup, task).contains { $0.kind == .agent } }
+        let owner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
         var request = SpecReviewTests().request
         request.workers = [SpecWorker(role: "builder", name: "Alpha"), SpecWorker(role: "builder", name: "Beta")]
-        _ = try await setup.driver.receive(.draftSpec(request), from: lead.id!)
+        _ = try await setup.driver.receive(.draftSpec(request), from: owner.id!)
 
         let run = try await chat.approveSpec(taskId: task.id!, in: setup.project)
         try await waitUntil(timeout: .seconds(30)) { (try? setup.harness.database.runSteps(runId: run.id!))?.contains { $0.stepId == "build" } == true }

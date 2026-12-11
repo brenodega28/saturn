@@ -22,7 +22,7 @@ public enum AgentNaming {
     }
 
     public static func displayName(of name: String, kind: AgentKind?) -> String {
-        guard let kind, kind == .lead, number(of: name, base: kind.name) != nil else { return name }
+        guard let kind, kind.ownsChat, number(of: name, base: kind.name) != nil else { return name }
         return kind.name
     }
 

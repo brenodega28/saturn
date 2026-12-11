@@ -18,7 +18,7 @@ public enum ChatSpendWarning {
     }
 
     static func body(spent: Double) -> String {
-        String(format: "Its Lead, runs and agents have spent $%.2f so far. Nothing is paused; this is only a heads-up.", spent)
+        String(format: "Its Commander or Pilot, runs and crew have spent $%.2f so far. Nothing is paused; this is only a heads-up.", spent)
     }
 
     static func highestMilestone(reachedBy spent: Double) -> Double? {

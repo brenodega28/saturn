@@ -21,7 +21,7 @@ enum ChangeGroup: CaseIterable {
         if needsYou { return .review }
         if run.mergedAt != nil && run.pushedAt == nil { return .merged }
         switch run.status {
-        case .running, .pending, .paused, .interrupted: return .working
+        case .running, .pending, .paused, .interrupted, .queuedToMerge: return .working
         case .waitingOnYou: return .review
         case .succeeded, .failed, .cancelled: return .earlier
         }

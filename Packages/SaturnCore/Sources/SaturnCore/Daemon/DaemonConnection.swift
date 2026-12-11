@@ -11,6 +11,8 @@ public final class DaemonConnection: Identifiable {
 
     public var isRemote: Bool { destination != nil }
     public private(set) var revision = 0
+    public private(set) var taskActivity: [Int64: [TaskActivityLine]] = [:]
+    @ObservationIgnored private var loadingActivity: Set<Int64> = []
     @ObservationIgnored public var onError: (@MainActor (String, Error) -> Void)?
     @ObservationIgnored public var onEvent: (@MainActor (DaemonEvent) -> Void)?
     @ObservationIgnored private var sessions: [Int64: LiveAgentSession] = [:]
@@ -20,7 +22,10 @@ public final class DaemonConnection: Identifiable {
     public init(client: DaemonClient, replica: ReplicaDatabase) {
         self.client = client
         self.replica = replica
-        client.onEvent = { [weak self] event in self?.onEvent?(event) }
+        client.onEvent = { [weak self] event in
+            if case .taskActivity(let taskId, let lines) = event { self?.taskActivity[taskId] = lines }
+            self?.onEvent?(event)
+        }
         observation = DatabaseRegionObservation(tracking: .fullDatabase).start(
             in: replica.database.writer,
             onError: { _ in },
@@ -34,6 +39,11 @@ public final class DaemonConnection: Identifiable {
     public nonisolated var id: DaemonID { replica.daemonID }
 
     public var database: AppDatabase { replica.database }
+
+    public var needsDaemonUpgrade: Bool {
+        _ = revision
+        return replica.isBehindApp
+    }
 
     public var identity: DaemonIdentity? { client.identity }
 
@@ -63,6 +73,7 @@ public final class DaemonConnection: Identifiable {
                 let connected = self.client.state.isConnected
                 if connected, !self.wasConnected {
                     self.sessions.values.forEach { $0.connectionResumed() }
+                    self.taskActivity = [:]
                     self.revision += 1
                 }
                 self.wasConnected = connected
@@ -89,6 +100,21 @@ public final class DaemonConnection: Identifiable {
 
     public func send<C: DaemonCommand>(_ command: C) async throws -> C.Response {
         try await client.send(command)
+    }
+
+    public func activity(taskId: Int64) -> [TaskActivityLine] {
+        if taskActivity[taskId] == nil { loadActivity(taskId: taskId) }
+        return taskActivity[taskId] ?? []
+    }
+
+    public func loadActivity(taskId: Int64) {
+        guard isConnected, loadingActivity.insert(taskId).inserted else { return }
+        Task { @MainActor [weak self] in
+            let lines = try? await self?.client.send(ChatCommands.Activity(chatID: taskId))
+            guard let self else { return }
+            self.loadingActivity.remove(taskId)
+            self.taskActivity[taskId] = lines ?? []
+        }
     }
 
     public func perform<C: DaemonCommand>(_ failureTitle: String, _ command: C) {
@@ -133,8 +159,8 @@ public final class DaemonConnection: Identifiable {
         ((try? sessions(inProject: projectId)) ?? []).filter(\.isQueued)
     }
 
-    public func leadSession(for chat: Chat) -> LiveAgentSession? {
-        guard let taskId = chat.id, let agent = try? database.leadAgent(taskId: taskId) else { return nil }
+    public func ownerSession(for chat: Chat) -> LiveAgentSession? {
+        guard let taskId = chat.id, let agent = try? database.chatOwner(taskId: taskId) else { return nil }
         return session(for: agent)
     }
 
@@ -143,11 +169,11 @@ public final class DaemonConnection: Identifiable {
         guard let taskId = chat.id,
               let requestAgents = try? database.requestAgents(taskId: taskId),
               let spawned = try? database.spawnedAgents(taskId: taskId) else { return [] }
-        let leadId = (try? database.leadAgent(taskId: taskId))??.id
+        let ownerId = (try? database.chatOwner(taskId: taskId))??.id
         var seen = Set<Int64>()
         return (requestAgents + spawned)
             .filter { agent in
-                guard let id = agent.id, id != leadId else { return false }
+                guard let id = agent.id, id != ownerId else { return false }
                 return seen.insert(id).inserted
             }
             .sorted { ($0.id ?? 0) < ($1.id ?? 0) }
@@ -172,9 +198,9 @@ public final class DaemonConnection: Identifiable {
         return (try? database.engineState(runId: runID))?.hold
     }
 
-    public var holds: [Int64: RunHold] { allHolds.filter { !$0.value.isLeadFixing } }
+    public var holds: [Int64: RunHold] { allHolds.filter { !$0.value.isPilotFixing } }
 
-    public var leadHolds: [Int64: RunHold] { allHolds.filter { $0.value.isLeadFixing } }
+    public var pilotHolds: [Int64: RunHold] { allHolds.filter { $0.value.isPilotFixing } }
 
     private var allHolds: [Int64: RunHold] {
         _ = revision

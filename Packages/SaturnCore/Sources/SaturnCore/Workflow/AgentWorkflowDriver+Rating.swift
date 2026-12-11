@@ -6,7 +6,7 @@ extension AgentWorkflowDriver {
     }
 
     func postRepoRating(_ draft: RepoRatingDraft, from agent: Agent, now: Date = .now) async throws -> String {
-        guard agent.kind == .lead, let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a chat’s lead can post a repo rating.") }
+        guard agent.ownsChat, let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a chat’s Commander or Pilot can post a repo rating.") }
         let errors = draft.validate()
         guard errors.isEmpty else {
             throw HandoffError.notAllowed("The rating has problems, so the user didn’t see it. Fix these and call \(HandoffTool.postRepoRating.rawValue) again:\n" + errors.map { "- \($0)" }.joined(separator: "\n"))
@@ -25,7 +25,7 @@ extension AgentWorkflowDriver {
 
     private func ratingStart(taskId: Int64) -> Date? {
         if let start = ratingStarts[taskId] { return start }
-        let messages = (try? runtime.database.leadMessages(taskId: taskId)) ?? []
+        let messages = (try? runtime.database.chatMessages(taskId: taskId)) ?? []
         let lastRating = messages.last { $0.kind == .repoRating }?.createdAt ?? .distantPast
         return messages.last { $0.kind == .user && SaturnSkills.isRateRepo($0.text) && $0.createdAt > lastRating }?.createdAt
     }

@@ -204,9 +204,9 @@ import Testing
         let qa = try step("qa", 1, .running)
         _ = try step("approve", 1, .succeeded, StepOutput(verdict: Verdict(outcome: StepOutcome.approved, summary: "Approved")))
 
-        let lead = Agent(projectId: projectId, runId: runId, role: "tech-lead", name: "Tech Lead", status: .idle, runStepId: secondReview.id, readOnly: true, createdAt: .now, updatedAt: .now)
+        let owner = Agent(projectId: projectId, runId: runId, role: "tech-lead", name: "Tech Lead", status: .idle, runStepId: secondReview.id, readOnly: true, createdAt: .now, updatedAt: .now)
         let tester = Agent(projectId: projectId, runId: runId, role: "qa-engineer", name: "QA Engineer", status: .working, runStepId: qa.id, readOnly: true, createdAt: .now, updatedAt: .now)
-        let reviews = RunReviews.derive(run: run, steps: try h.database.runSteps(runId: runId), agents: [lead, tester])
+        let reviews = RunReviews.derive(run: run, steps: try h.database.runSteps(runId: runId), agents: [owner, tester])
 
         let views = reviews.reviews(for: "orders/views.py")
         #expect(views.map(\.reviewer) == ["Tech Lead", "QA Engineer"])

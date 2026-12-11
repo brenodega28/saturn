@@ -143,6 +143,13 @@ public enum ProjectCommands {
         public init(projectID: Int64) { self.projectID = projectID }
     }
 
+    public struct UpdateAgentNames: DaemonCommand {
+        public static let name = "project.updateAgentNames"
+        public typealias Response = [String]
+        public var projectID: Int64
+        public init(projectID: Int64) { self.projectID = projectID }
+    }
+
     public struct InstallDefaults: DaemonCommand {
         public static let name = "project.installDefaults"
         public var projectID: Int64
@@ -194,15 +201,40 @@ public enum ChatCommands {
         public var text: String
         public var attachments: [ChatAttachment]
         public var workflow: String?
-        public var leadModel: String?
-        public var leadEffort: LeadEffort?
-        public init(projectID: Int64, text: String, attachments: [ChatAttachment] = [], workflow: String? = nil, leadModel: String? = nil, leadEffort: LeadEffort? = nil) {
+        public var chatModel: String?
+        public var chatEffort: ChatEffort?
+        public init(projectID: Int64, text: String, attachments: [ChatAttachment] = [], workflow: String? = nil, chatModel: String? = nil, chatEffort: ChatEffort? = nil) {
             self.projectID = projectID
             self.text = text
             self.attachments = attachments
             self.workflow = workflow
-            self.leadModel = leadModel
-            self.leadEffort = leadEffort
+            self.chatModel = chatModel
+            self.chatEffort = chatEffort
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case projectID, text, attachments, workflow, chatModel, chatEffort
+            case leadModel, leadEffort
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            projectID = try container.decode(Int64.self, forKey: .projectID)
+            text = try container.decode(String.self, forKey: .text)
+            attachments = try container.decodeIfPresent([ChatAttachment].self, forKey: .attachments) ?? []
+            workflow = try container.decodeIfPresent(String.self, forKey: .workflow)
+            chatModel = try container.decodeIfPresent(String.self, forKey: .chatModel) ?? container.decodeIfPresent(String.self, forKey: .leadModel)
+            chatEffort = try container.decodeIfPresent(ChatEffort.self, forKey: .chatEffort) ?? container.decodeIfPresent(ChatEffort.self, forKey: .leadEffort)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(projectID, forKey: .projectID)
+            try container.encode(text, forKey: .text)
+            try container.encode(attachments, forKey: .attachments)
+            try container.encodeIfPresent(workflow, forKey: .workflow)
+            try container.encodeIfPresent(chatModel, forKey: .chatModel)
+            try container.encodeIfPresent(chatEffort, forKey: .chatEffort)
         }
     }
 
@@ -278,14 +310,16 @@ public enum ChatCommands {
         public init(projectID: Int64) { self.projectID = projectID }
     }
 
-    public struct GlobalChat: DaemonCommand {
-        public static let name = "chat.globalChat"
+    public struct GeneralChat: DaemonCommand {
+        public static let name = "chat.generalChat"
+        public static let legacyNames = ["chat.globalChat"]
         public typealias Response = Chat
         public init() {}
     }
 
-    public struct NewGlobalChat: DaemonCommand {
-        public static let name = "chat.newGlobalChat"
+    public struct NewGeneralChat: DaemonCommand {
+        public static let name = "chat.newGeneralChat"
+        public static let legacyNames = ["chat.newGlobalChat"]
         public typealias Response = Chat
         public init() {}
     }
@@ -343,12 +377,13 @@ public enum ChatCommands {
         public init(chatID: Int64) { self.chatID = chatID }
     }
 
-    public struct SetLead: DaemonCommand {
-        public static let name = "chat.setLead"
+    public struct SetChatModel: DaemonCommand {
+        public static let name = "chat.setModel"
+        public static let legacyNames = ["chat.setLead"]
         public var chatID: Int64
         public var model: String?
-        public var effort: LeadEffort?
-        public init(chatID: Int64, model: String?, effort: LeadEffort?) {
+        public var effort: ChatEffort?
+        public init(chatID: Int64, model: String?, effort: ChatEffort?) {
             self.chatID = chatID
             self.model = model
             self.effort = effort
@@ -426,6 +461,13 @@ public enum ChatCommands {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(chatID, forKey: .chatID)
         }
+    }
+
+    public struct Activity: DaemonCommand {
+        public static let name = "chat.activity"
+        public typealias Response = [TaskActivityLine]
+        public var chatID: Int64
+        public init(chatID: Int64) { self.chatID = chatID }
     }
 
     public struct StartFixChats: DaemonCommand {
@@ -825,6 +867,26 @@ public enum SettingsCommands {
         public init(mode: ProviderMode) { self.mode = mode }
     }
 
+    public struct SetAutoFailover: DaemonCommand {
+        public static let name = "settings.setAutoFailover"
+        public typealias Response = DaemonEnvironment
+        public var enabled: Bool
+        public init(enabled: Bool) { self.enabled = enabled }
+    }
+
+    public struct ReportProviderLimit: DaemonCommand {
+        public static let name = "settings.reportProviderLimit"
+        public typealias Response = Done
+        public var provider: AgentProvider
+        public var until: Date?
+        public var reason: String?
+        public init(provider: AgentProvider, until: Date?, reason: String? = nil) {
+            self.provider = provider
+            self.until = until
+            self.reason = reason
+        }
+    }
+
     public struct Get: DaemonCommand {
         public static let name = "settings.get"
         public typealias Response = DaemonSettings
@@ -1063,5 +1125,126 @@ public enum RemoteAccessCommands {
         public static let name = "remote.revoke"
         public var deviceID: UUID
         public init(deviceID: UUID) { self.deviceID = deviceID }
+    }
+}
+
+public enum FleetCommands {
+    public struct Register: DaemonCommand {
+        public static let name = "fleet.register"
+        public var destination: String
+        public init(destination: String) { self.destination = destination }
+    }
+
+    public struct Unregister: DaemonCommand {
+        public static let name = "fleet.unregister"
+        public var destination: String
+        public init(destination: String) { self.destination = destination }
+    }
+
+    public struct List: DaemonCommand {
+        public static let name = "fleet.list"
+        public typealias Response = [FleetHostStatus]
+        public init() {}
+    }
+}
+
+public struct FleetHostStatus: Codable, Sendable, Hashable {
+    public enum State: String, Codable, Sendable {
+        case connecting
+        case connected
+        case disconnected
+    }
+
+    public var destination: String
+    public var name: String?
+    public var daemon: DaemonID?
+    public var state: State
+    public var error: String?
+
+    public init(destination: String, name: String? = nil, daemon: DaemonID? = nil, state: State, error: String? = nil) {
+        self.destination = destination
+        self.name = name
+        self.daemon = daemon
+        self.state = state
+        self.error = error
+    }
+}
+
+public struct TaskOriginRef: Codable, Sendable, Hashable {
+    public var daemon: DaemonID
+    public var chatId: Int64
+    public var name: String?
+
+    public init(daemon: DaemonID, chatId: Int64, name: String? = nil) {
+        self.daemon = daemon
+        self.chatId = chatId
+        self.name = name
+    }
+}
+
+public struct CreatedTask: Codable, Sendable, Hashable {
+    public var taskId: Int64
+    public var title: String?
+    public init(taskId: Int64, title: String? = nil) {
+        self.taskId = taskId
+        self.title = title
+    }
+}
+
+public struct RemoteTaskSummary: Codable, Sendable, Hashable {
+    public var taskId: Int64
+    public var projectId: Int64
+    public var title: String
+    public var status: String
+    public var stage: String
+    public var step: String?
+    public var report: String?
+    public var cost: Double
+
+    public init(taskId: Int64, projectId: Int64, title: String, status: String, stage: String, step: String? = nil, report: String? = nil, cost: Double = 0) {
+        self.taskId = taskId
+        self.projectId = projectId
+        self.title = title
+        self.status = status
+        self.stage = stage
+        self.step = step
+        self.report = report
+        self.cost = cost
+    }
+}
+
+extension ChatCommands {
+    public struct CreateTaskFromSpec: DaemonCommand {
+        public static let name = "chat.createTaskFromSpec"
+        public typealias Response = CreatedTask
+        public var projectId: Int64
+        public var spec: String
+        public var workflow: String?
+        public var workers: [SpecWorker]?
+        public var origin: TaskOriginRef
+        public init(projectId: Int64, spec: String, workflow: String? = nil, workers: [SpecWorker]? = nil, origin: TaskOriginRef) {
+            self.projectId = projectId
+            self.spec = spec
+            self.workflow = workflow
+            self.workers = workers
+            self.origin = origin
+        }
+    }
+
+    public struct TaskSummaries: DaemonCommand {
+        public static let name = "chat.taskSummaries"
+        public typealias Response = [RemoteTaskSummary]
+        public var taskIds: [Int64]
+        public init(taskIds: [Int64]) { self.taskIds = taskIds }
+    }
+
+    public struct MessageTask: DaemonCommand {
+        public static let name = "chat.messageTask"
+        public var taskId: Int64
+        public var message: String
+        public init(taskId: Int64, message: String) {
+            self.taskId = taskId
+            self.message = message
+        }
     }
 }

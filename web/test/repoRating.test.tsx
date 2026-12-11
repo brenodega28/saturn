@@ -61,7 +61,7 @@ describe('Repo rating card', () => {
 
   it('hides the delta on the first rating', async () => {
     const card = await openRating()
-    server!.pushChanges([upsert('leadMessage', 97, {
+    server!.pushChanges([upsert('chatMessage', 97, {
       projectId: 1, taskId: RATING_CHAT, kind: 'repoRating', text: JSON.stringify({ ...FIXTURE.payload, previous: null }), createdAt: '2026-11-25 14:31:01.000',
     })])
     await waitFor(() => expect(within(card).queryByText(/since 18 Nov/)).not.toBeInTheDocument())
@@ -90,7 +90,7 @@ describe('Repo rating card', () => {
   it('caps the footer at 100', async () => {
     const card = await openRating()
     const near = { ...FIXTURE.payload, score: 97, categories: FIXTURE.payload.categories.map((category: { max: number }) => ({ ...category, points: category.max - 1 })) }
-    server!.pushChanges([upsert('leadMessage', 97, { projectId: 1, taskId: RATING_CHAT, kind: 'repoRating', text: JSON.stringify(near), createdAt: '2026-11-25 14:31:01.000' })])
+    server!.pushChanges([upsert('chatMessage', 97, { projectId: 1, taskId: RATING_CHAT, kind: 'repoRating', text: JSON.stringify(near), createdAt: '2026-11-25 14:31:01.000' })])
     await waitFor(() => expect(footerTotal(card)).toBe('With 5 picked: 97 → 100'))
   })
 
@@ -126,7 +126,7 @@ describe('Repo rating card', () => {
 
   it('shows Started when the daemon rewrites the message', async () => {
     const card = await openRating()
-    server!.pushChanges([upsert('leadMessage', 97, {
+    server!.pushChanges([upsert('chatMessage', 97, {
       projectId: 1, taskId: RATING_CHAT, kind: 'repoRating', text: JSON.stringify({ ...FIXTURE.payload, started: { env: 10, split: 3 } }), createdAt: '2026-11-25 14:31:01.000',
     })])
     expect(await within(card).findByRole('link', { name: 'Started: open the chat for Split the 2,400-line views file' })).toHaveAttribute('href', '#chat-3')

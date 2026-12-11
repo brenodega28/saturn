@@ -161,7 +161,7 @@ final class ClientSession {
             guard isHandshaken else { return }
             Task { @MainActor [weak self] in
                 guard let self, let host = self.host else { return }
-                let result = await host.handle(envelope, origin: self.origin)
+                let result = await CommandCaller.$clientID.withValue(self.clientID) { await host.handle(envelope, origin: self.origin) }
                 await self.pumpState.flushThenSend(.result(result))
             }
         case .file(let request):
@@ -299,6 +299,7 @@ final class PumpState: Sendable {
         try database.writer.backup(to: destination)
         try destination.writeWithoutTransaction { db in
             try db.execute(sql: "DELETE FROM changeLog")
+            try LegacyReplicaTables.add(db)
             try db.execute(sql: "PRAGMA journal_mode = DELETE")
         }
         try destination.close()

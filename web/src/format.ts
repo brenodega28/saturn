@@ -32,10 +32,45 @@ export function duration(seconds: number): string {
   return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`
 }
 
+import type { ModelOption } from './protocol'
+
 const MODELS: Record<string, string> = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable' }
 
-export function modelTitle(model: string | null | undefined): string {
+const ANTIGRAVITY_TITLES: Record<string, string> = {
+  'gemini-4-neon-high': 'Gemini 4 Neon (High)',
+  'gemini-4-neon-xhigh': 'Gemini 4 Neon (XHigh)',
+  'gemini-4-neon-medium': 'Gemini 4 Neon (Medium)',
+  'gemini-4-neon-low': 'Gemini 4 Neon (Low)',
+  'gemini-4-carbon-high': 'Gemini 4 Carbon (High)',
+  'gemini-4-carbon-medium': 'Gemini 4 Carbon (Medium)',
+  'gemini-4-carbon-low': 'Gemini 4 Carbon (Low)',
+  'gemini-4-hydrogen-high': 'Gemini 4 Hydrogen (High)',
+  'gemini-4-hydrogen-xhigh': 'Gemini 4 Hydrogen (XHigh)',
+  'gemini-4-hydrogen-medium': 'Gemini 4 Hydrogen (Medium)',
+  'gemini-4-hydrogen-low': 'Gemini 4 Hydrogen (Low)',
+  'gemini-pro-orchestrator-neon': 'Orchestrator (Neon)',
+  'gemini-pro-orchestrator': 'Orchestrator (Carbon)',
+  'gemini-pro-orchestrator-argon': 'Orchestrator (Argon)',
+  'claude-opus-5-5-high': 'Claude Opus 5.5 (High)',
+  'claude-opus-5-5-medium': 'Claude Opus 5.5 (Medium)',
+  'claude-opus-5-5-low': 'Claude Opus 5.5 (Low)',
+  'claude-sonnet-5-5-high': 'Claude Sonnet 5.5 (High)',
+  'claude-sonnet-5-5-medium': 'Claude Sonnet 5.5 (Medium)',
+  'claude-sonnet-5-5-low': 'Claude Sonnet 5.5 (Low)',
+}
+
+export function modelSupportsEffort(model: string | null | undefined): boolean {
+  if (!model) return true
+  return !model.startsWith('agy:') && !model.startsWith('gemini-')
+}
+
+export function modelTitle(model: string | null | undefined, availableModels?: ModelOption[]): string {
   if (!model) return 'Opus'
+  const discovered = availableModels?.find((option) => option.id === model || option.id === `agy:${model}`)
+  if (discovered) return discovered.title
+  const stripped = model.startsWith('agy:') ? model.slice(4) : model
+  if (ANTIGRAVITY_TITLES[stripped]) return ANTIGRAVITY_TITLES[stripped]
+  if (model.startsWith('agy:') || model.startsWith('gemini-')) return stripped
   const lower = model.toLowerCase()
   const known = Object.keys(MODELS).find((key) => lower.includes(key))
   return known ? MODELS[known] : model
@@ -47,7 +82,7 @@ export function effortTitle(effort: string | null | undefined): string {
 }
 
 export function workflowTitle(workflow: string | null | undefined): string {
-  if (!workflow) return 'Lead picks the workflow'
+  if (!workflow) return 'The Pilot picks the workflow'
   return workflow.replace(/[-_]+/g, ' ').replace(/^\w/, (letter) => letter.toUpperCase())
 }
 

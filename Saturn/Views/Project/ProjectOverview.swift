@@ -40,7 +40,7 @@ private struct NeedsYouBanner: View {
     var body: some View {
         let chat = summary.chat
         HStack(spacing: 14) {
-            AgentAvatar(size: 34, appearance: RoleAppearance(role: workspace.leadRole(in: summary.project)))
+            AgentAvatar(size: 34, appearance: RoleAppearance(role: workspace.ownerRole(in: summary.project)))
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(summary.statusTitle) · \(ChatTime.label(summary.lastActivity))")
                     .font(.system(size: 11.5, weight: .semibold))
@@ -165,7 +165,7 @@ private struct ProjectStats: View {
     let active: [ChatSummary]
 
     var body: some View {
-        let running = workspace.liveAgents(in: project).count { $0.agent.kind != .lead && $0.isRunning }
+        let running = workspace.liveAgents(in: project).count { !$0.agent.ownsChat && $0.isRunning }
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
             stat("\(active.count)", "Active chats", Tokens.text)
             stat("\(running)", "Workers running", Tokens.build)

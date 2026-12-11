@@ -105,7 +105,7 @@ public enum ChatStatus: String, Codable, Sendable, CaseIterable {
     case dismissed
 }
 
-public enum LeadEffort: String, Codable, Sendable, CaseIterable {
+public enum ChatEffort: String, Codable, Sendable, CaseIterable {
     case low
     case medium
     case high
@@ -145,8 +145,8 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var closeReason: RequestCloseReason?
     public var finishedAt: Date?
     public var viewedAt: Date?
-    public var leadModel: String?
-    public var leadEffort: LeadEffort?
+    public var chatModel: String?
+    public var chatEffort: ChatEffort?
     public var isOnboarding: Bool
     public var kind: RequestKind
     public var parentChatId: Int64?
@@ -156,15 +156,15 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public init(
         id: Int64? = nil, projectId: Int64, title: String, body: String, source: ChatSource,
         workflow: String? = nil, status: ChatStatus, labels: [String] = [], closedAt: Date? = nil, closeReason: RequestCloseReason? = nil,
-        finishedAt: Date? = nil, viewedAt: Date? = nil, leadModel: String? = nil, leadEffort: LeadEffort? = nil,
+        finishedAt: Date? = nil, viewedAt: Date? = nil, chatModel: String? = nil, chatEffort: ChatEffort? = nil,
         isOnboarding: Bool = false, kind: RequestKind = .chat, parentChatId: Int64? = nil, createdAt: Date, updatedAt: Date
     ) {
         self.kind = kind
         self.parentChatId = parentChatId
         self.isOnboarding = isOnboarding
         self.viewedAt = viewedAt
-        self.leadModel = leadModel
-        self.leadEffort = leadEffort
+        self.chatModel = chatModel
+        self.chatEffort = chatEffort
         self.closedAt = closedAt
         self.closeReason = closeReason
         self.finishedAt = finishedAt
@@ -188,7 +188,8 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
 
     enum CodingKeys: String, CodingKey {
         case id, projectId, title, body, source, workflow, status, labels, closedAt, closeReason, finishedAt, viewedAt
-        case leadModel, leadEffort, isOnboarding, kind, parentChatId, createdAt, updatedAt
+        case chatModel = "chatModel", chatEffort = "chatEffort"
+        case isOnboarding, kind, parentChatId, createdAt, updatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -205,8 +206,8 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         closeReason = try container.decodeIfPresent(RequestCloseReason.self, forKey: .closeReason)
         finishedAt = try container.decodeIfPresent(Date.self, forKey: .finishedAt)
         viewedAt = try container.decodeIfPresent(Date.self, forKey: .viewedAt)
-        leadModel = try container.decodeIfPresent(String.self, forKey: .leadModel)
-        leadEffort = try container.decodeIfPresent(LeadEffort.self, forKey: .leadEffort)
+        chatModel = try container.decodeIfPresent(String.self, forKey: .chatModel)
+        chatEffort = try container.decodeIfPresent(ChatEffort.self, forKey: .chatEffort)
         isOnboarding = try container.decodeIfPresent(Bool.self, forKey: .isOnboarding) ?? false
         kind = try container.decodeIfPresent(RequestKind.self, forKey: .kind) ?? .chat
         parentChatId = try container.decodeIfPresent(Int64.self, forKey: .parentChatId)
@@ -225,6 +226,7 @@ public enum RunStatus: String, Codable, Sendable, CaseIterable {
     case waitingOnYou
     case paused
     case interrupted
+    case queuedToMerge
     case succeeded
     case failed
     case cancelled
@@ -412,7 +414,9 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
 
     public var totalTokens: Int { inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens }
 
-    public var kind: AgentKind? { AgentKind(rawValue: role) }
+    public var kind: AgentKind? { AgentKind(id: role) }
+
+    public var ownsChat: Bool { kind?.ownsChat == true }
 
     public var worktreeURL: URL? { worktreePath.map { URL(fileURLWithPath: $0, isDirectory: true) } }
 

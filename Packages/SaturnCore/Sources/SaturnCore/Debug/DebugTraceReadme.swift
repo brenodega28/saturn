@@ -16,11 +16,11 @@ enum DebugTraceReadme {
         trace.jsonl                               orchestration events for the run
         agents/<agentId>-<agent name slug>.jsonl  stream and summaries of every agent attached to the run
       chats/<agentId>-<agent name slug>/
-        agent.jsonl                               agents that are not in a run: direct-chat agents and request leads
+        agent.jsonl                               agents that are not in a run: direct-chat agents and chat owners (General, Commander, Pilot)
       prompts/<hash>.md                           each distinct prompt, stored once
     ```
 
-    - An agent belongs to a run when its `runId` is set. A request lead chats in `chats/` until the user starts a run;
+    - An agent belongs to a run when its `runId` is set. A chat owner chats in `chats/` until the user starts a run;
       from then on its events go to that run's `agents/` folder.
     - Chat messages (`chat_message`) are written inline in the agent's own file, so they sit next to the
       `turn_summary` of the turn that answered them. Join on `agentId` and order by `at`.
@@ -38,7 +38,7 @@ enum DebugTraceReadme {
     - `stepId`: the workflow step id (for example `plan`, `build`, `review`, `_end`), when known. `runStepId` is the
       database row of that step attempt; each iteration or retry of a step gets a new row.
     - `agentId`, `agentName`: on every agent event, and on run events caused by one agent. `taskId` is the request
-      an agent leads.
+      an agent owns.
 
     ## Agent events (runs/*/agents/*.jsonl and chats/*/agent.jsonl)
 
@@ -66,7 +66,7 @@ enum DebugTraceReadme {
       `status` is the agent status after the change, `detail` the message (for example the failure reason).
     - `process_exited`: `exitCode`, `stderr` (first 2048 characters), `stderrLength`.
     - `chat_message`: `direction` is `user_to_agent` or `agent_to_user`, `chat` is `direct` (Agents chat) or
-      `lead` (request chat), `text` (cut at 8192 bytes, with `originalLength` when cut).
+      `owner` (the chat's General, Commander or Pilot), `text` (cut at 8192 bytes, with `originalLength` when cut).
     - `handoff`, `question_relayed`, `question_answered`: as below, for agents that are not in a run.
 
     ## Run events (runs/*/trace.jsonl)
@@ -96,11 +96,11 @@ enum DebugTraceReadme {
       (since the inbox item was created), `requestId`.
     - `step_failed`: `error`, `errorType`, `onFailure` (the step's setting), `attempt`.
     - `failure_action`: what the engine did next: `action` retry, fail, ask, or ask_after_timeout.
-    - `question_relayed`: an agent called ask_human. `target` lead (batched to the request lead) or user (inbox),
+    - `question_relayed`: an agent called ask_human. `target` owner (batched to the chat's Pilot) or user (inbox),
       `body`, `questions`.
-    - `questions_delivered`: a batch of relayed questions was sent. `target` lead or user_chat, `count`, `agents`,
+    - `questions_delivered`: a batch of relayed questions was sent. `target` owner or user_chat, `count`, `agents`,
       `agentIds`.
-    - `question_answered`: `via` lead (its message_agent reply) or user (inbox answer), `answer`, `waitMS` (since the
+    - `question_answered`: `via` owner (its message_agent reply) or user (inbox answer), `answer`, `waitMS` (since the
       question was asked).
     - `run_control`: `action` pause, resume, cancel, retry_step or recover, with the resulting `status`.
     - `run_finished`: `status` (succeeded, failed, cancelled), `totalCostUSD`, `durationMS`, `outcome`, `lastError`,

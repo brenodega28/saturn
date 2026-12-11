@@ -332,6 +332,9 @@ private struct GeneralSettings: View {
             if !workspace.hasConfig(project) {
                 InstallDefaultsCard(project: project)
             }
+            if config.usesLegacyAgentNames {
+                LegacyAgentNamesHint(files: config.legacyAgentNameFiles) { workspace.updateAgentNames(in: project) }
+            }
             IssueList(issues: config.issues)
             Button("Reload Config") { workspace.reloadConfig(for: project) }
                 .buttonStyle(SectionButtonStyle())
@@ -358,7 +361,7 @@ private struct AgentsSettings: View {
     var body: some View {
         let config = workspace.config(for: project)
         let projectID = project.id ?? -1
-        SettingsPage("Roles", subtitle: "The kinds of agent the Lead can start in this project, and the limits on each.") {
+        SettingsPage("Roles", subtitle: "The Commander, the Pilots and the crew they can start in this project, and the limits on each.") {
             SettingsRows {
                 ForEach(config.roles) { role in
                     RoleRow(role: role, project: project)
@@ -449,27 +452,59 @@ struct ToolsSettings: View {
             if let environment = model.environment {
                 SettingsRows {
                     ToolSummary(name: "git", check: environment.git)
-                    ToolSummary(name: "Claude Code", check: environment.claude)
+                    ToolSummary(
+                        name: "Claude Code",
+                        check: environment.claude,
+                        limitUntil: model.activeProviderLimits[AgentProvider.claude.rawValue]
+                    )
+                    if let agy = environment.agy {
+                        ToolSummary(
+                            name: "Antigravity",
+                            check: agy,
+                            detail: agyDetail(for: environment),
+                            problem: environment.agyProblem,
+                            limitUntil: model.activeProviderLimits[AgentProvider.antigravity.rawValue]
+                        )
+                    }
                 }
             }
         }
+    }
+
+    private func agyDetail(for environment: EnvironmentReport) -> String? {
+        guard let count = environment.agyModels?.count, count > 0 else { return nil }
+        return "\(count) models"
     }
 }
 
 private struct ToolSummary: View {
     let name: String
     let check: ToolCheck
+    var detail: String?
+    var problem: String?
+    var limitUntil: Date?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(name).font(.system(size: 14, weight: .semibold)).frame(width: 110, alignment: .leading)
-            switch check {
-            case .found(let path, let version):
-                Text("\(version) · \(path.path.abbreviatingHome)").font(Tokens.mono(12)).foregroundStyle(Tokens.text2).textSelection(.enabled)
-            case .missing:
-                Text("Not found").foregroundStyle(Tokens.need)
-            case .broken(_, let message):
-                Text(message).foregroundStyle(Tokens.need)
+            VStack(alignment: .leading, spacing: 3) {
+                switch check {
+                case .found(let path, let version):
+                    let suffix = detail.map { " · \($0)" } ?? ""
+                    Text("\(version)\(suffix) · \(path.path.abbreviatingHome)").font(Tokens.mono(12)).foregroundStyle(Tokens.text2).textSelection(.enabled)
+                case .missing:
+                    Text("Not found").foregroundStyle(Tokens.need)
+                case .broken(_, let message):
+                    Text(message).foregroundStyle(Tokens.need)
+                }
+                if let limitUntil, limitUntil > .now {
+                    Text("Limit reached until \(limitUntil.formatted(date: .omitted, time: .shortened))")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Tokens.caution)
+                }
+                if let problem {
+                    Text(problem).font(.system(size: 12)).foregroundStyle(Tokens.need)
+                }
             }
             Spacer()
         }

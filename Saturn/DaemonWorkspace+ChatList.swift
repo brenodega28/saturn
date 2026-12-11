@@ -82,14 +82,14 @@ extension DaemonWorkspace {
         let openRequests = Dictionary(grouping: requests.items.filter { $0.taskId != nil }, by: { $0.taskId ?? -1 })
         for project in openProjects {
             guard let projectID = project.id else { continue }
-            let chats = leadRequests(in: project)
+            let chats = chats(in: project)
             let activity = (try? database.lastActivity(projectId: projectID)) ?? [:]
             let proposals = (try? database.openProposalChatIDs(projectId: projectID)) ?? []
             let runs = ((try? database.runs(projectId: projectID)) ?? [])
             let runsByChat = Dictionary(grouping: runs, by: \.taskId)
             let chatOfRun = Dictionary(runs.compactMap { run in run.id.map { ($0, run.taskId) } }, uniquingKeysWith: { first, _ in first })
             var workersByChat: [Int64: [Agent]] = [:]
-            for session in agentSessions(in: project) where session.agent.kind != .lead && session.agent.archivedAt == nil {
+            for session in agentSessions(in: project) where !session.agent.ownsChat && session.agent.archivedAt == nil {
                 guard let chatID = session.agent.taskId ?? session.agent.runId.flatMap({ chatOfRun[$0] }) else { continue }
                 workersByChat[chatID, default: []].append(session.agent)
             }
@@ -97,13 +97,13 @@ extension DaemonWorkspace {
                 guard let chatID = chat.id else { continue }
                 let latest = runsByChat[chatID]?.max { ($0.startedAt, $0.id ?? 0) < ($1.startedAt, $1.id ?? 0) }
                 let hold = latest?.id.flatMap { connection.hold(runID: $0) }
-                let lead = leadSession(for: chat)
+                let owner = ownerSession(for: chat)
                 let facts = ChatStage.facts(
                     for: chat, latestRun: latest,
                     currentStep: latest.flatMap { run in run.currentStep.flatMap { runWorkflow(run)?.step($0) } },
                     hold: hold, openRequests: openRequests[chatID]?.map(\.kind) ?? [],
                     pendingPermissions: pendingPermissions.count(taskId: chatID), hasOpenProposal: proposals.contains(chatID),
-                    leadIsWorking: lead.map { $0.isRunning || $0.isQueued } ?? false
+                    commanderIsWorking: owner.map { $0.isRunning || $0.isQueued } ?? false
                 )
                 let last = activity[chatID] ?? chat.updatedAt
                 let summary = ChatSummary(
@@ -127,7 +127,7 @@ extension DaemonWorkspace {
 
     func lastUsed(_ project: Project) -> Date {
         let activity = project.id.flatMap { try? database.lastActivity(projectId: $0) } ?? [:]
-        return ProjectRecency.lastUsed(project, chats: leadRequests(in: project), activity: activity)
+        return ProjectRecency.lastUsed(project, chats: chats(in: project), activity: activity)
     }
 
     func summary(of chat: Chat) -> ChatSummary? {
@@ -138,14 +138,14 @@ extension DaemonWorkspace {
     func mainChat(in project: Project) -> Chat? {
         guard let id = project.id else { return nil }
         _ = connection.revision
-        _ = leadChatRevision
+        _ = chatRevision
         return try? database.mainChat(projectId: id)
     }
 
     func archivedChats(in project: Project) -> [Chat] {
         guard let id = project.id else { return [] }
         _ = connection.revision
-        _ = leadChatRevision
+        _ = chatRevision
         return (try? database.archivedChats(projectId: id)) ?? []
     }
 
@@ -154,11 +154,11 @@ extension DaemonWorkspace {
         return try? database.task(id: parentID)
     }
 
-    func leadBadge(in project: Project) -> LeadBadge {
+    func commanderBadge(in project: Project) -> CommanderBadge {
         guard let chat = mainChat(in: project), let chatID = chat.id else { return .none }
         let since = chat.viewedAt ?? chat.createdAt
-        let unread = ((try? database.leadMessages(taskId: chatID)) ?? []).filter { $0.createdAt > since && $0.kind != .user }
-        return LeadBadge.of(unreadTitles: unread.map(\.title))
+        let unread = ((try? database.chatMessages(taskId: chatID)) ?? []).filter { $0.createdAt > since && $0.kind != .user }
+        return CommanderBadge.of(unreadTitles: unread.map(\.title))
     }
 
     func openMainChat(in project: Project) {
@@ -168,8 +168,8 @@ extension DaemonWorkspace {
         }
         guard let id = project.id else { return }
         Task {
-            guard let chat = await command("Couldn’t open the Lead chat", ChatCommands.MainChat(projectID: id)) else { return }
-            leadChatRevision += 1
+            guard let chat = await command("Couldn’t open the Commander chat", ChatCommands.MainChat(projectID: id)) else { return }
+            chatRevision += 1
             openChat(chat)
         }
     }
@@ -177,8 +177,8 @@ extension DaemonWorkspace {
     func startNewMainChat(in project: Project) {
         guard let id = project.id else { return }
         Task {
-            guard let chat = await command("Couldn’t start a new Lead chat", ChatCommands.NewMainChat(projectID: id)) else { return }
-            leadChatRevision += 1
+            guard let chat = await command("Couldn’t start a new Commander chat", ChatCommands.NewMainChat(projectID: id)) else { return }
+            chatRevision += 1
             openChat(chat)
             composerFocusToken += 1
         }
@@ -198,29 +198,29 @@ extension DaemonWorkspace {
     func renameChat(_ chat: Chat, to title: String) {
         guard let id = chat.id else { return }
         dispatch("Couldn’t rename the chat", ChatCommands.Rename(chatID: id, title: title))
-        leadChatRevision += 1
+        chatRevision += 1
     }
 
     func finishChat(_ chat: Chat) {
         guard let id = chat.id else { return }
         dispatch("Couldn’t mark the chat as finished", ChatCommands.Finish(chatID: id))
-        leadChatRevision += 1
+        chatRevision += 1
     }
 
     func reopenChat(_ chat: Chat) {
         guard let id = chat.id else { return }
         dispatch("Couldn’t reopen the chat", ChatCommands.Reopen(chatID: id))
-        leadChatRevision += 1
+        chatRevision += 1
     }
 
     func deleteChat(_ chat: Chat) async {
         guard project(withID: chat.projectId) != nil, let id = chat.id else { return }
         do {
             try await send(ChatCommands.Delete(chatID: id))
-            leadChatRevision += 1
+            chatRevision += 1
             pages.retain { !$0.kind.shows(chat: id, on: self.id) }
             draftStore.clearChatDraft(chatID: id)
-            if leadSelections[chat.projectId] == .request(id) { leadSelections[chat.projectId] = nil }
+            if chatSelections[chat.projectId] == .request(id) { chatSelections[chat.projectId] = nil }
             app.dropStalePages()
         } catch {
             alert = AppAlert(title: "Couldn’t delete the chat", message: error.localizedDescription)
@@ -228,13 +228,13 @@ extension DaemonWorkspace {
     }
 }
 
-enum LeadBadge: Equatable {
+enum CommanderBadge: Equatable {
     case none
     case unread
     case readyToMerge
     case needsYou
 
-    static func of(unreadTitles: [String?]) -> LeadBadge {
+    static func of(unreadTitles: [String?]) -> CommanderBadge {
         if unreadTitles.contains(where: needsYou(reportTitle:)) { return .needsYou }
         if unreadTitles.contains(where: readyToMerge(reportTitle:)) { return .readyToMerge }
         return unreadTitles.isEmpty ? .none : .unread
@@ -258,6 +258,7 @@ extension ChatStage {
     var title: String {
         switch self {
         case .readyToMerge: "Ready to merge"
+        case .queuedToMerge: "Queued to merge"
         case .needsYou: "Needs you"
         case .stuck: "Stuck · needs you"
         case .building: "Building"
@@ -271,7 +272,7 @@ extension ChatStage {
 
     var color: Color {
         switch self {
-        case .readyToMerge: Tokens.ready
+        case .readyToMerge, .queuedToMerge: Tokens.ready
         case .needsYou: Tokens.need
         case .stuck: Tokens.stuck
         case .building: Tokens.build
@@ -284,7 +285,7 @@ extension ChatStage {
 
     var background: Color {
         switch self {
-        case .readyToMerge: Tokens.readyBackground
+        case .readyToMerge, .queuedToMerge: Tokens.readyBackground
         case .needsYou: Tokens.needBackground
         case .stuck: Tokens.stuckBackground
         case .building: Tokens.buildBackground

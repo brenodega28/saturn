@@ -65,8 +65,15 @@ extension AppModel {
         }
     }
 
+    func registerFleet() {
+        for destination in knownDaemons.compactMap(\.destination) {
+            local.dispatch("Couldn’t connect this Mac’s daemon to \(SSHDestination.displayName(destination))", FleetCommands.Register(destination: destination))
+        }
+    }
+
     func connectRemoteDaemons() async {
         adoptKnownDaemons()
+        registerFleet()
         for workspace in orderedWorkspaces where workspace.isRemote && !workspace.isConnected {
             guard let destination = workspace.connection.destination else { continue }
             await checkServer(destination, activeRuns: 0, confirmedRestart: false)
@@ -124,6 +131,7 @@ extension AppModel {
             knownDaemons.removeAll { $0.id == identity.id || $0.destination == destination }
             knownDaemons.append(KnownDaemon(id: identity.id, name: identity.name, destination: destination))
             saveKnownDaemons()
+            local.dispatch("Couldn’t connect this Mac’s daemon to \(SSHDestination.displayName(destination))", FleetCommands.Register(destination: destination))
             serverProblems[destination] = nil
             return workspace
         } catch {
@@ -134,6 +142,9 @@ extension AppModel {
 
     func removeServer(_ remote: DaemonWorkspace) {
         guard remote.isRemote else { return }
+        if let destination = remote.connection.destination {
+            local.dispatch("Couldn’t disconnect this Mac’s daemon from \(SSHDestination.displayName(destination))", FleetCommands.Unregister(destination: destination))
+        }
         knownDaemons.removeAll { $0.id == remote.id }
         saveKnownDaemons()
         remove(remote)
@@ -224,7 +235,7 @@ extension DaemonWorkspace {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let previous = try? Data(contentsOf: url)
             try? data.write(to: url, options: .atomic)
-            if previous != data { leadChatRevision += 1 }
+            if previous != data { chatRevision += 1 }
         }
         return url
     }

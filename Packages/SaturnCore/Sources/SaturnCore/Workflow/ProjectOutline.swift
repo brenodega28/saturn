@@ -22,7 +22,7 @@ public enum ProjectOutline {
         public let tone: Tone
     }
 
-    public static let defaultExpanded: Set<String> = ["lead", "changes"]
+    public static let defaultExpanded: Set<String> = ["chat", "changes"]
 
     public static func attention(_ waiting: [ChatRequest]) -> Tone {
         if waiting.contains(where: { $0.kind == .failure }) { return .danger }

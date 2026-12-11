@@ -17,7 +17,7 @@ enum NotificationPreferences {
     }
 
     static func isEnabled(_ event: ChatNotificationEvent) -> Bool {
-        AppDefaults.store.object(forKey: key(event)) as? Bool ?? (event != .leadReply)
+        AppDefaults.store.object(forKey: key(event)) as? Bool ?? (event != .chatReply)
     }
 }
 
@@ -104,7 +104,19 @@ private struct EnginesSettings: View {
                     .disabled(model.isCheckingEnvironment)
                 if model.isCheckingEnvironment { ProgressView().controlSize(.small) }
             }
-            Text("More engines (Codex, Gemini CLI) arrive after the MVP.")
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle("Switch subscriptions automatically when one reaches its limit", isOn: Binding(
+                    get: { model.autoFailover },
+                    set: { enabled in Task { await model.setAutoFailover(enabled) } }
+                ))
+                Text("When Claude Code or Antigravity hits a rate or plan limit, Saturn automatically moves turns to the other available subscription.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sectionCard()
+            Text("Claude Code and Antigravity are supported. Pick a model from either engine in any chat, agent or role.")
                 .font(.system(size: 11.5)).foregroundStyle(Theme.secondaryText)
         }
     }
@@ -127,7 +139,7 @@ private struct NotificationSettings: View {
                     ))
                 }
             }
-            Text("Lead chat").font(.system(size: 13, weight: .semibold))
+            Text("Commander chat").font(.system(size: 13, weight: .semibold))
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(ChatNotificationEvent.allCases, id: \.self) { event in
                     Toggle(RequestNotifier.eventTitle(event), isOn: Binding(

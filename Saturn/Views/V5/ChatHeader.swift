@@ -17,13 +17,13 @@ struct ClosedChatBanner: View {
 
     private var historyBanner: some View {
         HStack(spacing: 12) {
-            Text("This Lead chat moved to history on \((chat.closedAt ?? chat.updatedAt).formatted(.dateTime.month(.abbreviated).day())). Its tasks keep running and still report here.")
+            Text("This Commander chat moved to history on \((chat.closedAt ?? chat.updatedAt).formatted(.dateTime.month(.abbreviated).day())). Its tasks keep running and still report here.")
                 .font(.system(size: 13))
                 .foregroundStyle(Tokens.text2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
             if let project = workspace.project(withID: chat.projectId) {
-                Button("Open current Lead chat") { workspace.openMainChat(in: project) }.buttonStyle(SecondaryPillStyle())
+                Button("Open current Commander chat") { workspace.openMainChat(in: project) }.buttonStyle(SecondaryPillStyle())
             }
         }
         .padding(12)

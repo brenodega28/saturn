@@ -2,7 +2,7 @@ import SwiftUI
 
 public struct RobotFace: View {
     public enum Kind: String, CaseIterable, Sendable {
-        case lead
+        case commander
         case backend
         case frontend
         case cli
@@ -10,7 +10,7 @@ public struct RobotFace: View {
 
         public init(icon: String) {
             switch icon {
-            case "lead", "compass": self = .lead
+            case "commander", "general", "pilot", "lead", "compass": self = .commander
             case "reviewer", "review", "qa", "test": self = .review
             case "django", "database", "backend": self = .backend
             case "react", "frontend", "web": self = .frontend
@@ -20,7 +20,7 @@ public struct RobotFace: View {
 
         public var body: Color {
             switch self {
-            case .lead: Color(hex: 0x8E5BEA)
+            case .commander: Color(hex: 0x8E5BEA)
             case .backend: Color(hex: 0x26A866)
             case .frontend: Color(hex: 0x2F97CF)
             case .cli: Color(hex: 0xCF6E50)
@@ -30,7 +30,7 @@ public struct RobotFace: View {
 
         public var eyes: Color {
             switch self {
-            case .lead: Color(hex: 0xE7D6FF)
+            case .commander: Color(hex: 0xE7D6FF)
             case .backend: Color(hex: 0xC9F7DD)
             case .frontend: Color(hex: 0xD3F2FF)
             case .cli: Color(hex: 0xFFE0D3)
@@ -40,7 +40,7 @@ public struct RobotFace: View {
 
         func badge(in path: inout Path) {
             switch self {
-            case .lead:
+            case .commander:
                 path.move(to: CGPoint(x: -3.6, y: 1.8))
                 path.addLine(to: CGPoint(x: 0, y: -1.8))
                 path.addLine(to: CGPoint(x: 3.6, y: 1.8))

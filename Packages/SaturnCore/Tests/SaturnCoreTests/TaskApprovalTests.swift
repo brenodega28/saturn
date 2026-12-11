@@ -12,8 +12,8 @@ import Testing
         return chat
     }
 
-    func note(_ id: Int64, title: String?, _ minutes: Double) -> LeadMessage {
-        LeadMessage(id: id, projectId: 1, taskId: 1, kind: .note, text: "Task “Ship” is ready to merge — saturn://chat/5", title: title, createdAt: at(minutes))
+    func note(_ id: Int64, title: String?, _ minutes: Double) -> ChatMessage {
+        ChatMessage(id: id, projectId: 1, taskId: 1, kind: .note, text: "Task “Ship” is ready to merge — saturn://chat/5", title: title, createdAt: at(minutes))
     }
 
     let workflow = WorkflowDefinition(id: "w", name: "W", steps: [WorkflowStep(id: "approve", type: .approval)])

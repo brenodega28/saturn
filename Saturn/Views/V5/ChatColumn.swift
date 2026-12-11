@@ -15,7 +15,7 @@ struct ChatColumn: View {
                     .padding(EdgeInsets(top: 4, leading: 22, bottom: 20, trailing: 20))
             }
         } else {
-            leadChat
+            chatSession
         }
     }
 
@@ -24,9 +24,9 @@ struct ChatColumn: View {
         return alert.affects(project)
     }
 
-    private var leadChat: some View {
+    private var chatSession: some View {
         let selected = draftID == nil ? workspace.selectedRequest(in: project) : nil
-        let newRequestDelivering = selected == nil ? workspace.sendsDelivering(to: workspace.leadSendTarget(for: nil, draft: draftID, in: project)) : []
+        let newRequestDelivering = selected == nil ? workspace.sendsDelivering(to: workspace.chatSendTarget(for: nil, draft: draftID, in: project)) : []
         return VStack(spacing: 0) {
             ForEach(model.systemAlerts.filter(shows)) { alert in
                 ChatAlertBanner(alert: alert)
@@ -61,7 +61,7 @@ struct ChatColumn: View {
                             .padding(.horizontal, 28)
                     }
                     if selected.map({ $0.isMainChat && $0.isArchived }) != true {
-                        LeadComposer(project: project, request: selected, draftID: draftID)
+                        ChatComposer(project: project, request: selected, draftID: draftID)
                             .frame(maxWidth: Tokens.Size.transcript)
                             .padding(.horizontal, 28)
                     }

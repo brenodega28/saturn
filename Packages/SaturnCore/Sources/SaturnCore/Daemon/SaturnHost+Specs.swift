@@ -9,7 +9,7 @@ extension SaturnHost {
             return try await self.lavishRuntime()
         }
         specReviews.deliver = { [weak self] key, message in
-            try? await self?.leadChat.deliverSpecFeedback(message, taskId: key.taskId)
+            try? await self?.chatSession.deliverSpecFeedback(message, taskId: key.taskId)
         }
         specReviews.approve = { [weak self] key in
             guard let self else { throw SpecReviewError.approvalUnavailable }
@@ -31,10 +31,11 @@ extension SaturnHost {
         guard let chat = try database.task(id: key.taskId), let project = try database.project(id: chat.projectId) else { throw SpecReviewError.noDraft }
         if chat.isClosed { throw SpecReviewError.closed }
         if chat.isMainChat {
-            let task = try await leadChat.approveMainChatSpec(chatId: key.taskId, draftId: key.draftId, in: project)
-            return try task.id.flatMap { try database.runs(taskId: $0).last?.id }
+            let task = try await chatSession.approveMainChatSpec(chatId: key.taskId, draftId: key.draftId, in: project)
+            guard let taskId = task.id else { return 0 }
+            return try database.runs(taskId: taskId).last?.id
         }
-        return try await leadChat.approveSpec(taskId: key.taskId, in: project).id
+        return try await chatSession.approveSpec(taskId: key.taskId, in: project).id
     }
 
     func wireChatRelay() {

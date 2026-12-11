@@ -29,11 +29,11 @@ import Testing
         #expect(try database.task(id: id)?.title == "Refunds, partial too")
     }
 
-    @Test func lastActivityIgnoresYourOwnMessagesAndCountsTheLeadRunsAndRequests() throws {
+    @Test func lastActivityIgnoresYourOwnMessagesAndCountsThePilotRunsAndRequests() throws {
         let id = try #require(try chat().id)
         let projectID = try #require(project.id)
-        try database.insert(LeadMessage(projectId: projectID, taskId: id, kind: .user, text: "Hi", createdAt: at(9)))
-        try database.insert(LeadMessage(projectId: projectID, taskId: id, kind: .lead, text: "Hello", createdAt: at(2)))
+        try database.insert(ChatMessage(projectId: projectID, taskId: id, kind: .user, text: "Hi", createdAt: at(9)))
+        try database.insert(ChatMessage(projectId: projectID, taskId: id, kind: .agent, text: "Hello", createdAt: at(2)))
         try database.createChatRequest(ChatRequest(projectId: projectID, taskId: id, kind: .question, title: "Squash?", createdAt: at(4)))
 
         #expect(try database.lastActivity(projectId: projectID)[id] == at(4))
@@ -55,33 +55,33 @@ import Testing
         let projectID = try #require(project.id)
         let run = try database.insert(Run(projectId: projectID, taskId: id, workflow: "w", status: .succeeded, startedAt: at(1)), state: RunEngineState())
         try database.createChatRequest(ChatRequest(projectId: projectID, runId: run.id, kind: .question, title: "Q", createdAt: at(2)))
-        try database.insert(LeadMessage(projectId: projectID, taskId: id, kind: .lead, text: "Hello", createdAt: at(2)))
+        try database.insert(ChatMessage(projectId: projectID, taskId: id, kind: .agent, text: "Hello", createdAt: at(2)))
 
         try database.deleteChat(id: id)
 
         #expect(try database.task(id: id) == nil)
         #expect(try database.runs(taskId: id).isEmpty)
         #expect(try database.chatRequests(taskId: id).isEmpty)
-        #expect(try database.leadMessages(taskId: id).isEmpty)
+        #expect(try database.chatMessages(taskId: id).isEmpty)
     }
 
     @Test func chatsWithOnlyARequestAreListedAndOpenProposalsAreFound() throws {
         let projectID = try #require(project.id)
         let notice = try database.createChatRequest(ChatRequest(projectId: projectID, kind: .notice, title: "Set up checks", createdAt: at(1)))
         let other = try chat("Order export CSV")
-        try database.insert(LeadMessage(projectId: projectID, taskId: other.id!, kind: .proposal, text: "", workflow: "w", title: "CSV", status: .open, createdAt: at(2)))
+        try database.insert(ChatMessage(projectId: projectID, taskId: other.id!, kind: .proposal, text: "", workflow: "w", title: "CSV", status: .open, createdAt: at(2)))
 
-        #expect(try database.leadRequests(projectId: projectID).map(\.id).contains(notice.taskId))
+        #expect(try database.chats(projectId: projectID).map(\.id).contains(notice.taskId))
         #expect(try database.openProposalChatIDs(projectId: projectID) == [other.id!])
     }
 
-    @Test func theLeadModelAndEffortArePerChat() throws {
+    @Test func thePilotModelAndEffortArePerChat() throws {
         let id = try #require(try chat().id)
 
-        try database.setLead(model: "sonnet", effort: .high, chatId: id)
+        try database.setChatModel(model: "sonnet", effort: .high, chatId: id)
 
         let stored = try #require(try database.task(id: id))
-        #expect(stored.leadModel == "sonnet")
-        #expect(stored.leadEffort == .high)
+        #expect(stored.chatModel == "sonnet")
+        #expect(stored.chatEffort == .high)
     }
 }

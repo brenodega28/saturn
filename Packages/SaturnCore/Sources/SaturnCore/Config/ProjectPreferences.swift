@@ -60,26 +60,66 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
     }
 
     public func model(for kind: AgentKind) -> String? {
-        roleModels[kind.rawValue].flatMap { ModelCatalog.isValid($0) ? $0 : nil }
+        Self.value(for: kind, in: roleModels).flatMap { ModelCatalog.isValid($0) ? $0 : nil }
+    }
+
+    public func permissionMode(for kind: AgentKind) -> PermissionMode? {
+        Self.value(for: kind, in: rolePermissionModes)
     }
 
     public func role(for kind: AgentKind) -> RoleDefinition {
         var role = kind.builtInRole
         if let model = model(for: kind) { role.model = model }
-        if let mode = rolePermissionModes[kind.rawValue] { role.permissionMode = mode }
+        if let mode = permissionMode(for: kind) { role.permissionMode = mode }
         return role
     }
 
     public func settingModel(_ model: String?, for kind: AgentKind) -> ProjectPreferences {
         var copy = self
-        copy.roleModels[kind.rawValue] = model?.nilIfBlank
+        copy.roleModels = Self.setting(model?.nilIfBlank, for: kind, in: roleModels)
         return copy
     }
 
     public func settingPermissionMode(_ mode: PermissionMode, for kind: AgentKind) -> ProjectPreferences {
         var copy = self
-        copy.rolePermissionModes[kind.rawValue] = mode == .standard ? nil : mode
+        copy.rolePermissionModes = Self.setting(mode == .standard ? nil : mode, for: kind, in: rolePermissionModes)
         return copy
+    }
+
+    public var usesLegacyAgentNames: Bool {
+        let legacy = Set(AgentKind.legacyAliases.keys)
+        return !legacy.isDisjoint(with: roleModels.keys) || !legacy.isDisjoint(with: rolePermissionModes.keys)
+    }
+
+    public var withCanonicalAgentNames: ProjectPreferences {
+        var copy = self
+        copy.roleModels = Self.canonical(roleModels)
+        copy.rolePermissionModes = Self.canonical(rolePermissionModes)
+        return copy
+    }
+
+    static func value<Value>(for kind: AgentKind, in values: [String: Value]) -> Value? {
+        values[kind.rawValue] ?? kind.legacyIDs.lazy.compactMap { values[$0] }.first
+    }
+
+    static func setting<Value>(_ value: Value?, for kind: AgentKind, in values: [String: Value]) -> [String: Value] {
+        var values = values
+        for legacy in kind.legacyIDs {
+            guard let shared = values.removeValue(forKey: legacy) else { continue }
+            for sibling in AgentKind.chatOwners where sibling != kind && sibling.legacyIDs.contains(legacy) && values[sibling.rawValue] == nil {
+                values[sibling.rawValue] = shared
+            }
+        }
+        values[kind.rawValue] = value
+        return values
+    }
+
+    static func canonical<Value>(_ values: [String: Value]) -> [String: Value] {
+        var result = values.filter { AgentKind.legacyAliases[$0.key] == nil }
+        for kind in AgentKind.chatOwners where result[kind.rawValue] == nil {
+            if let value = kind.legacyIDs.lazy.compactMap({ values[$0] }).first { result[kind.rawValue] = value }
+        }
+        return result
     }
 
     public static func cleanPrefix(_ prefix: String?) -> String {

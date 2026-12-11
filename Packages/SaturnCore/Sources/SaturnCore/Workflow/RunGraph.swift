@@ -124,9 +124,9 @@ public struct RunGraph: Sendable, Hashable {
         let visited = steps.contains { $0.stepId == stepId }
         guard stepId == run.currentStep else { return visited ? .visited : .upcoming }
         switch run.status {
-        case .pending, .running:
+        case .pending, .running, .queuedToMerge:
             return .running
-        case .waitingOnYou where hold?.isLeadFixing == true:
+        case .waitingOnYou where hold?.isPilotFixing == true:
             return .running
         case .waitingOnYou:
             return hold.map { [.stepFailed, .timedOut].contains($0.reason) } == true ? .failed : .waiting

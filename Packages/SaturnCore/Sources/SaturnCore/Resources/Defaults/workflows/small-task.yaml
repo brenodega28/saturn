@@ -1,6 +1,6 @@
 name: Small task
 version: 3
-description: One builder builds, checks and gates verify it, a checker reviews from a fresh context, you approve. No lead.
+description: One builder builds, checks and gates verify it, a checker reviews from a fresh context, you approve. No Pilot.
 trigger:
   sources: [chat]
   labels: [small]

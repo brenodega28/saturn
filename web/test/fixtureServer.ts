@@ -158,6 +158,10 @@ export class FixtureServer {
     for (const client of this.clients) client.send(this.live)
   }
 
+  pushEvent(event: unknown) {
+    for (const client of this.clients) client.send(JSON.stringify({ event: { _0: event } }))
+  }
+
   dropAll() {
     for (const client of this.clients) client.terminate()
     this.clients.clear()

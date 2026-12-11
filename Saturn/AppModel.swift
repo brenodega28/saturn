@@ -16,18 +16,23 @@ struct DaemonChat: Hashable, Identifiable {
 }
 
 enum ProjectTab: String, CaseIterable, Identifiable, Codable {
-    case lead
+    case chat
     case agents
     case changes
     case workflows
     case settings
     case code
 
+    init(from decoder: Decoder) throws {
+        let id = try decoder.singleValueContainer().decode(String.self)
+        self = id == "lead" ? .chat : ProjectTab(rawValue: id) ?? .chat
+    }
+
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .lead: "Chat"
+        case .chat: "Chat"
         case .agents: "Agents"
         case .changes: "Changes"
         case .workflows: "Workflows"
@@ -38,7 +43,7 @@ enum ProjectTab: String, CaseIterable, Identifiable, Codable {
 
     var systemImage: String {
         switch self {
-        case .lead: "bubble.left"
+        case .chat: "bubble.left"
         case .agents: "person.2"
         case .changes: "plus.forwardslash.minus"
         case .workflows: "flowchart"
@@ -77,7 +82,7 @@ final class AppModel {
     private(set) var providerMode: ProviderMode?
     private(set) var isCheckingEnvironment = false
     var isNewAgentPresented = false
-    var leadChatRevision = 0
+    var chatRevision = 0
     var composerFocusToken = 0
     var paletteMode: PaletteMode = .everything
     var paletteEntrance: PaletteEntrance = .instant
@@ -105,7 +110,7 @@ final class AppModel {
         didSet {
             if case .project(let ref) = selection {
                 lastProjectID = ref
-                if tabs[ref] == nil { tabs[ref] = .lead }
+                if tabs[ref] == nil { tabs[ref] = .chat }
             }
             persistNavigation()
         }
@@ -218,6 +223,9 @@ final class AppModel {
         dropStalePages()
         apply(pages.active)
         local.start()
+        planUsage.onUsageChange = { [weak self] usage in
+            self?.syncClaudePlanLimit(usage)
+        }
         requestNotifier.onOpen = { [weak self] target, daemon in self?.openNotification(target, on: daemon) }
         requestNotifier.onAction = { [weak self] action, messageID, daemon in
             self?.workspace(for: daemon ?? self?.localID ?? UUID())?.performNotificationAction(action, messageID: messageID)
@@ -229,6 +237,42 @@ final class AppModel {
         await local.refreshAllProjects()
         Task { await connectRemoteDaemons() }
         connectivity = ConnectivityMonitor { [weak self] offline in self?.isOffline = offline }
+    }
+
+    var availableAntigravityModels: [ModelOption]? {
+        environment?.agyModels ?? local.connection.live.environment.agyModels
+    }
+
+    var modelProviders: [ModelProvider] {
+        ModelCatalog.providers(antigravityModels: availableAntigravityModels)
+    }
+
+    var autoFailover: Bool {
+        local.connection.live.environment.autoFailover ?? true
+    }
+
+    var activeProviderLimits: [String: Date] {
+        local.connection.live.providerLimits ?? [:]
+    }
+
+    func setAutoFailover(_ enabled: Bool) async {
+        await local.command("Couldn’t update subscription failover", SettingsCommands.SetAutoFailover(enabled: enabled))
+    }
+
+    private func syncClaudePlanLimit(_ usage: PlanUsage?) {
+        let resetsAt: Date? = {
+            if let session = usage?.session, session.utilization >= 100 {
+                return session.resetsAt ?? Date.now.addingTimeInterval(15 * 60)
+            }
+            if let week = usage?.week, week.utilization >= 100 {
+                return week.resetsAt ?? Date.now.addingTimeInterval(15 * 60)
+            }
+            return nil
+        }()
+        let reason = resetsAt != nil ? "Claude plan usage reached 100%" : nil
+        Task { [local] in
+            _ = try? await local.send(SettingsCommands.ReportProviderLimit(provider: .claude, until: resetsAt, reason: reason))
+        }
     }
 
     func checkEnvironment() async {

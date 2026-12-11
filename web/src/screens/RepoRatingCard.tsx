@@ -5,13 +5,13 @@ import { Markdown } from '../markdown'
 import type { RepoRatingDetail, RepoRatingPayload } from '../protocol'
 import type { CategoryGain } from '../rating'
 import { bandFor, categoryGains, categoryName, deltaLabel, parseRating, pickedPotential, ratingDelta, shortCommit } from '../rating'
-import type { LeadMessage } from '../records'
+import type { ChatMessage } from '../records'
 import { selectRecords, useApp } from '../store'
 import { Icon, IconButton, ProjectTile } from '../ui'
 
 const ARC = 'M39.09 140.91 A72 72 0 1 1 140.91 140.91'
 
-export function RepoRatingMessage({ message }: { message: LeadMessage }) {
+export function RepoRatingMessage({ message }: { message: ChatMessage }) {
   const rating = useMemo(() => parseRating(message.text), [message.text])
   if (!rating) return <p className="note-line">This repo rating couldn’t be read.</p>
   return <RepoRatingCard rating={rating} chatID={message.taskId} projectID={message.projectId} />
@@ -258,7 +258,7 @@ function ReportDrawer({ ratingID, onClose }: { ratingID: number; onClose: () => 
           <IconButton label="Close report" icon="close" className="muted" onClick={onClose} />
         </div>
         <div className="drawer-body report-body">
-          {detail ? <Markdown text={detail.report || 'The Lead didn’t write a report for this rating.'} />
+          {detail ? <Markdown text={detail.report || 'The Commander didn’t write a report for this rating.'} />
             : <p className="drawer-empty">{failed ? 'The report couldn’t be loaded.' : 'Loading the report…'}</p>}
         </div>
       </aside>

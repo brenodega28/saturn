@@ -102,6 +102,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
     public let model: String
     public let systemPrompt: String
     public let environment: [String: String]
+    public var provider: AgentProvider
     public var readOnly: Bool
     public var additionalDirectories: [URL]
     public var extraArguments: [String]
@@ -110,6 +111,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
     public var permissions: PermissionPolicy?
     public var askTools: [String]
     public var mode: PermissionMode
+    public var agyConfigDirectory: URL?
 
     public init(
         executable: URL,
@@ -118,6 +120,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
         model: String,
         systemPrompt: String,
         environment: [String: String],
+        provider: AgentProvider = .claude,
         readOnly: Bool = false,
         additionalDirectories: [URL] = [],
         extraArguments: [String] = [],
@@ -125,8 +128,10 @@ public struct ClaudeLaunch: Sendable, Equatable {
         hooks: JSONValue? = nil,
         permissions: PermissionPolicy? = nil,
         askTools: [String] = [],
-        mode: PermissionMode = .standard
+        mode: PermissionMode = .standard,
+        agyConfigDirectory: URL? = nil
     ) {
+        self.provider = provider
         self.mode = mode
         self.permissions = permissions
         self.askTools = askTools
@@ -141,6 +146,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
         self.extraArguments = extraArguments
         self.extraAllowedTools = extraAllowedTools
         self.hooks = hooks
+        self.agyConfigDirectory = agyConfigDirectory
     }
 
     public var settings: String {
@@ -162,11 +168,14 @@ public struct ClaudeLaunch: Sendable, Equatable {
     }
 
     public var processEnvironment: [String: String] {
-        guard extraAllowedTools.contains(AgentPermissions.artifactReadTool) else { return environment }
+        guard provider == .claude, extraAllowedTools.contains(AgentPermissions.artifactReadTool) else { return environment }
         return environment.merging(AgentPermissions.artifactEnvironment) { _, artifact in artifact }
     }
 
     public var arguments: [String] {
+        if provider == .antigravity {
+            return AntigravityLaunch.arguments(for: self)
+        }
         var arguments = [
             "-p",
             "--input-format", "stream-json",
@@ -247,12 +256,12 @@ public struct ClaudeLaunch: Sendable, Equatable {
 
     public static let handOffRule = "Hand a step to the user only as a last resort, when your tools or permissions can't do it. Whenever you need the user to do something, give the exact commands to run, each in its own code block, with the directory to run it from."
 
-    public static let leadHandOffRule = "Never give the user a command you could run yourself: run it, and let Saturn ask the user for the OK. Hand a step to the user only after a command is denied or your tools can't do it; then say what was denied and give the exact command, in its own code block, with the directory to run it from."
+    public static let ownerHandOffRule = "Never give the user a command you could run yourself: run it, and let Saturn ask the user for the OK. Hand a step to the user only after a command is denied or your tools can't do it; then say what was denied and give the exact command, in its own code block, with the directory to run it from."
 
     public static let standardSelfService = selfServiceRule + " " + handOffRule
 
     public static func selfService(for policy: PermissionPolicy) -> String {
-        policy.writeGuard.guardsSourceOnly ? selfServiceRule + " " + leadHandOffRule : standardSelfService
+        policy.writeGuard.guardsSourceOnly ? selfServiceRule + " " + ownerHandOffRule : standardSelfService
     }
 
     static let readOnlyWritesRule = "Because you are read-only, commands that change files (mv, cp, mkdir, touch, sed -i, tee, > redirects, formatters that write, and git commands that change the repo) need the user’s OK too, except file changes inside temp folders (/tmp, /private/tmp, the scratchpad), which don’t need asking."

@@ -14,7 +14,7 @@ struct RemoteAccessSettingsView: View {
     private var workspace: DaemonWorkspace { model.local }
 
     var body: some View {
-        SettingsPage("Remote access", subtitle: "Use Saturn from a phone or another computer on your Tailscale network. Paired devices can chat, answer questions, approve and run work, but can’t run code, write files or change keys.") {
+        SettingsPage("Remote access", subtitle: "Use Saturn from a phone or another computer on your local network. Traffic isn’t encrypted, so turn this on only on a network you trust. Paired devices can chat, answer questions, approve and run work, but can’t run code, write files or change keys.") {
             SettingsRows {
                 HStack(spacing: 14) {
                     SettingsRowLabel(title: "Remote access", detail: summary)
@@ -28,7 +28,7 @@ struct RemoteAccessSettingsView: View {
                 portRow
                 if let status, status.enabled {
                     HStack(alignment: .top, spacing: 14) {
-                        SettingsRowLabel(title: "Listening on", detail: "This Mac and its Tailscale addresses only")
+                        SettingsRowLabel(title: "Listening on", detail: "This Mac and its local network addresses only")
                         VStack(alignment: .leading, spacing: 4) {
                             ForEach(status.addresses, id: \.self) { address in
                                 Text("http://\(address):\(String(status.port))")
@@ -36,8 +36,8 @@ struct RemoteAccessSettingsView: View {
                                     .foregroundStyle(Tokens.text)
                                     .textSelection(.enabled)
                             }
-                            if !status.addresses.contains(where: RemoteAccessAddresses.isTailscale) {
-                                SettingsNote("Tailscale isn’t connected, so only this Mac can reach Saturn.", color: Tokens.need)
+                            if !status.addresses.contains(where: RemoteAccessAddresses.isLocalNetwork) {
+                                SettingsNote("This Mac isn’t on a local network, so only this Mac can reach Saturn.", color: Tokens.need)
                             }
                         }
                         .frame(width: 320, alignment: .leading)
@@ -165,7 +165,7 @@ private struct RemotePairingPanel: View {
                     .opacity(remaining == 0 ? 0.25 : 1)
                     .accessibilityLabel("QR code for \(pairing.url)")
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Scan with the phone’s camera, or open this address, then enter the code.")
+                    Text("Scan with the phone’s camera to open Saturn already paired. Or open this address and enter the code.")
                         .font(.system(size: 12.5))
                         .foregroundStyle(Tokens.text2)
                         .fixedSize(horizontal: false, vertical: true)

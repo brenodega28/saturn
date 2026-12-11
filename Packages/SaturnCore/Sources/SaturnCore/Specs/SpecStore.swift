@@ -115,8 +115,8 @@ public struct SpecStore: Sendable {
 
     public func workflow(for document: SpecDocument, taskId: Int64) -> WorkflowDefinition? {
         guard let database, let chat = try? database.task(id: taskId), let project = try? database.project(id: chat.projectId) else { return nil }
-        let proposal = (try? database.leadMessages(taskId: taskId))?.last { $0.kind == .proposal && $0.status == .open }?.workflow
-        let id = document.workflow ?? proposal ?? LeadChat.specWorkflow
+        let proposal = (try? database.chatMessages(taskId: taskId))?.last { $0.kind == .proposal && $0.status == .open }?.workflow
+        let id = document.workflow ?? proposal ?? ChatSession.specWorkflow
         return ProjectConfigLoader.load(repository: project.filesRoot).workflow(id)
     }
 

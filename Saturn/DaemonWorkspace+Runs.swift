@@ -34,7 +34,7 @@ extension DaemonWorkspace {
         pages.close(page.id)
     }
 
-    func openRunInLead(_ run: Run) {
+    func openRunInChat(_ run: Run) {
         showRun(run)
     }
 

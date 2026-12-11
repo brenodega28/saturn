@@ -1,0 +1,75 @@
+import Foundation
+
+enum CommandCaller {
+    @TaskLocal static var clientID: UUID?
+}
+
+extension SaturnHost {
+    func wireFleet() {
+        driver.chatRouting = remoteTasks
+        driver.remoteTasks = remoteTasks
+        fleet.onConnected = { [weak self] destination in
+            Task { await self?.remoteTasks.sync(destination) }
+        }
+        fleet.onReplicaChanged = { [weak self] destination in
+            Task { await self?.remoteTasks.sync(destination) }
+        }
+    }
+
+    func syncRemoteTasks() async {
+        for status in fleet.statuses where status.state == .connected {
+            await remoteTasks.sync(status.destination)
+        }
+    }
+
+    func registerFleetCommands() {
+        router.register(FleetCommands.Register.self) { [unowned self] command in
+            do {
+                try fleet.register(command.destination)
+            } catch let error as SSHDestinationError {
+                throw CommandFailure(code: .invalidArguments, message: error.localizedDescription)
+            }
+            return Done()
+        }
+        router.register(FleetCommands.Unregister.self) { [unowned self] command in
+            try fleet.unregister(command.destination)
+            return Done()
+        }
+        router.register(FleetCommands.List.self) { [unowned self] _ in
+            fleet.statuses
+        }
+        router.register(ChatCommands.CreateTaskFromSpec.self) { [unowned self] command in
+            let project = try requireProject(command.projectId)
+            guard project.isOpen else { throw CommandFailure(code: .failed, message: "\(project.name) is closed on \(identity.name). Open it there first.") }
+            let task: Chat
+            do {
+                task = try await chatSession.createTask(fromSpec: command.spec, workflow: command.workflow, workers: command.workers, in: project, origin: command.origin)
+            } catch let error as HandoffError {
+                throw CommandFailure(code: .failed, message: error.localizedDescription)
+            }
+            guard let taskId = task.id else { throw CommandFailure(code: .failed, message: "The task has no id.") }
+            return CreatedTask(taskId: taskId, title: task.title)
+        }
+        router.register(ChatCommands.TaskSummaries.self) { [unowned self] command in
+            let spend = (try? database.chatSpend()) ?? [:]
+            return try command.taskIds.compactMap { id in
+                guard let task = try database.task(id: id), task.isTask else { return nil }
+                let summary = driver.taskSummary(task)
+                return RemoteTaskSummary(
+                    taskId: id, projectId: task.projectId, title: task.title, status: summary.status.rawValue, stage: summary.stage.rawValue,
+                    step: summary.step, report: TaskReportState.of(driver.taskFacts(task))?.rawValue, cost: spend[id] ?? 0
+                )
+            }
+        }
+        router.register(ChatCommands.MessageTask.self) { [unowned self] command in
+            guard let task = try database.task(id: command.taskId), task.isTask, let origin = try database.taskOrigin(taskId: command.taskId) else {
+                throw CommandFailure(code: .notFound, message: "Task \(command.taskId) wasn’t created by another daemon’s Commander.")
+            }
+            guard let caller = CommandCaller.clientID, caller == origin.daemon else {
+                throw CommandFailure(code: .forbidden, message: "Only the daemon that created task \(command.taskId) can message it.")
+            }
+            try await chatSession.deliverToTask(task, message: command.message)
+            return Done()
+        }
+    }
+}

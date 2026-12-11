@@ -28,6 +28,10 @@ const PLAN_LIMITS = {
   },
   updatedAt: '2026-12-10T12:00:00Z',
 }
+const PLAN_ALERTS = [
+  { id: 'claude-session-25-1797026400', provider: 'claude', window: 'session', threshold: 25, utilization: 27, resetsAt: '2026-12-10T22:00:00Z', at: '2026-12-10T19:12:00Z' },
+  { id: 'antigravity-session-75-1797036000', provider: 'antigravity', window: 'session', threshold: 75, utilization: 99, resetsAt: '2026-12-11T00:40:00Z', at: '2026-12-10T19:30:00Z' },
+]
 const MERGE_QUEUE = [
   { id: 1, projectId: 2, taskId: 4, runId: 4, title: 'Check the deploy script on the build box', state: 'resolving', position: 1, conflictFiles: ['deploy.sh'] },
   { id: 2, projectId: 3, taskId: 9, runId: 9, title: 'Add a CHANGELOG entry for 2.4', state: 'queued', position: 1, conflictFiles: [] },
@@ -35,7 +39,7 @@ const MERGE_QUEUE = [
 function withLimits(line) {
   const message = JSON.parse(line)
   if (!message.live) return line
-  return JSON.stringify({ live: { _0: { ...message.live._0, spend: SPEND, planLimits: PLAN_LIMITS, mergeQueue: MERGE_QUEUE } } })
+  return JSON.stringify({ live: { _0: { ...message.live._0, spend: SPEND, planLimits: PLAN_LIMITS, planAlerts: PLAN_ALERTS, mergeQueue: MERGE_QUEUE } } })
 }
 const lines = readFileSync(resolve(root, 'fixtures/mobile-v6.jsonl'), 'utf8').split('\n').filter((line) => line.trim()).map(withLimits)
 const TOKEN = 'demo-token'

@@ -108,6 +108,7 @@ public struct LiveState: Codable, Sendable, Hashable {
     public var finishProgress: [FinishProgress]? = nil
     public var spend: SpendSummary?
     public var planLimits: PlanLimits?
+    public var planAlerts: [PlanLimitAlert] = []
 
     public init() {}
 
@@ -126,6 +127,7 @@ public struct LiveState: Codable, Sendable, Hashable {
         mergeQueue = try? container.decodeIfPresent([MergeQueueEntry].self, forKey: .mergeQueue)
         spend = try? container.decodeIfPresent(SpendSummary.self, forKey: .spend)
         planLimits = try? container.decodeIfPresent(PlanLimits.self, forKey: .planLimits)
+        planAlerts = (try? container.decodeIfPresent([PlanLimitAlert].self, forKey: .planAlerts)) ?? []
         finishProgress = try? container.decodeIfPresent([FinishProgress].self, forKey: .finishProgress)
         hostHealth = try? container.decodeIfPresent(HostHealth.self, forKey: .hostHealth)
     }

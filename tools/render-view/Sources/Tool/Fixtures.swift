@@ -7,6 +7,9 @@ import SwiftUI
 @MainActor
 enum FixtureCatalog {
     static let all: [ViewFixture] = [
+        ViewFixture(view: "NotificationSettings", name: "default", size: CGSize(width: 560, height: 620)) {
+            NotificationSettings()
+        },
         ViewFixture(view: "EmptyState", name: "default", size: CGSize(width: 520, height: 360)) {
             EmptyState("No tasks yet", message: "Describe what you want built and the Commander plans it.")
         },

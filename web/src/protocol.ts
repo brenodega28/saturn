@@ -511,6 +511,7 @@ export interface LiveStateWire {
   mergeQueue?: MergeQueueEntry[]
   spend?: SpendSummary
   planLimits?: PlanLimits
+  planAlerts?: PlanLimitAlert[]
   finishProgress?: FinishProgress[]
   hostHealth?: HostHealth
 }
@@ -578,6 +579,16 @@ export interface PlanLimits {
   updatedAt: ISODate
 }
 
+export interface PlanLimitAlert {
+  id: string
+  provider: 'claude' | 'antigravity'
+  window: 'session' | 'week'
+  threshold: number
+  utilization: number
+  resetsAt?: ISODate
+  at: ISODate
+}
+
 export type MergeQueueState = 'queued' | 'merging' | 'conflict' | 'resolving' | 'held' | 'merged' | 'failed'
 
 export const MERGE_QUEUE_GROUP_STATES: readonly MergeQueueState[] = ['queued', 'merging', 'conflict', 'resolving', 'held', 'failed']
@@ -623,6 +634,7 @@ export interface LiveState {
   finishProgress: FinishProgress[]
   spend: SpendSummary | null
   planLimits: PlanLimits | null
+  planAlerts: PlanLimitAlert[]
 }
 
 export type DaemonEvent =
@@ -717,6 +729,7 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     finishProgress: wire.finishProgress ?? [],
     spend: wire.spend ?? null,
     planLimits: wire.planLimits ?? null,
+    planAlerts: wire.planAlerts ?? [],
   }
 }
 
@@ -735,6 +748,7 @@ export function emptyLive(): LiveState {
     finishProgress: [],
     spend: null,
     planLimits: null,
+    planAlerts: [],
   }
 }
 

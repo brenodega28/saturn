@@ -144,11 +144,17 @@ struct ProviderFailoverEndToEndTests {
         #!/bin/sh
         echo "$@" >> "\(logFile)"
         perm="default"
+        is_stream=0
         prev=""
         for arg in "$@"; do
             if [ "$prev" = "--permission-mode" ]; then perm="$arg"; fi
+            if [ "$arg" = "--input-format" ]; then is_stream=1; fi
             prev="$arg"
         done
+        if [ "$is_stream" = "0" ]; then
+            printf '{"result":"Chat Title"}\\n'
+            exit 0
+        fi
         read -r line
         if [ "\(mode)" = "ratelimit" ]; then
             printf '{"type":"system","subtype":"init","session_id":"c-rl","model":"opus","cwd":".","apiKeySource":"none","permissionMode":"%s"}\\n' "$perm"

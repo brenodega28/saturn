@@ -6,7 +6,7 @@ import { formatCost, hostTitle, shortTime } from '../format'
 import { machineRow } from '../health'
 import { agentKind } from '../records'
 import { selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
-import { Avatar, Icon, IconButton, ProjectTile } from '../ui'
+import { Avatar, Icon, IconButton, ProjectTile, usePendingAction } from '../ui'
 import { SpendLimitsPanel, replicaMonthSpend, replicaWeekSpend } from './SpendLimitsPanel'
 
 export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
@@ -97,8 +97,12 @@ export function MachinesSection() {
         <button type="button" className="machine-row hover" aria-expanded={showsProblems} onClick={() => setOpen(!showsProblems)}
           aria-label={`${row.name}, ${row.summary}${row.level ? `, ${LEVEL_TITLE[row.level]}` : ''}`}>
           <span className={`light ${row.level ?? ''}`} aria-hidden="true" />
-          <span className="name" aria-hidden="true">{row.name}</span>
-          <span className={`numbers ${row.summary === 'Offline' ? 'offline' : ''}`} aria-hidden="true">{row.summary}</span>
+          <span className="machine-text" aria-hidden="true">
+            <span className="name">{row.name}</span>
+            <span className={`numbers ${row.summary === 'Offline' ? 'offline' : ''}`}>
+              {row.summary.split(' · ').map((part, index) => <span key={part}>{index > 0 && ' · '}<span className="nowrap">{part}</span></span>)}
+            </span>
+          </span>
         </button>
         {showsProblems && (
           <ul className="machine-problems" aria-label={`${row.name} problems`}>
@@ -117,11 +121,12 @@ const BADGE_TONE: Record<CommanderBadge, string> = { none: '', unread: 'fill-acc
 
 export function GeneralRow({ badge, current }: { badge: CommanderBadge; current: boolean }) {
   const openGeneralChat = useApp((state) => state.openGeneralChat)
+  const [runPending, opening] = usePendingAction()
   const unread = badge !== 'none'
   const label = `General, all projects${BADGE_LABEL[badge]}`
   return (
     <button type="button" className={`chat-row hover general-row ${unread ? 'unread' : ''}`} aria-current={current ? 'page' : undefined}
-      aria-label={label} onClick={() => void openGeneralChat()}>
+      aria-label={label} aria-busy={opening} onClick={() => void runPending(openGeneralChat)}>
       <span className="global-glyph" aria-hidden="true">
         <Icon name="sparkles" size={14} />
         {unread && <span className={`global-dot ${BADGE_TONE[badge]}`} />}

@@ -65,10 +65,11 @@ struct MachineHealthRow: View {
                         .font(.system(size: 11))
                         .foregroundStyle(Tokens.text3)
                 }
-                Text(machine.health?.summary ?? "No health data")
+                Text(machine.health?.wrappingSummary ?? "No health data")
                     .font(Tokens.mono(11.5))
                     .foregroundStyle(machine.health?.isOffline == true ? Tokens.danger : Tokens.text2)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 8))

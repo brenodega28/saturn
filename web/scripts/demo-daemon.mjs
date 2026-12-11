@@ -54,7 +54,7 @@ function row(table, id, values) {
   return { table, op: 'upsert', rowID: id, row: encoded }
 }
 
-function planApprovalBatch(seq) {
+function demoBatch(seq) {
   const changes = [
     row('task', 20, { projectId: 1, title: 'Tidy the footer', body: '', source: 'chat', status: 'running', kind: 'task', parentChatId: 1, leadModel: 'opus', leadEffort: 'medium', createdAt: '2026-11-25 14:40:00.000', updatedAt: '2026-11-25 14:45:00.000' }),
     row('run', 20, {
@@ -64,8 +64,18 @@ function planApprovalBatch(seq) {
     row('runStep', 200, { runId: 20, stepId: 'plan', iteration: 1, status: 'waitingOnYou', outcome: 'done', output: JSON.stringify({ plan: PLAN, summary: PLAN.summary }), costUSD: 0.4, startedAt: '2026-11-25 14:41:00.000' }),
     row('leadMessage', 200, { projectId: 1, taskId: 20, kind: 'lead', text: 'Two builders and a review. The plan waits for your OK on each worker’s model.', createdAt: '2026-11-25 14:44:00.000' }),
     row('chatRequest', 200, { projectId: 1, taskId: 20, runId: 20, kind: 'plan_approval', title: 'Approve the plan for “Tidy the footer”', body: PLAN.summary, status: 'open', createdAt: '2026-11-25 14:45:00.000' }),
+    ...mergeApprovalRows(),
   ].map((change, index) => ({ ...change, seq: seq + index + 1 }))
   return JSON.stringify({ changes: { _0: { changes, seq: seq + changes.length } } })
+}
+
+function mergeApprovalRows() {
+  return [
+    row('runStep', 33, { runId: 3, stepId: 'approve', iteration: 1, status: 'waitingOnYou', costUSD: 0, startedAt: '2026-11-25 14:22:00.000' }),
+    row('chatMessage', 300, {
+      projectId: 1, taskId: 10, kind: 'note', text: 'Task “Hamburger menu for mobile” is ready to merge — saturn://chat/3', title: 'task-report:3:ready-to-merge:3:33', createdAt: '2026-11-25 14:22:01.000',
+    }),
+  ]
 }
 
 const tool = (id, name, target, actionKeys, isError = false) => ({ id, name, target, isError, isFinished: true, actionKeys })
@@ -95,8 +105,8 @@ const ACTIVITY = [
     ] },
 ]
 const HOST_HEALTH = {
-  cpuPercent: 62, load1: 12.4, load5: 11.8, cores: 10, memoryPercent: 71, memoryPressure: 'normal',
-  diskPercent: 84, diskFreeBytes: 81_000_000_000, level: 'amber', problems: ['Disk 84% used (81 GB free)', 'Load 12 on 10 cores'],
+  cpuPercent: 77, load1: 14, load5: 13.2, cores: 10, memoryPercent: 60, memoryPressure: 'warn',
+  diskPercent: 54, diskFreeBytes: 420_000_000_000, level: 'amber', problems: ['Memory pressure: warning', 'Load 14 on 10 cores'],
 }
 function withHostHealth(line) {
   const message = JSON.parse(line)
@@ -131,10 +141,11 @@ sockets.on('connection', (socket, request) => {
     const message = JSON.parse(data.toString())
     if (message.hello) {
       for (const line of lines) socket.send(withHostHealth(line))
-      socket.send(planApprovalBatch(JSON.parse(lines[1]).snapshotBegin._0.seq))
+      socket.send(demoBatch(JSON.parse(lines[1]).snapshotBegin._0.seq))
     } else if (message.command) {
       const { id, name, args } = message.command._0
       const parsed = JSON.parse(Buffer.from(args, 'base64').toString())
+      if (name === 'approval.answerQuestion') return
       const answer = name === 'chat.startFixChats' ? parsed.fixIDs.map((_, index) => 100 + index)
         : name === 'chat.activity' ? (parsed.chatID === 3 ? ACTIVITY : [])
           : ANSWERS[name] ?? {}

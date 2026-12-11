@@ -87,9 +87,10 @@ extension DaemonHarness {
         environment["FAKE_DIR"] = bin.path
         environment["PATH"] = ToolLocator().searchPath
         return HostOptions(
-            claudeExecutable: bin.appending(path: "claude"), processEnvironment: environment, stopGracePeriod: .seconds(2),
+            claudeExecutable: bin.appending(path: "claude"), processEnvironment: environment, stopGracePeriod: .milliseconds(150),
             pollInterval: .milliseconds(20), livePublishInterval: .milliseconds(50), runsBackgroundLoops: false, providerMode: .claudeSignIn,
-            fleetTransport: fleetTransport, fleetBackoff: [.milliseconds(50)]
+            fleetTransport: fleetTransport, fleetBackoff: [.milliseconds(50)],
+            skipsInitialEnvironmentCheck: true, remoteAccessShutdownGrace: .milliseconds(100)
         )
     }
 

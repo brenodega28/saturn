@@ -7,7 +7,7 @@ import type { CategoryGain } from '../rating'
 import { bandFor, categoryGains, categoryName, deltaLabel, parseRating, pickedPotential, ratingDelta, shortCommit } from '../rating'
 import type { ChatMessage } from '../records'
 import { selectRecords, useApp } from '../store'
-import { Icon, IconButton, ProjectTile } from '../ui'
+import { Icon, IconButton, ProjectTile, usePendingAction } from '../ui'
 
 const ARC = 'M39.09 140.91 A72 72 0 1 1 140.91 140.91'
 
@@ -23,7 +23,7 @@ export function RepoRatingCard({ rating, chatID, projectID }: { rating: RepoRati
   const [picked, setPicked] = useState(() => new Set(rating.fixes.map((fix) => fix.id)))
   const [launched, setLaunched] = useState<Record<string, number>>({})
   const [starting, setStarting] = useState<ReadonlySet<string>>(new Set())
-  const [rerating, setRerating] = useState(false)
+  const [runPending, rerating] = usePendingAction()
   const [reportOpen, setReportOpen] = useState(false)
 
   const started = { ...launched, ...rating.started }
@@ -58,9 +58,7 @@ export function RepoRatingCard({ rating, chatID, projectID }: { rating: RepoRati
   }
 
   const rerate = async () => {
-    setRerating(true)
-    await run((commands) => commands.rerateRepo(chatID), 'Couldn’t re-rate the repo')
-    setRerating(false)
+    await runPending(() => run((commands) => commands.rerateRepo(chatID), 'Couldn’t re-rate the repo'))
   }
 
   return (
@@ -130,7 +128,7 @@ export function RepoRatingCard({ rating, chatID, projectID }: { rating: RepoRati
       <footer className="rating-foot">
         <span className="rating-total" aria-live="polite">With {picked.size} picked: <b>{rating.score} → {potential}</b></span>
         <span className="rating-buttons">
-          <button type="button" className="button small" disabled={rerating} onClick={rerate}>
+          <button type="button" className="button small" disabled={rerating} aria-busy={rerating} onClick={rerate}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="icon"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5" /></svg>
             Re-rate
           </button>
@@ -222,7 +220,7 @@ function FixAction({ fixTitle, chatID, starting, onStart }: { fixTitle: string; 
     )
   }
   return (
-    <button type="button" className="button small rating-fix-button" disabled={starting} aria-label={`Fix with agent: ${fixTitle}`} onClick={onStart}>
+    <button type="button" className="button small rating-fix-button" disabled={starting} aria-busy={starting} aria-label={`Fix with agent: ${fixTitle}`} onClick={onStart}>
       {starting ? 'Starting…' : 'Fix with agent'}
     </button>
   )

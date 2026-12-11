@@ -103,7 +103,7 @@ import Testing
 
         try reply("Something else entirely", in: setup)
         try await chat.send("CHAT and the tests?", to: task, in: setup.project)
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(100))
 
         #expect(titleCalls(setup).count == 1)
         #expect(title(of: task, setup) == "Repo contents overview")
@@ -126,7 +126,7 @@ import Testing
 
         let image = ChatAttachment.image(id: UUID(), mediaType: "image/png", fileName: "shot.png", data: Data([1]))
         let task = try await chat.createRequest("", attachments: [image], in: setup.project)
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(100))
 
         #expect(titleCalls(setup).isEmpty)
         #expect(title(of: task, setup) == "Image")
@@ -134,14 +134,14 @@ import Testing
 
     @Test(arguments: ["fail", "empty", "slow"])
     func aFailingTitlerLeavesThePlaceholder(mode: String) async throws {
-        let (setup, chat) = try await makeChat(timeout: .milliseconds(500))
+        let (setup, chat) = try await makeChat(timeout: .milliseconds(150))
         defer { setup.harness.cleanUp() }
         if mode == "empty" { try reply("  \n", in: setup) } else { try reply("Late title", in: setup) }
         try mode.write(to: setup.harness.bin.appending(path: "title-mode"), atomically: true, encoding: .utf8)
 
         let task = try await chat.createRequest("CHAT what is in this repo?", in: setup.project)
         try await waitUntil { titleCalls(setup).count == 1 }
-        try await Task.sleep(for: .seconds(1))
+        try await Task.sleep(for: .milliseconds(250))
 
         #expect(title(of: task, setup) == "CHAT what is in this repo?")
     }

@@ -84,7 +84,9 @@ public final class RemoteTaskReports {
             projectId: chat.projectId, taskId: ref.originChatId, kind: .note, text: Self.note(ref, state: state),
             title: "\(Self.marker):\(ref.daemonId.lowercased()):\(ref.remoteTaskId):\(state.rawValue)", createdAt: .now
         ))
-        chatSession?.wakeCommander(chat, with: Self.commanderPrompt(ref, state: state))
+        if state.wakesCommander {
+            chatSession?.wakeCommander(chat, with: Self.commanderPrompt(ref, state: state))
+        }
     }
 
     static func label(_ ref: RemoteTaskRef) -> String {

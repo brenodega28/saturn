@@ -568,12 +568,17 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         let startCost = session.agent.costUSD
         clearHandoffs(session.id)
         let resuming = context.isResuming && session.transcript.session != nil
-        if expected == .verdict, !resuming {
+        let isFreshRework = expected == .result && context.isLoopBack && !resuming && session.shouldResetForRework
+        let earlierSummary = isFreshRework ? (results[session.id] ?? lastAssistantText(session)) : ""
+        if expected == .verdict || isFreshRework, !resuming {
             session.startNewSession()
         }
         let message = resuming
             ? resumeMessage(expected: expected)
-            : stepMessage(context: context, expected: expected, config: config)
+            : stepMessage(
+                context: context, expected: expected, config: config,
+                freshRework: isFreshRework, branch: session.agent.branch, baseBranch: session.agent.baseBranch, earlierSummary: earlierSummary
+            )
         #if DEBUG
         runtime.debugTrace?.assign(session.agent, toStep: context.step.id, runStepId: context.runStepID, runTitle: context.run.title, message: message)
         #endif
@@ -661,13 +666,20 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         var active: [(AgentSession, String)] = []
         for (session, task) in builders {
             if let conflictMessage = conflictMessages[session.id] {
+                if !context.step.isResuming && session.shouldResetForRework { session.startNewSession() }
                 clearHandoffs(session.id)
                 active.append((session, conflictMessage))
             } else if context.step.isLoopBack, let feedback {
                 let issues = relevantIssues(feedback.issues, for: session, task: task)
                 guard !issues.isEmpty || feedback.issues.allSatisfy({ $0.agent == nil && $0.file == nil }) else { continue }
+                let fresh = !context.step.isResuming && session.shouldResetForRework
+                let earlierSummary = fresh ? (results[session.id] ?? lastAssistantText(session)) : ""
+                if fresh { session.startNewSession() }
                 clearHandoffs(session.id)
-                active.append((session, feedbackMessage(feedback, issues: issues, task: task)))
+                active.append((session, feedbackMessage(
+                    feedback, issues: issues, task: task,
+                    freshRework: fresh, branch: session.agent.branch, baseBranch: session.agent.baseBranch, earlierSummary: earlierSummary
+                )))
             } else if context.step.isResuming, results[session.id] != nil {
                 continue
             } else {
@@ -1005,7 +1017,15 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         return workflow.steps.filter { $0.type == .spawn }.compactMap(\.maxAgents).filter { $0 > 0 }.min()
     }
 
-    private func stepMessage(context: StepContext, expected: ExpectedHandoff, config: ProjectConfig) -> String {
+    private func stepMessage(
+        context: StepContext,
+        expected: ExpectedHandoff,
+        config: ProjectConfig,
+        freshRework: Bool = false,
+        branch: String? = nil,
+        baseBranch: String? = nil,
+        earlierSummary: String = ""
+    ) -> String {
         var parts = ["# \(context.step.displayTitle)"]
         if !context.step.instructions.isEmpty { parts.append(context.step.instructions) }
         parts.append("## Request\n\(context.inputs.taskTitle)" + (context.inputs.taskBody.isEmpty ? "" : "\n\n\(context.inputs.taskBody)"))
@@ -1038,17 +1058,23 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
                 parts.append(isTestingStep(context.step) ? testing.qaGuide : testing.promptBlock)
             }
             if isTestingStep(context.step) {
+                parts.append(Self.compactToolsGuide)
                 parts.append("When you’re done, call `\(HandoffTool.submitVerdict.qualifiedName)` with outcome `passed` or `failed`, a summary, and concrete issues naming the agent and file. Pin anything a human must read with `\(HandoffTool.createPin.qualifiedName)`. Then end your turn.")
             } else {
+                parts.append(Self.compactToolsGuide)
                 parts.append(Self.reviewerGuide)
             }
         case .result:
+            if freshRework {
+                parts.append(freshReworkLead(branch: branch, baseBranch: baseBranch, earlierSummary: earlierSummary))
+            }
             if let feedback = context.inputs.feedback {
                 parts.append("## Feedback to address\n\(feedback.summary)\n" + feedback.issues.map { "- \($0.description)" }.joined(separator: "\n"))
             } else if let guide = testFirstGuide(for: context.run) {
                 parts.append(guide)
             }
             if let testing = effectiveTesting(for: context.run, config: config), context.kind == .builder { parts.append(testing.promptBlock) }
+            parts.append(Self.compactToolsGuide)
             parts.append("When you’re done and tests pass, commit, then call `\(HandoffTool.submitResult.qualifiedName)` with what you changed and how you verified it. Then end your turn. \(Self.stopBackgroundTasksGuide)")
         }
         return parts.joined(separator: "\n\n")
@@ -1107,7 +1133,13 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     static let planGuide = """
         ## How to plan
         Keep each task one reviewable unit: small enough that a person can read its diff in one sitting. Name the files each task owns.
+        When the change spans more than 2 distinct areas or more than 15 files with non-overlapping ownership, split it into parallel builder tasks (typically 2–3 builders) so each builder stays focused and avoids context bloat.
         Unless the request fits in one sentence, add a short spec: the interfaces it adds or changes, acceptance criteria someone can check, what is out of scope, and how to verify the whole change end to end. Keep it short; this is not a design document.
+        """
+
+    nonisolated static let compactToolsGuide = """
+        ## Keep context lean
+        Use the native `Read`, `Grep`, and `Glob` tools instead of shell `cat`, `rg`, `grep`, `sed`, or `find`. When running verbose builds or tests (`xcodebuild`, `swift test`, `npm test`), use quiet flags or pipe through `tail -n 60` so long logs don’t bloat your context.
         """
 
     func testFirstGuide(for run: Run) -> String? {
@@ -1134,20 +1166,55 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         if !context.step.step.instructions.isEmpty { parts.append(context.step.step.instructions) }
         if let guide = testFirstGuide(for: context.step.run) { parts.append(guide) }
         if let testing { parts.append(testing.promptBlock) }
+        parts.append(Self.compactToolsGuide)
         parts.append("Build it in your worktree, run the tests, commit, then call `\(HandoffTool.submitResult.qualifiedName)` with what you changed and how you verified it. Then end your turn. \(Self.stopBackgroundTasksGuide)")
         return parts.joined(separator: "\n\n")
     }
 
     nonisolated static let stopBackgroundTasksGuide = "Before you call `\(HandoffTool.submitResult.qualifiedName)`, stop any servers or background commands you started."
 
-    private func feedbackMessage(_ feedback: Feedback, issues: [ReviewIssue], task: PlanTask) -> String {
-        var parts = ["# Changes requested (\(feedback.fromStep))", feedback.summary]
+    private func feedbackMessage(
+        _ feedback: Feedback,
+        issues: [ReviewIssue],
+        task: PlanTask,
+        freshRework: Bool = false,
+        branch: String? = nil,
+        baseBranch: String? = nil,
+        earlierSummary: String = ""
+    ) -> String {
+        var parts = ["# Changes requested (\(feedback.fromStep))"]
+        if freshRework {
+            parts.append(freshReworkLead(branch: branch, baseBranch: baseBranch, earlierSummary: earlierSummary, ownedFiles: task.files))
+        }
+        parts.append(feedback.summary)
         let list = issues.isEmpty ? feedback.issues : issues
         if !list.isEmpty {
             parts.append(list.map { "- \($0.description)\($0.file.map { " (\($0))" } ?? "")" }.joined(separator: "\n"))
         }
+        parts.append(Self.compactToolsGuide)
         parts.append("Fix this in your worktree for “\(task.title)”, run the tests, commit, then call `\(HandoffTool.submitResult.qualifiedName)` and end your turn. \(Self.stopBackgroundTasksGuide)")
         return parts.joined(separator: "\n\n")
+    }
+
+    private func freshReworkLead(branch: String?, baseBranch: String?, earlierSummary: String, ownedFiles: [String] = []) -> String {
+        let base = baseBranch ?? "main"
+        let branchText = branch.map { "Your branch `\($0)` already has your earlier commits; inspect what you changed with `git log \(base)..HEAD` and `git diff \(base)...HEAD` instead of re-reading unrelated files." }
+            ?? "Your worktree already has your earlier commits; inspect them with `git log` and `git diff`."
+        var lines = ["This is a fresh session to keep context small. \(branchText)"]
+        if !ownedFiles.isEmpty {
+            lines.append("You own: \(ownedFiles.joined(separator: ", ")).")
+        }
+        let summary = Self.truncatedSummary(earlierSummary)
+        if !summary.isEmpty {
+            lines.append("## What you reported before\n\(summary)")
+        }
+        return lines.joined(separator: "\n\n")
+    }
+
+    private static func truncatedSummary(_ text: String, limit: Int = 2_000) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count > limit else { return trimmed }
+        return String(trimmed.prefix(limit)) + "…"
     }
 
     private func relevantIssues(_ issues: [ReviewIssue], for session: AgentSession, task: PlanTask) -> [ReviewIssue] {

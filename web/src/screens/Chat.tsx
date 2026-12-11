@@ -431,12 +431,15 @@ function ApprovalCard({ request }: { request: ChatRequest }) {
   const state = useApp()
   const run = state.run
   const [busy, setBusy] = useState(false)
-  const open = request.status === 'open' && request.runId !== null
+  const [approving, setApproving] = useState(false)
   const target = selectRecords(state).runs.find((candidate) => candidate.id === request.runId)
-  const finishing = !open && request.response !== 'changes_requested' && target ? shownFinishProgress(target, runHold(target), state.live) : null
+  const open = request.status === 'open' && request.runId !== null && !approving
+  const reported = !open && target ? shownFinishProgress(target, runHold(target), state.live) : null
+  const finishing = reported ?? (approving && request.status === 'open' ? { runId: request.runId!, phase: 'preparingDelivery' as const } : null)
   const resolve = async (approved: boolean) => {
     setBusy(true)
-    await run((commands) => commands.resolveApproval(request.runId!, approved, undefined, request.id), 'Couldn’t answer the approval')
+    const done = await run(async (commands) => { await commands.resolveApproval(request.runId!, approved, undefined, request.id); return true }, 'Couldn’t answer the approval')
+    setApproving(Boolean(done) && approved)
     setBusy(false)
   }
   return (
@@ -477,7 +480,7 @@ export function TaskApprovalCard({ approval }: { approval: TaskApprovalRef }) {
     return (
       <section className="task-approval-outcome" aria-label={`Approval for ${title}`}>
         <span className={`tone-${tone}`} aria-hidden="true">{icon}</span>
-        <span className="task-approval-text"><b>{title}</b> <span className={`tone-${tone}`}>{label}</span></span>
+        <span className="task-approval-text"><b>{title}</b> <span className={`tone-${tone}`} role="status">{label}</span></span>
         {openTask}
       </section>
     )

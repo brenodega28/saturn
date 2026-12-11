@@ -778,7 +778,12 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             }
         }
 
-        updateMemoriesInBackground(after: run, cleanUp: end.cleanUpWorktrees && !result.queuedToMerge, project: project, git: git)
+        let cleanUpNow = end.cleanUpWorktrees && !result.queuedToMerge
+        if memoryUpdater == nil {
+            if cleanUpNow { await cleanUp(runId: runId, project: project, git: git) }
+        } else {
+            updateMemoriesInBackground(after: run, cleanUp: cleanUpNow, project: project, git: git)
+        }
         return result
     }
 

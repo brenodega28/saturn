@@ -36,7 +36,7 @@ describe('machine health', () => {
   it('builds the row from the daemon’s verdict', () => {
     const live = decodeLive({ ...BASE, hostHealth: HEALTH })
     expect(machineRow(live, 'online', null)).toMatchObject({
-      name: 'studio', level: 'red', summary: 'CPU 34% · RAM 71% · Disk 92%', problems: HEALTH.problems,
+      name: 'studio', level: 'red', summary: 'CPU 34% · Load 31/10 · RAM 71% (pressure) · Disk 92%', problems: HEALTH.problems,
     })
     const healthy = decodeLive({ ...BASE, hostHealth: { ...HEALTH, level: 'green', problems: [] } })
     expect(machineRow(healthy, 'online', null).problems).toEqual(['Healthy'])
@@ -62,7 +62,7 @@ describe('machine health', () => {
     const drawer = screen.getByRole('navigation', { name: 'Chats' })
     const general = within(drawer).getByRole('button', { name: /^General, all projects/ })
     expect(general.compareDocumentPosition(machines) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    const row = await within(machines).findByRole('button', { name: 'studio, CPU 34% · RAM 71% · Disk 92%, unhealthy' })
+    const row = await within(machines).findByRole('button', { name: 'studio, CPU 34% · Load 31/10 · RAM 71% (pressure) · Disk 92%, unhealthy' })
     expect(row).toHaveAttribute('aria-expanded', 'false')
     expect(within(machines).queryByText('Disk 92% used (34 GB free)')).toBeNull()
     await user.click(row)

@@ -50,6 +50,7 @@ public struct HostHealthSample: Codable, Sendable, Hashable {
 public struct HostHealth: Codable, Sendable, Hashable {
     public static let staleAfter: TimeInterval = 30
     public static let sustainedLoadWindow: TimeInterval = 5 * 60
+    public static let criticalDiskFreeBytes: Int64 = 10_000_000_000
 
     public var cpuPercent: Double
     public var load1: Double
@@ -99,7 +100,13 @@ public struct HostHealth: Codable, Sendable, Hashable {
     public var isOffline: Bool { offlineSince != nil }
 
     public var summary: String {
-        isOffline ? "Offline" : "CPU \(Self.percent(cpuPercent)) · RAM \(Self.percent(memoryPercent)) · Disk \(Self.percent(diskPercent))"
+        if isOffline { return "Offline" }
+        let ram = Self.percent(memoryPercent) + (memoryPressure == .normal ? "" : " (pressure)")
+        return "CPU \(Self.percent(cpuPercent)) · Load \(Self.loadText(load1))/\(cores) · RAM \(ram) · Disk \(Self.percent(diskPercent))"
+    }
+
+    public var wrappingSummary: String {
+        summary.components(separatedBy: " · ").map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: " · ")
     }
 
     public var hoverLines: [String] { problems.isEmpty ? ["Healthy"] : problems }
@@ -111,22 +118,27 @@ public struct HostHealth: Codable, Sendable, Hashable {
             level = max(level, problemLevel)
             problems.append(problem)
         }
-        let cores = Double(max(sample.cores, 1))
-        if sample.diskPercent >= 90 {
+        if isDiskCritical(sample) {
             flag(.red, diskProblem(sample))
-        } else if sample.diskPercent >= 80 {
+        } else if sample.diskPercent >= 85 {
             flag(.amber, diskProblem(sample))
         }
-        if sample.memoryPressure != .normal {
-            flag(.red, "Memory pressure: \(sample.memoryPressure == .critical ? "critical" : "warning")")
+        switch sample.memoryPressure {
+        case .critical: flag(.red, "Memory pressure: critical")
+        case .warn: flag(.amber, "Memory pressure: warning")
+        case .normal: break
         }
         if let since = overloadedSince(sample: sample, history: history), now.timeIntervalSince(since) >= sustainedLoadWindow {
             let minutes = Int(now.timeIntervalSince(since) / 60)
-            flag(.red, "Load \(loadText(sample.load1)) on \(sample.cores) cores for \(minutes) min")
-        } else if sample.load1 >= cores {
+            flag(.amber, "Load \(loadText(sample.load1)) on \(sample.cores) cores for \(minutes) min")
+        } else if sample.load1 >= Double(max(sample.cores, 1)) {
             flag(.amber, "Load \(loadText(sample.load1)) on \(sample.cores) cores")
         }
         return (level, problems)
+    }
+
+    static func isDiskCritical(_ sample: HostHealthSample) -> Bool {
+        sample.diskPercent >= 95 || (sample.diskPercent > 0 && sample.diskFreeBytes < criticalDiskFreeBytes)
     }
 
     static func overloadedSince(sample: HostHealthSample, history: [HostHealthSample]) -> Date? {

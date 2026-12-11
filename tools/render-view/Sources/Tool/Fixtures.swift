@@ -44,7 +44,7 @@ enum FixtureCatalog {
             ])
             .padding(16)
         },
-        ViewFixture(view: "MachinesStrip", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 160)) {
+        ViewFixture(view: "MachinesStrip", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 220)) {
             MachinesStrip(machines: MachineFixtures.all)
                 .padding(10)
                 .frame(maxHeight: .infinity, alignment: .top)
@@ -115,6 +115,28 @@ enum FixtureCatalog {
                 }
             }
         },
+        ViewFixture(view: "ApprovalCardContent", name: "waiting", size: CGSize(width: 640, height: 130)) {
+            approvalCard(nil)
+        },
+        ViewFixture(view: "TaskApprovalCard", name: "waiting", size: CGSize(width: 640, height: 160)) {
+            TaskApprovalFrame(taskTitle: "Refunds via Stripe", openTask: {}) {
+                ApprovalCardContent(
+                    title: "Approve “Refunds via Stripe”", detail: "All checks passed. Ready to merge into main.", baseBranch: "main", progress: nil,
+                    resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}
+                )
+            }
+            .padding(16)
+        },
+        ViewFixture(view: "TaskApprovalCard", name: "failed", size: CGSize(width: 640, height: 200)) {
+            TaskApprovalFrame(taskTitle: "Refunds via Stripe", openTask: {}) {
+                ApprovalCardContent(
+                    title: "Approve “Refunds via Stripe”", detail: nil, baseBranch: "main",
+                    progress: FinishProgress(runId: 7, phase: .failed, error: "Merge conflict in refunds.py"),
+                    resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}
+                )
+            }
+            .padding(16)
+        },
         ViewFixture(view: "ApprovalCardContent", name: "preparing", size: CGSize(width: 640, height: 150)) {
             approvalCard(FinishProgress(runId: 7, phase: .preparingDelivery))
         },
@@ -139,7 +161,7 @@ enum FixtureCatalog {
         },
     ]
 
-    static func approvalCard(_ progress: FinishProgress) -> some View {
+    static func approvalCard(_ progress: FinishProgress?) -> some View {
         ApprovalCardContent(
             title: "Approve the work", detail: nil, baseBranch: "main", progress: progress,
             resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}
@@ -182,8 +204,10 @@ enum MachineFixtures {
 
     static let all = [
         MachineHealthEntry(id: "mac", name: "dev-mbp", systemImage: "laptopcomputer", health: health(cpu: 34, load: 3.2, memory: 71, disk: 66, free: 310_000_000_000)),
-        MachineHealthEntry(id: "mini", name: "build-mini", systemImage: "server.rack", health: health(cpu: 88, load: 9.4, cores: 8, memory: 64, disk: 84, free: 81_000_000_000)),
-        MachineHealthEntry(id: "studio", name: "studio", systemImage: "server.rack", health: health(cpu: 97, load: 31, memory: 93, pressure: .critical, disk: 92, free: 34_000_000_000, heldFor: 6)),
+        MachineHealthEntry(id: "server", name: "build-server", systemImage: "server.rack", health: health(cpu: 77, load: 14, memory: 21, disk: 54, free: 420_000_000_000, heldFor: 6)),
+        MachineHealthEntry(id: "air", name: "travel-air", systemImage: "laptopcomputer", health: health(cpu: 13, load: 2.1, cores: 8, memory: 60, pressure: .warn, disk: 48, free: 250_000_000_000)),
+        MachineHealthEntry(id: "studio", name: "studio", systemImage: "server.rack", health: health(cpu: 41, load: 6.3, memory: 93, pressure: .critical, disk: 70, free: 300_000_000_000)),
+        MachineHealthEntry(id: "mini", name: "build-mini", systemImage: "server.rack", health: health(cpu: 22, load: 1.8, cores: 8, memory: 44, disk: 96, free: 9_000_000_000)),
         MachineHealthEntry(id: "old", name: "old-imac", systemImage: "server.rack", health: .offline(since: now.addingTimeInterval(-600))),
     ]
 }

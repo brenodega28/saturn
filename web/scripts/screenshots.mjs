@@ -116,6 +116,14 @@ for (const scheme of ['dark', 'light']) {
   await page.waitForTimeout(150)
   await plan.scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${out}/plan-approval-${scheme}.png` })
+  await page.getByRole('button', { name: 'Open chats' }).click()
+  await page.getByRole('button', { name: /^Document the environment variables,/ }).click()
+  const merge = page.getByRole('region', { name: 'Approval for Hamburger menu for mobile' })
+  await merge.waitFor()
+  await page.waitForTimeout(300)
+  await audit(page, `${scheme} merge approval`)
+  await merge.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `${out}/merge-approval-${scheme}.png` })
   await context.close()
 }
 

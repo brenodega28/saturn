@@ -48,6 +48,32 @@ function planApprovalBatch(seq) {
   return JSON.stringify({ changes: { _0: { changes, seq: seq + changes.length } } })
 }
 
+const tool = (id, name, target, actionKeys, isError = false) => ({ id, name, target, isError, isFinished: true, actionKeys })
+const ACTIVITY = [
+  { id: 'activity-3-2', agentId: 3, agentName: 'Lead', role: 'lead', startedAt: '2026-11-25T13:44:10Z', updatedAt: '2026-11-25T13:44:40Z', isRunning: false, failureCount: 0,
+    actions: [{ kind: 'read', key: 'read', label: 'Read 2 files', count: 2, files: ['AGENTS.md', 'src/App.tsx'] }, { kind: 'searched', key: 'searched', label: 'Searched once', count: 1 }],
+    tools: [tool('l1', 'Read', 'AGENTS.md', ['read']), tool('l2', 'Read', 'src/App.tsx', ['read']), tool('l3', 'Grep', 'Navigation', ['searched'])] },
+  { id: 'activity-11-2', agentId: 11, agentName: 'Front-end Dev', role: 'builder', startedAt: '2026-11-25T13:45:20Z', updatedAt: '2026-11-25T14:02:50Z', isRunning: false, failureCount: 1,
+    actions: [
+      { kind: 'edited', key: 'edited', label: 'Edited 4 files', count: 4, files: ['src/Hamburger.tsx', 'src/MobileMenu.tsx', 'src/nav.module.css', 'src/App.tsx'] },
+      { kind: 'ranTests', key: 'ranTests', label: 'Ran tests', count: 1 }, { kind: 'builtApp', key: 'builtApp', label: 'Built the app', count: 1 },
+    ],
+    tools: [
+      tool('d1', 'Write', 'src/Hamburger.tsx', ['edited']), tool('d2', 'Write', 'src/MobileMenu.tsx', ['edited']), tool('d3', 'Edit', 'src/nav.module.css', ['edited']),
+      tool('d4', 'Edit', 'src/App.tsx', ['edited']), tool('d5', 'Bash', 'npm test -- nav', ['ranTests'], true), tool('d6', 'Bash', 'npm test', ['ranTests']),
+      tool('d7', 'Bash', 'npm run build', ['builtApp']),
+    ] },
+  { id: 'activity-12-2', agentId: 12, agentName: 'Reviewer', role: 'checker', startedAt: '2026-11-25T14:05:30Z', updatedAt: '2026-11-25T14:21:00Z', isRunning: true, failureCount: 0,
+    actions: [
+      { kind: 'ranE2ETests', key: 'ranE2ETests', label: 'Ran e2e tests', count: 1 }, { kind: 'tookScreenshots', key: 'tookScreenshots', label: 'Took screenshots', count: 0 },
+      { kind: 'checkedScreenshots', key: 'checkedScreenshots', label: 'Checked 3 screenshots', count: 3 }, { kind: 'read', key: 'read', label: 'Read 1 file', count: 1, files: ['src/MobileMenu.tsx'] },
+    ],
+    tools: [
+      tool('r1', 'Bash', 'npm run screenshots', ['ranE2ETests', 'tookScreenshots']), tool('r2', 'Read', 'screenshots/menu-open.png', ['checkedScreenshots']),
+      tool('r3', 'Read', 'screenshots/menu-closed.png', ['checkedScreenshots']), tool('r4', 'Read', 'screenshots/menu-dark.png', ['checkedScreenshots']),
+      tool('r5', 'Read', 'src/MobileMenu.tsx', ['read']),
+    ] },
+]
 const ANSWERS = { 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'run.push': 'Pushed.', 'chat.repoRating': RATING_DETAIL }
 
 const server = createServer((request, response) => {
@@ -78,9 +104,10 @@ sockets.on('connection', (socket, request) => {
       socket.send(planApprovalBatch(JSON.parse(lines[1]).snapshotBegin._0.seq))
     } else if (message.command) {
       const { id, name, args } = message.command._0
-      const answer = name === 'chat.startFixChats'
-        ? JSON.parse(Buffer.from(args, 'base64').toString()).fixIDs.map((_, index) => 100 + index)
-        : ANSWERS[name] ?? {}
+      const parsed = JSON.parse(Buffer.from(args, 'base64').toString())
+      const answer = name === 'chat.startFixChats' ? parsed.fixIDs.map((_, index) => 100 + index)
+        : name === 'chat.activity' ? (parsed.chatID === 3 ? ACTIVITY : [])
+          : ANSWERS[name] ?? {}
       const ok = Buffer.from(JSON.stringify(answer)).toString('base64')
       socket.send(JSON.stringify({ result: { _0: { id, ok } } }))
     } else if (message.file) {

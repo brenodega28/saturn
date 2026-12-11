@@ -4,12 +4,13 @@ import { leadAgent, projectLabel, STAGE_TITLES, STAGE_TONE, visibleProjects, wit
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
 import { slashCommand, slashSuggestions } from '../commands'
 import { clockTime, effortTitle, formatCost, hostTitle, modelSupportsEffort, modelTitle, plural, workflowTitle } from '../format'
+import type { ActivityAction, TaskActivityLine } from '../protocol'
 import { newUUID, toBase64 } from '../protocol'
 import type { LiveState } from '../protocol'
 import type { ChatRequest, LeadMessage, Records } from '../records'
 import { selectAttentionCount, selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
-import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady, taskApprovalState } from '../thread'
+import { chatChecks, chatThread, checksLabel, currentActivity, reviewReady, specTargetLabel, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from './RepoRatingCard'
 import { MergeQueueCard, shownMergeQueue } from '../components/MergeQueueCard'
 import { PlanApprovalCard } from '../components/PlanApprovalCard'
@@ -107,9 +108,13 @@ function ChatLog({ summary }: { summary: ChatSummary }) {
   const state = useApp()
   const records = selectRecords(state)
   const review = reviewReady(records, summary)
+  const lines = state.activity[summary.chat.id]
+  useEffect(() => {
+    if (!lines && state.status === 'online') state.loadActivity(summary.chat.id)
+  }, [lines, state.status, summary.chat.id])
   const items = useMemo(
-    () => chatThread(records, summary.chat.id).filter((item) => !(item.type === 'approval' && item.request.id === review?.requestID)),
-    [records, summary.chat.id, review?.requestID],
+    () => chatThread(records, summary.chat.id, lines).filter((item) => !(item.type === 'approval' && item.request.id === review?.requestID)),
+    [records, summary.chat.id, lines, review?.requestID],
   )
   const activity = currentActivity(records, summary, state.live)
   const queued = queuedMessageIDs(records, summary.chat.id, state.live)
@@ -212,8 +217,53 @@ function ThreadRow({ item, queued }: { item: ThreadItem; queued: Set<number> }) 
     case 'planApproval': return <PlanApprovalCard request={item.request} />
     case 'problem': return <ProblemCard request={item.request} />
     case 'events': return <EventRows events={item.events} />
+    case 'activity': return <ActivityLine line={item.line} />
     case 'taskApproval': return <TaskApprovalCard approval={item.approval} />
   }
+}
+
+export function ActivityLine({ line, agentHref }: { line: TaskActivityLine; agentHref?: string }) {
+  const [expanded, setExpanded] = useState(false)
+  const summary = line.actions.map((action) => action.label).join(' · ')
+  const detailsID = `activity-details-${line.id}`
+  return (
+    <section className={`activity-line${expanded ? ' expanded' : ''}`} aria-label={`${line.agentName} activity`}>
+      <button type="button" className="activity-toggle" aria-expanded={expanded} aria-controls={detailsID} onClick={() => setExpanded(!expanded)}>
+        {line.isRunning
+          ? <span className="activity-status running" role="img" aria-label="Working" />
+          : <span className="activity-status done" role="img" aria-label="Done">✓</span>}
+        <span className="activity-text">
+          <b>{line.agentName}</b>
+          {summary && <span className="activity-summary"> · {summary}</span>}
+        </span>
+        {line.failureCount > 0 && <span className="activity-failures" aria-label={`${line.failureCount} failed`}>✕ {line.failureCount}</span>}
+        <span className="activity-chevron" aria-hidden="true">›</span>
+      </button>
+      {expanded && (
+        <div className="activity-details" id={detailsID}>
+          {line.actions.map((action) => <ActivityGroup key={action.key} action={action} line={line} />)}
+          {agentHref && <a className="activity-transcript" href={agentHref}>Open transcript</a>}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function ActivityGroup({ action, line }: { action: ActivityAction; line: TaskActivityLine }) {
+  const tools = line.tools.filter((tool) => tool.actionKeys.includes(action.key))
+  return (
+    <div className="activity-group">
+      <span className="activity-group-title">{action.label}</span>
+      <ul>
+        {tools.map((tool) => (
+          <li key={`${action.key}-${tool.id}`} className={tool.isError ? 'failed' : undefined}>
+            {tool.isError && <span className="sr-only">Failed: </span>}
+            <code>{tool.target || tool.name}</code>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
 }
 
 function LeadText({ message }: { message: LeadMessage }) {
@@ -259,7 +309,7 @@ function SpecCard({ message, info }: { message: LeadMessage; info: SpecInfo }) {
         <span>Spec · {message.title ?? 'Untitled'}</span>
         <span className={`pill bg-${tone} tone-${tone}`}>{label}</span>
       </span>
-      {info.projectName && <div className="kv"><span>Project</span><span>in {info.projectName}</span></div>}
+      {info.projectName && <div className="kv"><span>Project</span><span>in {specTargetLabel(info)}</span></div>}
       <div className="kv"><span>Version</span><span>v{version}</span></div>
       <div className="kv"><span>Done when</span><span>{criteria} acceptance criteri{criteria === 1 ? 'on' : 'a'}</span></div>
       <SpecQuickView brief={info.brief} criteria={info.criteriaText ?? []} />

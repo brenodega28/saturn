@@ -70,6 +70,53 @@ export interface CommandEnvelope {
 
 export const RERUN_ONBOARDING = 'chat.rerunOnboarding'
 
+export const CHAT_ACTIVITY = 'chat.activity'
+
+export interface ChatActivityArgs { chatID: number }
+
+export type ActivityKind = 'edited' | 'ranTests' | 'ranE2ETests' | 'builtApp' | 'tookScreenshots' | 'checkedScreenshots'
+  | 'ranCommands' | 'read' | 'searched' | 'fetchedWeb' | 'other'
+
+export interface ActivityAction {
+  kind: ActivityKind
+  key: string
+  label: string
+  count: number
+  files?: string[]
+  name?: string
+}
+
+export interface ActivityToolCall {
+  id: string
+  name: string
+  target: string
+  isError: boolean
+  isFinished: boolean
+  actionKeys: string[]
+}
+
+export interface TaskActivityLineWire {
+  id: string
+  agentId: number
+  agentName: string
+  role: string
+  startedAt: ISODate
+  updatedAt: ISODate
+  isRunning: boolean
+  failureCount: number
+  actions: ActivityAction[]
+  tools: ActivityToolCall[]
+}
+
+export interface TaskActivityLine extends Omit<TaskActivityLineWire, 'startedAt' | 'updatedAt'> {
+  startedAt: Date
+  updatedAt: Date
+}
+
+export function decodeActivityLine(wire: TaskActivityLineWire): TaskActivityLine {
+  return { ...wire, startedAt: new Date(wire.startedAt), updatedAt: new Date(wire.updatedAt) }
+}
+
 export const RERATE_REPO = 'chat.rerateRepo'
 export const START_FIX_CHATS = 'chat.startFixChats'
 export const REPO_RATING = 'chat.repoRating'
@@ -115,6 +162,60 @@ export interface RepoRatingDetail extends Omit<RepoRatingPayload, 'fixes'> {
   fixes: Array<RepoRatingFix & { prompt: string }>
 }
 
+export const FLEET_REGISTER = 'fleet.register'
+export const FLEET_UNREGISTER = 'fleet.unregister'
+export const FLEET_LIST = 'fleet.list'
+export const CREATE_TASK_FROM_SPEC = 'chat.createTaskFromSpec'
+export const TASK_SUMMARIES = 'chat.taskSummaries'
+export const MESSAGE_TASK = 'chat.messageTask'
+
+export const REMOTE_DEVICE_DENIED_COMMANDS = [CREATE_TASK_FROM_SPEC, MESSAGE_TASK, FLEET_REGISTER, FLEET_UNREGISTER, FLEET_LIST]
+
+export interface FleetDestinationArgs { destination: string }
+
+export interface FleetHostStatus {
+  destination: string
+  name?: string
+  daemon?: UUID
+  state: 'connecting' | 'connected' | 'disconnected'
+  error?: string
+}
+
+export interface TaskOriginRef { daemon: UUID; chatId: number; name?: string }
+
+export interface SpecWorkerArgs {
+  role: string
+  name: string
+  reason?: string
+  skills?: string[]
+  model?: string
+}
+
+export interface CreateTaskFromSpecArgs {
+  projectId: number
+  spec: string
+  workflow?: string
+  workers?: SpecWorkerArgs[]
+  origin: TaskOriginRef
+}
+
+export interface CreatedTask { taskId: number; title?: string }
+
+export interface TaskSummariesArgs { taskIds: number[] }
+
+export interface RemoteTaskSummary {
+  taskId: number
+  projectId: number
+  title: string
+  status: string
+  stage: string
+  step?: string
+  report?: 'ready-to-merge' | 'needs-you' | 'finished' | 'failed'
+  cost: number
+}
+
+export interface MessageTaskArgs { taskId: number; message: string }
+
 export const RECHECK_HOST_CAPABILITIES = 'project.recheckHostCapabilities'
 
 export interface SpecDraftInfo {
@@ -127,6 +228,7 @@ export interface SpecDraftInfo {
   criteriaText?: string[]
   projectId?: number
   projectName?: string
+  host?: string
 }
 
 export interface RecheckHostCapabilitiesArgs { projectID: number }
@@ -345,6 +447,7 @@ export type DaemonEvent =
   | { specReviewEnded: { taskId: number } }
   | { specFeedbackSent: { taskId: number } }
   | { readChat: Record<string, unknown> }
+  | { taskActivity: { taskId: number; lines: TaskActivityLineWire[] } }
   | { shuttingDown: Record<string, never> }
 
 type Payload<T> = { _0: T }

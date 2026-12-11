@@ -11,6 +11,8 @@ public final class DaemonConnection: Identifiable {
 
     public var isRemote: Bool { destination != nil }
     public private(set) var revision = 0
+    public private(set) var taskActivity: [Int64: [TaskActivityLine]] = [:]
+    @ObservationIgnored private var loadingActivity: Set<Int64> = []
     @ObservationIgnored public var onError: (@MainActor (String, Error) -> Void)?
     @ObservationIgnored public var onEvent: (@MainActor (DaemonEvent) -> Void)?
     @ObservationIgnored private var sessions: [Int64: LiveAgentSession] = [:]
@@ -20,7 +22,10 @@ public final class DaemonConnection: Identifiable {
     public init(client: DaemonClient, replica: ReplicaDatabase) {
         self.client = client
         self.replica = replica
-        client.onEvent = { [weak self] event in self?.onEvent?(event) }
+        client.onEvent = { [weak self] event in
+            if case .taskActivity(let taskId, let lines) = event { self?.taskActivity[taskId] = lines }
+            self?.onEvent?(event)
+        }
         observation = DatabaseRegionObservation(tracking: .fullDatabase).start(
             in: replica.database.writer,
             onError: { _ in },
@@ -34,6 +39,11 @@ public final class DaemonConnection: Identifiable {
     public nonisolated var id: DaemonID { replica.daemonID }
 
     public var database: AppDatabase { replica.database }
+
+    public var needsDaemonUpgrade: Bool {
+        _ = revision
+        return replica.isBehindApp
+    }
 
     public var identity: DaemonIdentity? { client.identity }
 
@@ -63,6 +73,7 @@ public final class DaemonConnection: Identifiable {
                 let connected = self.client.state.isConnected
                 if connected, !self.wasConnected {
                     self.sessions.values.forEach { $0.connectionResumed() }
+                    self.taskActivity = [:]
                     self.revision += 1
                 }
                 self.wasConnected = connected
@@ -89,6 +100,21 @@ public final class DaemonConnection: Identifiable {
 
     public func send<C: DaemonCommand>(_ command: C) async throws -> C.Response {
         try await client.send(command)
+    }
+
+    public func activity(taskId: Int64) -> [TaskActivityLine] {
+        if taskActivity[taskId] == nil { loadActivity(taskId: taskId) }
+        return taskActivity[taskId] ?? []
+    }
+
+    public func loadActivity(taskId: Int64) {
+        guard isConnected, loadingActivity.insert(taskId).inserted else { return }
+        Task { @MainActor [weak self] in
+            let lines = try? await self?.client.send(ChatCommands.Activity(chatID: taskId))
+            guard let self else { return }
+            self.loadingActivity.remove(taskId)
+            self.taskActivity[taskId] = lines ?? []
+        }
     }
 
     public func perform<C: DaemonCommand>(_ failureTitle: String, _ command: C) {

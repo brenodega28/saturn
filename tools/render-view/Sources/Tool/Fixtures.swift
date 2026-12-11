@@ -25,6 +25,18 @@ enum FixtureCatalog {
             ])
             .padding(16)
         },
+        ViewFixture(view: "SpecTargetLabel", name: "remote", size: CGSize(width: 420, height: 150)) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Healthz endpoint").font(.system(size: 14, weight: .semibold))
+                SpecTargetLabel(project: SpecDraftInfo(version: 1, criteria: 2, review: SpecReviewStatus(), target: Project(
+                    id: 4, name: "api", path: "/srv/api", host: "build-box", isOpen: true, createdAt: .now, lastOpenedAt: .now
+                )).targetLabel ?? "")
+                SpecTargetLabel(project: "saturn")
+                Text("Task “Healthz endpoint” in api · SSH · build-box is ready to merge")
+                    .font(.system(size: 12.5)).foregroundStyle(Theme.secondaryText)
+            }
+            .padding(16)
+        },
         ViewFixture(view: "TodoChecklist", name: "all-done", size: CGSize(width: 460, height: 160)) {
             TodoChecklist(todos: [
                 TodoItem(content: "Plan", status: .completed),
@@ -43,6 +55,30 @@ enum FixtureCatalog {
             )))
             .background(Theme.fill, in: .rect(cornerRadius: 18, style: .continuous))
             .padding(16)
+        },
+        ViewFixture(view: "ProviderIcon", name: "sizes", size: CGSize(width: 240, height: 120)) {
+            Grid(horizontalSpacing: 20, verticalSpacing: 16) {
+                ForEach([ModelCatalog.claudeProviderID, ModelCatalog.antigravityProviderID], id: \.self) { providerID in
+                    GridRow {
+                        ForEach([14, 15, 18, 48] as [CGFloat], id: \.self) { size in
+                            ProviderIcon(providerID: providerID, size: size)
+                        }
+                    }
+                }
+            }
+        },
+        ViewFixture(view: "ModelPicker", name: "default", size: CGSize(width: 260, height: 60)) {
+            ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelCatalog.providers)
+        },
+        ViewFixture(view: "ModelPickerPopover", name: "default", size: CGSize(width: 368, height: 348)) {
+            ModelPickerPopover(
+                selection: "opus",
+                providers: ModelCatalog.providers,
+                onSelect: { _ in },
+                effort: nil,
+                defaultOptionTitle: nil,
+                onDismiss: {}
+            )
         },
     ]
 

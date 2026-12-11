@@ -1,4 +1,4 @@
-import type { LiveState, Plan, SpecDraftInfo } from './protocol'
+import type { LiveState, Plan, SpecDraftInfo, TaskActivityLine } from './protocol'
 import { CREW_MODELS } from './protocol'
 import type { ChatStage, ChatSummary } from './chats'
 import { chatOfAgent, leadAgent, needsAttention } from './chats'
@@ -7,7 +7,7 @@ import { agentKind, isActiveRun, runWorkflow } from './records'
 
 export type Tone = 'need' | 'stuck' | 'build' | 'review' | 'done' | 'idle'
 
-export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText' | 'draftId' | 'projectName'>
+export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText' | 'draftId' | 'projectName' | 'host'>
 
 export type ThreadItem =
   | { type: 'user'; id: string; at: Date; message: LeadMessage }
@@ -22,6 +22,7 @@ export type ThreadItem =
   | { type: 'planApproval'; id: string; at: Date; request: ChatRequest }
   | { type: 'problem'; id: string; at: Date; request: ChatRequest }
   | { type: 'events'; id: string; at: Date; run: Run; events: RunEvent[] }
+  | { type: 'activity'; id: string; at: Date; line: TaskActivityLine }
   | { type: 'taskApproval'; id: string; at: Date; approval: TaskApprovalRef }
 
 export interface TaskApprovalRef {
@@ -107,6 +108,11 @@ export function stepSummary(step: RunStep): string | undefined {
   }
 }
 
+export function specTargetLabel(info: Pick<SpecInfo, 'projectName' | 'host'>): string | undefined {
+  if (!info.projectName) return undefined
+  return info.host ? `${info.projectName} · SSH · ${info.host.replace(/^ssh:\/\//, '')}` : info.projectName
+}
+
 function specInfo(message: LeadMessage): SpecInfo {
   try {
     const info = JSON.parse(message.text) as Partial<SpecInfo>
@@ -115,7 +121,7 @@ function specInfo(message: LeadMessage): SpecInfo {
       version: info.version ?? 1, criteria: info.criteria ?? 0, url: info.url,
       brief: typeof info.brief === 'string' && info.brief.trim() ? info.brief : undefined,
       criteriaText: criteriaText.length > 0 ? criteriaText : undefined,
-      draftId: info.draftId, projectName: info.projectName,
+      draftId: info.draftId, projectName: info.projectName, host: info.host,
     }
   } catch {
     return { version: 1, criteria: 0 }
@@ -146,7 +152,7 @@ function byTimeThenID(a: LeadMessage, b: LeadMessage): number {
   return a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id
 }
 
-export function chatThread(records: Records, chatID: number): ThreadItem[] {
+export function chatThread(records: Records, chatID: number, activity: TaskActivityLine[] = []): ThreadItem[] {
   const items: ThreadItem[] = []
   let awaitingReply: ThreadItem[] = []
   const placeAwaitingReply = (at?: Date) => {
@@ -194,6 +200,7 @@ export function chatThread(records: Records, chatID: number): ThreadItem[] {
     const events = runEvents(records, run)
     if (events.length > 0) items.push({ type: 'events', id: `run-${run.id}`, at: run.startedAt, run, events })
   }
+  for (const line of activity) items.push({ type: 'activity', id: line.id, at: line.startedAt, line })
   const order = new Map(items.map((item, index) => [item, index]))
   return items.sort((a, b) => a.at.getTime() - b.at.getTime() || order.get(a)! - order.get(b)!)
 }

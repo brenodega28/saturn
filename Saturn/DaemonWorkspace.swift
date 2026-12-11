@@ -191,12 +191,19 @@ final class DaemonWorkspace: Identifiable {
             closeSpecTabs(chatID: taskId)
         case .readChat(let relayID, let daemon, let request):
             Task { await relayChat(relayID, daemon: daemon, request: request) }
-        case .agentReplied, .shuttingDown:
+        case .agentReplied, .shuttingDown, .taskActivity:
             break
         }
     }
 
     func reloadProjects() {
+        guard !connection.needsDaemonUpgrade else {
+            openProjects = []
+            recentProjects = []
+            globalProject = nil
+            app.projectsChanged(in: self)
+            return
+        }
         do {
             openProjects = try database.openProjects()
             recentProjects = try database.recentProjects()

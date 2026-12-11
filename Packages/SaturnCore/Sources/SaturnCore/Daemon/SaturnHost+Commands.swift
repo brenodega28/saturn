@@ -11,6 +11,7 @@ extension SaturnHost {
         registerSettingsCommands()
         registerCodeCommands()
         registerRemoteAccessCommands()
+        registerFleetCommands()
     }
 
     func ensureMainChats() {
@@ -338,6 +339,10 @@ extension SaturnHost {
             } catch RepoRatingError.notFound {
                 throw CommandFailure.notFound("The rating")
             }
+        }
+        router.register(ChatCommands.Activity.self) { [unowned self] command in
+            _ = try requireChat(command.chatID)
+            return try activityFeed.lines(taskId: command.chatID, working: Set(live.agents.filter(\.value.isRunning).map(\.key)))
         }
         router.register(ChatCommands.RepoRating.self) { [unowned self] command in
             guard let rating = try database.repoRating(id: command.ratingID) else { throw CommandFailure.notFound("The rating") }

@@ -88,7 +88,56 @@ enum FakeClaude {
       stream '{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":9}}'
       stream '{"type":"message_stop"}'
     }
+    merge_resolve() {
+      task=$(cat "$FAKE_DIR/merge-task")
+      for conflicted in $(git diff --name-only --diff-filter=U); do
+        grep -v '^<<<<<<<\|^=======\|^>>>>>>>' "$conflicted" > "$conflicted.resolved"
+        mv "$conflicted.resolved" "$conflicted"
+        git add "$conflicted"
+      done
+      git -c user.name=Fake -c user.email=fake@x commit -q --no-edit >/dev/null 2>&1
+      call_tool requeue_merge "{\"task_id\":$task,\"summary\":\"Kept both sides\",\"checks\":[\"timeout 600 make test (passed)\"]}"
+      call_tool report_to_commander '{"summary":"Resolved the README conflict keeping both sides; make test passed."}'
+      say "Resolved and requeued."
+    }
+    merge_turn() {
+      if printf '%s' "$1" | grep -q 'Saturn merge queue (not written by the user): merging task'; then
+        task=$(printf '%s' "$1" | sed -E 's/.*merging task ([0-9]+).*/\1/' | head -n 1)
+        echo "$task" > "$FAKE_DIR/merge-task"
+        echo "$task" >> "$FAKE_DIR/merge-tasks.log"
+        call_tool take_merge_conflict "{\"task_id\":$task}"
+        say "Taking the conflict."
+        return 0
+      fi
+      if printf '%s' "$1" | grep -q 'Your merge worktree is ready'; then
+        if [ -f "$FAKE_DIR/merge-needs-user" ]; then
+          rm "$FAKE_DIR/merge-needs-user"
+          call_tool report_to_commander '{"summary":"Both sides rename the plan tiers differently.","needs_user":true,"question":"Keep the Gold tier name or the Premium one?"}'
+          say "Asked the Commander."
+          return 0
+        fi
+        merge_resolve
+        return 0
+      fi
+      if printf '%s' "$1" | grep -q 'Message from the Commander, passing on the user'; then
+        printf '%s\n' "$1" > "$FAKE_DIR/merge-answer.txt"
+        merge_resolve
+        return 0
+      fi
+      if printf '%s' "$1" | grep -q 'It needs the user:'; then
+        call_tool ask_human '{"question":"The merge agent asks: keep the Gold tier name or the Premium one?"}'
+        say "Asked you."
+        return 0
+      fi
+      if printf '%s' "$1" | grep -q 'MERGE-RELAY'; then
+        call_tool message_merge_agent '{"text":"The user says: keep Gold."}'
+        say "Passed it on."
+        return 0
+      fi
+      return 1
+    }
     workflow_turn() {
+      if merge_turn "$1"; then return; fi
       if printf '%s' "$1" | grep -q 'saturn:rate-repo'; then
         rating='{"categories":[{"id":"instructions","points":15},{"id":"tests","points":12},{"id":"build","points":15},{"id":"types","points":9},{"id":"structure","points":11},{"id":"tooling","points":10}],"fixes":[{"id":"env","title":"Document the environment variables","detail":"Seven variables are undocumented.","category":"instructions","points":3,"effort":"~10 min","where":"AGENTS.md","prompt":"FIX-ENV Document every environment variable in AGENTS.md."},{"id":"tests","title":"Add one command that runs every test","detail":"Suites run separately.","category":"tests","points":6,"effort":"~10 min","where":"Makefile","prompt":"FIX-TESTS Add a make test target that runs every suite."},{"id":"strict","title":"Turn on strict mode in TypeScript","detail":"312 implicit anys.","category":"types","points":5,"effort":"~2 h","where":"frontend/tsconfig.json","prompt":"FIX-STRICT Turn on strict mode and fix the errors."}],"report":"# Agent readiness: 72/100 · Good\n\nMostly ready.","summary":"Agents can do most work here."}'
         [ -f "$FAKE_DIR/rating.json" ] && rating="$(cat "$FAKE_DIR/rating.json")"

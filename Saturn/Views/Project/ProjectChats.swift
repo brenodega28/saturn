@@ -10,7 +10,7 @@ struct ProjectChats: View {
 
     var body: some View {
         let chats = workspace.chatSummaries(in: project)
-        let groups = ChatGroup.grouped(chats.open + chats.closed, stage: \.stage, lastActivity: \.lastActivity)
+        let groups = ChatGroup.grouped(chats.open + chats.closed, stage: \.stage, lastActivity: \.lastActivity, queueEntry: \.queueEntry)
         VStack(alignment: .leading, spacing: 18) {
             heading
             HStack(spacing: 6) {
@@ -214,7 +214,7 @@ private struct ChatStatusPill: View {
 private extension ChatGroup {
     var tableColor: Color {
         switch self {
-        case .readyToMerge: Tokens.ready
+        case .mergeQueue, .readyToMerge: Tokens.ready
         case .needsYou: Tokens.need
         case .inProgress: Tokens.build
         case .notStarted: Tokens.idle

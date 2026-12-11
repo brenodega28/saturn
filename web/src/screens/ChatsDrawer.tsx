@@ -29,14 +29,17 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
   const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>({})
   const [historyOpen, setHistoryOpen] = useState(false)
   const search = state.search.trim().toLowerCase()
-  const openChats = useMemo(() => filterChats(withoutGlobal(summaries.open), null, state.search), [summaries, state.search])
+  const allOpen = useMemo(() => filterChats(withoutGlobal(summaries.open), null, state.search), [summaries, state.search])
+  const grouped = useMemo(() => groupChats(allOpen), [allOpen])
+  const openChats = useMemo(() => allOpen.filter((summary) => !grouped.mergeQueue.includes(summary)), [allOpen, grouped])
   const sidebar = useMemo(() => {
     const result = projectSections(projects, openChats, needsYouOnly)
     if (!search) return result
     return { ...result, projects: result.projects.filter((entry) => entry.project.name.toLowerCase().includes(search) || entry.chats.length > 0 || entry.commander) }
   }, [projects, openChats, needsYouOnly, search])
   const needsYouTotal = useMemo(() => projectSections(projects, withoutGlobal(summaries.open), false).needsYouTotal, [projects, summaries])
-  const ready = useMemo(() => groupChats(openChats).readyToMerge, [openChats])
+  const queued = grouped.mergeQueue
+  const ready = grouped.readyToMerge
   const history = useMemo(() => [...withoutGlobal(summaries.open).filter((summary) => summary.stage === 'finished'), ...withoutGlobal(summaries.closed)], [summaries])
   const counts = historyCounts(history)
   const daemonID = state.daemonID || 'daemon'
@@ -79,6 +82,16 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
       </div>
       <div className="drawer-body">
         <GeneralRow badge={global ? commanderBadge(records, global) : 'none'} current={current !== null && current.chat.id === global?.id} />
+        {queued.length > 0 && (
+          <section aria-label="Merge Queue">
+            <h3 className="section-head ready">Merge Queue<span className="count">{queued.length}</span></h3>
+            <ul className="group-list">
+              {queued.map((summary) => (
+                <li key={summary.chat.id}><TaskChatRow summary={summary} current={current?.chat.id === summary.chat.id} onOpen={() => state.openChat(summary.chat.id)} /></li>
+              ))}
+            </ul>
+          </section>
+        )}
         {ready.length > 0 && (
           <section aria-label="Ready to merge">
             <h3 className="section-head ready">Ready to merge<span className="count">{ready.length}</span></h3>

@@ -13,6 +13,7 @@ struct ChatSummary: Identifiable, Hashable {
     let isUnread: Bool
     let costUSD: Double
     var detail: String?
+    var queueEntry: MergeQueueEntry?
 
     var id: String { "\(daemon.uuidString)-\(chat.id ?? -1)" }
     var statusTitle: String { detail ?? stage.title }
@@ -93,6 +94,7 @@ extension DaemonWorkspace {
             let proposals = (try? database.openProposalChatIDs(projectId: projectID)) ?? []
             let runs = ((try? database.runs(projectId: projectID)) ?? [])
             let runsByChat = Dictionary(grouping: runs, by: \.taskId)
+            let queue = (live.mergeQueue ?? []).filter { $0.projectId == projectID && ChatGroup.queuedStates.contains($0.state) }
             let chatOfRun = Dictionary(runs.compactMap { run in run.id.map { ($0, run.taskId) } }, uniquingKeysWith: { first, _ in first })
             var workersByChat: [Int64: [Agent]] = [:]
             for session in agentSessions(in: project) where !session.agent.ownsChat && session.agent.archivedAt == nil {
@@ -112,11 +114,12 @@ extension DaemonWorkspace {
                     commanderIsWorking: owner.map { $0.isRunning || $0.isQueued } ?? false
                 )
                 let last = activity[chatID] ?? chat.updatedAt
+                let queued = chat.isTask ? queue.first { $0.taskId == chatID } : nil
                 let summary = ChatSummary(
                     daemon: id, chat: chat, project: project, stage: ChatStage.of(facts), lastActivity: max(last, chat.createdAt),
                     workers: workersByChat[chatID] ?? [],
                     isUnread: ChatActivity.isUnread(viewedAt: chat.viewedAt, createdAt: chat.createdAt, lastActivity: activity[chatID]),
-                    costUSD: spend[chatID] ?? 0, detail: ChatStage.detail(facts)
+                    costUSD: spend[chatID] ?? 0, detail: queued?.state.title ?? ChatStage.detail(facts), queueEntry: queued
                 )
                 if chat.isClosed { closed.append(summary) } else { open.append(summary) }
             }
@@ -247,7 +250,7 @@ enum CommanderBadge: Equatable {
     }
 
     static func needsYou(reportTitle: String?) -> Bool {
-        reportState(reportTitle) == .needsYou || reportState(reportTitle) == .failed
+        reportState(reportTitle) == .needsYou || reportState(reportTitle) == .failed || MergeReportTitle.parse(reportTitle)?.state == .needsUser
     }
 
     static func readyToMerge(reportTitle: String?) -> Bool {

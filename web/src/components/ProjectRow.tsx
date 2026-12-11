@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ChatSummary, ProjectEntry } from '../chats'
 import { STAGE_TITLES, needsAttention } from '../chats'
 import { formatCost, plural, shortTime } from '../format'
+import { MERGE_QUEUE_STATE_TITLES, MERGE_QUEUE_STATE_TONE } from '../protocol'
 import { agentKind } from '../records'
 import type { Agent } from '../records'
 import { useApp } from '../store'
@@ -60,10 +61,11 @@ export function TaskChatRow({ summary, current, onOpen }: { summary: ChatSummary
   const busy = summary.stage === 'building' || summary.stage === 'inReview'
   const crew = ['finished', 'done', 'dropped'].includes(summary.stage) ? [] : summary.workers.slice(0, 3)
   const classes = ['chat-row', 'hover', needsAttention(summary.stage) ? 'attention' : '', summary.isUnread ? 'unread' : ''].join(' ')
+  const queueState = summary.queueEntry ? MERGE_QUEUE_STATE_TITLES[summary.queueEntry.state] : null
   return (
     <div className="task-chat">
       <button type="button" className={classes} aria-current={current ? 'page' : undefined} onClick={onOpen}
-        aria-label={`${summary.chat.title}, ${STAGE_TITLES[summary.stage]}, ${summary.project.name}${summary.isUnread ? ', unread' : ''}`}>
+        aria-label={`${summary.chat.title}, ${queueState ?? STAGE_TITLES[summary.stage]}, ${summary.project.name}${summary.isUnread ? ', unread' : ''}`}>
         <StageGlyph stage={summary.stage} />
         <span className="body" aria-hidden="true">
           <span className="top">
@@ -71,6 +73,8 @@ export function TaskChatRow({ summary, current, onOpen }: { summary: ChatSummary
             <span className="time">{shortTime(summary.lastActivity)}</span>
           </span>
           <span className="meta">
+            {queueState && summary.queueEntry && <span className="queue-state" style={{ color: `var(--${MERGE_QUEUE_STATE_TONE[summary.queueEntry.state]})` }}>{queueState}</span>}
+            {queueState && <span className="dim">·</span>}
             {summary.costUSD > 0 && <span className="mono">{formatCost(summary.costUSD)}</span>}
             {summary.costUSD > 0 && <span className="dim">·</span>}
             <span className="host">{summary.project.host ?? 'This Mac'}</span>

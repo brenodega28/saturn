@@ -3,8 +3,11 @@ import SaturnUI
 import SwiftUI
 
 extension ChatGroup {
+    static let sidebarGroups: [ChatGroup] = [.mergeQueue, .readyToMerge, .needsYou, .inProgress, .notStarted]
+
     var title: String {
         switch self {
+        case .mergeQueue: "Merge Queue"
         case .readyToMerge: "Ready to merge"
         case .needsYou: "Needs you"
         case .inProgress: "In progress"
@@ -15,13 +18,24 @@ extension ChatGroup {
 
     var titleColor: Color {
         switch self {
-        case .readyToMerge: Tokens.ready
+        case .mergeQueue, .readyToMerge: Tokens.ready
         case .needsYou: Tokens.need
         case .inProgress, .notStarted, .finished: Tokens.text2
         }
     }
 
     var collapsedKey: String { "sidebar.group.\(rawValue)" }
+}
+
+extension MergeQueueState {
+    var color: Color {
+        switch self {
+        case .conflict, .failed: Tokens.stuck
+        case .resolving: Tokens.need
+        case .held: Tokens.text2
+        case .queued, .merging, .merged: Tokens.ready
+        }
+    }
 }
 
 struct GroupHeader: View {

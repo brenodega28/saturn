@@ -8,8 +8,9 @@ struct ChatSidebar: View {
 
     var body: some View {
         let summaries = model.chatSummaries()
-        let groups = ChatGroup.groupedTasks(summaries.open, chat: \.chat, stage: \.stage, lastActivity: \.lastActivity)
-        let sections = sidebarSections(summaries.open)
+        let groups = ChatGroup.groupedTasks(summaries.open, chat: \.chat, stage: \.stage, lastActivity: \.lastActivity, queueEntry: \.queueEntry)
+        let queued = Set((groups[.mergeQueue] ?? []).map(\.id))
+        let sections = sidebarSections(summaries.open.filter { !queued.contains($0.id) })
         VStack(alignment: .leading, spacing: 0) {
             SidebarHeader()
             HStack(spacing: 6) {
@@ -18,6 +19,7 @@ struct ChatSidebar: View {
             }
             .padding(.bottom, 8)
             GeneralRow()
+            StatusGroup(group: .mergeQueue, summaries: groups[.mergeQueue] ?? []).padding(.top, 4)
             StatusGroup(group: .readyToMerge, summaries: groups[.readyToMerge] ?? []).padding(.top, 4)
             if model.hasOpenProjects {
                 ProjectsHead(needsYouOnly: needsYouOnly, count: sections.projects.count)

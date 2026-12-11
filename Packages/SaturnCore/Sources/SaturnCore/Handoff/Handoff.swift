@@ -422,6 +422,20 @@ public enum HandoffMessage: Sendable, Hashable {
     case requeueMerge(taskID: Int64, summary: String, checks: [String])
     case reorderMergeQueue(taskIDs: [Int64])
     case holdMerge(taskID: Int64, untilTaskID: Int64?)
+    case reportToCommander(MergeReport)
+    case messageMergeAgent(String)
+}
+
+public struct MergeReport: Sendable, Hashable {
+    public var summary: String
+    public var needsUser: Bool
+    public var question: String?
+
+    public init(summary: String, needsUser: Bool = false, question: String? = nil) {
+        self.summary = summary
+        self.needsUser = needsUser
+        self.question = question
+    }
 }
 
 public enum ChatStatusTarget: String, Sendable, Hashable, CaseIterable {
@@ -553,8 +567,12 @@ public enum HandoffTool: String, Sendable, CaseIterable {
     case requeueMerge = "requeue_merge"
     case reorderMergeQueue = "reorder_merge_queue"
     case holdMerge = "hold_merge"
+    case reportToCommander = "report_to_commander"
+    case messageMergeAgent = "message_merge_agent"
 
-    public static let mergeQueueTools: Set<HandoffTool> = [.mergeQueue, .takeMergeConflict, .requeueMerge, .reorderMergeQueue, .holdMerge]
+    public static let mergeQueueTools: Set<HandoffTool> = [.mergeQueue, .reorderMergeQueue, .holdMerge]
+
+    public static let mergerTools: Set<HandoffTool> = [.mergeQueue, .takeMergeConflict, .requeueMerge, .reportToCommander, .readChat]
 
     public static let chatOwnerTools: Set<HandoffTool> = [.messageAgent, .listAgents, .spawnAgent, .stopAgent, .deleteAgent]
 
@@ -618,6 +636,10 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             "Put a task back in the merge queue at its old place after you resolved its conflict and committed, or after the user fixed a blocked checkout. Saturn checks the branch has no conflict markers or unmerged paths and contains the latest base. Give a short summary of the resolution and the commands you ran."
         case .reorderMergeQueue:
             "Change the merge queue order of a project. List task ids in the order they should merge; tasks you leave out keep their relative order after them."
+        case .reportToCommander:
+            "Report to the project's Commander after each conflict you resolve or can't: one or two lines on what you resolved and the checks you ran, or why you're blocked. Saturn posts it as a note in the Commander chat and wakes the Commander. Set needs_user and give one question only when the user must decide (incompatible product choices) or fix the main checkout; the Commander asks them and relays the answer to you. Then end your turn."
+        case .messageMergeAgent:
+            "Send a message to this project's hidden merge agent, such as the user's answer to the question in its merge report. It arrives as the merge agent's next message."
         case .holdMerge:
             "Hold a queued task until another task merges, for example one that builds on it; it then merges right after that task. Leave until_task_id out to release the hold."
         case .resolveRunHold:
@@ -836,6 +858,14 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             ], required: ["task_id", "summary"])
         case .reorderMergeQueue:
             return object(["task_ids": array(.object(["type": .string("integer")]))], required: ["task_ids"])
+        case .reportToCommander:
+            return object([
+                "summary": string("One or two lines: what you resolved and the checks you ran, or why you're blocked"),
+                "needs_user": .object(["type": .string("boolean"), "description": .string("True when the user must decide or fix something before you can finish")]),
+                "question": string("With needs_user: the one question the Commander should ask the user"),
+            ], required: ["summary"])
+        case .messageMergeAgent:
+            return object(["text": string("The message for the merge agent, such as the user's answer")], required: ["text"])
         case .holdMerge:
             return object([
                 "task_id": taskID,
@@ -983,6 +1013,15 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .holdMerge:
             let until = arguments["until_task_id"].flatMap { $0 == .null ? nil : $0 }
             return .holdMerge(taskID: try Self.taskID(arguments["task_id"], field: "task_id"), untilTaskID: try until.map { try Self.taskID($0, field: "until_task_id") })
+        case .reportToCommander:
+            guard let summary = arguments["summary"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty else { throw HandoffError.missing("summary") }
+            let needsUser = arguments["needs_user"]?.bool ?? false
+            let question = arguments["question"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            if needsUser, question == nil { throw HandoffError.missing("question") }
+            return .reportToCommander(MergeReport(summary: summary, needsUser: needsUser, question: question))
+        case .messageMergeAgent:
+            guard let text = arguments["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { throw HandoffError.missing("text") }
+            return .messageMergeAgent(text)
         case .messageTask:
             guard let taskID = arguments["task_id"]?.int ?? arguments["task_id"]?.string.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }) else {
                 throw HandoffError.missing("task_id")

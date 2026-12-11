@@ -61,7 +61,12 @@ public final class DaemonClient {
     public let clientID: UUID
     public let transport: DaemonTransport
     public let replicasDirectory: URL
-    public private(set) var state: DaemonConnectionState = .idle
+    public private(set) var state: DaemonConnectionState = .idle {
+        didSet {
+            if state.isConnected { disconnectedAt = nil } else if oldValue.isConnected { disconnectedAt = .now }
+        }
+    }
+    public private(set) var disconnectedAt: Date?
     public private(set) var identity: DaemonIdentity?
     public private(set) var buildVersion: String?
     public private(set) var replica: ReplicaDatabase?

@@ -1,6 +1,6 @@
 ---
 title: "A hidden merge agent per project, and a Merge Queue group in the sidebar"
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -44,14 +44,14 @@ The agent never appears in the chat list and never talks to the user. It reports
 
 ## Acceptance criteria
 
-- [ ] When a queued item conflicts, the project's merge agent is started (or reused), resolves the conflict, runs the touched suites and builds, requeues it, and the task merges, without the Commander taking any merge tool calls
-- [ ] The merge agent never appears in the sidebar, chat lists, the agent roster or list_agents output, and nothing it writes shows in a user-facing chat except the Commander's own relayed notes
-- [ ] After each resolution or block, the Commander chat gets one merge report note and the Commander is woken; for a block needing the user, the Commander asks via ask_human and the answer reaches the merge agent
-- [ ] Calling take_merge_conflict or requeue_merge from a Commander returns an error pointing to the merge agent
-- [ ] Tasks in the queue (queued, merging, resolving, held, failed) are grouped under 'Merge Queue' in the macOS sidebar and the Saturn Remote drawer, in queue order with their state, and leave the group when merged
-- [ ] One merge agent per project: two conflicts in the same project are handled one after another by the same agent; conflicts in two projects run in parallel
-- [ ] SaturnCore tests (real git repos, fake claude) cover conflict → merge agent → requeue → merged, the report and wake, the needs_user relay, tool gating, hidden listing and the Merge Queue grouping; touched suites under timeout, web npm test and npm run build, and the unsigned xcodebuild pass
-- [ ] Light and dark render-view screenshots of the sidebar with a Merge Queue group, plus a phone-width web drawer screenshot, are attached
+- [x] When a queued item conflicts, the project's merge agent is started (or reused), resolves the conflict, runs the touched suites and builds, requeues it, and the task merges, without the Commander taking any merge tool calls
+- [x] The merge agent never appears in the sidebar, chat lists, the agent roster or list_agents output, and nothing it writes shows in a user-facing chat except the Commander's own relayed notes
+- [x] After each resolution or block, the Commander chat gets one merge report note and the Commander is woken; for a block needing the user, the Commander asks via ask_human and the answer reaches the merge agent
+- [x] Calling take_merge_conflict or requeue_merge from a Commander returns an error pointing to the merge agent
+- [x] Tasks in the queue (queued, merging, resolving, held, failed) are grouped under 'Merge Queue' in the macOS sidebar and the Saturn Remote drawer, in queue order with their state, and leave the group when merged
+- [x] One merge agent per project: two conflicts in the same project are handled one after another by the same agent; conflicts in two projects run in parallel
+- [x] SaturnCore tests (real git repos, fake claude) cover conflict → merge agent → requeue → merged, the report and wake, the needs_user relay, tool gating, hidden listing and the Merge Queue grouping; touched suites under timeout, web npm test and npm run build, and the unsigned xcodebuild pass
+- [x] Light and dark render-view screenshots of the sidebar with a Merge Queue group, plus a phone-width web drawer screenshot, are attached
 
 ## Verification
 

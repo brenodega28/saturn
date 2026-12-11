@@ -266,6 +266,7 @@ public enum ProjectConfigLoader {
 
     static func install(from bundle: URL, repository: URL) throws {
         let root = ProjectConfig.directory(in: repository)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let skills = bundle.appending(path: "skills")
         if FileManager.default.fileExists(atPath: skills.path) {
             try copyMissing(from: skills, to: SkillLibrary.directory(in: repository))

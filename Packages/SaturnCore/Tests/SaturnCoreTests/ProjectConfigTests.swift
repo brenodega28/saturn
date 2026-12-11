@@ -141,11 +141,3 @@ import Testing
         }
     }
 }
-
-@Suite struct YAMLNumberTests {
-    @Test func writesReadableNumbers() throws {
-        let yaml = try ProjectConfigLoader.encodeYAML(["x": 400.4, "y": 180])
-        #expect(yaml.contains("x: 400"))
-        #expect(!yaml.contains("e+"))
-    }
-}

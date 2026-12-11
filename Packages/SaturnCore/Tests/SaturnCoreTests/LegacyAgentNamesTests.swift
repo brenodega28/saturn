@@ -163,7 +163,7 @@ import Yams
 
         let files = try await h.host.perform(ProjectCommands.UpdateAgentNames(projectID: project.id!))
 
-        #expect(files.count == 3)
+        #expect(files == [".saturn/permissions.yaml"])
         #expect(!ProjectConfigLoader.load(repository: h.repo.root).usesLegacyAgentNames)
         #expect(try await h.host.perform(ProjectCommands.UpdateAgentNames(projectID: project.id!)).isEmpty)
     }

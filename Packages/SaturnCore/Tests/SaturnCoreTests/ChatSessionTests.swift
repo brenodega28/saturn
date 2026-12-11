@@ -35,7 +35,7 @@ import Testing
         #expect(launch.contains("Chatting with the user"))
         #expect(launch.contains("questions the run's agents ask with `mcp__saturn__ask_human` come to you, not the user"))
         #expect(launch.contains("ONE merged `mcp__saturn__ask_human` that names the agents each point affects"))
-        #expect(launch.contains("`feature-delivery`"))
+        #expect(launch.contains("Every run follows one fixed pipeline"))
         #expect(try setup.harness.database.chats(projectId: setup.project.id!).map(\.id) == [task.id])
     }
 

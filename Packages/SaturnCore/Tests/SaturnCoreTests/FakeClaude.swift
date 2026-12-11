@@ -219,9 +219,12 @@ enum FakeClaude {
         [ -f "$FAKE_DIR/plan-model" ] && cheap=$(cat "$FAKE_DIR/plan-model")
         steps=$(printf '%s' "$1" | sed -nE 's/.*with its model and reason: ([^.]+)\..*/\1/p' | head -n 1)
         checkers=""
-        for step in $(printf '%s' "$steps" | tr ',' ' '); do
+        saved_ifs=$IFS; IFS=','
+        for step in $steps; do
+          step=${step# }
           checkers="$checkers${checkers:+,}{\"step\":\"$step\",\"model\":\"$cheap\",\"model_reason\":\"Small check\"}"
         done
+        IFS=$saved_ifs
         call_tool submit_plan "{\"summary\":\"Two parallel tasks\",\"tasks\":[{\"id\":\"alpha\",\"title\":\"Add alpha\",\"agent\":\"builder\",\"files\":[\"alpha.txt\"],\"model\":\"$cheap\",\"model_reason\":\"One small file\"},{\"id\":\"beta\",\"title\":\"Add beta\",\"agent\":\"builder\",\"files\":[\"beta.txt\"],\"model\":\"$cheap\",\"model_reason\":\"One small file\"}],\"checkers\":[$checkers]}"
         return
       fi

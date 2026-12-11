@@ -339,7 +339,7 @@ function legacyPipeline(snapshot: string): Pipeline | null {
       const id = String(step.id ?? '')
       steps.push({ id, kind, title: typeof step.title === 'string' ? step.title : id, agent: agent ?? (kind === 'check' ? 'checker' : undefined) })
     }
-    return { steps: [...steps, { id: 'end', kind: 'merge', title: 'Finish' }] }
+    return { steps: [...steps, { id: 'end', kind: 'merge', title: 'Merge' }] }
   } catch {
     return null
   }

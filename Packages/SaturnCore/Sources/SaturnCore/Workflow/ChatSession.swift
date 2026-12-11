@@ -393,7 +393,7 @@ public final class ChatSession {
         if task.isClosed || task.isFinished {
             try database.setClosed(taskId: taskId, reason: nil, at: .now)
         }
-        let crew = spec.map { PipelineCrew(workers: $0.workers, config: config) } ?? PipelineCrew()
+        let crew = spec.map { PipelineCrew(workers: $0.workers, config: config) } ?? .standard
         let run = try engine.start(task: task, project: project, crew: crew, title: launch.title, brief: launch.brief)
         record(adapted.expectations, problem: adapted.problem, on: run)
         if let spec {

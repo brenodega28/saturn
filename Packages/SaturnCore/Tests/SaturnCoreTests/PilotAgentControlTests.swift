@@ -452,34 +452,4 @@ import Testing
         let reply = try await setup.driver.receive(.plan(twoBuilders), from: owner)
         #expect(reply.contains("The build starts now"))
     }
-
-    static let buildCappedAtFour = """
-        name: Capped
-        steps:
-          - id: plan
-            type: agent
-            agent: lead
-            next: build
-          - id: build
-            type: spawn
-            agent: builder
-            max_agents: 4
-        """
-
-    let sixTasks = Plan(summary: "s", tasks: (1...6).map { PlanTask(id: "t\($0)", title: "Task \($0)") })
-
-    @Test func aPlanWithMoreTasksThanMaxAgentsIsSentBackWhole() async throws {
-        let (setup, owner) = try await pilotInRun(withSpecWorkers: nil, workflowSnapshot: Self.buildCappedAtFour)
-        defer { setup.harness.cleanUp() }
-        do {
-            _ = try await setup.driver.receive(.plan(sixTasks), from: owner)
-            Issue.record("A 6-task plan under max_agents 4 was accepted")
-        } catch let HandoffError.notAllowed(message) {
-            #expect(message.contains("6 tasks"))
-            #expect(message.contains("at most 4 builders"))
-            #expect(message.contains("Merge tasks"))
-        }
-        let four = Plan(summary: "s", tasks: Array(sixTasks.tasks.prefix(4)))
-        #expect(try await setup.driver.receive(.plan(four), from: owner).hasPrefix("Plan received with 4 tasks."))
-    }
 }

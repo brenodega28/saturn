@@ -93,6 +93,12 @@ import Yams
         #expect(pipeline.step("check:QA")?.tests == true)
     }
 
+    @Test func aSpecWithoutCheckersGetsTheCodeReviewerAndQA() {
+        let crew = PipelineCrew(workers: [SpecWorker(role: "builder", name: "Dev 1")])
+        #expect(crew.checkers.map(\.name) == ["Code Reviewer", "QA"])
+        #expect(DeliveryPipeline(crew: crew).checks.map(\.tests) == [false, true])
+    }
+
     @Test func explicitArgumentsOverrideTheProfile() throws {
         let profile = AgentProfile(id: "django-builder", name: "Django Builder", kind: .builder, model: "opus", instructions: "Use services.", skills: ["django-developer"])
         let filled = try #require(ResolvedAgent.resolve(profile: profile, kind: nil, model: nil, instructions: "Add login"))

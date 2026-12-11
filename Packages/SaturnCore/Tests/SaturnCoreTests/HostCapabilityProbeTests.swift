@@ -306,7 +306,7 @@ struct FakeCapabilityHost {
             #expect(text.contains("Using the app dropped: no display and no headless browser on this host."))
             #expect(!text.contains("Run the app and use the changed feature yourself."))
         }
-        let checker = try #require(agents.first { $0.kind == .checker })
+        let checker = try #require(agents.first { $0.kind == .checker && $0.worktreePath != nil })
         let qa = try transcript(setup, checker)
         #expect(qa.contains("Screenshots → recording or terminal log"))
         #expect(qa.contains("don’t fail the check for an expectation that was dropped"))

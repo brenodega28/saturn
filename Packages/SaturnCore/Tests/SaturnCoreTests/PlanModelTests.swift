@@ -72,7 +72,7 @@ import Testing
     @Test func aPlanModelTheSpecDidntApproveIsListedWithTheApprovedOnes() {
         let crew = SpecCrew(workers: approvedCrew, checkerSteps: ["review", "qa"])
         let problems = crew.offSpecProblems(in: plan(["opus"], checkers: [PlanChecker(step: "review", model: "opus")]))
-        #expect(problems == ["Use only the models approved in the spec (builders: sonnet; qa: opus; review: sonnet). Not allowed: Task 0 (opus), checker step review (opus). Leave model out and Saturn fills in the approved one."])
+        #expect(problems == ["Use only the models approved in the spec (builders: sonnet; QA: opus; Reviewer: sonnet). Not allowed: Task 0 (opus), checker step review (opus). Leave model out and Saturn fills in the approved one."])
         #expect(crew.offSpecProblems(in: plan(["sonnet"], checkers: [PlanChecker(step: "qa", model: "opus")])).isEmpty)
     }
 

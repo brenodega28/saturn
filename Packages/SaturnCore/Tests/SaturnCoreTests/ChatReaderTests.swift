@@ -120,7 +120,7 @@ import Testing
         #expect(text.contains("Project: \(f.harness.project.name) (\(f.harness.project.path))"))
         #expect(text.contains("Login redirects forever."))
         #expect(text.contains("Owner: Lead (tech-lead, id \(f.owner.id!))"))
-        #expect(text.contains("- run \(f.run.id!) · workflow small-task · status succeeded · step review"))
+        #expect(text.contains("- run \(f.run.id!) · status succeeded · step review"))
         #expect(text.contains("Agents: Dev 1 (claude-code, id \(f.builder.id!))"))
         #expect(text.contains("Message number 0\nAttachments: Pasted text #1 · 2 lines"))
         #expect(text.contains("[message \(f.messages.last!.id!)] proposal"))
@@ -198,12 +198,12 @@ import Testing
         let text = try await f.driver.receive(.readChat(ChatReadRequest(requestID: f.taskID, section: .run, runID: runID)), from: try #require(f.outsider.id))
 
         #expect(text.hasPrefix("Run \(runID) of request \(f.taskID): Stop the loop"))
-        #expect(text.contains("Workflow small-task v2 · status succeeded · cost $1.50"))
-        #expect(text.contains("[step 1] Build (build, agent) · iteration 1 · succeeded · outcome next · $1.00"))
+        #expect(text.contains("\nstatus succeeded · cost $1.50"))
+        #expect(text.contains("[step 1] Build (build, build) · iteration 1 · succeeded · outcome next · $1.00"))
         #expect(text.contains("Result: Fixed the redirect check"))
         #expect(text.contains("Agents: Dev 1 (id \(f.builder.id!))"))
         #expect(text.contains("Next: AI review on next"))
-        #expect(text.contains("[step 2] AI review (review, agent)"))
+        #expect(text.contains("[step 2] AI review (review, check)"))
         #expect(text.contains("Verdict: approved · Looks right\n  - Add a test (login.swift)"))
     }
 

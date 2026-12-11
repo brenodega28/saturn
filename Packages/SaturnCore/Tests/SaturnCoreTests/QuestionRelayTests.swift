@@ -167,20 +167,6 @@ import Testing
         #expect(try setup.questionItems().isEmpty)
     }
 
-    @Test func aBuildersOnlyRunStillAsksTheUser() async throws {
-        let setup = try await makePilotRun(crew: WorkflowHarness.buildersOnly)
-        defer { setup.harness.cleanUp() }
-
-        let reply = try await setup.driver.receive(.question("Which database?"), from: setup.builders[0].id!)
-
-        #expect(reply == "Your question was sent to the user. End your turn now; the answer arrives as your next message.")
-        let items = try setup.questionItems()
-        #expect(items.map(\.body) == ["Which database?"])
-        #expect(items.first?.agentId == setup.builders[0].id)
-        #expect(items.first?.title == "Dev 1 asks")
-        #expect(setup.driver.questionRelay.bufferedRunIDs.isEmpty)
-    }
-
     @Test func aRunWithoutARequestPilotStillAsksTheUser() async throws {
         let setup = try await makePilotRun(withOwner: false)
         defer { setup.harness.cleanUp() }

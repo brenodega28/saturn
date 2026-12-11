@@ -80,15 +80,31 @@ const problems = []
 
 try {
 
-async function open(scheme, width) {
+async function open(scheme, width, offersNotifications = false) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 3, colorScheme: scheme, isMobile: true, hasTouch: true })
   const page = await context.newPage()
+  if (offersNotifications) await page.addInitScript(() => Object.defineProperty(Notification, 'permission', { get: () => 'default' }))
   await page.goto(url)
   await page.evaluate(() => localStorage.setItem('saturn.remoteToken', 'demo-token'))
   await page.goto(url)
   await page.getByRole('heading', { name: 'Hamburger menu for mobile', level: 1 }).waitFor()
   await page.waitForTimeout(400)
   return { context, page }
+}
+
+async function planAlertToasts(page, scheme) {
+  const toasts = page.getByRole('region', { name: 'Plan limit alerts' })
+  await toasts.getByRole('status').first().waitFor({ timeout: 5000 })
+  if (scheme) {
+    await page.waitForTimeout(250)
+    await audit(page, `${scheme} plan alert toasts`)
+    await page.screenshot({ path: `${out}/plan-alerts-${scheme}.png` })
+  }
+  const dismiss = toasts.getByRole('button', { name: /^Dismiss / })
+  while (await dismiss.count()) await dismiss.first().click()
+  const notNow = toasts.getByRole('button', { name: 'Not now' })
+  if (await notNow.count()) await notNow.click()
+  await toasts.waitFor({ state: 'detached' })
 }
 
 async function audit(page, label) {
@@ -108,7 +124,8 @@ async function audit(page, label) {
 }
 
 for (const scheme of ['dark', 'light']) {
-  const { context, page } = await open(scheme, 390)
+  const { context, page } = await open(scheme, 390, true)
+  await planAlertToasts(page, scheme)
   await audit(page, `${scheme} chat`)
   await page.screenshot({ path: `${out}/chat-${scheme}.png` })
   const activity = page.getByRole('region', { name: 'Front-end Dev activity' })
@@ -238,6 +255,7 @@ for (const scheme of ['dark', 'light']) {
 
 for (const width of [360, 430, 768, 1440]) {
   const { context, page } = await open('dark', width)
+  await planAlertToasts(page)
   await audit(page, `${width}px chat`)
   if (width >= 768) await page.screenshot({ path: `${out}/chat-${width}.png` })
   await context.close()

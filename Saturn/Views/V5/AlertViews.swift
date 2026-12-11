@@ -18,8 +18,9 @@ struct SidebarAlertCard: View {
             }
             .foregroundStyle(tint)
             Text(alert.message).font(.system(size: 12.5)).foregroundStyle(Tokens.text2).fixedSize(horizontal: false, vertical: true)
-            Button(AlertCopy.action(alert)) { model.resolve(alert) }
+            ActionButton(AlertCopy.action(alert), key: AlertCopy.actionKey(alert)) { model.resolve(alert) }
                 .buttonStyle(SecondaryPillStyle())
+                .actionTracker(model.local)
                 .padding(.top, 2)
         }
         .padding(12)
@@ -43,7 +44,10 @@ struct ChatAlertBanner: View {
             Image(systemName: icon).foregroundStyle(tint)
             Text(AlertCopy.banner(alert)).foregroundStyle(Tokens.text).fixedSize(horizontal: false, vertical: true)
             Spacer()
-            Button(AlertCopy.action(alert)) { model.resolve(alert) }.buttonStyle(.plain).foregroundStyle(Tokens.link)
+            ActionButton(AlertCopy.action(alert), key: AlertCopy.actionKey(alert)) { model.resolve(alert) }
+                .buttonStyle(.plain)
+                .foregroundStyle(Tokens.link)
+                .actionTracker(model.local)
         }
         .font(.system(size: 13))
         .padding(.horizontal, 14)
@@ -54,6 +58,11 @@ struct ChatAlertBanner: View {
 }
 
 enum AlertCopy {
+    static func actionKey(_ alert: SystemAlert) -> String {
+        if case .hostDisconnected(let projectID, _, _, _) = alert { return ActionKey.reconnect(projectID: projectID) }
+        return "alert:\(alert.title)"
+    }
+
     static func action(_ alert: SystemAlert) -> String {
         switch alert {
         case .claudeMissing, .claudeBroken: "Fix in Settings"

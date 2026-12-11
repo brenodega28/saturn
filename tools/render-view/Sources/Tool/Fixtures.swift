@@ -148,6 +148,18 @@ enum FixtureCatalog {
         ViewFixture(view: "ApprovalCardContent", name: "failed", size: CGSize(width: 640, height: 190)) {
             approvalCard(FinishProgress(runId: 7, phase: .failed, error: "Merge conflict in crew/builder-1/refunds: refunds.py"))
         },
+        ViewFixture(view: "ApprovalCardContent", name: "pending", size: CGSize(width: 640, height: 150)) {
+            approvalCard(nil).actionTracker(FixedActionTracker(pending: ["approval:7:approve"]))
+        },
+        ViewFixture(view: "QuestionCardContent", name: "pending", size: CGSize(width: 640, height: 190)) {
+            QuestionCardContent(item: PendingFixtures.question, recipient: "Builder 2", send: { _ in }) { EmptyView() }
+                .padding(16)
+                .actionTracker(FixedActionTracker(pending: ["answer:3:Postgres"]))
+        },
+        ViewFixture(view: "ProposalActions", name: "pending", size: CGSize(width: 640, height: 150)) {
+            PendingFixtures.proposalCard
+                .actionTracker(FixedActionTracker(pending: ["proposal:11:start"]))
+        },
         ViewFixture(view: "ModelPicker", name: "default", size: CGSize(width: 260, height: 60)) {
             ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelCatalog.providers)
         },
@@ -166,13 +178,43 @@ enum FixtureCatalog {
     static func approvalCard(_ progress: FinishProgress?) -> some View {
         ApprovalCardContent(
             title: "Approve the work", detail: nil, baseBranch: "main", progress: progress,
-            resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}
+            keyGroup: "approval:7:", resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}
         )
         .padding(16)
     }
 
     static func find(view: String, name: String?) -> ViewFixture? {
         all.first { $0.view == view && (name == nil || $0.name == name) }
+    }
+}
+
+@MainActor
+enum PendingFixtures {
+    static let question = ChatRequest(
+        id: 3, projectId: 1, kind: .question, title: "Which database should the queue use?",
+        questions: [HumanQuestion(question: "Which database should the queue use?", options: ["Postgres", "SQLite", "Redis"])],
+        createdAt: .now
+    )
+
+    static let proposal = ChatMessage(
+        id: 11, projectId: 1, taskId: 4, kind: .proposal, text: "Add a refunds endpoint with tests.",
+        workflow: "feature-delivery", title: "Refunds endpoint", status: .open, createdAt: .now
+    )
+
+    static var proposalCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("Proposed run").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tokens.text2)
+                Text("Feature delivery").font(.system(size: 12)).foregroundStyle(Tokens.link)
+            }
+            Text(proposal.title ?? "").font(.system(size: 14, weight: .semibold))
+            ProposalActions(proposal: proposal, canStart: true, startHelp: "", dismiss: {}, start: {})
+        }
+        .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tokens.hover, in: .rect(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Tokens.hair2))
+        .padding(16)
     }
 }
 

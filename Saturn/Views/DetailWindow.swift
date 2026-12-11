@@ -12,7 +12,7 @@ struct DetailWindow: View {
                let project = workspace.project(withID: destination.projectID.id) {
                 content(destination, project: project, workspace: workspace)
                     .padding(EdgeInsets(top: 10, leading: 22, bottom: 20, trailing: 22))
-                    .environment(workspace)
+                    .environment(workspace).actionTracker(workspace)
             } else {
                 EmptyState("Nothing to show", message: "This project is closed or the item no longer exists.")
             }

@@ -12,17 +12,35 @@ struct QuestionCard: View {
     var body: some View {
         let agent = item.agentId.flatMap { workspace.agent(id: $0) }
         let name = agent.map { workspace.displayName(of: $0, in: project) }
+        QuestionCardContent(item: item, recipient: name, send: send) {
+            if let agent {
+                Button("Open \(workspace.displayName(of: agent, in: project))") { workspace.openAgentSession(agent, in: project) }
+                    .buttonStyle(SecondaryPillStyle())
+                    .help("Open the agent’s session")
+            }
+        }
+    }
+
+    private func send(_ reply: String) {
+        workspace.answerQuestion(item: item, text: reply)
+        reload()
+    }
+}
+
+struct QuestionCardContent<Accessory: View>: View {
+    let item: ChatRequest
+    let recipient: String?
+    let send: (String) -> Void
+    @ViewBuilder let accessory: Accessory
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("\(Text("Question").fontWeight(.semibold).foregroundStyle(Tokens.need)) · \(item.title)")
                 .font(.system(size: 12))
                 .foregroundStyle(Tokens.text)
                 .fixedSize(horizontal: false, vertical: true)
-            QuestionFormView(form: QuestionForm(item: item), recipient: name, quickAnswers: true, send: send) {
-                if let agent {
-                    Button("Open \(workspace.displayName(of: agent, in: project))") { workspace.openAgentSession(agent, in: project) }
-                        .buttonStyle(SecondaryPillStyle())
-                        .help("Open the agent’s session")
-                }
+            QuestionFormView(form: QuestionForm(item: item), recipient: recipient, quickAnswers: true, keyGroup: ActionKey.answerGroup(item), send: send) {
+                accessory
             }
             .id(item.id)
         }
@@ -32,10 +50,5 @@ struct QuestionCard: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Tokens.needLine))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Question: \(item.title)")
-    }
-
-    private func send(_ reply: String) {
-        workspace.answerQuestion(item: item, text: reply)
-        reload()
     }
 }

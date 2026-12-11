@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { ownsChat, type AgentKind } from './records'
 
 export type Face = 'commander' | 'back' | 'front' | 'cli' | 'review'
@@ -117,6 +117,30 @@ export function IconButton({ label, icon, onClick, children, expanded, className
       {children}
     </button>
   )
+}
+
+type PendingRun = <T>(task: () => Promise<T>, holdOnSuccess?: (result: T) => boolean) => Promise<T | undefined>
+
+export function usePendingAction(): [PendingRun, boolean] {
+  const [pending, setPending] = useState(false)
+  const inFlight = useRef(false)
+  const run = useCallback<PendingRun>(async (task, holdOnSuccess) => {
+    if (inFlight.current) return undefined
+    inFlight.current = true
+    setPending(true)
+    let held = false
+    try {
+      const result = await task()
+      held = holdOnSuccess?.(result) ?? false
+      return result
+    } finally {
+      if (!held) {
+        inFlight.current = false
+        setPending(false)
+      }
+    }
+  }, [])
+  return [run, pending]
 }
 
 export function Dots() {

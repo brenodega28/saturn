@@ -58,7 +58,7 @@ struct ChatRequestCard: View {
                     .buttonStyle(PillButtonStyle(height: 28))
                     .help("Review the pins in Changes")
             }
-            Button("Dismiss") { workspace.dismissRequest(item) }
+            ActionButton("Dismiss", key: ActionKey.dismissRequest(item), blockedBy: [ActionKey.permissionGroup(item)]) { workspace.dismissRequest(item) }
                 .buttonStyle(PillButtonStyle(height: 28))
                 .help("Mark this as handled")
         }

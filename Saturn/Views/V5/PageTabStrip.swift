@@ -33,7 +33,7 @@ struct PageTabStrip: View {
             HStack(spacing: 6) {
                 if isNarrow, let page = model.activePage, let workspace = model.workspace(of: page.kind),
                    let chat = workspace.sideBarChat(for: page.kind), let project = workspace.project(withID: chat.projectId) {
-                    ChatCardPill(project: project, chat: chat).environment(workspace)
+                    ChatCardPill(project: project, chat: chat).environment(workspace).actionTracker(workspace)
                 }
                 sideBarToggle
             }
@@ -169,7 +169,7 @@ private struct PageTab: View {
             .disabled(model.pages.pages.count < 2)
         if let chatID = page.kind.chatID, let workspace, let chat = try? workspace.database.task(id: chatID) {
             Divider()
-            ChatRowMenu(chat: chat, rename: {}).environment(workspace)
+            ChatRowMenu(chat: chat, rename: {}).environment(workspace).actionTracker(workspace)
         }
         if let draftID = page.kind.draftID, let workspace, let draft = workspace.draftStore.newDraft(id: draftID) {
             Divider()

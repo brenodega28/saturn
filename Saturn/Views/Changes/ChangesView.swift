@@ -255,7 +255,7 @@ struct ChangesHeader: View {
 
     private var requestButton: some View {
         let requested = store.changeRequests
-        return Button("Request changes") { workspace.sendChangesBack(in: run, pins: store.pins) }
+        return ActionButton("Request changes", key: ActionKey.approval(run, approved: false), blockedBy: [ActionKey.approvalGroup(run)]) { workspace.sendChangesBack(in: run, pins: store.pins) }
             .buttonStyle(SectionButtonStyle(kind: sendsChangesBack ? .primary : .secondary))
             .disabled(!context.holdsApproval || requested.isEmpty)
             .help(!context.holdsApproval
@@ -268,7 +268,7 @@ struct ChangesHeader: View {
     private var approveButton: some View {
         let unreadCore = store.unviewedCoreFiles.count
         let canApprove = store.openPins.count > 0 || context.holdsApproval
-        return Button(context.holdsApproval ? "Approve & merge" : "Approve all pins") { workspace.approveAllPins(in: run) }
+        return ActionButton(context.holdsApproval ? "Approve & merge" : "Approve all pins", key: ActionKey.approval(run, approved: true), blockedBy: [ActionKey.approvalGroup(run)]) { workspace.approveAllPins(in: run) }
             .buttonStyle(SectionButtonStyle(kind: sendsChangesBack ? .secondary : .primary))
             .disabled(!canApprove || unreadCore > 0 || sendsChangesBack)
             .help(sendsChangesBack

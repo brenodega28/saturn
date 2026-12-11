@@ -7,7 +7,7 @@ import { ProjectRow, TaskChatRow } from '../components/ProjectRow'
 import { formatCost } from '../format'
 import { selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import { readStored, writeStored } from '../storage'
-import { Icon, IconButton } from '../ui'
+import { Icon, IconButton, usePendingAction } from '../ui'
 import { SpendLimitsPanel, replicaMonthSpend, replicaWeekSpend } from './SpendLimitsPanel'
 
 const NEEDS_YOU_KEY = 'sidebar.needsYouOnly'
@@ -130,11 +130,12 @@ const BADGE_TONE: Record<CommanderBadge, string> = { none: '', unread: 'fill-acc
 
 export function GeneralRow({ badge, current }: { badge: CommanderBadge; current: boolean }) {
   const openGeneralChat = useApp((state) => state.openGeneralChat)
+  const [runPending, opening] = usePendingAction()
   const unread = badge !== 'none'
   const label = `General, all projects${BADGE_LABEL[badge]}`
   return (
     <button type="button" className={`chat-row hover general-row ${unread ? 'unread' : ''}`} aria-current={current ? 'page' : undefined}
-      aria-label={label} onClick={() => void openGeneralChat()}>
+      aria-label={label} aria-busy={opening} onClick={() => void runPending(openGeneralChat)}>
       <span className="global-glyph" aria-hidden="true">
         <Icon name="sparkles" size={14} />
         {unread && <span className={`global-dot ${BADGE_TONE[badge]}`} />}

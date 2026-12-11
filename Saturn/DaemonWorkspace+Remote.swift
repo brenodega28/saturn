@@ -120,14 +120,19 @@ extension DaemonWorkspace {
     }
 
     func reopen(_ project: Project) async {
-        guard let destination = project.host else {
-            await openFolder(project.url)
-            return
-        }
-        do {
-            try await app.openOnServer(destination, path: project.path)
-        } catch {
-            alert = AppAlert(title: "Couldn’t open \(project.name) on \(SSHDestination.displayName(destination))", message: error.localizedDescription)
+        guard let id = project.id else { return }
+        await tracking(ActionKey.reconnect(projectID: id)) {
+            guard let destination = project.host else {
+                await openFolder(project.url)
+                return true
+            }
+            do {
+                try await app.openOnServer(destination, path: project.path)
+                return true
+            } catch {
+                alert = AppAlert(title: "Couldn’t open \(project.name) on \(SSHDestination.displayName(destination))", message: error.localizedDescription)
+                return false
+            }
         }
     }
 

@@ -41,13 +41,13 @@ struct ChecksExhaustedCard: View {
                         .buttonStyle(PillButtonStyle(height: 30))
                         .disabled(builders.first?.agent.worktreeURL == nil)
                         .help("Open the worktree in Terminal and fix it yourself")
-                    Button("Retry Once More") {
+                    ActionButton("Retry Once More", key: ActionKey.failure(run, retry: true), blockedBy: [ActionKey.failureGroup(run)]) {
                         workspace.resolveFailure(run, retry: true)
                         reload()
                     }
                     .buttonStyle(PillButtonStyle(height: 30))
                     .help("Give the agents another round of check results")
-                    Button("End, Keep Branch") {
+                    ActionButton("End, Keep Branch", key: ActionKey.failure(run, retry: false), blockedBy: [ActionKey.failureGroup(run)]) {
                         workspace.resolveFailure(run, retry: false)
                         reload()
                     }

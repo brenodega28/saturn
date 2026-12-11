@@ -63,7 +63,7 @@ struct MiddleColumn: View {
                 if let page = model.activePage {
                     if let workspace = model.workspace(of: page.kind) {
                         PageHost(page: page, isNarrow: isNarrow)
-                            .environment(workspace)
+                            .environment(workspace).actionTracker(workspace)
                     } else if case .tool(.usage, _) = page.kind {
                         PageHost(page: page, isNarrow: isNarrow)
                     } else {
@@ -74,7 +74,7 @@ struct MiddleColumn: View {
                 }
             }
         }
-        .overlay { PageFileFinder().environment(model.currentWorkspace) }
+        .overlay { PageFileFinder().environment(model.currentWorkspace).actionTracker(model.currentWorkspace) }
     }
 }
 
@@ -222,7 +222,7 @@ struct NoPagesView: View {
             Text("No pages open").font(.system(size: 16, weight: .semibold)).foregroundStyle(Tokens.text)
             Text("Pick a chat in the sidebar, or open something new.").font(.system(size: 13.5)).foregroundStyle(Tokens.text2)
             HStack(spacing: 8) {
-                Button("New chat") { model.requestNewChat() }.buttonStyle(PrimaryPillStyle())
+                NewChatButton { Text("New chat") }.buttonStyle(PrimaryPillStyle())
                 Button("Terminal") { model.openTerminal() }.buttonStyle(SecondaryPillStyle())
                 Button("Open file…") { model.openFileFinder() }.buttonStyle(SecondaryPillStyle())
             }

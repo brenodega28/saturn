@@ -95,7 +95,7 @@ private struct LiveProjectSection: View {
                 ForEach(project.drafts) { DraftRow(summary: $0) }
             }
             .contextMenu { ChatHistoryItems(project: project.project) }
-            .environment(workspace)
+            .environment(workspace).actionTracker(workspace)
         }
     }
 }
@@ -108,7 +108,7 @@ private struct SidebarHeader: View {
         HStack(spacing: 2) {
             Spacer()
             AddProjectButton()
-            Button { model.requestNewChat() } label: { SidebarIconLabel(symbol: "square.and.pencil") }
+            NewChatButton { SidebarIconLabel(symbol: "square.and.pencil") }
                 .buttonStyle(.plain)
                 .help("New chat (⌘N)")
                 .accessibilityLabel("New chat with the Commander")
@@ -302,7 +302,7 @@ struct ClosedChatRow: View {
             }
             .buttonStyle(.plain)
             if isHovered {
-                Button("Reopen") { workspace.reopenChat(summary.chat) }
+                ActionButton("Reopen", key: ActionKey.reopen(summary.chat)) { workspace.reopenChat(summary.chat) }
                     .buttonStyle(.plain)
                     .foregroundStyle(Tokens.link)
             }
@@ -414,7 +414,7 @@ private struct WorkspaceScope: ViewModifier {
 
     func body(content: Content) -> some View {
         if let workspace = daemon.flatMap(model.workspace(for:)) {
-            content.environment(workspace)
+            content.environment(workspace).actionTracker(workspace)
         } else {
             content
         }

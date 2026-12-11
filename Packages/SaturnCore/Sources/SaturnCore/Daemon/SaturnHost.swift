@@ -80,6 +80,7 @@ public final class SaturnHost {
     public let specReviews: SpecReviews
     public let activityFeed: TaskActivityFeed
     public private(set) var planLimits: PlanLimitsPoller!
+    public private(set) lazy var planAlerts = PlanLimitAlerts(url: paths.root.appending(path: "plan-alerts.json"))
     public let fleet: FleetBridge
     public private(set) lazy var remoteTasks = RemoteTaskReports(
         fleet: fleet, database: database, origin: identity, relay: chatRelay, chatSession: chatSession
@@ -479,6 +480,7 @@ public final class SaturnHost {
         state.finishProgress = driver.publishedFinishProgress(activeRunIDs: Set(engine.runs.keys))
         state.spend = currentSpend()
         state.planLimits = planLimits.limits
+        state.planAlerts = planAlerts.alerts
         let updating = driver.memoryUpdater?.updatingAgentIDs ?? []
         for project in (try? database.liveProjects()) ?? [] {
             guard let id = project.id else { continue }
@@ -513,7 +515,11 @@ public final class SaturnHost {
                 return try await AntigravityUsage.fetch(agy: antigravityExecutable(), environment: runtime.processEnvironment)
             }
         )
-        planLimits.onChange = { [weak self] _ in self?.publishLive() }
+        planLimits.onChange = { [weak self] limits in
+            guard let self else { return }
+            planAlerts.record(limits)
+            publishLive()
+        }
     }
 
     func antigravityExecutable() -> URL? {

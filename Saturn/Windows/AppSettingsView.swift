@@ -19,6 +19,12 @@ enum NotificationPreferences {
     static func isEnabled(_ event: ChatNotificationEvent) -> Bool {
         AppDefaults.store.object(forKey: key(event)) as? Bool ?? (event != .chatReply)
     }
+
+    static let planLimitsKey = "notify.planLimits"
+
+    static var isPlanLimitsEnabled: Bool {
+        AppDefaults.store.object(forKey: planLimitsKey) as? Bool ?? true
+    }
 }
 
 struct AppSettingsView: View {
@@ -122,7 +128,7 @@ private struct EnginesSettings: View {
     }
 }
 
-private struct NotificationSettings: View {
+struct NotificationSettings: View {
     @State private var revision = 0
 
     var body: some View {
@@ -150,6 +156,18 @@ private struct NotificationSettings: View {
                         }
                     ))
                 }
+            }
+            Text("Usage").font(.system(size: 13, weight: .semibold))
+            VStack(alignment: .leading, spacing: 2) {
+                Toggle("Plan limits", isOn: Binding(
+                    get: { _ = revision; return NotificationPreferences.isPlanLimitsEnabled },
+                    set: {
+                        AppDefaults.store.set($0, forKey: NotificationPreferences.planLimitsKey)
+                        revision += 1
+                    }
+                ))
+                Text("When a Claude or Antigravity session or weekly limit reaches 25%, 50% or 75% on any machine")
+                    .font(.system(size: 11.5)).foregroundStyle(Theme.secondaryText)
             }
             Button("Open System Notification Settings") {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { NSWorkspace.shared.open(url) }

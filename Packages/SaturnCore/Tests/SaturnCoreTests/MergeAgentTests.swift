@@ -123,6 +123,36 @@ import Testing
         #expect(fixture.wakes.count == 1)
     }
 
+    @Test func aNeedsUserReportKeepsTheMergeAgentOnItsTaskUntilItReportsAgain() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.harness.cleanUp() }
+        _ = try await fixture.approvedRun("Rewrite readme", files: ["README.md": "first\n"])
+        let second = try await fixture.approvedRun("Rewrite readme again", files: ["README.md": "second\n"])
+        let third = try await fixture.approvedRun("Rewrite readme once more", files: ["README.md": "third\n"])
+        await fixture.drain()
+        try await fixture.waitForMerger()
+        let merger = try #require(fixture.merger)
+        let commander = try fixture.harness.runtime.createChatOwner(in: fixture.harness.project, taskId: fixture.mainChat.id!).agent
+        let agents = fixture.queue.mergeAgents
+
+        _ = try await fixture.driver.receive(.reportToCommander(MergeReport(summary: "Gold or Premium?", needsUser: true, question: "Which name?")), from: merger.id!)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(fixture.mergerPrompts.count == 1)
+        #expect(agents.current[fixture.projectId] == second.taskId)
+        #expect(agents.awaitingUser == [fixture.projectId])
+        #expect(agents.waiting(projectId: fixture.projectId) == [third.taskId])
+
+        _ = try await fixture.driver.receive(.messageMergeAgent("Keep Gold"), from: commander.id!)
+        #expect(fixture.mergerPrompts.count == 2)
+        #expect(agents.awaitingUser.isEmpty)
+        #expect(agents.current[fixture.projectId] == second.taskId)
+
+        _ = try await fixture.driver.receive(.reportToCommander(MergeReport(summary: "Kept Gold")), from: merger.id!)
+        try await fixture.waitForMerger(prompts: 3)
+        #expect(fixture.mergerPrompts[2].prompt.contains("merging task \(third.taskId)"))
+        #expect(try reports(fixture).map(\.title) == ["merge-report:\(second.taskId):needs-user", "merge-report:\(second.taskId):blocked"])
+    }
+
     @Test func conflictsInTwoProjectsRunInParallelWithTheirOwnMergeAgents() async throws {
         let fixture = try await makeFixture()
         defer { fixture.harness.cleanUp() }

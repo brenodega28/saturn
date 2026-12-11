@@ -412,6 +412,7 @@ public final class MergeQueue {
         item.state = .merged
         item.conflictFiles = []
         try save([item])
+        mergeAgents.landed(taskId: item.taskId, projectId: item.projectId)
         let target = try await mergeTarget(item)
         let repository = target.project.url
         let short = try await target.git.run(["rev-parse", "--short", sha ?? target.base], in: repository).trimmed
@@ -701,7 +702,11 @@ public final class MergeQueue {
             ))
             wakeCommander?(chat, Self.reportPrompt(report, taskId: taskId, title: title, state: state))
         }
-        mergeAgents.finish(projectId: projectId)
+        if state == .needsUser {
+            mergeAgents.awaitUser(projectId: projectId)
+        } else {
+            mergeAgents.finish(projectId: projectId)
+        }
         return state
     }
 

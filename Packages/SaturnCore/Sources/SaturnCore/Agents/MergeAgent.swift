@@ -43,6 +43,7 @@ public final class MergeAgents {
     private var jobs: [Int64: [Job]] = [:]
     private var nudged: Set<Int64> = []
     private var starting: Set<Int64> = []
+    public private(set) var awaitingUser: Set<Int64> = []
     public private(set) var current: [Int64: Int64] = [:]
     public private(set) var lastTask: [Int64: Int64] = [:]
 
@@ -67,8 +68,20 @@ public final class MergeAgents {
     }
 
     func finish(projectId: Int64) {
+        awaitingUser.remove(projectId)
         if let taskId = current.removeValue(forKey: projectId) { nudged.remove(taskId) }
         pump(projectId: projectId)
+    }
+
+    func awaitUser(projectId: Int64) {
+        guard let taskId = current[projectId] else { return }
+        awaitingUser.insert(projectId)
+        nudged.remove(taskId)
+    }
+
+    func landed(taskId: Int64, projectId: Int64) {
+        guard current[projectId] == taskId, awaitingUser.contains(projectId) else { return }
+        finish(projectId: projectId)
     }
 
     func working(on taskId: Int64, projectId: Int64) {
@@ -77,6 +90,7 @@ public final class MergeAgents {
 
     func send(_ text: String, projectId: Int64) throws -> Bool {
         guard let session = try runtime.mergeAgent(inProject: projectId) else { return false }
+        if awaitingUser.remove(projectId) != nil, let taskId = current[projectId] { nudged.remove(taskId) }
         deliver(session, text)
         return true
     }
@@ -111,7 +125,7 @@ public final class MergeAgents {
 
     private func turnEnded(_ session: AgentSession) {
         let agent = session.agent
-        guard agent.kind == .merger, let taskId = current[agent.projectId], !starting.contains(agent.projectId), !session.isRunning, !session.isQueued else { return }
+        guard agent.kind == .merger, let taskId = current[agent.projectId], !starting.contains(agent.projectId), !awaitingUser.contains(agent.projectId), !session.isRunning, !session.isQueued else { return }
         if agent.status != .idle {
             onStopped?(agent.projectId, taskId, "The merge agent stopped: \(agent.lastError ?? agent.status.rawValue).")
             finish(projectId: agent.projectId)

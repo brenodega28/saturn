@@ -46,8 +46,12 @@ struct Subtask {
     let status: SubtaskStatus
 
     init(worker: ChatWorker) {
-        agent = worker.agent
-        status = .of(worker.state, isChecker: worker.agent.kind == .checker || worker.agent.readOnly)
+        self.init(agent: worker.agent, status: .of(worker.state, isChecker: worker.agent.kind == .checker || worker.agent.readOnly))
+    }
+
+    init(agent: Agent, status: SubtaskStatus) {
+        self.agent = agent
+        self.status = status
     }
 
     var title: String {
@@ -87,7 +91,7 @@ private struct SubtaskList: View {
     }
 }
 
-private struct SubtaskToggle: View {
+struct SubtaskToggle: View {
     let subtasks: [Subtask]
     @Binding var isOpen: Bool
     @State private var isHovered = false

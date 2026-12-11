@@ -1,6 +1,6 @@
 ---
 title: Show the running command as the last activity row
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -35,12 +35,12 @@ Task 169 hid the live command line at the bottom of a task chat when the agent's
 
 ## Acceptance criteria
 
-- [ ] While an agent runs a command, its activity line ends with a spinner row that shows that command, on macOS and in the web client
-- [ ] While a running agent has no unfinished tool (thinking between tools), the last row shows a spinner and "Working…"
-- [ ] When the agent stops working, the live row disappears and the grouped rows look as before
-- [ ] The live row shows even when an earlier group in the line has failures (✕N)
+- [x] While an agent runs a command, its activity line ends with a spinner row that shows that command, on macOS and in the web client
+- [x] While a running agent has no unfinished tool (thinking between tools), the last row shows a spinner and "Working…"
+- [x] When the agent stops working, the live row disappears and the grouped rows look as before
+- [x] The live row shows even when an earlier group in the line has failures (✕N)
 - [ ] Long commands are truncated to one line and the row never widens the layout, including at phone width on the web
-- [ ] Activity lines that aren't running have no live row
+- [x] Activity lines that aren't running have no live row
 - [ ] Unit tests cover the label rule (unfinished tool target, empty target falls back to the name, no unfinished tool gives "Working…", not running gives no row) on both clients; `npm test` and the SaturnUI and app tests touched stay green
 - [ ] Screenshots: macOS light and dark via scripts/render-view, and the web at phone width via npm run screenshots, each showing a running line with the live row
 

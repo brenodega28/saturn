@@ -247,8 +247,9 @@ private actor WorkflowRepoTemplate {
         try setup.harness.database.updateSettings(settings, forProject: setup.project.id!)
         let project = try #require(try setup.harness.database.project(id: setup.project.id!))
         setup.harness.runtime.worktreePrepared = { [runtime = setup.harness.runtime] in try await runtime.runSetupScript($0) }
+        try "".write(to: setup.harness.bin.appending(path: "plan-stall"), atomically: true, encoding: .utf8)
         let run = try startRun(setup)
-        try await waitForHold(setup, run: run, .approval, timeout: .seconds(60))
+        try await waitForStep(setup, run: run, "plan")
 
         let qa = try await setup.driver.prepareIntegrationWorktree(for: run, project: project, git: setup.harness.repo.git, purpose: "qa")
         guard case .ready(let qaPath, _) = qa else { Issue.record("QA worktree had a conflict"); return }
@@ -258,6 +259,7 @@ private actor WorkflowRepoTemplate {
         let delivery = try await setup.driver.prepareIntegrationWorktree(for: run, project: project, git: setup.harness.repo.git, purpose: "delivery")
         guard case .ready(let deliveryPath, _) = delivery else { Issue.record("Delivery worktree had a conflict"); return }
         #expect(!FileManager.default.fileExists(atPath: deliveryPath.appending(path: "warmed.txt").path))
+        try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 
     @Test func conflictingBranchesAreResolvedByTheBuilderAfterQAFails() async throws {

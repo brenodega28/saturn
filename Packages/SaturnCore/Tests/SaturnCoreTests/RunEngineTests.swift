@@ -656,11 +656,14 @@ import Testing
         let h = try H.make()
         defer { h.cleanUp() }
         h.driver.script("plan", .result(.plan(H.plan)))
-        let id = try await h.start(try h.workflow("feature-delivery"))
+        h.driver.script("build", .hang)
+        let id = try h.launch(try h.workflow("feature-delivery"))
+        try await waitUntil { h.driver.spawnCalls.count == 1 }
 
         #expect(throws: RunEngineError.notWaiting(.approval)) { try h.engine.resolveApproval(try h.run(id), approved: true) }
         #expect(throws: RunEngineError.notWaiting(.loopLimit)) { try h.engine.resolveLoopLimit(try h.run(id), continueOnce: true) }
         #expect(throws: RunEngineError.self) { try h.engine.retryStep(try h.run(id)) }
+        try await h.engine.cancel(try h.run(id))
     }
 
     private func waitUntil(timeout: Duration = .seconds(5), _ condition: () throws -> Bool) async throws {

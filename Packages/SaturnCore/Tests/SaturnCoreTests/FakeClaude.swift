@@ -123,6 +123,10 @@ enum FakeClaude {
         memory_turn "$line" "$@"
         return
       fi
+      if printf '%s' "$1" | grep -q 'Each task gets its own builder' && [ -f "$FAKE_DIR/plan-stall" ]; then
+        sleep 30 & wait $!
+        return
+      fi
       if printf '%s' "$1" | grep -q 'Each task gets its own builder' && printf '%s' "$1" | grep -q '## Crew models'; then
         cheap=$(printf '%s' "$1" | sed -nE 's/.*a `model` \(([^ ]+) or ([^)]+)\).*/\2/p' | head -n 1)
         [ -f "$FAKE_DIR/plan-model" ] && cheap=$(cat "$FAKE_DIR/plan-model")

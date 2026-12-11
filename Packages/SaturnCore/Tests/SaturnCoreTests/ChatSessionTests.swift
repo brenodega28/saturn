@@ -284,10 +284,11 @@ import Testing
     }
 
     func startedRun(_ setup: Setup, _ chat: ChatSession) async throws -> (Chat, Run) {
+        try "".write(to: setup.harness.bin.appending(path: "plan-stall"), atomically: true, encoding: .utf8)
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
-        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
+        try await WorkflowDriverTests().waitForStep(setup, run: run, "plan")
         return (task, run)
     }
 

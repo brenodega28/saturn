@@ -53,6 +53,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     @ObservationIgnored var specTunnelOpenings: [Int: Task<Int, Error>] = [:]
     @ObservationIgnored private var quitObserver: NSObjectProtocol?
     @ObservationIgnored private var isStarted = false
+    @ObservationIgnored private var notificationGate = NotificationGate()
 
     init(connection: DaemonConnection, app: AppModel) {
         self.connection = connection
@@ -139,6 +140,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if !self.isConnected { self.closeSpecTunnels() }
+                self.followConnectionWithNotifications()
                 self.app.shareDaemonPeers()
                 self.observeConnection()
             }
@@ -149,7 +151,14 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
         guard !isStarted else { return }
         isStarted = true
         startRequests()
+        followConnectionWithNotifications()
         startRemoteFileSync()
+    }
+
+    private func followConnectionWithNotifications() {
+        guard isStarted, let step = notificationGate.update(connected: isConnected) else { return }
+        requests.follow(step)
+        chatNotifications.follow(step)
     }
 
     func stop() {

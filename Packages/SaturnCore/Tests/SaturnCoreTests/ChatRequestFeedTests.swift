@@ -80,7 +80,7 @@ import Testing
 
     @Test func liveFeedTracksChangesAndOnlyAnnouncesItemsCreatedAfterLaunch() async throws {
         try item(alpha, .question, minutes: -5)
-        let feed = ChatRequestFeed(database: database, launchedAt: launch)
+        let feed = ChatRequestFeed(database: database)
         var announced: [ChatRequestKind] = []
         feed.onNewItems = { announced += $0.map(\.kind) }
         feed.start()

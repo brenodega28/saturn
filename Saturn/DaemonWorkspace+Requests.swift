@@ -37,7 +37,7 @@ extension DaemonWorkspace {
 
     private func projectLabel(_ projectID: Int64) -> String? {
         guard let name = project(withID: projectID)?.name else { return nil }
-        return isRemote ? "\(name) · \(displayName)" : name
+        return ChatNotification.projectLabel(name, machine: isRemote ? displayName : nil)
     }
 
     func visibleChat() -> (projectId: Int64, taskId: Int64)? {
@@ -158,7 +158,6 @@ final class RequestNotifier: NSObject, UNUserNotificationCenterDelegate {
     static let permissionCategory = "permission"
     static let proposalCategory = "proposal"
     nonisolated static let messageKey = "messageId"
-    nonisolated static let daemonKey = "daemonId"
 
     var onOpen: (@MainActor (NotificationTarget?, DaemonID?) -> Void)?
     var onAction: (@MainActor (Action, Int64, DaemonID?) -> Void)?
@@ -186,13 +185,11 @@ final class RequestNotifier: NSObject, UNUserNotificationCenterDelegate {
             guard let id = item.id else { continue }
             let content = UNMutableNotificationContent()
             content.title = item.title
-            content.subtitle = [projectName(item.projectId), Self.kindTitle(item.kind)].compactMap(\.self).joined(separator: " · ")
+            content.subtitle = ChatNotification.subtitle(projectLabel: projectName(item.projectId), detail: Self.kindTitle(item.kind))
             content.body = item.body
             content.sound = .default
             content.threadIdentifier = item.taskId.map { "chat-\($0)" } ?? "project-\(item.projectId)"
-            var info = NotificationTarget.chatRequest(id: id).userInfo
-            info[Self.daemonKey] = daemon.uuidString
-            content.userInfo = info
+            content.userInfo = NotificationTarget.chatRequest(id: id).userInfo(on: daemon)
             center.add(UNNotificationRequest(identifier: "inbox-\(daemon.uuidString)-\(id)", content: content, trigger: nil))
         }
     }
@@ -201,12 +198,11 @@ final class RequestNotifier: NSObject, UNUserNotificationCenterDelegate {
         for notification in notifications {
             let content = UNMutableNotificationContent()
             content.title = notification.title
-            content.subtitle = [projectName(notification.projectId), Self.eventTitle(notification.event)].compactMap(\.self).joined(separator: " · ")
+            content.subtitle = notification.subtitle(projectLabel: projectName(notification.projectId))
             content.body = notification.body
             content.sound = .default
             content.threadIdentifier = "chat-\(notification.taskId)"
-            var info = NotificationTarget.chat(projectId: notification.projectId, taskId: notification.taskId).userInfo
-            info[Self.daemonKey] = daemon.uuidString
+            var info = NotificationTarget.chat(projectId: notification.projectId, taskId: notification.taskId).userInfo(on: daemon)
             if let messageID = notification.messageId {
                 info[Self.messageKey] = messageID
                 switch notification.event {
@@ -221,12 +217,7 @@ final class RequestNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     static func eventTitle(_ event: ChatNotificationEvent) -> String {
-        switch event {
-        case .permissionCard: "Permission request"
-        case .runProposal: "Run proposal"
-        case .chatReply: "Chat reply"
-        case .runFinished: "Run finished"
-        }
+        event.title
     }
 
     static func kindTitle(_ kind: ChatRequestKind) -> String {
@@ -251,7 +242,7 @@ final class RequestNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
-        let daemon = (info[Self.daemonKey] as? String).flatMap(UUID.init(uuidString:))
+        let daemon = NotificationTarget.daemon(in: info)
         if let action = Action(rawValue: response.actionIdentifier), let messageID = (info[Self.messageKey] as? NSNumber)?.int64Value ?? info[Self.messageKey] as? Int64 {
             await MainActor.run { onAction?(action, messageID, daemon) }
             return

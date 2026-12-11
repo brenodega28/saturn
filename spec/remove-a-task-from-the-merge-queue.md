@@ -1,6 +1,6 @@
 ---
 title: Remove a task from the merge queue
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -34,15 +34,15 @@ Today a task stuck in the merge queue can't be dropped. `reorder` only moves pen
 
 ## Acceptance criteria
 
-- [ ] Removing a failed "Blocked:" entry at the head of the queue lets the next queued task merge without any other action
-- [ ] Removing a queued, held, conflict or failed entry sets its run to cancelled, drops it from the shown queue, and the task can then be closed with chat.close
-- [ ] Removing a merging entry is refused with an error and changes nothing
-- [ ] Tasks held until the removed task are released and merge in their turn
-- [ ] The task chat gets a note saying it was removed from the merge queue; the delivery branch isn't deleted
-- [ ] The Commander, General and merge agent can call remove_from_merge_queue; the merge agent's prompt says to use it when the user rules a task out
-- [ ] macOS and web merge queue cards show Remove from queue with a confirmation, and the entry disappears after confirming
-- [ ] Unit tests cover remove for each state, unblocking the queue, releasing holds and refusing merging; web tests cover the button and the command
-- [ ] Screenshots: macOS light and dark of the merge queue card with the button (scripts/render-view), web at phone width
+- [x] Removing a failed "Blocked:" entry at the head of the queue lets the next queued task merge without any other action
+- [x] Removing a queued, held, conflict or failed entry sets its run to cancelled, drops it from the shown queue, and the task can then be closed with chat.close
+- [x] Removing a merging entry is refused with an error and changes nothing
+- [x] Tasks held until the removed task are released and merge in their turn
+- [x] The task chat gets a note saying it was removed from the merge queue; the delivery branch isn't deleted
+- [x] The Commander, General and merge agent can call remove_from_merge_queue; the merge agent's prompt says to use it when the user rules a task out
+- [x] macOS and web merge queue cards show Remove from queue with a confirmation, and the entry disappears after confirming
+- [x] Unit tests cover remove for each state, unblocking the queue, releasing holds and refusing merging; web tests cover the button and the command
+- [x] Screenshots: macOS light and dark of the merge queue card with the button (scripts/render-view), web at phone width
 
 ## Verification
 

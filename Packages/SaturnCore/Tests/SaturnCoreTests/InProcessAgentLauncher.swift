@@ -323,7 +323,7 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
         }
 
         if line.contains("CHAT-PROPOSE") {
-            await callTool("propose_run", arguments: #"{"workflow":"feature-delivery","title":"Add alpha and beta","brief":"Create alpha.txt and beta.txt, as agreed."}"#, mcpFile: mcpFile)
+            await callTool("propose_run", arguments: #"{"title":"Add alpha and beta","brief":"Create alpha.txt and beta.txt, as agreed."}"#, mcpFile: mcpFile)
             say("I proposed a run for that.")
             return
         }
@@ -362,7 +362,7 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
                 cheap = override
             }
             let stepsRaw = firstMatch(in: line, pattern: #"with its model and reason: ([^.]+)\."#) ?? ""
-            let steps = stepsRaw.split(whereSeparator: { $0 == "," || $0 == " " }).map(String.init).filter { !$0.isEmpty }
+            let steps = stepsRaw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             let checkers = steps.map { #"{"step":"\#($0)","model":"\#(cheap)","model_reason":"Small check"}"# }.joined(separator: ",")
             await callTool("submit_plan", arguments: #"{"summary":"Two parallel tasks","tasks":[{"id":"alpha","title":"Add alpha","agent":"builder","files":["alpha.txt"],"model":"\#(cheap)","model_reason":"One small file"},{"id":"beta","title":"Add beta","agent":"builder","files":["beta.txt"],"model":"\#(cheap)","model_reason":"One small file"}],"checkers":[\#(checkers)]}"#, mcpFile: mcpFile)
             return
@@ -439,6 +439,10 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
             }
             appendPath(dir.appending(path: file), "work by \(name)\n")
             await runGit(["add", file], in: cwd)
+            if fileExists("touch-readme") {
+                appendPath(dir.appending(path: "README.md"), "weakened\n")
+                await runGit(["add", "README.md"], in: cwd)
+            }
             await runGit(["commit", "-qm", "Work on \(file)"], in: cwd)
             await callTool("create_pin", arguments: #"{"file":"\#(Self.jsonEscape(cwd))/\#(file)","start_line":1,"end_line":1,"title":"Check \#(file)","explanation":"New file"}"#, mcpFile: mcpFile)
             await callTool("submit_result", arguments: #"{"summary":"Wrote \#(file)"}"#, mcpFile: mcpFile)

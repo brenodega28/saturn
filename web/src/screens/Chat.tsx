@@ -611,7 +611,7 @@ function ReviewCard({ summary }: { summary: ChatSummary }) {
   const review = reviewReady(records, summary)!
   const diff = state.diffs[review.run.id]
   useEffect(() => state.loadDiff(review.run.id), [review.run.id])
-  const checks = chatChecks(review.run, records.steps, summary.workers.length > 0)
+  const checks = chatChecks(review.run, records.steps, summary.hold, summary.workers.length > 0)
   const files = diff?.status === 'ready' ? diff.diff.paths.length : review.run.filesChanged ?? 0
   const passed = checks.state.kind === 'passed'
   return (

@@ -27,11 +27,17 @@ struct HoldCard: View {
                 ) { model, continueOnce in workspace.resolveLoopLimit(run, continueOnce: continueOnce) }
             }
         case .gates:
-            DecisionCard(title: hold.message, detail: "Saturn no longer runs this step. Stop the run, then start a new one from the chat.", isStuck: true) {
-                ActionButton("Stop the run", key: ActionKey.cancel(run)) { workspace.cancelRun(run) }
-                    .buttonStyle(.pill)
-                    .help("Stop this older run")
+            DecisionCard(title: hold.message, detail: timeline.holdItem?.body) {
+                DecisionButtons(
+                    primary: ("Allow and continue", "Accept these findings, including any new dependencies, and carry on"),
+                    secondary: ("Ask for an alternative", "Send the findings back to the authors to fix"),
+                    failureTitle: "Couldn’t resolve the gate findings",
+                    keys: (ActionKey.gates(run, proceed: true), ActionKey.gates(run, proceed: false)),
+                    reload: reload
+                ) { model, proceed in workspace.resolveGates(run, proceed: proceed) }
             }
+        case .stepFailed where hold.isChecksExhausted(in: workspace.runPipeline(run)):
+            ChecksExhaustedCard(run: run, project: project, rounds: run.checkRounds(in: project), reload: reload)
         case .stepFailed, .timedOut:
             DecisionCard(title: hold.message, detail: timeline.holdItem?.body, isStuck: true) {
                 DecisionButtons(

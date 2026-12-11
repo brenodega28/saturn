@@ -428,7 +428,7 @@ import Testing
         let plan = try #require(planStep.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
         #expect(plan.tasks.map(\.title) == ["Add alpha", "Add beta"])
         let steps = try #require(try client.database?.runSteps(runId: runID))
-        #expect(steps.map(\.stepId) == ["plan", "build", "check:Code Reviewer", "check:QA", "approve"])
+        #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "check:Code Reviewer", "check:QA", "approve"])
         #expect(try client.database?.engineState(runId: runID).crew == .standard)
         let pins = try #require(try client.read { db in try Pin.fetchAll(db) })
         #expect(Set(pins.map(\.file)) == ["alpha.txt", "beta.txt"])

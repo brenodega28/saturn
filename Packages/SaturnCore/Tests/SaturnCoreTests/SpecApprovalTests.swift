@@ -27,12 +27,43 @@ import Yams
         let remaining = SpecPlanSection(document: document).remainingApprovals
         #expect(remaining == [
             "The plan: goes straight to build with the approved workers and models; a plan beyond them is sent back to the Pilot, who asks you",
+            "Gates: you decide on blocking findings",
             "QA 1: may send the work back to the builders, up to \(Pipeline.maxRounds) rounds",
             "You approve the finished work, then it joins the project’s merge queue",
             SpecPlanSection.permissionLine,
         ])
         #expect(remaining.last == SpecPlanSection.permissionLine)
         #expect(html.contains(SpecPlanSection.permissionLine))
+    }
+
+    @Test func buildersOnlySpecHasNoCheckersInItsPlanSectionOrCrew() {
+        let buildersOnly = SpecDocument(
+            title: "Builders only", status: .draft,
+            workers: [SpecWorker(role: "builder", name: "Swift Dev 1", reason: "Builds it")]
+        )
+        let crew = PipelineCrew(workers: buildersOnly.workers)
+        #expect(crew.checkers.isEmpty)
+        let pipeline = DeliveryPipeline(crew: crew)
+        #expect(pipeline.checks.isEmpty)
+        #expect(pipeline.steps.map(\.id) == ["plan", "build", "checks", "gates", "approve", "merge"])
+
+        let remaining = SpecPlanSection(document: buildersOnly).remainingApprovals
+        #expect(remaining == [
+            "The plan: goes straight to build with the approved workers and models; a plan beyond them is sent back to the Pilot, who asks you",
+            "Gates: you decide on blocking findings",
+            "You approve the finished work, then it joins the project’s merge queue",
+            SpecPlanSection.permissionLine,
+        ])
+    }
+
+    @Test func checkerTestsFlagMatchesQATokensNotSubstrings() {
+        #expect(PipelineChecker(name: "QA", role: "checker").tests)
+        #expect(PipelineChecker(name: "QA Tester", role: "checker").tests)
+        #expect(PipelineChecker(name: "Verifier", role: "qa-tester").tests)
+        #expect(!PipelineChecker(name: "Code Reviewer", role: "code-reviewer").tests)
+        #expect(!PipelineChecker(name: "test-reviewer", role: "checker").tests)
+        #expect(!PipelineChecker(name: "Attestation reviewer", role: "checker").tests)
+        #expect(!PipelineChecker(name: "latest-api-reviewer", role: "checker").tests)
     }
 
     @Test func theSpecCardCarriesEachWorkersModelAndReason() throws {

@@ -227,7 +227,7 @@ import Testing
         let runID = try #require(run.id)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
         let steps = try setup.harness.database.runSteps(runId: runID).map(\.stepId)
-        #expect(steps == ["plan", "build", "check:Reviewer", "check:QA", "approve"])
+        #expect(steps == ["plan", "build", "checks", "gates", "check:Reviewer", "check:QA", "approve"])
 
         let checkers = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == runID && $0.kind == .checker }
         #expect(checkers.count == 2)

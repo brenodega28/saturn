@@ -55,7 +55,7 @@ const CREW = { checkers: [{ name: 'Reviewer', role: 'reviewer' }] }
 
 const checkResult = (name, durationSeconds) => ({ name, kind: 'test', command: name.toLowerCase(), status: 'passed', durationSeconds, output: '' })
 const CHECKS = JSON.stringify({
-  summary: 'Built the menu and the focus trap', taskResults: [], branchHeads: {},
+  taskResults: [], branchHeads: {},
   checks: [{ agentName: 'Front-end Dev', round: 1, notes: [], results: [
     checkResult('Typecheck', 8), checkResult('Lint', 4), checkResult('Unit tests', 21), checkResult('E2E · mobile', 72), checkResult('Accessibility', 9),
   ] }],
@@ -92,7 +92,8 @@ const rows = {
   ],
   runStep: [
     { id: 20, runId: 2, stepId: 'build', iteration: 1, status: 'failed', outcome: null, output: '{"summary":"The migration script couldn’t reach the database."}', startedAt: at('10:10:00', '2026-11-01'), endedAt: at('11:00:00', '2026-11-01') },
-    { id: 30, runId: 3, stepId: 'build', iteration: 1, status: 'succeeded', outcome: 'done', output: CHECKS, startedAt: at('13:45:00'), endedAt: at('14:03:00') },
+    { id: 30, runId: 3, stepId: 'build', iteration: 1, status: 'succeeded', outcome: 'done', output: '{"summary":"Built the menu and the focus trap","taskResults":[],"branchHeads":{},"checks":[]}', startedAt: at('13:45:00'), endedAt: at('14:03:00') },
+    { id: 31, runId: 3, stepId: 'checks', iteration: 1, status: 'succeeded', outcome: 'passed', output: CHECKS, startedAt: at('14:03:00'), endedAt: at('14:05:00') },
     { id: 32, runId: 3, stepId: 'check:Reviewer', iteration: 1, status: 'succeeded', outcome: 'approved', output: JSON.stringify({ summary: REVIEW_SUMMARY }), startedAt: at('14:05:00'), endedAt: at('14:22:00') },
     { id: 40, runId: 4, stepId: 'build', iteration: 1, status: 'running', startedAt: at('13:26:00') },
     { id: 70, runId: 7, stepId: 'build', iteration: 1, status: 'succeeded', outcome: 'done', output: '{"summary":"Updated the checkout copy"}', startedAt: at('09:10:00', '2026-11-24'), endedAt: at('11:00:00', '2026-11-24') },

@@ -208,7 +208,7 @@ import Testing
         let types = events.compactMap { $0["type"]?.string }
         #expect(types.first == "run_started")
         #expect(types.last == "run_finished")
-        #expect(types.filter { $0 == "step_started" }.count == 7)
+        #expect(types.filter { $0 == "step_started" }.count == 11)
         #expect(types.filter { $0 == "step_finished" }.count == types.filter { $0 == "step_started" }.count)
         let loopBack = try #require(events.first { $0["type"]?.string == "routed" && $0["isLoopBack"]?.bool == true })
         #expect(loopBack["from"]?.string == WorkflowHarness.review)

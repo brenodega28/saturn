@@ -251,7 +251,7 @@ import Testing
         _ = try await setup.driver.receive(.question("Postgres is down."), from: setup.builders[0].id!)
         try setup.database.deleteAgent(id: setup.owner.id!)
 
-        _ = try? await setup.driver.finish(setup.run)
+        _ = try await setup.driver.finish(setup.run)
 
         #expect(!setup.driver.questionRelay.hasPendingTimers)
         #expect(setup.driver.questionRelay.bufferedRunIDs.isEmpty)

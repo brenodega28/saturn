@@ -24,6 +24,7 @@ public struct DryRunScript: Sendable, Hashable {
 
     public static func options(for step: PipelineStep) -> [String] {
         switch step.kind {
+        case .checks, .gates: [StepOutcome.passed]
         case .check where step.tests: [StepOutcome.passed, StepOutcome.failed]
         case .check, .approve: [StepOutcome.approved, StepOutcome.changesRequested]
         case .plan, .build, .merge: [StepOutcome.done]
@@ -60,6 +61,18 @@ public final class DryRunDriver: WorkflowDriver {
         calledSteps.append(context.step.step.id)
         let results = context.plan.tasks.map { TaskResult(planTaskId: $0.id, agentName: "Stub \($0.agent.name)", summary: "Dry run: built “\($0.title)”.") }
         return StepResult(outcome: StepOutcome.done, output: StepOutput(summary: "Dry run: \(results.count) stubbed agents finished.", taskResults: results))
+    }
+
+    public func runCheckStep(_ context: StepContext) async throws -> StepResult {
+        calledSteps.append(context.step.id)
+        let outcome = script.outcome(for: context.step, iteration: context.iteration)
+        return StepResult(outcome: outcome, output: StepOutput(summary: "Dry run: checks stubbed as \(outcome)."))
+    }
+
+    public func runGateStep(_ context: StepContext) async throws -> StepResult {
+        calledSteps.append(context.step.id)
+        let outcome = script.outcome(for: context.step, iteration: context.iteration)
+        return StepResult(outcome: outcome, output: StepOutput(summary: "Dry run: gates stubbed as passing.", gates: GateReport()))
     }
 
     public func diffInfo(_ run: Run) async -> DiffInfo {
@@ -210,7 +223,10 @@ public enum DryRun {
         case .loopLimit:
             notes.append("“\(title)” hit the round limit; the run stops here.")
             try engine.resolveLoopLimit(run, continueOnce: false)
-        case .stepFailed, .timedOut, .gates:
+        case .gates:
+            notes.append("Gate findings on “\(title)” accepted automatically.")
+            try engine.resolveGates(run, proceed: true, note: "Dry run")
+        case .stepFailed, .timedOut:
             notes.append(hold.message)
             try engine.resolveFailure(run, retry: false)
         }

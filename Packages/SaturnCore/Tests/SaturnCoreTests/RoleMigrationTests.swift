@@ -250,7 +250,7 @@ import Yams
 
         let report = try await DryRun.run(crew: WorkflowHarness.crew, script: DryRunScript())
         #expect(report.status == .succeeded)
-        #expect(report.steps.map(\.stepId) == ["plan", "build", "check:reviewer", "check:qa", "approve", "merge"])
+        #expect(report.steps.map(\.stepId) == ["plan", "build", "checks", "gates", "check:reviewer", "check:qa", "approve", "merge"])
     }
 }
 

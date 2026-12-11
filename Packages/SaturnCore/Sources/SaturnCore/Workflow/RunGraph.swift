@@ -82,7 +82,7 @@ public struct RunGraph: Sendable, Hashable {
             if let next = pipeline.forward(from: step) {
                 edges.append(Edge(from: step.id, to: next.id, outcome: passing(step), maxLoops: nil, isLoopBack: false, timesTaken: 0))
             }
-            if step.kind == .check || step.kind == .approve {
+            if step.kind == .gates || step.kind == .check || step.kind == .approve {
                 let outcome = step.tests ? StepOutcome.failed : StepOutcome.changesRequested
                 let limit = step.kind == .check ? Pipeline.maxRounds : nil
                 edges.append(Edge(from: step.id, to: build.id, outcome: outcome, maxLoops: limit, isLoopBack: true, timesTaken: 0))
@@ -93,6 +93,7 @@ public struct RunGraph: Sendable, Hashable {
 
     static func passing(_ step: PipelineStep) -> String? {
         switch step.kind {
+        case .checks, .gates: StepOutcome.passed
         case .check: step.tests ? StepOutcome.passed : StepOutcome.approved
         case .approve: StepOutcome.approved
         case .plan, .build, .merge: nil

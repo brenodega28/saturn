@@ -13,3 +13,4 @@ Configs/Local.xcconfig
 xcuserdata/
 .claude/worktrees/
 web/node_modules/
+web/screenshots/

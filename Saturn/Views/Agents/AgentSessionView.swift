@@ -15,6 +15,9 @@ struct AgentSessionView: View {
             header
             HStack(alignment: .top, spacing: 16) {
                 VStack(spacing: 12) {
+                    if let run = workspace.exhaustedChecksRun(for: session) {
+                        ChecksExhaustedCard(run: run, project: project, rounds: run.checkRounds(in: project))
+                    }
                     StatusBanner(session: session)
                     TranscriptView(session: session)
                     ReadOnlyNote(session: session, project: project)

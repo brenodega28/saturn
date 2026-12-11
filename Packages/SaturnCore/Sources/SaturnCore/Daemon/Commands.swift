@@ -543,6 +543,20 @@ public enum RunCommands {
         }
     }
 
+    public struct ResolveGates: DaemonCommand {
+        public static let name = "run.resolveGates"
+        public var runID: Int64
+        public var proceed: Bool
+        public var note: String?
+        public var requestID: Int64?
+        public init(runID: Int64, proceed: Bool, note: String? = nil, requestID: Int64? = nil) {
+            self.runID = runID
+            self.proceed = proceed
+            self.note = note
+            self.requestID = requestID
+        }
+    }
+
     public struct ResolveLoopLimit: DaemonCommand {
         public static let name = "run.resolveLoopLimit"
         public var runID: Int64

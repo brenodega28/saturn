@@ -1170,7 +1170,7 @@ extension DaemonWorkspace {
     }
 
     private func logEntry(for step: RunTimeline.Entry, agent: Agent?, owner: Agent?) -> ChatLogEntry {
-        let isCheck = step.kind == nil
+        let isCheck = step.kind == .checks || step.kind == .gates || step.kind == nil
         let tag = isCheck ? Self.checkTag(step.status) : step.title
         let status = step.outcomeTitle ?? Self.statusTitle(step.status)
         let showsDetail = isCheck && step.status == .failed

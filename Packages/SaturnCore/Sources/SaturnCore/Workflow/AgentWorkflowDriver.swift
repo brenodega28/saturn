@@ -6,6 +6,7 @@ public enum WorkflowDriverError: Error, LocalizedError, Equatable {
     case missingAgent(String)
     case agentFailed(agent: String, message: String)
     case setupFailed(agent: String, message: String)
+    case checksFailed(rounds: Int, details: String)
     case missingHandoff(agent: String, tool: String)
     case mergeConflict(branch: String, files: [String])
     case unsafeMerge(String)
@@ -19,6 +20,8 @@ public enum WorkflowDriverError: Error, LocalizedError, Equatable {
             "The step “\(step)” doesn’t say which agent runs it: pilot, builder or checker."
         case .agentFailed(let agent, let message):
             "\(agent) failed: \(message)"
+        case .checksFailed(let rounds, let details):
+            "Checks still fail after \(rounds) round\(rounds == 1 ? "" : "s").\n\n\(details)"
         case .setupFailed(let agent, let message):
             "The setup script failed in \(agent)’s worktree. \(message)\nFix the script in Settings › Workspaces before retrying."
         case .missingHandoff(let agent, let tool):
@@ -62,6 +65,8 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     private var verdicts: [Int64: Verdict] = [:]
     var results: [Int64: String] = [:]
     private var awaitingOwner: Set<Int64> = []
+    var failedCorrections: [Int64: Int] = [:]
+    public var packageRegistry: any PackageRegistry = PublicPackageRegistry()
     private var serverStart: Task<SaturnMCPServer, Error>?
     var specCommits: [Int64: Task<Void, Error>] = [:]
     var closingTasks: Set<Int64> = []
@@ -141,7 +146,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             results[agentID] = summary
             return "Result recorded. End your turn now."
         case .pin(let draft):
-            guard let runId = agent.runId else { throw HandoffError.notAllowed("Pins belong to workflow runs.") }
+            guard let runId = agent.runId else { throw HandoffError.notAllowed("Pins belong to runs.") }
             let file = relativePath(draft.file, agent: agent)
             let now = Date()
             try await runtime.database.writer.write { db in
@@ -154,7 +159,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             }
             return "Pinned \(file):\(draft.startLine)-\(draft.endLine) for the user."
         case .evidence(let draft):
-            guard let runId = agent.runId else { throw HandoffError.notAllowed("Evidence belongs to workflow runs.") }
+            guard let runId = agent.runId else { throw HandoffError.notAllowed("Evidence belongs to runs.") }
             return try await attachEvidence(draft, runId: runId, agent: agent)
         case .question(let question, let questions):
             escalatePilotHolds(from: agent, question: question, questions: questions)
@@ -266,7 +271,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             let target = try otherAgent(named: name, from: agent)
             let targetName = displayName(of: target)
             if let runId = target.runId, try runtime.database.run(id: runId)?.isActive == true {
-                throw HandoffError.notAllowed("\(targetName) is part of a running workflow. Stop it with stop_agent instead.")
+                throw HandoffError.notAllowed("\(targetName) is part of an active run. Stop it with stop_agent instead.")
             }
             let (project, _) = try projectAndConfig(for: agent)
             guard let session = runtime.session(for: target) else { throw HandoffError.notAllowed("\(targetName) can’t be deleted.") }
@@ -487,7 +492,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         if !agent.skills.isEmpty { fields.append("skills \(agent.skills.joined(separator: ", "))") }
         if let branch = agent.branch { fields.append("branch \(branch)") }
         fields.append(agent.worktreePath.map { "worktree \($0)" } ?? "read-only")
-        if agent.runId != nil { fields.append("in a workflow run") }
+        if agent.runId != nil { fields.append("in a run") }
         if !agent.task.isEmpty { fields.append("task: \(agent.task)") }
         return "- \(label)\(isCaller ? " (you)" : ""): " + fields.joined(separator: "; ")
     }
@@ -657,11 +662,6 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         }
         let cost = builders.reduce(0) { $0 + $1.session.agent.costUSD - (startCosts[$1.session.id] ?? 0) }
         let summary = taskResults.map { "\($0.agentName ?? "Agent"): \($0.summary)" }.joined(separator: "\n")
-        if let protectedPaths = config.checks?.protectedPaths, !protectedPaths.isEmpty {
-            for (session, _) in builders {
-                await pinProtectedChanges(of: session, protectedPaths: protectedPaths, runId: runId, git: git)
-            }
-        }
         let heads = await branchHeads(of: builders.map(\.session), in: project, git: git)
         return .done(summary, taskResults: taskResults, branchHeads: heads, costUSD: cost)
     }
@@ -938,7 +938,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         switch step.kind {
         case .plan: .plan
         case .check: .verdict
-        case .build, .approve, .merge: kind.editsCode ? .result : .verdict
+        case .build, .checks, .gates, .approve, .merge: kind.editsCode ? .result : .verdict
         }
     }
 
@@ -995,6 +995,8 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             }
             if let feedback = context.inputs.feedback {
                 parts.append("## Feedback to address\n\(feedback.summary)\n" + feedback.issues.map { "- \($0.description)" }.joined(separator: "\n"))
+            } else if context.kind == .builder, let guide = testFirstGuide(for: context.project) {
+                parts.append(guide)
             }
             if let testing = effectiveTesting(for: context.run, config: config), context.kind == .builder { parts.append(testing.promptBlock) }
             parts.append(Self.compactToolsGuide)
@@ -1036,7 +1038,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
 
     static let reviewerGuide = """
         ## How to review
-        You comment; you don’t approve or block. The project’s checks already ran, so don’t repeat them: look for real defects against the plan and its acceptance criteria, missing tests, security and data problems, and code that will be hard to change.
+        You comment; you don’t approve or block. The project’s checks and gates already ran, so don’t repeat them: look for real defects against the plan and its acceptance criteria, missing tests, security and data problems, and code that will be hard to change.
         Pin each finding worth a person’s time with `\(HandoffTool.createPin.qualifiedName)`, with your confidence that it’s a real problem (0 to 1) and a category. Skip style and nits; findings below the project’s confidence bar are hidden. No pins is a good result when the work is right.
         Then call `\(HandoffTool.submitVerdict.qualifiedName)`: `approved`, or `changes_requested` only for real defects, with concrete issues naming the agent and file. The builders fix them and every checker runs again, up to \(Pipeline.maxRounds) rounds; after that the run waits for the user. Then end your turn.
         """
@@ -1086,6 +1088,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         parts.append("## Plan\n\(context.plan.summary)\n" + context.plan.tasks.enumerated().map { "\($0.offset + 1). \($0.element.title) (\($0.element.label))" }.joined(separator: "\n"))
         if let spec = effectiveSpec(context.plan, run: context.step.run) { parts.append("## Spec\n" + spec.markdown) }
         if !context.step.step.instructions.isEmpty { parts.append(context.step.step.instructions) }
+        if let guide = testFirstGuide(for: context.step.project) { parts.append(guide) }
         if let testing { parts.append(testing.promptBlock) }
         parts.append(Self.compactToolsGuide)
         parts.append("Build it in your worktree, run the tests, commit, then call `\(HandoffTool.submitResult.qualifiedName)` with what you changed and how you verified it. Then end your turn. \(Self.stopBackgroundTasksGuide)")

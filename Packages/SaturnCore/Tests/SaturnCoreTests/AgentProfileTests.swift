@@ -82,7 +82,7 @@ import Yams
         #expect(crew.checkers == [PipelineChecker(name: "UI", role: "ui-reviewer", model: "sonnet"), PipelineChecker(name: "QA", role: "qa-tester")])
 
         let pipeline = DeliveryPipeline(crew: crew)
-        #expect(pipeline.steps.map(\.id) == ["plan", "build", "check:UI", "check:QA", "approve", "merge"])
+        #expect(pipeline.steps.map(\.id) == ["plan", "build", "checks", "gates", "check:UI", "check:QA", "approve", "merge"])
         let build = try #require(pipeline.step("build"))
         let resolved = try #require(config.resolve(build))
         #expect(resolved.kind == .builder && resolved.model == "opus")
@@ -93,10 +93,12 @@ import Yams
         #expect(pipeline.step("check:QA")?.tests == true)
     }
 
-    @Test func aSpecWithoutCheckersGetsTheCodeReviewerAndQA() {
+    @Test func aSpecWithoutCheckersHasNoCheckersWhileStandardFallbackKeepsThem() {
         let crew = PipelineCrew(workers: [SpecWorker(role: "builder", name: "Dev 1")])
-        #expect(crew.checkers.map(\.name) == ["Code Reviewer", "QA"])
-        #expect(DeliveryPipeline(crew: crew).checks.map(\.tests) == [false, true])
+        #expect(crew.checkers.isEmpty)
+        #expect(DeliveryPipeline(crew: crew).checks.isEmpty)
+        #expect(PipelineCrew.standard.checkers.map(\.name) == ["Code Reviewer", "QA"])
+        #expect(DeliveryPipeline(crew: .standard).checks.map(\.tests) == [false, true])
     }
 
     @Test func explicitArgumentsOverrideTheProfile() throws {

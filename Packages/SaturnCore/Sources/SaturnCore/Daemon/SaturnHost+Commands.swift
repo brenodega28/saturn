@@ -412,6 +412,10 @@ extension SaturnHost {
             try engine.resolveApproval(try heldRun(command.runID, requestID: command.requestID, reasons: [.approval]), approved: command.approved, note: command.note)
             return Done()
         }
+        router.register(RunCommands.ResolveGates.self) { [unowned self] command in
+            try engine.resolveGates(try heldRun(command.runID, requestID: command.requestID, reasons: [.gates]), proceed: command.proceed, note: command.note)
+            return Done()
+        }
         router.register(RunCommands.ResolveLoopLimit.self) { [unowned self] command in
             try engine.resolveLoopLimit(try heldRun(command.runID, requestID: command.requestID, reasons: [.loopLimit]), continueOnce: command.continueOnce)
             return Done()

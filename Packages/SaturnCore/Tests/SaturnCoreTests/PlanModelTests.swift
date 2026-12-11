@@ -152,7 +152,7 @@ import Testing
         try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(120))
 
         let steps = try database.runSteps(runId: run.id!)
-        #expect(steps.map(\.stepId) == ["plan", "build", "check:Reviewer", "check:QA", "approve"])
+        #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "check:Reviewer", "check:QA", "approve"])
         #expect(try database.chatRequests(runId: run.id!).map(\.kind) == [.approval])
         #expect(main.sent(setup, to: pilot).contains { $0.contains("## Crew models") && $0.contains(AgentWorkflowDriver.specModelsGuide) })
         let agents = try crew(setup, run: run)
@@ -206,5 +206,25 @@ import Testing
         }
         let accepted = try await setup.driver.receive(.draftSpec(spec()), from: commander.id!)
         #expect(accepted.hasPrefix("Saved spec v1"))
+    }
+
+    @Test func aBuildersOnlySpecRunsWithoutCheckers() async throws {
+        let main = MainChatTaskTests()
+        let (setup, chat, reviews, _) = try await main.make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let database = setup.harness.database
+        let (parent, commander) = try await main.mainChat(setup, chat)
+        var buildersOnly = spec()
+        buildersOnly.workers = buildersOnly.workers.filter { $0.kind == .builder }
+        _ = try await setup.driver.receive(.draftSpec(buildersOnly), from: commander.id!)
+
+        let task = try await chat.approveMainChatSpec(chatId: parent.id!, draftId: "alpha", in: setup.project)
+        let run = try #require(try database.runs(taskId: task.id!).first)
+        try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(120))
+
+        let steps = try database.runSteps(runId: run.id!)
+        #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "approve"])
+        #expect(try database.engineState(runId: run.id!).crew?.checkers.isEmpty == true)
+        #expect(try crew(setup, run: run).filter { $0.kind == .checker }.isEmpty)
     }
 }

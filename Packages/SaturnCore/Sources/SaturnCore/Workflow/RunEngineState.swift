@@ -169,3 +169,9 @@ public struct RunEngineState: Sendable, Hashable, Codable {
 
     static func loopKey(from stepId: String, outcome: String) -> String { "\(stepId)->\(outcome)" }
 }
+
+extension RunHold {
+    public func isChecksExhausted(in pipeline: DeliveryPipeline?) -> Bool {
+        reason == .stepFailed && !isPilotFixing && pipeline?.step(stepId)?.kind == .checks
+    }
+}

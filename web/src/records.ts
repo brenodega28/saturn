@@ -147,7 +147,7 @@ export interface RunStep {
   endedAt: Date | null
 }
 
-export type StepKind = 'plan' | 'build' | 'check' | 'approve' | 'merge'
+export type StepKind = 'plan' | 'build' | 'checks' | 'gates' | 'check' | 'approve' | 'merge'
 
 export interface PipelineStep {
   id: string
@@ -307,6 +307,8 @@ export function deliveryPipeline(checkers: PipelineChecker[]): Pipeline {
     steps: [
       { id: 'plan', kind: 'plan', title: 'Plan & split the task', agent: 'pilot' },
       { id: 'build', kind: 'build', title: 'Build the plan', agent: 'builder' },
+      { id: 'checks', kind: 'checks', title: 'Checks' },
+      { id: 'gates', kind: 'gates', title: 'Gates' },
       ...checkers.map((checker): PipelineStep => ({ id: `check:${checker.name}`, kind: 'check', title: checker.name, agent: 'checker' })),
       { id: 'approve', kind: 'approve', title: 'You approve' },
       { id: 'merge', kind: 'merge', title: 'Merge' },
@@ -348,6 +350,8 @@ function legacyPipeline(snapshot: string): Pipeline | null {
 function legacyKind(type: string, agent: AgentKind | undefined): StepKind | null {
   if (type === 'spawn') return 'build'
   if (type === 'approval') return 'approve'
+  if (type === 'check') return 'checks'
+  if (type === 'gates') return 'gates'
   if (type !== 'agent') return null
   if (agent === 'pilot') return 'plan'
   if (agent === 'builder') return 'build'

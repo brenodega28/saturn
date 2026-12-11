@@ -22,7 +22,7 @@ extension RunEngine {
         }
         guard let step = loaded.pipeline.step(cursor.stepId) else { throw RunEngineError.unknownStep(cursor.stepId) }
         switch step.kind {
-        case .plan, .build, .check:
+        case .plan, .build, .checks, .gates, .check:
             return try await executeWork(&loaded, step: step, cursor: cursor)
         case .approve:
             let runStep = try beginStep(&loaded, stepId: step.id, cursor: cursor, status: .waitingOnYou)
@@ -65,6 +65,10 @@ extension RunEngine {
             }
             let spawn = SpawnContext(step: context, plan: plan)
             result = await race(stepId: step.id, timeoutMinutes: nil) { try await driver.runSpawnStep(spawn) }
+        } else if step.kind == .checks {
+            result = await race(stepId: step.id, timeoutMinutes: nil) { try await driver.runCheckStep(context) }
+        } else if step.kind == .gates {
+            result = await race(stepId: step.id, timeoutMinutes: nil) { try await driver.runGateStep(context) }
         } else {
             result = await race(stepId: step.id, timeoutMinutes: nil) { try await driver.runAgentStep(context) }
         }
@@ -84,6 +88,15 @@ extension RunEngine {
         runStep.outcome = result.outcome
         runStep.output = encode(result.output)
         loaded.run.costUSD += result.costUSD
+        if step.kind == .gates, let gates = result.output.gates, !gates.passed {
+            runStep.status = .waitingOnYou
+            try hold(
+                &loaded, .gates, stepId: step.id, runStepId: runStepID, outcome: result.outcome,
+                title: "“\(loaded.run.title)” needs your decision on \(gates.blocking.count) gate finding\(gates.blocking.count == 1 ? "" : "s")",
+                body: gates.details + "\n\nContinue to accept them, or send the work back with these findings.", steps: [runStep]
+            )
+            return false
+        }
         runStep.status = .succeeded
         runStep.endedAt = clock()
         loaded.run.lastError = nil

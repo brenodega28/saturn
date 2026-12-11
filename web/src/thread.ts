@@ -180,7 +180,7 @@ export function runEvents(records: Records, run: Run): RunEvent[] {
       const title = agent && stepTitle(step.stepId, pipeline) !== name ? `${name} · ${stepTitle(step.stepId, pipeline)}` : name
       return {
         id: `step-${step.id}`, title, detail: stepSummary(step) ?? status, tone: stepTone(step.status),
-        kind: agent ? agentKind(agent) : definition?.agent ?? (definition?.kind === 'check' || !definition ? 'checker' : 'builder'),
+        kind: agent ? agentKind(agent) : definition?.agent ?? (definition?.kind === 'check' || definition?.kind === 'checks' || definition?.kind === 'gates' || !definition ? 'checker' : 'builder'),
         agent,
       }
     })
@@ -257,6 +257,7 @@ export type ChecksState =
   | { kind: 'notStarted' }
   | { kind: 'running'; round: number }
   | { kind: 'failed'; round: number; maxRounds: number }
+  | { kind: 'exhausted'; round: number }
   | { kind: 'passed'; count: number }
 
 export interface ChatChecks {
@@ -277,11 +278,13 @@ function checkReports(step: RunStep): CheckReport[] {
   }
 }
 
-export function chatChecks(run: Run | null, steps: RunStep[], hasWorkers: boolean): ChatChecks {
+export function chatChecks(run: Run | null, steps: RunStep[], hold: RunHold | null, hasWorkers: boolean): ChatChecks {
   const idle: ChatChecks = { state: { kind: hasWorkers ? 'notStarted' : 'waitingForWorkers' }, rows: [] }
   if (!run) return idle
+  const pipeline = runPipeline(run)
+  const isCheck = (step: RunStep) => pipeline.steps.find((candidate) => candidate.id === step.stepId)?.kind === 'checks'
   const checkSteps = steps
-    .filter((step) => step.runId === run.id && checkReports(step).length > 0)
+    .filter((step) => step.runId === run.id && (isCheck(step) || checkReports(step).length > 0))
     .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime() || a.id - b.id)
   const latest = checkSteps.at(-1)
   if (!latest) return idle
@@ -298,6 +301,9 @@ export function chatChecks(run: Run | null, steps: RunStep[], hasWorkers: boolea
   }
   const rows = order.map((name) => ({ ...merged.get(name)!, ...(running ? { status: 'running' as const } : {}) }))
   const round = latest.iteration
+  if (hold && hold.reason === 'step_failed' && pipeline.steps.find((step) => step.id === hold.stepId)?.kind === 'checks') {
+    return { state: { kind: 'exhausted', round }, rows }
+  }
   if (running) return { state: { kind: 'running', round }, rows }
   const maxRounds = PIPELINE_MAX_ROUNDS
   const passed = reports.every((report) => report.results.every((result) => result.status === 'passed'))
@@ -312,6 +318,7 @@ export function checksLabel(checks: ChatChecks): string {
     case 'notStarted': return 'Not run yet'
     case 'running': return `Running · round ${checks.state.round}`
     case 'failed': return `${passed} of ${checks.rows.length} passed`
+    case 'exhausted': return `Failed after ${checks.state.round} rounds`
     case 'passed': return checks.state.count > 0 ? `${checks.state.count} of ${checks.state.count} passed` : 'Passed'
   }
 }
@@ -446,7 +453,8 @@ export function chatLog(records: Records, summary: ChatSummary, live: LiveState)
     }
     for (const step of records.steps.filter((candidate) => candidate.runId === run.id)) {
       const agent = records.agents.find((candidate) => candidate.runStepId === step.id)
-      const isCheck = !pipeline.steps.some((candidate) => candidate.id === step.stepId)
+      const definition = pipeline.steps.find((candidate) => candidate.id === step.stepId)
+      const isCheck = definition?.kind === 'checks' || definition?.kind === 'gates' || !definition
       const status = step.outcome ? outcomeTitle(step.outcome) : statusTitle(step.status)
       const title = stepTitle(step.stepId, pipeline)
       entries.push({

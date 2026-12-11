@@ -262,7 +262,7 @@ struct ChangesHeader: View {
                 ? "Available when the run reaches your approval step"
                 : requested.isEmpty
                     ? "Use Request change on a pin, or comment on a line, first"
-                    : "Sends the \(requested.count) requested change\(requested.count == 1 ? "" : "s") back to the authors’ workflow step")
+                    : "Sends the \(requested.count) requested change\(requested.count == 1 ? "" : "s") back to the builders")
     }
 
     private var approveButton: some View {

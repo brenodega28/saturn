@@ -44,5 +44,10 @@ struct ChatChecksTests {
         let live = ChatChecks.make(run: run, steps: running, hasWorkers: true)
         #expect(live.state == .running(round: 2))
         #expect(live.rows.allSatisfy { $0.status == .running })
+
+        let pipeline = DeliveryPipeline()
+        let hold = RunHold(reason: .stepFailed, stepId: DeliveryPipeline.checksID, message: "Checks failed")
+        let exhausted = ChatChecks.make(run: run, pipeline: pipeline, steps: passed, hold: hold, hasWorkers: true)
+        #expect(exhausted.state == .exhausted(round: 1))
     }
 }

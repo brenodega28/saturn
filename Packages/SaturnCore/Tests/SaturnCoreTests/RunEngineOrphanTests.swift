@@ -54,14 +54,16 @@ import Testing
         #expect(try notes(h, runID: id).isEmpty)
 
         #expect(try h.engine.reviveOrphanedRuns() == [id])
-        try await waitUntil { h.driver.calls.count == 4 }
+        try await waitUntil { h.driver.calls.count == 6 }
 
         let builds = try h.steps(id).filter { $0.stepId == "build" }
         #expect(builds.map(\.status) == [.interrupted, .interrupted, .succeeded])
         let resumed = h.driver.calls[2]
         #expect(resumed.stepId == "build")
         #expect(resumed.start == .resume(interruptedRunStepID: try #require(builds[1].id)))
-        #expect(h.driver.calls[3].stepId == H.review)
+        #expect(h.driver.calls[3].stepId == DeliveryPipeline.checksID)
+        #expect(h.driver.calls[4].stepId == DeliveryPipeline.gatesID)
+        #expect(h.driver.calls[5].stepId == H.review)
         #expect(try h.run(id).currentStep == H.review)
         #expect(try h.run(id).status == .running)
 
@@ -93,10 +95,10 @@ import Testing
         #expect(try h.run(finished).status == .succeeded)
 
         let liveID = try h.startWithoutWaiting(H.buildersOnly)
-        try await waitUntil { h.driver.calls.count == 4 }
+        try await waitUntil { h.driver.calls.count == 6 }
 
         let pausedID = try h.startWithoutWaiting(H.buildersOnly)
-        try await waitUntil { h.driver.calls.count == 6 }
+        try await waitUntil { h.driver.calls.count == 8 }
         try await h.engine.pause(try h.run(pausedID))
         #expect(try h.run(pausedID).status == .paused)
 
@@ -109,7 +111,7 @@ import Testing
         for id in [finished, liveID, pausedID, waiting] {
             #expect(try notes(h, runID: id).isEmpty)
         }
-        #expect(h.driver.calls.count == 8)
+        #expect(h.driver.calls.count == 12)
         #expect(try h.run(pausedID).status == .paused)
         #expect(try h.run(waiting).status == .waitingOnYou)
 

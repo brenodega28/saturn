@@ -147,7 +147,7 @@ import Yams
         let pilot = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.runId == run.id && $0.ownsChat })
         #expect(pilot.role == "pilot" && pilot.kind == .pilot)
         let steps = try setup.harness.database.runSteps(runId: run.id!)
-        #expect(steps.map(\.stepId) == ["plan", "build", "check:reviewer", "check:qa", "approve"])
+        #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "check:reviewer", "check:qa", "approve"])
         #expect(steps.allSatisfy { $0.status != .failed })
         #expect(try setup.harness.database.run(id: run.id!)?.workflow == Pipeline.workflowID)
         #expect(ProjectConfigLoader.load(repository: root).issues.isEmpty)

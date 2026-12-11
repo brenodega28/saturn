@@ -136,6 +136,13 @@ extension AgentWorkflowDriver {
         }
     }
 
+    func criteriaGate(_ context: StepContext) -> (findings: [GateFinding], results: [CriterionResult]) {
+        guard let criteria = runSpec(runId: context.run.id)?.acceptanceCriteria, !criteria.isEmpty else { return ([], []) }
+        let crew = context.run.id.flatMap { try? runtime.database.engineState(runId: $0) }?.crew
+        let verdicts = criteriaVerdicts(context.inputs.previousOutputs, pipeline: RunEngine.pipeline(for: context.run, crew: crew))
+        return (SpecCriteria.findings(criteria: criteria, verdicts: verdicts), SpecCriteria.report(criteria: criteria, verdicts: verdicts))
+    }
+
     @discardableResult
     func ensureSpecBranch(for run: Run, project: Project, git: GitClient) async throws -> String? {
         guard let runId = run.id, let spec = specStore.runSpec(runId: runId) else { return nil }

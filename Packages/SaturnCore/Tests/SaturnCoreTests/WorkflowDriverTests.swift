@@ -134,7 +134,7 @@ private actor WorkflowRepoTemplate {
         #expect(try setup.harness.database.chatRequests(runId: run.id!).map(\.kind) == [.approval])
 
         let steps = try setup.harness.database.runSteps(runId: run.id!)
-        #expect(steps.map(\.stepId) == ["plan", "build", "check:reviewer", "build", "check:reviewer", "check:qa", "approve"])
+        #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "check:reviewer", "build", "checks", "gates", "check:reviewer", "check:qa", "approve"])
         #expect(steps.filter { $0.stepId == "check:reviewer" }.map(\.outcome) == ["changes_requested", "approved"])
         #expect(steps.first { $0.stepId == "check:qa" }?.outcome == "passed")
 
@@ -193,7 +193,7 @@ private actor WorkflowRepoTemplate {
         try await waitForHold(setup, run: run, .approval, timeout: .seconds(30))
 
         let steps = try setup.harness.database.runSteps(runId: run.id!)
-        #expect(steps.map(\.stepId) == ["plan", "build", "approve"])
+        #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "approve"])
         let build = try #require(steps.first { $0.stepId == "build" })
         #expect(build.status == .succeeded)
         let output = try #require(build.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) })

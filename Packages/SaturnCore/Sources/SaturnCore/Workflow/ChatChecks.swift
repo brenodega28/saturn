@@ -27,10 +27,10 @@ public struct ChatChecks: Sendable, Hashable {
     public var state: State
     public var rows: [Row]
 
-    public static func make(run: Run?, steps: [RunStep], hasWorkers: Bool) -> ChatChecks {
+    public static func make(run: Run?, pipeline: DeliveryPipeline? = nil, steps: [RunStep], hold: RunHold? = nil, hasWorkers: Bool) -> ChatChecks {
         guard let run else { return ChatChecks(state: hasWorkers ? .notStarted : .waitingForWorkers, rows: []) }
         let checkSteps = steps
-            .filter { $0.runId == run.id && !(ProjectSignals.output(of: $0)?.checks.isEmpty ?? true) }
+            .filter { $0.runId == run.id && (pipeline?.step($0.stepId)?.kind == .checks || !(ProjectSignals.output(of: $0)?.checks.isEmpty ?? true)) }
             .sorted { ($0.startedAt, $0.id ?? 0) < ($1.startedAt, $1.id ?? 0) }
         guard let latest = checkSteps.last else {
             return ChatChecks(state: hasWorkers ? .notStarted : .waitingForWorkers, rows: [])
@@ -38,6 +38,9 @@ public struct ChatChecks: Sendable, Hashable {
         let reports = checkSteps.reversed().lazy.compactMap { ProjectSignals.output(of: $0)?.checks }.first { !$0.isEmpty } ?? []
         let rows = Self.rows(from: reports, running: latest.status == .running)
         let round = latest.iteration
+        if let hold, hold.isChecksExhausted(in: pipeline) {
+            return ChatChecks(state: .exhausted(round: round), rows: rows)
+        }
         if latest.status == .running {
             return ChatChecks(state: .running(round: round), rows: rows)
         }

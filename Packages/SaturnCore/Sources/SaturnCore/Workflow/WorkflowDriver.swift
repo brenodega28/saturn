@@ -4,6 +4,8 @@ import Foundation
 public protocol WorkflowDriver: AnyObject, Sendable {
     func runAgentStep(_ context: StepContext) async throws -> StepResult
     func runSpawnStep(_ context: SpawnContext) async throws -> StepResult
+    func runCheckStep(_ context: StepContext) async throws -> StepResult
+    func runGateStep(_ context: StepContext) async throws -> StepResult
     func diffInfo(_ run: Run) async -> DiffInfo
     func finish(_ run: Run) async throws -> FinishResult
     func cancel(_ run: Run) async

@@ -14,8 +14,13 @@ struct SpecPlanSection {
     var remainingApprovals: [String] {
         let pipeline = DeliveryPipeline(crew: PipelineCrew(workers: document.workers))
         let checks = pipeline.checks.map { "\($0.displayTitle): may send the work back to the builders, up to \(Pipeline.maxRounds) rounds" }
-        return ["The plan: goes straight to build with the approved workers and models; a plan beyond them is sent back to the Pilot, who asks you"]
-            + checks + ["You approve the finished work, then it joins the project’s merge queue", Self.permissionLine]
+        return [
+            "The plan: goes straight to build with the approved workers and models; a plan beyond them is sent back to the Pilot, who asks you",
+            "Gates: you decide on blocking findings",
+        ] + checks + [
+            "You approve the finished work, then it joins the project’s merge queue",
+            Self.permissionLine,
+        ]
     }
 
     private var workersBlock: String {

@@ -11,6 +11,11 @@ extension DaemonWorkspace {
         dispatch("Couldn’t answer the approval", key: ActionKey.approval(run, approved: approved), RunCommands.ResolveApproval(runID: id, approved: approved, note: note, requestID: heldRequestID(run)))
     }
 
+    func resolveGates(_ run: Run, proceed: Bool) {
+        guard let id = run.id else { return }
+        dispatch("Couldn’t answer the gate findings", key: ActionKey.gates(run, proceed: proceed), RunCommands.ResolveGates(runID: id, proceed: proceed, requestID: heldRequestID(run)))
+    }
+
     func resolveLoopLimit(_ run: Run, continueOnce: Bool) {
         guard let id = run.id else { return }
         dispatch("Couldn’t answer the loop limit", key: ActionKey.loopLimit(run, continueOnce: continueOnce), RunCommands.ResolveLoopLimit(runID: id, continueOnce: continueOnce, requestID: heldRequestID(run)))

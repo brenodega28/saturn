@@ -59,17 +59,20 @@ public struct ChecksConfig: Sendable, Hashable, Codable {
     public var checks: [CheckDefinition]
     public var protectedPaths: [String]
     public var maxRounds: Int
+    public var testFirst: Bool
 
-    public init(checks: [CheckDefinition] = [], protectedPaths: [String] = [], maxRounds: Int = defaultMaxRounds) {
+    public init(checks: [CheckDefinition] = [], protectedPaths: [String] = [], maxRounds: Int = defaultMaxRounds, testFirst: Bool = false) {
         self.checks = checks
         self.protectedPaths = protectedPaths
         self.maxRounds = maxRounds
+        self.testFirst = testFirst
     }
 
     enum CodingKeys: String, CodingKey {
         case checks
         case protectedPaths = "protected_paths"
         case maxRounds = "max_rounds"
+        case testFirst = "test_first"
     }
 
     public init(from decoder: Decoder) throws {
@@ -77,6 +80,7 @@ public struct ChecksConfig: Sendable, Hashable, Codable {
         self.checks = try container.decodeIfPresent([CheckDefinition].self, forKey: .checks) ?? []
         self.protectedPaths = try container.decodeIfPresent([String].self, forKey: .protectedPaths) ?? []
         self.maxRounds = try container.decodeIfPresent(Int.self, forKey: .maxRounds) ?? Self.defaultMaxRounds
+        self.testFirst = try container.decodeIfPresent(Bool.self, forKey: .testFirst) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -84,6 +88,7 @@ public struct ChecksConfig: Sendable, Hashable, Codable {
         try container.encode(checks, forKey: .checks)
         if !protectedPaths.isEmpty { try container.encode(protectedPaths, forKey: .protectedPaths) }
         if maxRounds != Self.defaultMaxRounds { try container.encode(maxRounds, forKey: .maxRounds) }
+        if testFirst { try container.encode(testFirst, forKey: .testFirst) }
     }
 
     public func check(named name: String) -> CheckDefinition? {
@@ -130,6 +135,9 @@ public struct ChecksConfig: Sendable, Hashable, Codable {
         }
         if config.maxRounds < 1 {
             problems.append("max_rounds must be at least 1")
+        }
+        if config.testFirst, !config.hasTestCheck {
+            problems.append("test_first needs a check of kind test")
         }
         for pattern in config.protectedPaths where pattern.trimmingCharacters(in: .whitespaces).isEmpty || pattern.hasPrefix("/") {
             problems.append("protected_paths: “\(pattern)” must be a relative glob such as tests/**")

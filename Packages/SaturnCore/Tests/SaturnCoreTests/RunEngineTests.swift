@@ -30,7 +30,7 @@ import Testing
         #expect(h.engine.waitingReason(runID: id)?.reason == .approval)
         #expect(h.engine.activeRuns(projectID: try #require(h.project.id)).map(\.id) == [id])
         #expect(try h.database.openChatRequests(projectId: try #require(h.project.id)).map(\.kind) == [.approval])
-        #expect(h.engine.pipeline(for: run).steps.map(\.id) == ["plan", "build", "check:reviewer", "check:qa", "approve", "merge"])
+        #expect(h.engine.pipeline(for: run).steps.map(\.id) == ["plan", "build", "checks", "gates", "check:reviewer", "check:qa", "approve", "merge"])
         #expect(try h.run(id).currentStep == "approve")
         try h.engine.resolveApproval(try h.run(id), approved: true, note: "Ship it")
         await h.settle(id)
@@ -41,10 +41,10 @@ import Testing
         #expect(h.driver.finishCalls == [id])
 
         let steps = try h.steps(id)
-        #expect(steps.map(\.stepId) == ["plan", "build", "check:reviewer", "build", "check:reviewer", "check:qa", "approve", "merge"])
-        #expect(steps.map(\.iteration) == [1, 1, 1, 2, 2, 1, 1, 1])
-        #expect(steps.map(\.outcome) == ["done", "done", "changes_requested", "done", "approved", "passed", "approved", nil])
-        #expect(steps.map(\.costUSD) == [0.5, 2, 0.25, 1, 0.25, 0.5, 0, 0])
+        #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "check:reviewer", "build", "checks", "gates", "check:reviewer", "check:qa", "approve", "merge"])
+        #expect(steps.map(\.iteration) == [1, 1, 1, 1, 1, 2, 2, 2, 2, 1, 1, 1])
+        #expect(steps.map(\.outcome) == ["done", "done", "passed", "passed", "changes_requested", "done", "passed", "passed", "approved", "passed", "approved", nil])
+        #expect(steps.map(\.costUSD) == [0.5, 2, 0, 0, 0.25, 1, 0, 0, 0.25, 0.5, 0, 0])
 
         let secondBuild = try #require(h.driver.spawnCalls.last)
         #expect(secondBuild.iteration == 2)
@@ -60,7 +60,7 @@ import Testing
         #expect(qa.inputs.plan == H.plan)
         #expect(qa.inputs.latestVerdict?.outcome == StepOutcome.approved)
         #expect(qa.inputs.feedback == nil)
-        #expect(qa.inputs.previousOutputs.map(\.stepId) == ["plan", "build", "check:reviewer", "build", "check:reviewer"])
+        #expect(qa.inputs.previousOutputs.map(\.stepId) == ["plan", "build", "checks", "gates", "check:reviewer", "build", "checks", "gates", "check:reviewer"])
 
         #expect(try h.database.engineState(runId: id).loopCounts[Pipeline.roundsKey] == 1)
     }
@@ -81,7 +81,7 @@ import Testing
         #expect(run.endedAt != nil)
         #expect(try h.task(of: id).status == .done)
         #expect(h.driver.finishCalls == [id])
-        #expect(try h.steps(id).map(\.stepId) == ["plan", "build", "approve", "merge"])
+        #expect(try h.steps(id).map(\.stepId) == ["plan", "build", "checks", "gates", "approve", "merge"])
         #expect(h.engine.activeRuns(projectID: try #require(h.project.id)).isEmpty)
         #expect(try h.database.openChatRequests(projectId: try #require(h.project.id)).isEmpty)
     }
@@ -299,7 +299,7 @@ import Testing
 
         let fresh = RunEngine(database: h.database, driver: h.driver)
         #expect(try h.database.engineState(runId: id).crew == H.reviewOnly)
-        #expect(fresh.pipeline(for: try h.run(id)).steps.map(\.id) == ["plan", "build", "check:reviewer", "approve", "merge"])
+        #expect(fresh.pipeline(for: try h.run(id)).steps.map(\.id) == ["plan", "build", "checks", "gates", "check:reviewer", "approve", "merge"])
         try await h.engine.cancel(try h.run(id))
     }
 
@@ -393,7 +393,7 @@ import Testing
         await h.settle(id)
         #expect(try h.run(id).mergedAt != nil)
         #expect(try h.run(id).status == .succeeded)
-        #expect(try h.steps(id).map(\.stepId) == ["plan", "build", "approve", "merge", "merge"])
+        #expect(try h.steps(id).map(\.stepId) == ["plan", "build", "checks", "gates", "approve", "merge", "merge"])
     }
 
     @Test func aLeftInPlaceFinishRecordsTheDeliveryAndBaseBranches() async throws {
@@ -770,6 +770,8 @@ final class FinishFailingDriver: WorkflowDriver {
 
     func runAgentStep(_ context: StepContext) async throws -> StepResult { try await base.runAgentStep(context) }
     func runSpawnStep(_ context: SpawnContext) async throws -> StepResult { try await base.runSpawnStep(context) }
+    func runCheckStep(_ context: StepContext) async throws -> StepResult { try await base.runCheckStep(context) }
+    func runGateStep(_ context: StepContext) async throws -> StepResult { try await base.runGateStep(context) }
     func diffInfo(_ run: Run) async -> DiffInfo { await base.diffInfo(run) }
     func finish(_ run: Run) async throws -> FinishResult { throw error }
     func cancel(_ run: Run) async { await base.cancel(run) }

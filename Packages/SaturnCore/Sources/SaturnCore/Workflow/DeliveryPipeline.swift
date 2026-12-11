@@ -22,6 +22,8 @@ public enum StepOutcome {
 public enum StepKind: String, Sendable, Hashable, Codable, CaseIterable {
     case plan
     case build
+    case checks
+    case gates
     case check
     case approve
     case merge
@@ -67,8 +69,12 @@ public struct PipelineChecker: Sendable, Hashable, Codable {
 
     public var stepID: String { DeliveryPipeline.checkPrefix + name }
     public var tests: Bool {
-        [role, name].contains { label in ["qa", "test"].contains(where: label.lowercased().contains) }
+        [role, name].contains { label in
+            !Self.testTokens.isDisjoint(with: label.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
+        }
     }
+
+    static let testTokens: Set<String> = ["qa", "tester"]
 }
 
 public struct PipelineCrew: Sendable, Hashable, Codable {
@@ -86,7 +92,7 @@ public struct PipelineCrew: Sendable, Hashable, Codable {
         var seen = Set<String>()
         let listed = workers.filter { kind(of: $0) == .checker && seen.insert($0.name).inserted }
             .map { PipelineChecker(name: $0.name, role: $0.role, model: $0.model) }
-        self.checkers = listed.isEmpty ? Self.standardCheckers : listed
+        self.checkers = listed
     }
 
     public static let standardCheckers = [
@@ -99,6 +105,8 @@ public struct PipelineCrew: Sendable, Hashable, Codable {
 public struct DeliveryPipeline: Sendable, Hashable {
     public static let planID = "plan"
     public static let buildID = "build"
+    public static let checksID = "checks"
+    public static let gatesID = "gates"
     public static let approveID = "approve"
     public static let mergeID = "merge"
     public static let checkPrefix = "check:"
@@ -124,6 +132,8 @@ public struct DeliveryPipeline: Sendable, Hashable {
                 id: Self.buildID, kind: .build, title: "Build the plan", agent: .builder, profile: crew.builder,
                 instructions: Self.buildInstructions
             ),
+            PipelineStep(id: Self.checksID, kind: .checks, title: "Checks"),
+            PipelineStep(id: Self.gatesID, kind: .gates, title: "Gates"),
         ] + checks + [
             PipelineStep(id: Self.approveID, kind: .approve, title: "You approve"),
             PipelineStep(id: Self.mergeID, kind: .merge, title: "Merge"),
@@ -143,8 +153,7 @@ public struct DeliveryPipeline: Sendable, Hashable {
     }
 
     public func forward(from step: PipelineStep) -> PipelineStep? {
-        if step.kind == .build, let first = checks.first { return first }
-        return next(after: step.id)
+        next(after: step.id)
     }
 
     public func next(after id: String) -> PipelineStep? {
@@ -158,7 +167,7 @@ public struct DeliveryPipeline: Sendable, Hashable {
 
     public static func checkID(_ name: String) -> String { checkPrefix + name }
 
-    public static let guide = "Every run follows one fixed pipeline: you plan, the builders build in parallel, then each checker the spec lists (such as a code reviewer, then a QA tester) checks the work in order. If a checker requests changes or fails, the work goes back to the builders with its notes and through every checker again, up to \(Pipeline.maxRounds) rounds; after that the run waits for the user. Then the user approves and the work joins the project's merge queue."
+    public static let guide = "Every run follows one fixed pipeline: you plan, the builders build in parallel, Saturn runs the project's checks (.saturn/checks.yaml) and gates, then each checker the spec lists (such as a code reviewer, then a QA tester) checks the work in order. If a checker requests changes or fails, the work goes back to the builders with its notes and through every checker again, up to \(Pipeline.maxRounds) rounds; after that the run waits for the user. Then the user approves and the work joins the project's merge queue."
 
     static let planInstructions = "Plan only within the approved spec’s workers. Deliver working, tested, reviewable work first; give each task distinct files, merging only tasks that would edit the same files; then split big work (especially changes spanning >2 distinct areas or >15 files) into parallel builder tasks (typically 2–3 builders) so each stays lean, and keep small work as one task. When the spec freezes exact protocol/interface shapes, split backend/engine and UI/client areas into separate parallel builders that test against that contract. Name the files each task owns and the AGENTS.md of each area it touches, assign every task to a builder, and submit the plan."
     static let buildInstructions = "Build your task from the plan in your own worktree, run the tests, attach screenshots for UI changes, and commit."
@@ -221,6 +230,8 @@ extension DeliveryPipeline {
             switch type {
             case "spawn": .build
             case "approval": .approve
+            case "check": .checks
+            case "gates": .gates
             case "agent" where agentKind == .pilot: .plan
             case "agent" where agentKind == .builder: .build
             case "agent": .check

@@ -49,7 +49,7 @@ export function chatStage(facts: StageFacts): ChatStage {
   if (requests.some((kind) => kind !== 'notice' && kind !== 'pin_review')) return 'needsYou'
   if (run?.status === 'queuedToMerge') return 'queuedToMerge'
   if (run && isActiveRun(run)) {
-    return facts.currentStep?.kind === 'check' ? 'inReview' : 'building'
+    return facts.currentStep?.kind === 'check' || facts.currentStep?.kind === 'gates' ? 'inReview' : 'building'
   }
   if (facts.commanderIsWorking) return 'building'
   if (facts.isFinished) return 'finished'

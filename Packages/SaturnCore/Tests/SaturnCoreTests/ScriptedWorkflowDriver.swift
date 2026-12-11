@@ -23,6 +23,8 @@ final class ScriptedWorkflowDriver: WorkflowDriver {
     var diff = DiffInfo()
     private(set) var agentCalls: [StepContext] = []
     private(set) var spawnCalls: [SpawnContext] = []
+    private(set) var checkCalls: [StepContext] = []
+    private(set) var gateCalls: [StepContext] = []
     private(set) var calls: [(stepId: String, start: StepStart)] = []
     private(set) var finishCalls: [Int64] = []
     private(set) var diffRequests = 0
@@ -49,6 +51,24 @@ final class ScriptedWorkflowDriver: WorkflowDriver {
         spawnCalls.append(context)
         calls.append((context.step.step.id, context.step.start))
         return try await reply(for: context.step.step.id)
+    }
+
+    func runCheckStep(_ context: StepContext) async throws -> StepResult {
+        checkCalls.append(context)
+        calls.append((context.step.id, context.start))
+        if let queue = replies[context.step.id], !queue.isEmpty {
+            return try await reply(for: context.step.id)
+        }
+        return StepResult(outcome: StepOutcome.passed, output: StepOutput(summary: "Checks passed."))
+    }
+
+    func runGateStep(_ context: StepContext) async throws -> StepResult {
+        gateCalls.append(context)
+        calls.append((context.step.id, context.start))
+        if let queue = replies[context.step.id], !queue.isEmpty {
+            return try await reply(for: context.step.id)
+        }
+        return StepResult(outcome: StepOutcome.passed, output: StepOutput(summary: "Gates passed.", gates: GateReport()))
     }
 
     func diffInfo(_ run: Run) async -> DiffInfo {

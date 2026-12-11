@@ -35,13 +35,13 @@ describe('agent tiers', () => {
   it('builds the fixed pipeline from the run crew', () => {
     const engineState = JSON.stringify({ crew: { checkers: [{ name: 'Reviewer', role: 'reviewer' }, { name: 'QA', role: 'qa-engineer' }] } })
     const pipeline = runPipeline({ workflowSnapshot: '', engineState })
-    expect(pipeline.steps.map((step) => step.id)).toEqual(['plan', 'build', 'check:Reviewer', 'check:QA', 'approve', 'merge'])
-    expect(runPipeline({ workflowSnapshot: '', engineState: '{}' }).steps.map((step) => step.kind)).toEqual(['plan', 'build', 'approve', 'merge'])
+    expect(pipeline.steps.map((step) => step.id)).toEqual(['plan', 'build', 'checks', 'gates', 'check:Reviewer', 'check:QA', 'approve', 'merge'])
+    expect(runPipeline({ workflowSnapshot: '', engineState: '{}' }).steps.map((step) => step.kind)).toEqual(['plan', 'build', 'checks', 'gates', 'approve', 'merge'])
   })
 
   it('maps an old workflow snapshot onto pipeline steps', () => {
     const snapshot = 'name: Feature delivery\nsteps:\n  - id: plan\n    type: agent\n    agent: pilot\n  - id: build\n    type: spawn\n  - id: checks\n    type: check\n  - id: review\n    type: agent\n    agent: pilot\n  - id: approve\n    type: approval\n'
     const pipeline = runPipeline({ workflowSnapshot: snapshot, engineState: '{}' })
-    expect(pipeline.steps.map((step) => `${step.id}:${step.kind}`)).toEqual(['plan:plan', 'build:build', 'review:check', 'approve:approve', 'end:merge'])
+    expect(pipeline.steps.map((step) => `${step.id}:${step.kind}`)).toEqual(['plan:plan', 'build:build', 'checks:checks', 'review:check', 'approve:approve', 'end:merge'])
   })
 })

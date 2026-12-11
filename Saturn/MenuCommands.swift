@@ -414,6 +414,9 @@ extension CommandRegistry {
         register(MenuCommand(id: "run.checks", title: "Run Checks", menu: "Run", section: 0, order: 2, shortcut: KeyboardShortcut("u"),
                              isEnabled: { $0.run != nil }) { context in
             guard let run = context.run else { return }
+            if let id = run.id, let hold = context.workspace.connection.holds[id], hold.isChecksExhausted(in: context.workspace.runPipeline(run)) {
+                context.workspace.resolveFailure(run, retry: true)
+            }
             context.workspace.openRunDetail(run)
         })
         register(MenuCommand(id: "run.retry-step", title: "Retry Step", menu: "Run", section: 1, order: 0,

@@ -17,10 +17,10 @@ import Testing
 
     @Test func nodesFollowThePipelineInOneColumn() {
         let graph = RunGraph(pipeline: Self.pipeline, run: Self.run(currentStep: "plan", status: .running), steps: [], hold: nil)
-        #expect(graph.nodes.map(\.id) == ["plan", "build", H.review, H.test, "approve", "merge"])
-        #expect(graph.nodes.map(\.layer) == [0, 1, 2, 3, 4, 5])
-        #expect(graph.nodes.map(\.column) == [0, 0, 0, 0, 0, 0])
-        #expect(graph.layerCount == 6)
+        #expect(graph.nodes.map(\.id) == ["plan", "build", "checks", "gates", H.review, H.test, "approve", "merge"])
+        #expect(graph.nodes.map(\.layer) == [0, 1, 2, 3, 4, 5, 6, 7])
+        #expect(graph.nodes.map(\.column) == [0, 0, 0, 0, 0, 0, 0, 0])
+        #expect(graph.layerCount == 8)
         #expect(graph.columnCount == 1)
         #expect(graph.node("merge")?.isEnd == true)
         #expect(graph.node(H.review)?.title == "reviewer")
@@ -30,8 +30,8 @@ import Testing
         let graph = RunGraph(pipeline: Self.pipeline, run: Self.run(currentStep: nil, status: .pending), steps: [], hold: nil)
         let byID = Dictionary(uniqueKeysWithValues: graph.edges.map { ($0.id, $0) })
         #expect(Set(graph.edges.map(\.id)) == [
-            "plan|next|build", "build|next|\(H.review)", "\(H.review)|approved|\(H.test)", "\(H.test)|passed|approve", "approve|approved|merge",
-            "\(H.review)|changes_requested|build", "\(H.test)|failed|build", "approve|changes_requested|build",
+            "plan|next|build", "build|next|checks", "checks|passed|gates", "gates|passed|\(H.review)", "\(H.review)|approved|\(H.test)", "\(H.test)|passed|approve", "approve|approved|merge",
+            "gates|changes_requested|build", "\(H.review)|changes_requested|build", "\(H.test)|failed|build", "approve|changes_requested|build",
         ])
         #expect(byID["\(H.review)|changes_requested|build"]?.isLoopBack == true)
         #expect(byID["\(H.review)|changes_requested|build"]?.maxLoops == Pipeline.maxRounds)
@@ -43,8 +43,8 @@ import Testing
 
     @Test func aBuildersOnlyPipelineGoesFromBuildToApprove() {
         let graph = RunGraph(pipeline: DeliveryPipeline(crew: H.buildersOnly), run: Self.run(currentStep: "build", status: .running), steps: [], hold: nil)
-        #expect(graph.nodes.map(\.id) == ["plan", "build", "approve", "merge"])
-        #expect(graph.edges.map(\.id) == ["plan|next|build", "build|next|approve", "approve|approved|merge", "approve|changes_requested|build"])
+        #expect(graph.nodes.map(\.id) == ["plan", "build", "checks", "gates", "approve", "merge"])
+        #expect(graph.edges.map(\.id) == ["plan|next|build", "build|next|checks", "checks|passed|gates", "gates|passed|approve", "gates|changes_requested|build", "approve|approved|merge", "approve|changes_requested|build"])
     }
 
     @Test func takenEdgesAndVisitsCountLoopsButNotRetries() {
@@ -52,15 +52,19 @@ import Testing
             Self.step(1, "plan", outcome: "done"),
             Self.step(2, "build", status: .failed),
             Self.step(3, "build", outcome: "done"),
-            Self.step(4, H.review, outcome: "changes_requested"),
-            Self.step(5, "build", iteration: 2, outcome: "done"),
-            Self.step(6, H.review, iteration: 2, outcome: "approved"),
-            Self.step(7, H.test, status: .running),
+            Self.step(4, "checks", outcome: "passed"),
+            Self.step(5, "gates", outcome: "passed"),
+            Self.step(6, H.review, outcome: "changes_requested"),
+            Self.step(7, "build", iteration: 2, outcome: "done"),
+            Self.step(8, "checks", iteration: 2, outcome: "passed"),
+            Self.step(9, "gates", iteration: 2, outcome: "passed"),
+            Self.step(10, H.review, iteration: 2, outcome: "approved"),
+            Self.step(11, H.test, status: .running),
         ]
         let graph = RunGraph(pipeline: Self.pipeline, run: Self.run(currentStep: H.test, status: .running), steps: steps, hold: nil)
         let taken = Dictionary(uniqueKeysWithValues: graph.edges.map { ($0.id, $0.timesTaken) })
         #expect(taken["plan|next|build"] == 1)
-        #expect(taken["build|next|\(H.review)"] == 2)
+        #expect(taken["build|next|checks"] == 2)
         #expect(taken["\(H.review)|changes_requested|build"] == 1)
         #expect(taken["\(H.review)|approved|\(H.test)"] == 1)
         #expect(taken["approve|approved|merge"] == 0)
@@ -70,7 +74,7 @@ import Testing
         #expect(graph.node(H.test)?.state == .running)
         #expect(graph.node("plan")?.state == .visited)
         #expect(graph.node("merge")?.state == .upcoming)
-        #expect(RunGraph.transitions(steps).count == 5)
+        #expect(RunGraph.transitions(steps).count == 9)
     }
 
     @Test func liveNodeStateFollowsTheRunAndItsHold() {
@@ -117,18 +121,22 @@ import Testing
         let steps = [
             S.step(1, "plan", outcome: "done"),
             S.step(2, "build", outcome: "done"),
-            S.step(3, H.review, outcome: "changes_requested"),
-            S.step(4, "build", iteration: 2, outcome: "done"),
-            S.step(5, H.review, iteration: 2, outcome: "changes_requested"),
-            S.step(6, "build", iteration: 3, status: .failed),
+            S.step(3, "checks", outcome: "passed"),
+            S.step(4, "gates", outcome: "passed"),
+            S.step(5, H.review, outcome: "changes_requested"),
+            S.step(6, "build", iteration: 2, outcome: "done"),
+            S.step(7, "checks", iteration: 2, outcome: "passed"),
+            S.step(8, "gates", iteration: 2, outcome: "passed"),
+            S.step(9, H.review, iteration: 2, outcome: "changes_requested"),
+            S.step(10, "build", iteration: 3, status: .failed),
         ]
         let history = RunHistory(pipeline: S.pipeline, steps: steps)
-        #expect(history.entries.map { $0.hop?.to } == ["build", H.review, "build", H.review, "build", nil])
+        #expect(history.entries.map { $0.hop?.to } == ["build", "checks", "gates", H.review, "build", "checks", "gates", H.review, "build", nil])
         #expect(history.entries[0].hop?.isLoopBack == false)
-        #expect(history.entries[2].hop?.loopNumber == 1)
-        #expect(history.entries[4].hop?.loopNumber == 2)
-        #expect(history.entries[4].hop?.maxLoops == Pipeline.maxRounds)
-        #expect(history.entries[4].hop?.toTitle == "Build the plan")
+        #expect(history.entries[4].hop?.loopNumber == 1)
+        #expect(history.entries[8].hop?.loopNumber == 2)
+        #expect(history.entries[8].hop?.maxLoops == Pipeline.maxRounds)
+        #expect(history.entries[8].hop?.toTitle == "Build the plan")
         #expect(history.loops.count == 2)
     }
 
@@ -199,23 +207,23 @@ import Testing
         let taken = Dictionary(uniqueKeysWithValues: graph.edges.map { ($0.id, $0.timesTaken) })
         #expect(taken["\(H.review)|changes_requested|build"] == 1)
         #expect(taken["\(H.review)|approved|\(H.test)"] == 1)
-        #expect(taken["build|next|\(H.review)"] == 2)
+        #expect(taken["build|next|checks"] == 2)
         #expect(taken["plan|next|build"] == 1)
 
         let history = RunHistory(pipeline: pipeline, steps: steps, agents: try h.database.agents(inRun: id))
-        #expect(history.entries.map(\.stepId) == ["plan", "build", H.review, "build", H.review, H.test, "approve"])
+        #expect(history.entries.map(\.stepId) == ["plan", "build", "checks", "gates", H.review, "build", "checks", "gates", H.review, H.test, "approve"])
         #expect(history.entries[0].handoff.plan == H.plan)
         #expect(history.entries[1].handoff.result == "Built v1")
         #expect(history.entries[1].agentIDs == [try #require(dev.id)])
-        #expect(history.entries[2].handoff.verdict?.outcome == StepOutcome.changesRequested)
-        #expect(history.entries[2].issues.first?.file == "refunds.py")
-        #expect(history.entries[2].hop?.isLoopBack == true)
-        #expect(history.entries[2].hop?.loopNumber == 1)
-        #expect(history.entries[2].hop?.maxLoops == Pipeline.maxRounds)
-        #expect(history.entries[3].feedback?.summary == "Rounding is wrong")
-        #expect(history.entries[3].iteration == 2)
-        #expect(history.entries[4].hop?.toTitle == "qa")
-        #expect(history.entries[6].status == .waitingOnYou)
+        #expect(history.entries[4].handoff.verdict?.outcome == StepOutcome.changesRequested)
+        #expect(history.entries[4].issues.first?.file == "refunds.py")
+        #expect(history.entries[4].hop?.isLoopBack == true)
+        #expect(history.entries[4].hop?.loopNumber == 1)
+        #expect(history.entries[4].hop?.maxLoops == Pipeline.maxRounds)
+        #expect(history.entries[5].feedback?.summary == "Rounding is wrong")
+        #expect(history.entries[5].iteration == 2)
+        #expect(history.entries[8].hop?.toTitle == "qa")
+        #expect(history.entries[10].status == .waitingOnYou)
         #expect(history.loops.count == 1)
         #expect(history.entries.reduce(0) { $0 + $1.costUSD } == run.costUSD)
     }
@@ -237,10 +245,10 @@ import Testing
         let run = try h.run(id)
         let pipeline = h.engine.pipeline(for: run)
         let history = RunHistory(pipeline: pipeline, steps: try h.steps(id))
-        #expect(history.entries.map(\.stepId) == ["plan", "build", H.review])
+        #expect(history.entries.map(\.stepId) == ["plan", "build", "checks", "gates", H.review])
         #expect(history.entries[1].attempts.map(\.status) == [.failed, .succeeded])
         #expect(history.entries[1].attempts.first?.summary == "Tests crashed")
-        #expect(history.entries[1].hop?.to == H.review)
+        #expect(history.entries[1].hop?.to == "checks")
         let graph = RunGraph(pipeline: pipeline, run: run, steps: try h.steps(id), hold: nil)
         #expect(graph.node("build")?.visits == 1)
         #expect(graph.node(H.review)?.state == .running)

@@ -130,6 +130,32 @@ public final class RunEngine {
         }
     }
 
+    public func resolveGates(_ run: Run, proceed: Bool, note: String? = nil) throws {
+        var loaded = try load(run)
+        let hold = try requireHold(loaded, .gates)
+        guard let runStepId = hold.runStepId, var runStep = try database.runStep(id: runStepId),
+              let step = loaded.pipeline.step(hold.stepId) else { throw RunEngineError.invalidState("The gates step is missing.") }
+        var output = decodeOutput(runStep.output)
+        runStep.endedAt = clock()
+        runStep.status = .succeeded
+        let outcome = proceed ? StepOutcome.passed : StepOutcome.changesRequested
+        runStep.outcome = outcome
+        if proceed {
+            output.summary = (output.summary ?? "") + " You continued past them."
+        } else {
+            output.verdict = Verdict(
+                outcome: outcome,
+                summary: note.flatMap { $0.isEmpty ? nil : $0 } ?? "The user sent the work back over these gate findings.",
+                issues: output.gates?.blocking.map(\.issue) ?? []
+            )
+        }
+        runStep.output = encode(output)
+        try release(&loaded, response: note ?? (proceed ? "continue" : "send back"), decision: outcome)
+        if try route(&loaded, from: step, outcome: outcome, output: output, steps: [runStep]) {
+            launch(try loaded.id)
+        }
+    }
+
     public func resolveLoopLimit(_ run: Run, continueOnce: Bool) throws {
         var loaded = try load(run)
         let hold = try requireHold(loaded, .loopLimit)

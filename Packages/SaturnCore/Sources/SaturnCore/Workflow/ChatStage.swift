@@ -73,7 +73,7 @@ public enum ChatStage: String, Sendable, Hashable, CaseIterable {
         if facts.openRequests.contains(where: { $0 != .notice && $0 != .pinReview }) { return .needsYou }
         if facts.latestRun?.status == .queuedToMerge { return .queuedToMerge }
         if let run = facts.latestRun, run.isActive {
-            return facts.currentStep?.kind == .check ? .inReview : .building
+            return facts.currentStep?.kind == .check || facts.currentStep?.kind == .gates ? .inReview : .building
         }
         if facts.commanderIsWorking { return .building }
         if facts.isFinished { return .finished }

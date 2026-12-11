@@ -69,6 +69,8 @@ extension StepKind {
         switch self {
         case .plan: "person.crop.square"
         case .build: "arrow.triangle.branch"
+        case .checks: "checkmark.shield"
+        case .gates: "exclamationmark.shield"
         case .check: "checkmark.shield"
         case .approve: "person.fill.checkmark"
         case .merge: "arrow.triangle.merge"

@@ -191,10 +191,17 @@ struct RequestChat: View {
             QuestionCard(item: question, project: project, reload: reload)
         case .hold(let run):
             let current = live(run)
-            if let hold = run.id.flatMap({ workspace.connection.holds[$0] }), let timeline = run.id.flatMap({ data.timelines[$0] }) {
-                LeadBubble(role: data.leadRole, name: data.leadName, date: .now) {
-                    Text(holdSentence(hold, run: current)).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
-                    HoldCard(run: current, project: project, hold: hold, timeline: timeline, reload: reload)
+            if let timeline = run.id.flatMap({ data.timelines[$0] }) {
+                if let hold = run.id.flatMap({ workspace.connection.holds[$0] }) {
+                    LeadBubble(role: data.leadRole, name: data.leadName, date: .now) {
+                        Text(holdSentence(hold, run: current, timeline: timeline)).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                        HoldCard(run: current, project: project, hold: hold, timeline: timeline, reload: reload)
+                    }
+                } else if let approval = timeline.approvedEntry {
+                    LeadBubble(role: data.leadRole, name: data.leadName, date: .now) {
+                        Text("You approved it. I’m delivering the work.").font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                        ApprovalCard(run: current, title: approval.title, detail: nil, reload: reload)
+                    }
                 }
             }
         case .notice(let request):
@@ -259,9 +266,11 @@ struct RequestChat: View {
         workspace.agentSessions(in: project).filter { $0.agent.runId == run.id && $0.agent.taskId == nil }.count
     }
 
-    private func holdSentence(_ hold: RunHold, run: Run) -> String {
+    private func holdSentence(_ hold: RunHold, run: Run, timeline: RunTimeline) -> String {
         let step = workspace.currentStepTitle(of: run) ?? "the next step"
         switch hold.reason {
+        case _ where RunEngine.isFailedFinish(hold) && timeline.approvedEntry != nil:
+            return "Delivering the approved work failed. Approve again to retry, or request changes."
         case .planApproval: return "Here’s the plan. Reorder tasks, change their skills, or drop tasks before I start."
         case .approval: return "It’s ready for your approval at “\(step)”."
         case .loopLimit: return "The work keeps going back and forth. Tell me whether to try once more."

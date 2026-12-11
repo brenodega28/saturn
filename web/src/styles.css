@@ -460,6 +460,7 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
   font-size: 13.5px; line-height: 1.4; min-width: 0;
 }
 .task-approval-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.task-approval-progress { display: block; font-size: 14px; overflow-wrap: anywhere; }
 .task-approval-changes { display: flex; flex-direction: column; gap: 8px; }
 .task-approval-changes textarea {
   min-height: 44px; resize: none; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--hair2); background: var(--card);

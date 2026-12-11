@@ -55,6 +55,15 @@ enum FixtureCatalog {
                 }
             }
         },
+        ViewFixture(view: "ApprovalCardContent", name: "preparing", size: CGSize(width: 640, height: 150)) {
+            approvalCard(FinishProgress(runId: 7, phase: .preparingDelivery))
+        },
+        ViewFixture(view: "ApprovalCardContent", name: "queued", size: CGSize(width: 640, height: 150)) {
+            approvalCard(FinishProgress(runId: 7, phase: .queued, position: 2))
+        },
+        ViewFixture(view: "ApprovalCardContent", name: "failed", size: CGSize(width: 640, height: 190)) {
+            approvalCard(FinishProgress(runId: 7, phase: .failed, error: "Merge conflict in crew/builder-1/refunds: refunds.py"))
+        },
         ViewFixture(view: "ModelPicker", name: "default", size: CGSize(width: 260, height: 60)) {
             ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelCatalog.providers)
         },
@@ -69,6 +78,14 @@ enum FixtureCatalog {
             )
         },
     ]
+
+    static func approvalCard(_ progress: FinishProgress) -> some View {
+        ApprovalCardContent(
+            title: "Approve the work", detail: nil, baseBranch: "main", progress: progress,
+            resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}
+        )
+        .padding(16)
+    }
 
     static func find(view: String, name: String?) -> ViewFixture? {
         all.first { $0.view == view && (name == nil || $0.name == name) }

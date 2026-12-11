@@ -180,6 +180,7 @@ public final class SaturnHost {
         updater.observe(engine)
         mergeQueue.wakeLead = { [weak leadChat] chat, prompt in leadChat?.wakeMainLead(chat, with: prompt) }
         mergeQueue.onChange = { [weak self] in self?.publishLive() }
+        driver.onFinishProgress = { [weak self] in self?.publishLive() }
         wireSpecReviews()
         wireChatRelay()
         wireFleet()
@@ -412,6 +413,7 @@ public final class SaturnHost {
         state.drivingRunIDs = Set(engine.runs.keys.filter { engine.isDriving(runID: $0) })
         state.mcpReady = runtime.mcpServer != nil
         state.mergeQueue = mergeQueue.entries.isEmpty ? nil : mergeQueue.entries
+        state.finishProgress = driver.publishedFinishProgress(activeRunIDs: Set(engine.runs.keys))
         let updating = driver.memoryUpdater?.updatingAgentIDs ?? []
         for project in (try? database.liveProjects()) ?? [] {
             guard let id = project.id else { continue }

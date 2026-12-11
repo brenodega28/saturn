@@ -402,6 +402,11 @@ extension SaturnHost {
             return Done()
         }
         router.register(RunCommands.ResolveApproval.self) { [unowned self] command in
+            let run = try requireRun(command.runID)
+            if RunEngine.isFailedFinish(engine.holds[command.runID] ?? (try? database.engineState(runId: command.runID))?.hold) {
+                try engine.resolveFailedFinish(run, approved: command.approved, note: command.note)
+                return Done()
+            }
             try engine.resolveApproval(try heldRun(command.runID, requestID: command.requestID, reasons: [.approval]), approved: command.approved, note: command.note)
             return Done()
         }

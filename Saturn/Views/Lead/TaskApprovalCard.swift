@@ -15,6 +15,7 @@ struct TaskApprovalCard: View {
         var hold: RunHold?
         var timeline: RunTimeline
         var state: TaskApprovalState
+        var progress: FinishProgress?
     }
 
     var body: some View {
@@ -22,6 +23,8 @@ struct TaskApprovalCard: View {
             if let snapshot {
                 switch snapshot.state {
                 case .waiting:
+                    live(snapshot)
+                case .approved(merged: false, _) where snapshot.progress != nil:
                     live(snapshot)
                 default:
                     TaskApprovalOutcomeRow(title: taskTitle(snapshot), state: snapshot.state, openTask: openTask)
@@ -39,9 +42,14 @@ struct TaskApprovalCard: View {
 
     private func live(_ snapshot: Snapshot) -> some View {
         TaskApprovalLiveCard(
-            taskTitle: taskTitle(snapshot), run: snapshot.run, title: snapshot.hold?.message ?? "Approve “\(taskTitle(snapshot))”",
-            detail: snapshot.timeline.holdItem?.body ?? snapshot.hold?.body, openTask: openTask, reload: refresh
+            taskTitle: taskTitle(snapshot), run: snapshot.run, title: title(snapshot),
+            detail: snapshot.progress == nil ? snapshot.timeline.holdItem?.body ?? snapshot.hold?.body : nil, openTask: openTask, reload: refresh
         )
+    }
+
+    private func title(_ snapshot: Snapshot) -> String {
+        let held = snapshot.hold?.reason == .approval ? snapshot.hold?.message : nil
+        return held ?? snapshot.timeline.approvedEntry?.title ?? "Approve “\(taskTitle(snapshot))”"
     }
 
     private func taskTitle(_ snapshot: Snapshot) -> String {
@@ -57,7 +65,8 @@ struct TaskApprovalCard: View {
         let hold = workspace.connection.hold(runID: runId)
         let latest = Snapshot(
             task: try? workspace.database.task(id: taskId), run: run, hold: hold, timeline: timeline,
-            state: TaskApprovalState.of(run: run, hold: hold, timeline: timeline, stepId: stepId)
+            state: TaskApprovalState.of(run: run, hold: hold, timeline: timeline, stepId: stepId),
+            progress: FinishProgress.shown(run: run, hold: hold, live: workspace.live)
         )
         if latest != snapshot { snapshot = latest }
     }

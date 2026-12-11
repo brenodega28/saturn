@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatStage, SidebarItem } from '../src/chats'
-import { historyCounts, projectSections } from '../src/chats'
+import { historyCounts, projectMergeGroups, projectSections } from '../src/chats'
+import type { MergeQueueState } from '../src/protocol'
 import type { Chat, Project } from '../src/records'
 
 const project = (id: number, name: string): Project => ({ id, name, path: `/code/${name}`, host: null, isOpen: true, runCommand: '', kind: 'project' } as Project)
@@ -65,6 +66,48 @@ describe('projectSections', () => {
   it('orders chats by stage, then newest first', () => {
     const chats = [item(1, 'task', 'idle', 9), item(1, 'task', 'building', 1), item(1, 'task', 'building', 7), item(1, 'task', 'stuck', 2), item(1, 'task', 'needsYou', 3), item(1, 'task', 'inReview', 4)]
     expect(projectSections(projects, chats, false).projects[0].chats.map((entry) => `${entry.stage}${entry.lastActivity.getUTCMinutes()}`)).toEqual(['needsYou3', 'stuck2', 'building7', 'building1', 'inReview4', 'idle9'])
+  })
+})
+
+describe('per-project merge groups', () => {
+  const projects = [project(1, 'alpha'), project(2, 'Beta'), project(3, 'gamma')]
+  const queuedItem = (projectId: number, state: MergeQueueState, position: number, minutes = 1): SidebarItem => {
+    const base = item(projectId, 'task', 'queuedToMerge', minutes)
+    return { ...base, queueEntry: { id: base.chat.id, projectId, taskId: base.chat.id, runId: 1, title: 't', state, position, conflictFiles: [] } }
+  }
+
+  it('splits queued and ready tasks per project, queue order first, each task once', () => {
+    const second = queuedItem(1, 'queued', 2)
+    const first = queuedItem(1, 'merging', 1)
+    const other = queuedItem(2, 'held', 1)
+    const ready = item(1, 'task', 'readyToMerge', 5)
+    const idle = item(1, 'task', 'idle', 6)
+    const result = projectSections(projects, [second, ready, idle, first, other], false)
+    const alpha = result.projects.find((entry) => entry.projectId === 1)!
+    const beta = result.projects.find((entry) => entry.projectId === 2)!
+    expect(alpha.queued).toEqual([first, second])
+    expect(alpha.ready).toEqual([ready])
+    expect(alpha.chats).toEqual([idle])
+    expect(beta.queued).toEqual([other])
+    const all = result.projects.flatMap((entry) => [...entry.queued, ...entry.ready, ...entry.chats])
+    expect(all).toHaveLength(5)
+    expect(new Set(all).size).toBe(5)
+  })
+
+  it('counts queued tasks for the badge and ignores merged entries', () => {
+    const merged = queuedItem(1, 'merged', 3)
+    const result = projectSections(projects, [queuedItem(1, 'queued', 1), queuedItem(1, 'conflict', 2), merged], false)
+    expect(result.projects[0].queuedCount).toBe(2)
+    expect(result.projects.find((entry) => entry.projectId === 2)!.queuedCount).toBe(0)
+  })
+
+  it('ranks a project with a queued task as running, but needs-you still wins, ready keeps its rank', () => {
+    const queued = projectSections(projects, [queuedItem(2, 'queued', 1), item(1, 'task', 'idle', 50)], false).projects
+    expect(queued.map((entry) => [entry.projectId, entry.rank])).toEqual([[2, 1], [1, 2], [3, 2]])
+    const needsYou = projectSections(projects, [queuedItem(1, 'queued', 1), item(1, 'task', 'needsYou', 2)], false).projects[0]
+    expect(needsYou.rank).toBe(0)
+    expect(projectSections(projects, [item(1, 'task', 'readyToMerge', 1)], false).projects[0].rank).toBe(2)
+    expect(projectMergeGroups([item(1, 'chat', 'idle', 1)]).rest).toHaveLength(1)
   })
 })
 

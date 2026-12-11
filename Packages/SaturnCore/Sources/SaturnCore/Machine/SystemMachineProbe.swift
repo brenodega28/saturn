@@ -197,7 +197,7 @@ public enum MachineFormat {
             let gigabytes = value / 1e9
             return gigabytes >= 100 ? "\(Int(gigabytes.rounded())) GB" : String(format: "%.1f GB", gigabytes)
         }
-        if value >= 1e6 { return "\(Int((value / 1e6).rounded())) MB" }
+        if value >= 1e6 { return value < 1e7 ? String(format: "%.1f MB", value / 1e6) : "\(Int((value / 1e6).rounded())) MB" }
         if value >= 1e3 { return "\(Int((value / 1e3).rounded())) KB" }
         return "\(bytes) B"
     }

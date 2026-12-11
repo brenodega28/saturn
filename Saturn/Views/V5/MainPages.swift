@@ -12,6 +12,8 @@ enum MainPageKind: Codable, Hashable, Sendable {
     case run(Int64, daemon: DaemonID)
     case agent(Int64, daemon: DaemonID)
     case spec(path: String, project: ProjectRef)
+    case machine(DaemonID)
+    case machineTerminal(DaemonID)
 
     var isChat: Bool {
         switch self {
@@ -40,13 +42,14 @@ enum MainPageKind: Codable, Hashable, Sendable {
         case .chat(_, let project), .newChat(_, let project), .terminal(let project, _), .code(let project, _), .spec(_, let project): project
         case .tool(_, let project): project
         case .project(let project, _): project
-        case .run, .agent: nil
+        case .run, .agent, .machine, .machineTerminal: nil
         }
     }
 
     var daemon: DaemonID? {
         switch self {
         case .run(_, let daemon), .agent(_, let daemon): daemon
+        case .machine(let daemon), .machineTerminal(let daemon): daemon
         default: project?.daemon
         }
     }

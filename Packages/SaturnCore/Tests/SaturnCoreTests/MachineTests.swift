@@ -512,7 +512,6 @@ final class FakeMachineProbe: MachineProbe {
 
     @Test func detailRoundTripListsProjectsAndTools() async throws {
         let (harness, _) = try await Self.harness()
-        defer { Task { await harness.host.stop() } }
         _ = try await harness.host.perform(ProjectCommands.Open(path: harness.repo.root.path))
         let client = try await harness.connectedClient()
         defer { client.stop() }
@@ -529,11 +528,12 @@ final class FakeMachineProbe: MachineProbe {
         #expect(detail.agents.isEmpty)
         #expect(detail.tools.map(\.name) == MachineTools.names)
         #expect(detail.diagnostics == nil)
+        client.stop()
+        await harness.cleanUp()
     }
 
     @Test func runDiagnosticsStreamsProgressAndKeepsTheReport() async throws {
         let (harness, probe) = try await Self.harness()
-        defer { Task { await harness.host.stop() } }
         probe.update { $0.docker = .notRunning(version: nil) }
         let client = try await harness.connectedClient()
         defer { client.stop() }
@@ -554,5 +554,101 @@ final class FakeMachineProbe: MachineProbe {
         #expect(try await client.send(MachineCommands.Fix(fixID: .showTopApps)).topApps?.first?.name == "Xcode")
         #expect(try await client.send(MachineCommands.Fix(fixID: .openDocker)).topApps == nil)
         #expect(probe.calls.contains("openDocker"))
+        client.stop()
+        await harness.cleanUp()
+    }
+
+    @Test func pageModelShowsLiveStateAndLastKnownFactsOffline() async throws {
+        let (harness, probe) = try await Self.harness()
+        probe.update { $0.docker = .notRunning(version: nil) }
+        let client = try await harness.connectedClient()
+        let connection = DaemonConnection(client: client, replica: try #require(client.replica))
+        let cache = harness.clientRoot.appending(path: "machine.json")
+        let model = connection.machine
+        model.cacheURL = cache
+        #expect(model.shown == nil)
+        #expect(model.diagnosticsButtonTitle == "Run diagnostics")
+        await model.refresh()
+        #expect(model.shown?.status == MachineDetail.Status(level: .green, text: "Online"))
+        #expect(model.shown?.facts.map(\.label) == ["Connection", "Model", "OS", "Up", "Saturn"])
+        #expect(model.canRunDiagnostics)
+        await model.runDiagnostics()
+        #expect(model.diagnostics?.state == .done)
+        #expect(model.diagnosticsButtonTitle == "Run again")
+        #expect(model.diagnostics?.checks.first { $0.id == "docker" }?.state == .warn)
+        await model.fix(.showTopApps)
+        #expect(model.topApps?.map(\.name) == ["Xcode", "Safari"])
+        #expect(await model.report()?.contains("Docker — not running") == true)
+
+        connection.stop()
+        try await waitUntil(timeout: .seconds(5)) { !connection.isConnected }
+        #expect(model.shown?.status == MachineDetail.Status(level: .offline, text: "Offline"))
+        #expect(model.shown?.model == "MacBook Pro · M3 Max · 36 GB")
+        #expect(!model.canRunDiagnostics)
+
+        let restarted = DaemonConnection(client: harness.client("b"), replica: try #require(client.replica))
+        restarted.machine.cacheURL = cache
+        #expect(restarted.machine.shown?.status.level == .offline)
+        #expect(restarted.machine.shown?.diagnostics?.state == .done)
+        await harness.cleanUp()
+    }
+}
+
+@Suite struct MachinePresentationTests {
+    @Test func meterLevelsMatchTheLeftBar() {
+        #expect(MeterLevel(percent: 54.9) == .normal)
+        #expect(MeterLevel(percent: 55) == .warm)
+        #expect(MeterLevel(percent: 79.9) == .warm)
+        #expect(MeterLevel(percent: 80) == .hot)
+    }
+
+    @Test func sparklineHasTwentyFourBars() {
+        #expect(Sparkline.bars([]) == Array(repeating: 0, count: 24))
+        let bars = Sparkline.bars((0..<120).map { Double($0) / 2 })
+        #expect(bars.count == 24)
+        #expect(bars.first == 1)
+        #expect(bars.last == 58.5)
+        #expect(Sparkline.bars([150]).first == 100)
+        #expect(Sparkline.bars([50]).allSatisfy { $0 == 50 })
+        #expect(Sparkline.bars([1000, 2000], scale: 2000).last == 100)
+    }
+
+    @Test func resourceCardsAndFacts() {
+        let detail = MachineDetailBuilder.build(MachineDetailBuilderTests.parts(
+            health: HostHealth(sample: HostHealthSample(cpuPercent: 12, load1: 1.4, cores: 12, memoryPercent: 56, diskPercent: 55, diskFreeBytes: 450_000_000_000))
+        ))
+        let cards = detail.resources
+        #expect(cards.map(\.title) == ["CPU", "Memory", "Disk", "Network"])
+        #expect(cards[0].subline == "12 cores · load 1.4")
+        #expect(cards[1].value == "56%")
+        #expect(cards[1].level == .warm)
+        #expect(cards[1].subline == "Xcode 6.1 GB")
+        #expect(cards[2].subline == "450 GB free of 1 TB")
+        #expect(cards[3].value == "3.5 MB/s")
+        #expect(cards[3].subline == "Wi-Fi · ↓ 3.1 MB/s ↑ 400 KB/s")
+        #expect(cards.allSatisfy { $0.bars.count == 24 })
+        #expect(detail.facts.map(\.value) == ["This Mac", "MacBook Pro · M3 Max · 36 GB", "macOS 15.2", "3 days", "6.0.2"])
+        let remote = detail.reached(overSSH: "ada@mini", identityFile: nil, latencyMs: 4.2)
+        #expect(remote.facts.last == MachineFact(label: "Latency", value: "4 ms", isMono: true))
+    }
+
+    @Test func projectAndAgentTexts() {
+        let project = MachineProject(id: 1, name: "saturn", path: "~/code/saturn", branch: "main", chats: [.init(stage: "building")], workers: [.init(role: "builder")])
+        #expect(project.letter == "S")
+        #expect(project.chatsText == "1 building")
+        #expect(project.workersText == "1 working")
+        #expect(MachineProject(id: 2, name: "listo", path: "", branch: "main").chatsText == "No active chats")
+        let agent = MachineAgent(id: 1, name: "Commander", role: "commander", project: "saturn", activity: "", cpuPercent: 0.4, memoryBytes: 220_000_000, startedAt: .now.addingTimeInterval(-840))
+        #expect(agent.kind == .commander)
+        #expect(agent.cpuText == "0.4%")
+        #expect(agent.memoryText == "220 MB")
+        #expect(agent.runningFor() == "14 min")
+    }
+
+    @Test func identityFileComesFromSSHConfig() {
+        let config = "user ada\nidentityfile /nonexistent/id_rsa\nidentityfile /Users/ada/.ssh/id_ed25519\n"
+        #expect(SSHIdentity.identityFile(inConfig: config, home: "/Users/ada") == "/nonexistent/id_rsa")
+        #expect(SSHIdentity.identityFile(inConfig: "identityfile /Users/ada/.ssh/id_ed25519", home: "/Users/ada") == "~/.ssh/id_ed25519")
+        #expect(SSHIdentity.identityFile(inConfig: "user ada") == nil)
     }
 }

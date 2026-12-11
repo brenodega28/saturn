@@ -22,12 +22,14 @@ public final class DaemonConnection: Identifiable {
     @ObservationIgnored private var sessions: [Int64: LiveAgentSession] = [:]
     @ObservationIgnored private var observation: AnyDatabaseCancellable?
     @ObservationIgnored private var wasConnected = false
+    @ObservationIgnored public private(set) lazy var machine = MachinePageModel(connection: self)
 
     public init(client: DaemonClient, replica: ReplicaDatabase) {
         self.client = client
         self.replica = replica
         client.onEvent = { [weak self] event in
             if case .taskActivity(let taskId, let lines) = event { self?.taskActivity[taskId] = lines }
+            if case .machineDiagnostics(let report) = event { self?.machine.receive(report) }
             self?.onEvent?(event)
         }
         observation = DatabaseRegionObservation(tracking: .fullDatabase).start(

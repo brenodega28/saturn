@@ -3,16 +3,34 @@ import Foundation
 @MainActor
 public final class TaskActivityFeed {
     private struct Cursor {
+        var generation: UInt64 = 0
         var offset: UInt64 = 0
         var pending = Data()
         var log: ToolLog
+    }
+
+    private struct AgentFingerprint: Equatable {
+        let id: Int64
+        let displayName: String
+        let role: String
+        let root: String?
+        let isWorking: Bool
+        let generation: UInt64
+        let revision: UInt64
+    }
+
+    private struct TaskFingerprint: Equatable {
+        let cuts: [Date]
+        let agents: [AgentFingerprint]
     }
 
     private let database: AppDatabase
     private let paths: AppPaths
     private var cursors: [Int64: Cursor] = [:]
     private var published: [Int64: [TaskActivityLine]] = [:]
+    private var fingerprints: [Int64: TaskFingerprint] = [:]
     private var watched: Set<Int64> = []
+    private(set) var recomputationCount = 0
 
     public init(database: AppDatabase, paths: AppPaths) {
         self.database = database
@@ -20,15 +38,42 @@ public final class TaskActivityFeed {
     }
 
     public func lines(taskId: Int64, working: Set<Int64>) throws -> [TaskActivityLine] {
-        guard let chat = try database.task(id: taskId), chat.isTask else { return [] }
+        guard let chat = try database.task(id: taskId), chat.isTask else {
+            published.removeValue(forKey: taskId)
+            fingerprints.removeValue(forKey: taskId)
+            return []
+        }
         var seen: Set<Int64> = []
         let agents = try (database.requestAgents(taskId: taskId) + database.spawnedAgents(taskId: taskId))
             .filter { $0.id.map { seen.insert($0).inserted } ?? false }
-        let transcripts = agents.map { agent in
-            AgentTranscript(agent: agent, isWorking: working.contains(agent.id ?? -1), tools: tools(of: agent))
+        let agentFingerprints = agents.map { agent -> AgentFingerprint in
+            let (generation, revision) = advanceCursor(of: agent)
+            return AgentFingerprint(
+                id: agent.id ?? -1,
+                displayName: AgentNaming.displayName(of: agent),
+                role: agent.role,
+                root: agent.worktreePath,
+                isWorking: working.contains(agent.id ?? -1),
+                generation: generation,
+                revision: revision
+            )
         }
-        let lines = TaskActivity.lines(chat: chat, messages: try database.chatMessages(taskId: taskId), transcripts: transcripts)
+        let cuts = try database.chatMessages(taskId: taskId)
+            .filter { $0.kind != .permission }
+            .map(\.createdAt)
+            .sorted()
+        let fingerprint = TaskFingerprint(cuts: cuts, agents: agentFingerprints)
+        if fingerprints[taskId] == fingerprint, let cached = published[taskId] {
+            return cached
+        }
+        let transcripts = agents.map { agent in
+            let tools = agent.id.flatMap { cursors[$0]?.log.tools } ?? []
+            return AgentTranscript(agent: agent, isWorking: working.contains(agent.id ?? -1), tools: tools)
+        }
+        recomputationCount += 1
+        let lines = TaskActivity.lines(chat: chat, cuts: cuts, transcripts: transcripts)
         published[taskId] = lines
+        fingerprints[taskId] = fingerprint
         return lines
     }
 
@@ -37,7 +82,10 @@ public final class TaskActivityFeed {
         defer { watched = active }
         return active.union(watched).sorted().compactMap { taskId in
             let before = published[taskId]
-            guard let lines = try? lines(taskId: taskId, working: working), lines != before else { return nil }
+            let beforeFingerprint = fingerprints[taskId]
+            guard let lines = try? lines(taskId: taskId, working: working) else { return nil }
+            if before != nil, fingerprints[taskId] == beforeFingerprint { return nil }
+            guard lines != before else { return nil }
             return (taskId, lines)
         }
     }
@@ -53,22 +101,35 @@ public final class TaskActivityFeed {
         return nil
     }
 
-    private func tools(of agent: Agent) -> [ToolActivity] {
-        guard let id = agent.id else { return [] }
+    private func advanceCursor(of agent: Agent) -> (generation: UInt64, revision: UInt64) {
+        guard let id = agent.id else { return (0, 0) }
         var cursor = cursors[id] ?? Cursor(log: ToolLog(fallbackDate: agent.createdAt))
         let url = paths.transcript(id)
-        if let handle = try? FileHandle(forReadingFrom: url) {
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.uint64Value
+        guard let size else {
+            if cursor.offset > 0 {
+                cursor = Cursor(generation: cursor.generation &+ 1, log: ToolLog(fallbackDate: agent.createdAt))
+            }
+            cursors[id] = cursor
+            return (cursor.generation, cursor.log.revision)
+        }
+        if size == cursor.offset {
+            cursors[id] = cursor
+            return (cursor.generation, cursor.log.revision)
+        }
+        if size < cursor.offset {
+            cursor = Cursor(generation: cursor.generation &+ 1, log: ToolLog(fallbackDate: agent.createdAt))
+        }
+        if size > cursor.offset, let handle = try? FileHandle(forReadingFrom: url) {
             defer { try? handle.close() }
-            let size = (try? handle.seekToEnd()) ?? 0
-            if size < cursor.offset { cursor = Cursor(log: ToolLog(fallbackDate: agent.createdAt)) }
-            if size > cursor.offset, (try? handle.seek(toOffset: cursor.offset)) != nil, let data = try? handle.readToEnd() {
+            if (try? handle.seek(toOffset: cursor.offset)) != nil, let data = try? handle.readToEnd(), !data.isEmpty {
                 cursor.offset += UInt64(data.count)
                 cursor.pending.append(data)
                 cursor.log.append(completeLines(in: &cursor.pending))
             }
         }
         cursors[id] = cursor
-        return cursor.log.tools
+        return (cursor.generation, cursor.log.revision)
     }
 
     private func completeLines(in buffer: inout Data) -> [String] {

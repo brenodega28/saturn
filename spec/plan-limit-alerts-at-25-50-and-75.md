@@ -1,6 +1,6 @@
 ---
 title: "Plan limit alerts at 25%, 50% and 75%"
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -34,13 +34,13 @@ Every daemon already polls Claude and Antigravity usage (`PlanLimitsPoller`) and
 
 ## Acceptance criteria
 
-- [ ] Unit tests: crossing 25, 50 and 75 fires once each per window period; a jump from 10% to 80% fires one alert for 75%; a new `resetsAt` re-arms all thresholds; a daemon restart with persisted state doesn't re-fire
-- [ ] Alerts are produced for Claude session, Claude weekly, Antigravity session and Antigravity weekly independently
-- [ ] Every connected daemon's alerts reach the macOS app as notifications labelled with that machine's name ('This Mac' for local), each exactly once across reconnects and app restarts
-- [ ] Saturn Remote shows the same alerts at phone width: a browser notification when allowed, otherwise a toast; each alert shows once per browser
-- [ ] The 'Plan limits' notification preference turns the macOS alerts off
-- [ ] Web tests cover the watcher, dedupe and toast fallback; `npm run build` passes
-- [ ] Screenshots: the macOS notification preference row in light and dark (scripts/render-view), and the web toast at phone width
+- [x] Unit tests: crossing 25, 50 and 75 fires once each per window period; a jump from 10% to 80% fires one alert for 75%; a new `resetsAt` re-arms all thresholds; a daemon restart with persisted state doesn't re-fire
+- [x] Alerts are produced for Claude session, Claude weekly, Antigravity session and Antigravity weekly independently
+- [x] Every connected daemon's alerts reach the macOS app as notifications labelled with that machine's name ('This Mac' for local), each exactly once across reconnects and app restarts
+- [x] Saturn Remote shows the same alerts at phone width: a browser notification when allowed, otherwise a toast; each alert shows once per browser
+- [x] The 'Plan limits' notification preference turns the macOS alerts off
+- [x] Web tests cover the watcher, dedupe and toast fallback; `npm run build` passes
+- [x] Screenshots: the macOS notification preference row in light and dark (scripts/render-view), and the web toast at phone width
 
 ## Verification
 

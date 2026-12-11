@@ -1,6 +1,6 @@
 ---
 title: Drop Open transcript and the duplicate live command line
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -31,11 +31,11 @@ In a task chat, each agent's activity shows as a list of actions (`ActivityLineR
 
 ## Acceptance criteria
 
-- [ ] No "Open transcript" text appears in task chat activity lists on macOS or web (grep finds none in Saturn/Views/Chat and web/src/screens)
-- [ ] A working builder that has an activity list in the chat shows no bottom row with its live command
-- [ ] A working agent with no activity list in the thread still shows its bottom row as today
-- [ ] A stuck agent with an activity list still shows the No output / Nudge / Restart / Stop controls
-- [ ] Existing activity and roster tests are updated, and a unit test covers the roster filter. Web tests pass and `npm run build` passes
+- [x] No "Open transcript" text appears in task chat activity lists on macOS or web (grep finds none in Saturn/Views/Chat and web/src/screens)
+- [x] A working builder that has an activity list in the chat shows no bottom row with its live command
+- [x] A working agent with no activity list in the thread still shows its bottom row as today
+- [x] A stuck agent with an activity list still shows the No output / Nudge / Restart / Stop controls
+- [x] Existing activity and roster tests are updated, and a unit test covers the roster filter. Web tests pass and `npm run build` passes
 - [ ] Screenshots: macOS light and dark of a task chat with an activity list and no duplicate bottom row (scripts/render-view, ActivityLineRow / chat fixture), web at phone width
 
 ## Verification

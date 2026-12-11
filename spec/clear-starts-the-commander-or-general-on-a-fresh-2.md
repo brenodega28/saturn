@@ -1,6 +1,6 @@
 ---
 title: /clear starts the Commander or General on a fresh session
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Saturn Dev, reason: "One builder: the daemon command, migration, session reset, macOS and web UI all hang on one protocol, so splitting would make them depend on each other", model: opus, model_reason: "Touches the engine, a DB migration and the daemon protocol across three areas"}
@@ -36,17 +36,17 @@ Add a /clear slash command to the pinned Commander chat of each project and to G
 
 ## Acceptance criteria
 
-- [ ] Typing /clear and sending it in a Commander chat empties the visible thread at once, with no confirmation, apart from a single `Chat cleared` note
-- [ ] The same works in a General chat; in a Pilot chat /clear is not suggested and is refused if sent
-- [ ] /clear while the agent is mid-turn stops that turn and then clears; no output from the stopped turn appears after the `Chat cleared` note
-- [ ] After /clear, the next message starts a new agent session: no old messages and no rollover note are in its first turn, and the old sessionId isn't resumed
-- [ ] After /clear, the agent can still call list_tasks and read_chat and gets the same results as before
-- [ ] Cleared messages stay in the database and show in Cleared history, grouped by clear and newest first, on macOS and web
-- [ ] Clearing twice makes two separate sections in Cleared history
-- [ ] The Cleared history entry is hidden when the chat has never been cleared
-- [ ] Tasks, pending approvals, spec drafts and the merge queue are the same before and after /clear
-- [ ] Unit tests cover ChatSession.clear (including mid-turn), the migration, the thread query that hides cleared messages, and clearedHistory grouping; web tests cover the slash suggestion, sending chat.clear and the Cleared history view
-- [ ] Screenshots: macOS light and dark of the cleared chat and the Cleared history view (scripts/render-view); web at phone width
+- [x] Typing /clear and sending it in a Commander chat empties the visible thread at once, with no confirmation, apart from a single `Chat cleared` note
+- [x] The same works in a General chat; in a Pilot chat /clear is not suggested and is refused if sent
+- [x] /clear while the agent is mid-turn stops that turn and then clears; no output from the stopped turn appears after the `Chat cleared` note
+- [x] After /clear, the next message starts a new agent session: no old messages and no rollover note are in its first turn, and the old sessionId isn't resumed
+- [x] After /clear, the agent can still call list_tasks and read_chat and gets the same results as before
+- [x] Cleared messages stay in the database and show in Cleared history, grouped by clear and newest first, on macOS and web
+- [x] Clearing twice makes two separate sections in Cleared history
+- [x] The Cleared history entry is hidden when the chat has never been cleared
+- [x] Tasks, pending approvals, spec drafts and the merge queue are the same before and after /clear
+- [x] Unit tests cover ChatSession.clear (including mid-turn), the migration, the thread query that hides cleared messages, and clearedHistory grouping; web tests cover the slash suggestion, sending chat.clear and the Cleared history view
+- [x] Screenshots: macOS light and dark of the cleared chat and the Cleared history view (scripts/render-view); web at phone width
 
 ## Verification
 

@@ -90,7 +90,7 @@ describe('ActivityLine', () => {
 
 describe('chatThread activity', () => {
   it('places activity lines by the start of their stretch', () => {
-    const records = { messages: [], requests: [], runs: [], steps: [], agents: [] } as unknown as Records
+    const records = { chats: [], messages: [], requests: [], runs: [], steps: [], agents: [] } as unknown as Records
     const late = decodeActivityLine({ ...DEVELOPER_LINE, id: 'activity-12-2', startedAt: '2026-12-10T11:00:00Z' })
     const items = chatThread(records, 3, [late, decodeActivityLine(DEVELOPER_LINE)])
     expect(items.map((item) => item.id)).toEqual(['activity-12-1', 'activity-12-2'])

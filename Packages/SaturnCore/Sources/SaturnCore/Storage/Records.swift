@@ -150,6 +150,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var isOnboarding: Bool
     public var kind: RequestKind
     public var parentChatId: Int64?
+    public var lastClearedAt: Date?
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -185,11 +186,13 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var isTask: Bool { kind == .task }
     public var isMainChat: Bool { kind == .chat }
     public var isArchived: Bool { closeReason == .archived }
+    public var canClear: Bool { isMainChat && !isArchived }
+    public var hasClearedHistory: Bool { lastClearedAt != nil }
 
     enum CodingKeys: String, CodingKey {
         case id, projectId, title, body, source, workflow, status, labels, closedAt, closeReason, finishedAt, viewedAt
         case chatModel = "chatModel", chatEffort = "chatEffort"
-        case isOnboarding, kind, parentChatId, createdAt, updatedAt
+        case isOnboarding, kind, parentChatId, lastClearedAt, createdAt, updatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -211,6 +214,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         isOnboarding = try container.decodeIfPresent(Bool.self, forKey: .isOnboarding) ?? false
         kind = try container.decodeIfPresent(RequestKind.self, forKey: .kind) ?? .chat
         parentChatId = try container.decodeIfPresent(Int64.self, forKey: .parentChatId)
+        lastClearedAt = try container.decodeIfPresent(Date.self, forKey: .lastClearedAt)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
     }

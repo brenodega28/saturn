@@ -57,7 +57,7 @@ struct ChatComposer: View {
     }
 
     private var commands: [SlashCommand] {
-        SlashCommand.suggestions(for: text)
+        SlashCommand.suggestions(for: text, in: request)
     }
 
     private func pick(_ command: SlashCommand) {

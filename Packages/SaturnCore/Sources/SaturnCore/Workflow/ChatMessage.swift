@@ -61,13 +61,15 @@ public struct ChatMessage: Codable, Sendable, Hashable, Identifiable, FetchableR
     public var permissionRequestId: Int64?
     public var permissionStatus: PermissionCardStatus?
     public var capability: PermissionCapability?
+    public var clearedAt: Date?
 
     public init(
         id: Int64? = nil, projectId: Int64, taskId: Int64, kind: ChatMessageKind, text: String,
         workflow: String? = nil, title: String? = nil, status: ProposalStatus? = nil, runId: Int64? = nil, createdAt: Date,
         attachments: [StoredChatAttachment]? = nil, permissionRequestId: Int64? = nil, permissionStatus: PermissionCardStatus? = nil,
-        capability: PermissionCapability? = nil
+        capability: PermissionCapability? = nil, clearedAt: Date? = nil
     ) {
+        self.clearedAt = clearedAt
         self.permissionRequestId = permissionRequestId
         self.permissionStatus = permissionStatus
         self.capability = capability
@@ -254,6 +256,10 @@ extension AppDatabase {
     }
 
     public func chatMessages(taskId: Int64) throws -> [ChatMessage] {
+        try allChatMessages(taskId: taskId).filter { $0.clearedAt == nil }
+    }
+
+    public func allChatMessages(taskId: Int64) throws -> [ChatMessage] {
         try writer.read { db in
             try ChatMessage
                 .filter(ChatMessage.Columns.taskId == taskId)

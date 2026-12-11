@@ -70,6 +70,30 @@ export interface CommandEnvelope {
 
 export const RERUN_ONBOARDING = 'chat.rerunOnboarding'
 
+export const CLEAR_CHAT = 'chat.clear'
+export const CLEARED_HISTORY = 'chat.clearedHistory'
+
+export interface ClearChatArgs { chatID: number }
+export interface ClearedHistoryArgs { chatID: number }
+
+export interface ClearedMessageWire {
+  id?: number
+  projectId: number
+  taskId: number
+  kind: string
+  text: string
+  title?: string | null
+  createdAt: ISODate
+  clearedAt?: ISODate | null
+}
+
+export interface ClearedSectionWire {
+  clearedAt: ISODate
+  messages: ClearedMessageWire[]
+}
+
+export interface ClearedHistoryReply { sections: ClearedSectionWire[] }
+
 export const CHAT_ACTIVITY = 'chat.activity'
 
 export interface ChatActivityArgs { chatID: number }
@@ -399,6 +423,7 @@ export interface ChatReply {
   isOnboarding?: boolean
   kind?: 'chat' | 'task'
   parentChatId?: number | null
+  lastClearedAt?: ISODate | null
 }
 
 export type CommandErrorCode = 'alreadyAnswered' | 'notFound' | 'unknownCommand' | 'invalidArguments' | 'failed' | 'forbidden'

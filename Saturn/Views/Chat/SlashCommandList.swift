@@ -8,16 +8,17 @@ struct SlashCommand: Identifiable, Hashable {
     let description: String
 
     static let onboarding = SlashCommand(id: "onboarding", title: "/onboarding", description: "Rerun project onboarding with the Commander")
-    static let hostCommands = [onboarding]
+    static let clear = SlashCommand(id: "clear", title: "/clear", description: "Start this chat fresh; old messages move to Cleared history")
+    static let hostCommands = [onboarding, clear]
 
     static var all: [SlashCommand] {
         hostCommands + ChatCommand.allCases.map { SlashCommand(id: $0.rawValue, title: $0.name, description: $0.summary) }
     }
 
-    static func suggestions(for text: String) -> [SlashCommand] {
+    static func suggestions(for text: String, in chat: Chat? = nil) -> [SlashCommand] {
         guard text.hasPrefix("/"), !text.contains(where: \.isWhitespace) else { return [] }
         let typed = text.lowercased()
-        return all.filter { $0.title.hasPrefix(typed) }
+        return all.filter { $0.title.hasPrefix(typed) && ($0 != clear || chat?.canClear == true) }
     }
 
     static func hostCommand(in text: String, attachments: [ChatAttachment] = []) -> SlashCommand? {

@@ -373,6 +373,13 @@ extension SaturnHost {
             let scan = try await runSetup(for: project)
             return try await chatSession.rerunOnboarding(in: chat, project: try requireProject(chat.projectId), scan: scan)
         }
+        router.register(ChatCommands.Clear.self) { [unowned self] command in
+            try await chatSession.clear(chat: try requireChat(command.chatID))
+        }
+        router.register(ChatCommands.ClearedHistory.self) { [unowned self] command in
+            _ = try requireChat(command.chatID)
+            return try database.clearedHistory(chatId: command.chatID)
+        }
         router.register(ChatCommands.PostNotice.self) { [unowned self] command in
             _ = try database.createChatRequest(command.request)
             return Done()

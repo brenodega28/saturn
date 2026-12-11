@@ -1223,7 +1223,7 @@ private struct StepRow: View {
     }
 }
 
-private struct ChatNote: View {
+struct ChatNote: View {
     let text: String
 
     var body: some View {

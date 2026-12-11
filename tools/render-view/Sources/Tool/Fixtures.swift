@@ -44,8 +44,8 @@ enum FixtureCatalog {
             ])
             .padding(16)
         },
-        ViewFixture(view: "MachinesSection", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 320)) {
-            MachinesSection(machines: MachineFixtures.all, expandedIDs: ["studio", "old"])
+        ViewFixture(view: "MachinesSection", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 230)) {
+            MachinesSection(machines: MachineFixtures.all)
                 .padding(10)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .background(Tokens.side)

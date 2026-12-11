@@ -28,7 +28,6 @@ struct SidebarMachines: View {
 
 struct MachinesSection: View {
     let machines: [MachineHealthEntry]
-    var expandedIDs: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -39,7 +38,7 @@ struct MachinesSection: View {
                 .frame(height: 24)
                 .accessibilityAddTraits(.isHeader)
             ForEach(machines) { machine in
-                MachineHealthRow(machine: machine, showsProblems: expandedIDs.contains(machine.id))
+                MachineHealthRow(machine: machine)
             }
         }
         .accessibilityElement(children: .contain)
@@ -49,7 +48,6 @@ struct MachinesSection: View {
 
 struct MachineHealthRow: View {
     let machine: MachineHealthEntry
-    var showsProblems = false
     @State private var isHovered = false
 
     var body: some View {
@@ -71,14 +69,6 @@ struct MachineHealthRow: View {
                     .font(Tokens.mono(11.5))
                     .foregroundStyle(machine.health?.isOffline == true ? Tokens.danger : Tokens.text2)
                     .lineLimit(1)
-                if isHovered || showsProblems {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(hoverLines, id: \.self) { line in
-                            Text(line).font(.system(size: 12)).foregroundStyle(Tokens.text2)
-                        }
-                    }
-                    .padding(.top, 3)
-                }
             }
         }
         .padding(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 8))

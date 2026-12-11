@@ -65,7 +65,7 @@ extension AgentWorkflowDriver {
         let start = mainChat(of: agent) != nil
             ? "When the user approves it, Saturn creates a task from it with its own Pilot and starts the task’s run. Saturn commits it as \(folder)/\(Slug.make(document.title).nilIfEmpty ?? "spec").md on the run branch, and the task reports back here."
             : "When the user approves the spec or starts a run you propose, Saturn commits it as \(folder)/\(Slug.make(document.title).nilIfEmpty ?? "spec").md on the run branch."
-        return [saved, page, start].joined(separator: " ")
+        return [saved, page, start, HandoffTool.specCardRule].joined(separator: " ")
     }
 
     func replySpec(_ text: String, draftId: String? = nil, from agent: Agent) async throws -> String {

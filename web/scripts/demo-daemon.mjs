@@ -139,6 +139,7 @@ const ACTIVITY = [
       tool('r1', 'Bash', 'npm run screenshots', ['ranE2ETests', 'tookScreenshots']), tool('r2', 'Read', 'screenshots/menu-open.png', ['checkedScreenshots']),
       tool('r3', 'Read', 'screenshots/menu-closed.png', ['checkedScreenshots']), tool('r4', 'Read', 'screenshots/menu-dark.png', ['checkedScreenshots']),
       tool('r5', 'Read', 'src/MobileMenu.tsx', ['read']),
+      { ...tool('r6', 'Bash', 'npx playwright test --project=mobile-chromium --grep "mobile menu opens and closes" --reporter=line --retries=2', []), isFinished: false },
     ] },
 ]
 const HOST_HEALTH = {

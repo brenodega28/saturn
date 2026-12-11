@@ -1,5 +1,5 @@
-import type { ApproveSpecArgs, DiagnosticsReport, MachineDetail, MachineFixArgs, MachineFixID, MachineFixResult, MachineReport, ChatActivityArgs, ChatReply, FleetDestinationArgs, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
-import { CHAT_ACTIVITY, FLEET_UNREGISTER, GENERAL_CHAT, MACHINE_DETAIL, MACHINE_FIX, MACHINE_REPORT, MACHINE_RUN_DIAGNOSTICS, MAIN_CHAT, NEW_GENERAL_CHAT, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
+import type { ApproveSpecArgs, DiagnosticsReport, MachineDetail, MachineFixArgs, MachineFixID, MachineFixResult, MachineReport, ChatActivityArgs, ChatReply, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
+import { CHAT_ACTIVITY, GENERAL_CHAT, MACHINE_DETAIL, MACHINE_FIX, MACHINE_REPORT, MACHINE_RUN_DIAGNOSTICS, MAIN_CHAT, NEW_GENERAL_CHAT, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
 
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
 export type PermissionDecision = 'allow' | 'deny'
@@ -68,7 +68,6 @@ export function commands(sender: Sender) {
     runDiagnostics: () => sender.send<DiagnosticsReport>(MACHINE_RUN_DIAGNOSTICS, {}),
     machineFix: (fixID: MachineFixID) => sender.send<MachineFixResult>(MACHINE_FIX, { fixID } satisfies MachineFixArgs),
     machineReport: () => sender.send<MachineReport>(MACHINE_REPORT, {}),
-    removeMachine: (destination: string) => sender.send<Record<string, never>>(FLEET_UNREGISTER, { destination } satisfies FleetDestinationArgs),
     repoRating: (ratingID: number) => sender.send<RepoRatingDetail>(REPO_RATING, { ratingID } satisfies RepoRatingArgs),
   }
 }

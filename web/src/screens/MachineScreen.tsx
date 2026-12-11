@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { machineRow } from '../health'
 import type { ResourceCard } from '../machine'
 import { agentKind, chatsText, checkProgress, formatBytes, formatUptime, lastRunText, resourceCards, runningFor, workersText } from '../machine'
@@ -28,27 +28,18 @@ function ResourceTile({ card }: { card: ResourceCard }) {
 function Header({ detail, offline, onBack, onRun, running, diagnostics }: {
   detail: MachineDetail; offline: boolean; onBack: () => void; onRun: () => void; running: boolean; diagnostics?: DiagnosticsReport
 }) {
-  const state = useApp()
-  const [menuOpen, setMenuOpen] = useState(false)
   const level = offline ? 'offline' : detail.status.level
   const facts = [
     detail.connection.text, detail.model, detail.os, `Up ${formatUptime(detail.uptimeSeconds)}`,
     detail.connection.kind === 'ssh' ? (detail.latencyMs === undefined ? '' : `${Math.round(detail.latencyMs)} ms`) : `Saturn ${detail.saturnVersion}`,
   ].filter(Boolean)
-  const removable = detail.connection.kind === 'ssh'
-  const remove = async () => {
-    setMenuOpen(false)
-    const done = await state.run(async (commands) => { await commands.removeMachine(detail.connection.text); return true }, 'Couldn’t remove the machine')
-    if (done) onBack()
-  }
   return (
     <>
       <header className="chat-header">
         <IconButton label="Back" icon="back" onClick={onBack} />
         <div className="chat-heading"><span className="chat-title-line"><h1 className="chat-title">Machine</h1></span></div>
-        {removable ? <IconButton label="More" icon="details" expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)} /> : <span style={{ width: 44 }} />}
+        <span style={{ width: 44 }} />
       </header>
-      {menuOpen && <div className="machine-menu" role="menu"><button type="button" role="menuitem" className="danger" onClick={remove}>Remove machine</button></div>}
       <section className="machine-header" aria-label="Machine">
         <span className="machine-icon"><Icon name={detail.kind === 'server' ? 'server' : 'laptop'} size={26} /></span>
         <div className="machine-title">
@@ -144,13 +135,18 @@ function ToolRow({ tool }: { tool: MachineTool }) {
   return <li className="machine-tool"><span>{tool.name}</span><span className={tool.state === 'ok' ? '' : 'amber'}>{text}</span></li>
 }
 
+const REFRESH_MS = 15_000
+
 export function MachineScreen() {
   const state = useApp()
   const machine = state.machine
   const [runOnce, running] = usePendingAction()
   const offline = state.status !== 'online'
   useEffect(() => {
-    if (state.status === 'online') void state.loadMachine()
+    if (state.status !== 'online') return
+    void state.loadMachine()
+    const timer = setInterval(() => void useApp.getState().loadMachine(), REFRESH_MS)
+    return () => clearInterval(timer)
   }, [state.status])
 
   const close = () => state.closeMachine()

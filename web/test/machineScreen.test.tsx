@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEMO_REPORT_TEXT, DEMO_TOP_APPS, demoDetail, demoReport } from '../scripts/machine-demo.mjs'
 import { bars, checkProgress, formatBytes, resourceCards, tone } from '../src/machine'
 import type { DaemonEvent, MachineDetail } from '../src/protocol'
@@ -128,12 +128,22 @@ describe('Machine screen', () => {
     expect(await within(dialog).findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   })
 
-  it('offers Remove only for SSH machines', async () => {
-    const { user, dialog } = await openMachine(detail({ connection: { kind: 'ssh', text: 'dev@build-box' }, kind: 'server' }), { 'fleet.unregister': () => ({}) })
-    await user.click(within(dialog).getByRole('button', { name: 'More' }))
-    await user.click(screen.getByRole('menuitem', { name: 'Remove machine' }))
-    await waitFor(() => expect(server!.commands.find((command) => command.name === 'fleet.unregister')?.args).toEqual({ destination: 'dev@build-box' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Machine' })).toBeNull())
+  it('refreshes resources on an interval while open and stops after closing', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const { user, dialog } = await openMachine()
+      const fetches = () => server!.commands.filter((command) => command.name === 'machine.detail').length
+      const before = fetches()
+      await act(async () => { vi.advanceTimersByTime(15_000) })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)) })
+      expect(fetches()).toBe(before + 1)
+      await user.click(within(dialog).getByRole('button', { name: 'Back' }))
+      await act(async () => { vi.advanceTimersByTime(60_000) })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)) })
+      expect(fetches()).toBe(before + 1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps the last-known facts offline and disables Run diagnostics', async () => {

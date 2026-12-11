@@ -1,6 +1,6 @@
 ---
 title: "Task Leads run on the provider's mid model and propose crew models"
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -43,14 +43,14 @@ The tier mapping lives in one place in SaturnCore (ModelCatalog). The Lead and t
 
 ## Acceptance criteria
 
-- [ ] A task created from a main chat on any Claude model (e.g. Sonnet or Fable) gets a task Lead running Opus at medium effort; from an Antigravity model it gets agy:gemini-4-neon-medium
-- [ ] A task Lead's submit_plan without a model per worker, or with a model outside its provider's crew pair, is rejected with an error naming the allowed models
-- [ ] After submit_plan the run waits; no builder or checker starts until the user approves the plan in the task chat
-- [ ] The plan card shows each worker's proposed model and reason, lets the user switch a worker between the two crew models, and Approve starts the crew with the shown models (checked via agent.model in the DB)
-- [ ] The same plan card and approval work in Saturn Remote at phone width
-- [ ] The task Lead prompt states the rule: cheaper model for small, well-scoped tasks (UI tweaks, docs, about 10 files or fewer), mid model for engine, protocol or migrations
-- [ ] Unit tests cover midModel/crewModels, task Lead model inheritance and plan validation; swift test for the touched SaturnCore suites, SaturnUI tests and web npm test pass
-- [ ] Light and dark screenshots of the plan card (scripts/render-view) and a phone-width web screenshot are attached
+- [x] A task created from a main chat on any Claude model (e.g. Sonnet or Fable) gets a task Lead running Opus at medium effort; from an Antigravity model it gets agy:gemini-4-neon-medium
+- [x] A task Lead's submit_plan without a model per worker, or with a model outside its provider's crew pair, is rejected with an error naming the allowed models
+- [x] After submit_plan the run waits; no builder or checker starts until the user approves the plan in the task chat
+- [x] The plan card shows each worker's proposed model and reason, lets the user switch a worker between the two crew models, and Approve starts the crew with the shown models (checked via agent.model in the DB)
+- [x] The same plan card and approval work in Saturn Remote at phone width
+- [x] The task Lead prompt states the rule: cheaper model for small, well-scoped tasks (UI tweaks, docs, about 10 files or fewer), mid model for engine, protocol or migrations
+- [x] Unit tests cover midModel/crewModels, task Lead model inheritance and plan validation; swift test for the touched SaturnCore suites, SaturnUI tests and web npm test pass
+- [x] Light and dark screenshots of the plan card (scripts/render-view) and a phone-width web screenshot are attached
 
 ## Verification
 

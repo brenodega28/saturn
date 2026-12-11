@@ -1,6 +1,6 @@
 ---
 title: Notifications for tasks on other machines
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -31,12 +31,12 @@ The macOS app posts notifications from each daemon's replica through `ChatNotifi
 
 ## Acceptance criteria
 
-- [ ] A test with a fake remote daemon reproduces the missed notification when `chatTurnEnded` arrives before the replica has the reply, and passes after the fix: exactly one notification for the reply
-- [ ] A test where the remote daemon's clock runs 10 minutes behind the app still notifies new messages, failed/succeeded runs and final replies
-- [ ] Reconnecting to a remote daemon after an outage does not re-notify messages or runs that were in the replica before the disconnect; ones that arrived during the outage notify once (at most the latest per task)
-- [ ] Notifications from remote tasks carry the machine name in the subtitle (existing `projectLabel` format) and open the right chat on that daemon when clicked
-- [ ] Local-daemon notification behaviour is unchanged: the existing ChatNotificationFeed tests stay green
-- [ ] Unit tests cover the turn-end deferral timeout and the baseline logic
+- [x] A test with a fake remote daemon reproduces the missed notification when `chatTurnEnded` arrives before the replica has the reply, and passes after the fix: exactly one notification for the reply
+- [x] A test where the remote daemon's clock runs 10 minutes behind the app still notifies new messages, failed/succeeded runs and final replies
+- [x] Reconnecting to a remote daemon after an outage does not re-notify messages or runs that were in the replica before the disconnect; ones that arrived during the outage notify once (at most the latest per task)
+- [x] Notifications from remote tasks carry the machine name in the subtitle (existing `projectLabel` format) and open the right chat on that daemon when clicked
+- [x] Local-daemon notification behaviour is unchanged: the existing ChatNotificationFeed tests stay green
+- [x] Unit tests cover the turn-end deferral timeout and the baseline logic
 
 ## Verification
 

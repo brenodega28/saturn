@@ -492,6 +492,10 @@ public final class AppDatabase: Sendable {
         migrator.registerMigration(AgentTierMigration.identifier, migrate: AgentTierMigration.migrate)
         migrator.registerMigration("v38-spend-notices-only-in-tasks", migrate: ChatSpendWarning.removeNoticesOutsideTasks)
         migrator.registerMigration("v39-resolve-retired-requests", migrate: ChatRequestKind.resolveRetired)
+        migrator.registerMigration("v40-cleared-chat-history") { db in
+            try db.alter(table: "chatMessage") { t in t.add(column: "clearedAt", .datetime) }
+            try db.alter(table: "task") { t in t.add(column: "lastClearedAt", .datetime) }
+        }
 
         return migrator
     }

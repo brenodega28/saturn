@@ -445,6 +445,20 @@ public enum ChatCommands {
         public init(chatID: Int64) { self.chatID = chatID }
     }
 
+    public struct Clear: DaemonCommand {
+        public static let name = "chat.clear"
+        public typealias Response = Chat
+        public var chatID: Int64
+        public init(chatID: Int64) { self.chatID = chatID }
+    }
+
+    public struct ClearedHistory: DaemonCommand {
+        public static let name = "chat.clearedHistory"
+        public typealias Response = SaturnCore.ClearedHistory
+        public var chatID: Int64
+        public init(chatID: Int64) { self.chatID = chatID }
+    }
+
     public struct RerateRepo: DaemonCommand {
         public static let name = "chat.rerateRepo"
         public var chatID: Int64

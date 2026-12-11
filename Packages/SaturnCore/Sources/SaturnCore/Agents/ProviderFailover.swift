@@ -136,6 +136,9 @@ public enum ProviderFailover {
                     hasAssistantReply = true
                     pairs.append("Assistant: \(trimmed)")
                 }
+            case .notice(.cleared, _):
+                pairs.removeAll()
+                hasAssistantReply = false
             default:
                 break
             }

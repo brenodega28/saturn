@@ -317,6 +317,11 @@ enum FakeClaude {
         *'"type":"user"'*)
           init
           if [ "$mode" = "crash" ]; then echo "boom: invalid api key" >&2; exit 3; fi
+          printf '%s\n' "$line" >> "$FAKE_DIR/turns.log"
+          if printf '%s' "$line" | grep -q 'SLOW-CHAT'; then
+            printf '{"type":"assistant","message":{"content":[{"type":"text","text":"Late output from the slow turn"}]}}\n'
+            continue
+          fi
           if [ "$mode" = "crashonce" ] && failing; then echo "claude: killed" >&2; exit 139; fi
           if [ "$mode" = "ratelimit" ] && failing; then api_failure 429 rate_limit; continue; fi
           if [ "$mode" = "overloaded" ] && failing; then api_failure 529 server_error; continue; fi

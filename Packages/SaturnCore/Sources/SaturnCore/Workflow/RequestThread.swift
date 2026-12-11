@@ -57,9 +57,13 @@ public struct RequestThread: Sendable, Hashable {
         }
         var dated: [(date: Date, order: Int, item: Item)] = []
         func add(_ date: Date, _ item: Item) { dated.append((date, dated.count, item)) }
+        func addUncleared(_ date: Date, _ item: Item) {
+            if let cleared = task.lastClearedAt, date <= cleared { return }
+            add(date, item)
+        }
 
         if !task.isOnboarding, !task.isTask, !(task.isMainChat && task.body.isEmpty), !messages.contains(where: { $0.kind == .user }) {
-            add(task.createdAt, .request(task))
+            addUncleared(task.createdAt, .request(task))
         }
         var cardsAwaitingReply: [ChatMessage] = []
         func addCardsAwaitingReply(at date: Date? = nil) {
@@ -83,6 +87,7 @@ public struct RequestThread: Sendable, Hashable {
         }
         addCardsAwaitingReply()
         for run in runs {
+            if !run.isActive, let cleared = task.lastClearedAt, (run.endedAt ?? run.startedAt) <= cleared { continue }
             add(run.startedAt, .runStarted(run))
             for entry in timelines[run.id ?? -1]?.entries ?? [] where entry.status != .running && entry.status != .waitingOnYou {
                 add(entry.endedAt ?? entry.startedAt, .step(run, entry))
@@ -92,10 +97,10 @@ public struct RequestThread: Sendable, Hashable {
             }
         }
         for question in questions where question.status != .open {
-            add(question.resolvedAt ?? question.createdAt, .answeredQuestion(question))
+            addUncleared(question.resolvedAt ?? question.createdAt, .answeredQuestion(question))
         }
         for notice in notices where notice.status != .open {
-            add(notice.createdAt, .notice(notice))
+            addUncleared(notice.createdAt, .notice(notice))
         }
 
         if task.isTask {

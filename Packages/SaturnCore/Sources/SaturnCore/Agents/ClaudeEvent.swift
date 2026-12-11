@@ -81,6 +81,7 @@ public enum SaturnNotice: String, Sendable, Hashable, Codable {
     case restoringWorktree
     case permissionModeLowered
     case failed
+    case cleared
 }
 
 public enum ClaudeEvent: Sendable, Hashable {

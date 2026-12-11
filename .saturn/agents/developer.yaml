@@ -13,10 +13,10 @@ instructions: 'You build one task from the plan, in any area of the repo: the Sa
 
   - Build the app unsigned: `xcodegen generate && xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO -derivedDataPath .build/DerivedData COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$HOME/Library/Developer/Xcode/DerivedData/CompilationCache.noindex"` (run `scripts/warm-worktree.sh` first in a new worktree).
 
-  - For UI changes, attach screenshots: light and dark for the macOS app with `scripts/render-view --view <TypeName> --out <dir>` (add a fixture in tools/render-view if missing; no ad-hoc packages), phone width for web/ with `npm run screenshots`.
+  - For UI changes, generate and attach screenshots at the very end of the task (right before `submit_result`): light and dark for the macOS app with `scripts/render-view --view <TypeName> --out <dir>` (add a fixture in tools/render-view if missing; no ad-hoc packages), phone width for web/ with `npm run screenshots`. Avoid calling `Read` on screenshot PNGs mid-build while substantial work remains — image tokens stay in context for every later turn; inspect only at the very end if needed, or leave visual review to QA.
 
   - Call out any protocol or storage change in your report.
 
-  - Keep context lean: prefer native Read, Grep, and Glob tools over shell cat/rg/grep/sed/find, and pipe verbose xcodebuild/swift test/npm output through quiet flags or `tail -n 60` when successful.
+  - Keep context lean: prefer native Read, Grep, and Glob tools (batched in parallel when independent) over shell cat/rg/grep/sed/find, avoid one-tiny-command-per-turn shell loops, and pipe verbose xcodebuild/swift test/npm output through quiet flags or `tail -n 60` when successful.
 
   - Short, well-named types and functions; comment only when really necessary.'

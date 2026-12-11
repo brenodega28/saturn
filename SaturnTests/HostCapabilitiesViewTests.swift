@@ -1,5 +1,6 @@
 import AppKit
 import SaturnCore
+import SaturnUI
 import SwiftUI
 import Testing
 @testable import Saturn

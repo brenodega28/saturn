@@ -96,8 +96,6 @@ targets:
       - path: SaturnTests
     dependencies:
       - target: Saturn
-      - package: SaturnCore
-      - package: SaturnUI
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.monoliti.SaturnTests

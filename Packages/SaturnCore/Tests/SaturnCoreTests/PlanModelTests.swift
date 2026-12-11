@@ -118,6 +118,10 @@ import Testing
         #expect(AgentKind.pilotPrompt.contains("Use the models approved in the spec"))
         #expect(!AgentKind.pilotPrompt.contains("waits for the user's OK"))
         #expect(AgentKind.chatOwnerPrompt.contains(PlanModels.rule) && AgentKind.chatOwnerPrompt.contains("approved with the spec"))
+        #expect(AgentKind.chatOwnerPrompt.contains("frozen contract"))
+        #expect(HandoffTool.draftSpec.description.contains("even when they share a protocol"))
+        #expect(AgentWorkflowDriver.planGuide.contains("don’t collapse them into one builder"))
+        #expect(AgentWorkflowDriver.compactToolsGuide.contains("avoid calling `Read` on screenshot PNGs mid-build"))
     }
 
 }

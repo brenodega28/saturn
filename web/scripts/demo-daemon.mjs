@@ -10,7 +10,8 @@ import { WebSocketServer } from 'ws'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const portIndex = process.argv.indexOf('--port')
-const port = Number(portIndex >= 0 ? process.argv[portIndex + 1] : 7979)
+const portArg = portIndex >= 0 ? process.argv[portIndex + 1] : '7979'
+const port = Number(portArg)
 const SPEND = { weekUSD: 257.4, monthUSD: 642.1 }
 const PLAN_LIMITS = {
   claude: { session: { utilization: 27, resetsAt: '2026-12-10T22:00:00Z' }, week: { utilization: 41, resetsAt: '2026-12-14T01:00:00Z' }, needsSignIn: false },
@@ -57,6 +58,10 @@ function row(table, id, values) {
 
 function demoBatch(seq) {
   const changes = [
+    row('task', 1, {
+      projectId: 1, title: 'Rate-limit the public API before the launch', body: '', source: 'chat', status: 'waitingOnYou', kind: 'task',
+      chatModel: 'opus', chatEffort: 'high', createdAt: '2026-11-25 13:30:00.000', updatedAt: '2026-11-25 13:40:00.000', viewedAt: '2026-11-25 13:31:00.000',
+    }),
     row('task', 20, { projectId: 1, title: 'Tidy the footer', body: '', source: 'chat', status: 'incoming', kind: 'task', parentChatId: 1, chatModel: 'opus', createdAt: '2026-11-25 14:40:00.000', updatedAt: '2026-11-25 14:45:00.000' }),
     row('chatMessage', 200, { projectId: 1, taskId: 20, kind: 'user', text: 'Tidy the footer: links from the engine and a card in the app', createdAt: '2026-11-25 14:40:00.000' }),
     row('chatMessage', 201, {
@@ -158,4 +163,8 @@ sockets.on('connection', (socket, request) => {
   })
 })
 
-server.listen(port, '127.0.0.1', () => console.log(`Demo daemon on http://127.0.0.1:${port} (pairing code 123456)`))
+server.listen(port, '127.0.0.1', () => {
+  const address = server.address()
+  const actualPort = typeof address === 'object' && address ? address.port : port
+  console.log(`Demo daemon on http://127.0.0.1:${actualPort} (pairing code 123456)`)
+})

@@ -1,21 +1,84 @@
 #!/usr/bin/env node
-// Screenshots of the chat screen and both drawers at 390px in dark and light, against a running preview.
-// Usage: node scripts/screenshots.mjs --url http://127.0.0.1:4173/ --out ../screenshots
-import { mkdirSync } from 'node:fs'
-import { resolve } from 'node:path'
+// Screenshots of the chat screen and both drawers at 390px in dark and light.
+// Usage: node scripts/screenshots.mjs [--url http://127.0.0.1:4173/] [--out ../screenshots]
+// When --url is omitted, starts demo-daemon and vite preview on free ephemeral ports automatically.
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 function option(name, fallback) {
   const index = process.argv.indexOf(`--${name}`)
   return index >= 0 ? process.argv[index + 1] : fallback
 }
 
-const url = option('url', 'http://127.0.0.1:4173/')
+function startProcess(command, args, options, readyPattern) {
+  return new Promise((resolveReady, rejectReady) => {
+    const child = spawn(command, args, { cwd: root, ...options, stdio: ['ignore', 'pipe', 'pipe'] })
+    let output = ''
+    let settled = false
+    const onData = (chunk) => {
+      output += chunk.toString()
+      const clean = output.replace(/\u001b\[[0-9;]*m/g, '')
+      const match = clean.match(readyPattern)
+      if (match && !settled) {
+        settled = true
+        resolveReady({ child, match })
+      }
+    }
+    child.stdout.on('data', onData)
+    child.stderr.on('data', onData)
+    child.on('error', (error) => {
+      if (!settled) { settled = true; rejectReady(error) }
+    })
+    child.on('exit', (code) => {
+      if (!settled) { settled = true; rejectReady(new Error(`${command} ${args.join(' ')} exited (${code}):\n${output}`)) }
+    })
+  })
+}
+
+async function startLocalPreview() {
+  if (!existsSync(resolve(root, 'dist/index.html'))) {
+    throw new Error('web/dist is missing; run `npm run build` first (or pass --url to a running dev/preview server).')
+  }
+  const daemon = await startProcess(process.execPath, ['scripts/demo-daemon.mjs', '--port', '0'], { env: process.env }, /Demo daemon on (http:\/\/127\.0\.0\.1:\d+)/)
+  const daemonURL = daemon.match[1]
+  try {
+    const viteBin = resolve(root, 'node_modules/.bin/vite')
+    const preview = await startProcess(
+      viteBin,
+      ['preview', '--host', '127.0.0.1', '--port', '0'],
+      { env: { ...process.env, SATURN_REMOTE_URL: daemonURL } },
+      /Local:\s+(http:\/\/(?:127\.0\.0\.1|localhost):\d+\/?)/,
+    )
+    const previewURL = preview.match[1].endsWith('/') ? preview.match[1] : `${preview.match[1]}/`
+    return {
+      url: previewURL,
+      stop: () => {
+        preview.child.kill('SIGTERM')
+        daemon.child.kill('SIGTERM')
+      },
+    }
+  } catch (error) {
+    daemon.child.kill('SIGTERM')
+    throw error
+  }
+}
+
+const explicitURL = option('url', null)
 const out = resolve(option('out', 'screenshots'))
 mkdirSync(out, { recursive: true })
 
+const local = explicitURL ? null : await startLocalPreview()
+const url = explicitURL ?? local.url
+
 const browser = await chromium.launch({ channel: 'chrome', headless: true }).catch(() => chromium.launch({ headless: true }))
 const problems = []
+
+try {
 
 async function open(scheme, width) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 3, colorScheme: scheme, isMobile: true, hasTouch: true })
@@ -145,6 +208,9 @@ for (const width of [360, 430, 768, 1440]) {
   await context.close()
 }
 
-await browser.close()
 console.log(problems.length ? problems.join('\n') : 'No horizontal scroll and no touch targets under 44px.')
 console.log(`Screenshots in ${out}`)
+} finally {
+  await browser.close()
+  local?.stop()
+}

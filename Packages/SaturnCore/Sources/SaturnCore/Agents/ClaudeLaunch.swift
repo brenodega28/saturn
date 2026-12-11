@@ -96,6 +96,9 @@ public struct ClaudeLaunch: Sendable, Equatable {
         }
     }
 
+    public static let autoCompactWindowVariable = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+    public static let defaultAutoCompactWindowTokens = 180_000
+
     public let executable: URL
     public let worktree: URL
     public let session: Session
@@ -112,6 +115,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
     public var askTools: [String]
     public var mode: PermissionMode
     public var agyConfigDirectory: URL?
+    public var autoCompactWindowTokens: Int?
 
     public init(
         executable: URL,
@@ -129,7 +133,8 @@ public struct ClaudeLaunch: Sendable, Equatable {
         permissions: PermissionPolicy? = nil,
         askTools: [String] = [],
         mode: PermissionMode = .standard,
-        agyConfigDirectory: URL? = nil
+        agyConfigDirectory: URL? = nil,
+        autoCompactWindowTokens: Int? = ClaudeLaunch.defaultAutoCompactWindowTokens
     ) {
         self.provider = provider
         self.mode = mode
@@ -147,6 +152,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
         self.extraAllowedTools = extraAllowedTools
         self.hooks = hooks
         self.agyConfigDirectory = agyConfigDirectory
+        self.autoCompactWindowTokens = autoCompactWindowTokens
     }
 
     public var settings: String {
@@ -168,8 +174,18 @@ public struct ClaudeLaunch: Sendable, Equatable {
     }
 
     public var processEnvironment: [String: String] {
-        guard provider == .claude, extraAllowedTools.contains(AgentPermissions.artifactReadTool) else { return environment }
-        return environment.merging(AgentPermissions.artifactEnvironment) { _, artifact in artifact }
+        guard provider == .claude else { return environment }
+        var resolved = environment
+        if let window = autoCompactWindowTokens,
+           window > 0,
+           resolved[Self.autoCompactWindowVariable]?.isEmpty != false
+        {
+            resolved[Self.autoCompactWindowVariable] = String(window)
+        }
+        if extraAllowedTools.contains(AgentPermissions.artifactReadTool) {
+            resolved.merge(AgentPermissions.artifactEnvironment) { _, artifact in artifact }
+        }
+        return resolved
     }
 
     public var arguments: [String] {

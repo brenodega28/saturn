@@ -439,7 +439,32 @@ extension TranscriptEntry {
             ).processEnvironment
         }
 
-        #expect(environment(extraAllowedTools: AgentPermissions.artifactTools) == ["PATH": "/usr/bin", "CLAUDE_CODE_ARTIFACT": "1"])
-        #expect(environment(extraAllowedTools: AgentPermissions.webTools) == ["PATH": "/usr/bin"])
+        #expect(environment(extraAllowedTools: AgentPermissions.artifactTools)["CLAUDE_CODE_ARTIFACT"] == "1")
+        #expect(environment(extraAllowedTools: AgentPermissions.webTools)["CLAUDE_CODE_ARTIFACT"] == nil)
+    }
+
+    @Test func claudeLaunchesCapAutoCompactWindowUnlessOverridden() {
+        func make(
+            provider: AgentProvider = .claude,
+            environment: [String: String] = ["PATH": "/usr/bin"],
+            window: Int? = ClaudeLaunch.defaultAutoCompactWindowTokens
+        ) -> [String: String] {
+            ClaudeLaunch(
+                executable: URL(fileURLWithPath: "/bin/claude"),
+                worktree: URL(fileURLWithPath: "/repo"),
+                session: .new("s-1"),
+                model: "opus",
+                systemPrompt: "prompt",
+                environment: environment,
+                provider: provider,
+                autoCompactWindowTokens: window
+            ).processEnvironment
+        }
+
+        #expect(make()[ClaudeLaunch.autoCompactWindowVariable] == String(ClaudeLaunch.defaultAutoCompactWindowTokens))
+        #expect(make(environment: ["PATH": "/usr/bin", ClaudeLaunch.autoCompactWindowVariable: "250000"])[ClaudeLaunch.autoCompactWindowVariable] == "250000")
+        #expect(make(environment: ["PATH": "/usr/bin", ClaudeLaunch.autoCompactWindowVariable: ""])[ClaudeLaunch.autoCompactWindowVariable] == String(ClaudeLaunch.defaultAutoCompactWindowTokens))
+        #expect(make(window: nil)[ClaudeLaunch.autoCompactWindowVariable] == nil)
+        #expect(make(provider: .antigravity)[ClaudeLaunch.autoCompactWindowVariable] == nil)
     }
 }

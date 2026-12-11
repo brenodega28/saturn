@@ -490,6 +490,7 @@ public final class AppDatabase: Sendable {
         }
         migrator.registerMigration("v36-fleet", migrate: createFleetTables)
         migrator.registerMigration(AgentTierMigration.identifier, migrate: AgentTierMigration.migrate)
+        migrator.registerMigration("v38-spend-notices-only-in-tasks", migrate: ChatSpendWarning.removeNoticesOutsideTasks)
 
         return migrator
     }

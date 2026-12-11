@@ -129,7 +129,7 @@ import Testing
         let database = setup.harness.database
         let run = try #require(try database.runs(taskId: task.id!).first)
         let subLead = try #require(try database.leadAgent(taskId: task.id!))
-        try await waitUntil(timeout: .seconds(30)) { (try? database.runSteps(runId: run.id!))?.contains { $0.stepId == "build" } == true }
+        try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
         let launches = setup.harness.launches().filter { $0.contains("/mcp-agent-\(subLead.id!).json") }
         #expect(!launches.isEmpty)
         #expect(launches.allSatisfy { $0.contains(HandoffTool.submitPlan.qualifiedName) })

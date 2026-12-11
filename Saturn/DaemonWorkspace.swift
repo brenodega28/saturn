@@ -53,9 +53,14 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     @ObservationIgnored private var quitObserver: NSObjectProtocol?
     @ObservationIgnored private var isStarted = false
     @ObservationIgnored private var notificationGate = NotificationGate()
+    @ObservationIgnored let readMarks: PendingReadMarks
 
     init(connection: DaemonConnection, app: AppModel) {
         self.connection = connection
+        readMarks = PendingReadMarks(
+            isConnected: { [unowned connection] in connection.isConnected },
+            send: { [unowned connection] id in _ = try await connection.send(ChatCommands.MarkViewed(chatID: id)) }
+        )
         self.app = app
         draftStore = ChatDraftStore(directory: app.clientPaths.root.appending(path: "drafts/\(connection.id.uuidString.lowercased())", directoryHint: .isDirectory))
         requests = ChatRequestFeed(database: connection.database)
@@ -138,7 +143,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                if !self.isConnected { self.closeSpecTunnels() }
+                if self.isConnected { self.readMarks.flush() } else { self.closeSpecTunnels() }
                 self.followConnectionWithNotifications()
                 self.app.shareDaemonPeers()
                 self.observeConnection()

@@ -117,7 +117,7 @@ extension DaemonWorkspace {
 
     func markViewed(_ chat: Chat) {
         guard let id = chat.id else { return }
-        connection.perform("Couldn’t mark the chat as read", ChatCommands.MarkViewed(chatID: id))
+        readMarks.markViewed(id)
     }
 
     func showRequestPage(inProjectID id: Int64) {

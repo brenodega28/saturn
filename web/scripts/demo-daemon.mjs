@@ -42,6 +42,16 @@ const ACTIVITY = [
       tool('r5', 'Read', 'src/MobileMenu.tsx', ['read']),
     ] },
 ]
+const HOST_HEALTH = {
+  cpuPercent: 62, load1: 12.4, load5: 11.8, cores: 10, memoryPercent: 71, memoryPressure: 'normal',
+  diskPercent: 84, diskFreeBytes: 81_000_000_000, level: 'amber', problems: ['Disk 84% used (81 GB free)', 'Load 12 on 10 cores'],
+}
+function withHostHealth(line) {
+  const message = JSON.parse(line)
+  if (!message.live) return line
+  message.live._0.hostHealth = { ...HOST_HEALTH, sampledAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z') }
+  return JSON.stringify(message)
+}
 const ANSWERS = { 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'run.push': 'Pushed.', 'chat.repoRating': RATING_DETAIL }
 
 const server = createServer((request, response) => {
@@ -68,7 +78,7 @@ sockets.on('connection', (socket, request) => {
   socket.on('message', (data) => {
     const message = JSON.parse(data.toString())
     if (message.hello) {
-      for (const line of lines) socket.send(line)
+      for (const line of lines) socket.send(withHostHealth(line))
     } else if (message.command) {
       const { id, name, args } = message.command._0
       const parsed = JSON.parse(Buffer.from(args, 'base64').toString())

@@ -14,7 +14,7 @@ const url = option('url', 'http://127.0.0.1:4173/')
 const out = resolve(option('out', 'screenshots'))
 mkdirSync(out, { recursive: true })
 
-const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const browser = await chromium.launch({ channel: 'chrome', headless: true }).catch(() => chromium.launch({ headless: true }))
 const problems = []
 
 async function open(scheme, width) {
@@ -61,6 +61,7 @@ for (const scheme of ['dark', 'light']) {
   await page.waitForTimeout(200)
   await audit(page, `${scheme} chats drawer`)
   await page.screenshot({ path: `${out}/chats-drawer-${scheme}.png` })
+  await page.getByRole('region', { name: 'Machines' }).screenshot({ path: `${out}/machines-${scheme}.png` })
   await page.getByRole('button', { name: 'Close chats' }).click()
   await page.getByRole('button', { name: 'Open task details' }).click()
   await page.waitForTimeout(300)

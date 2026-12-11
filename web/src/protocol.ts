@@ -317,6 +317,23 @@ export interface LiveStateWire {
   mcpReady: boolean
   startedAt: ISODate
   mergeQueue?: MergeQueueEntry[]
+  hostHealth?: HostHealth
+}
+
+export type HostHealthLevel = 'green' | 'amber' | 'red'
+
+export interface HostHealth {
+  cpuPercent: number
+  load1: number
+  load5: number
+  cores: number
+  memoryPercent: number
+  memoryPressure: 'normal' | 'warn' | 'critical'
+  diskPercent: number
+  diskFreeBytes: number
+  level: HostHealthLevel
+  problems: string[]
+  sampledAt: ISODate
 }
 
 export type MergeQueueState = 'queued' | 'merging' | 'conflict' | 'resolving' | 'held' | 'merged' | 'failed'
@@ -346,6 +363,7 @@ export interface LiveState {
   autoFailover: boolean
   providerLimits: Record<string, ISODate>
   mergeQueue: MergeQueueEntry[]
+  hostHealth: HostHealth | null
 }
 
 export type DaemonEvent =
@@ -435,6 +453,7 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     autoFailover: wire.environment?.autoFailover ?? true,
     providerLimits: wire.providerLimits ?? {},
     mergeQueue: wire.mergeQueue ?? [],
+    hostHealth: wire.hostHealth ?? null,
   }
 }
 
@@ -449,6 +468,7 @@ export function emptyLive(): LiveState {
     autoFailover: true,
     providerLimits: {},
     mergeQueue: [],
+    hostHealth: null,
   }
 }
 

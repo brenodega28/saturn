@@ -1,6 +1,6 @@
 ---
 title: Show progress while an approved task is put into the merge queue
-status: in-progress
+status: done
 version: 1
 workflow: saturn-delivery
 workers:
@@ -46,13 +46,13 @@ On failure it shows the error inline and brings the buttons back. The same progr
 
 ## Acceptance criteria
 
-- [ ] Within 1 s of clicking Approve & merge, the card shows a spinner with 'Preparing the delivery branch…', and both buttons are disabled
-- [ ] The phase text moves through preparing, memory (if it's still on the critical path), queueing and 'Queued to merge (#n)', with n matching the item's merge-queue position
-- [ ] Memory update no longer blocks queueing: a test with a slow fake memory updater shows the run queued before the updater finishes, and memories still get updated afterwards
-- [ ] If Finish fails (e.g. delivery conflict), the card shows the error text and the Approve and Request changes buttons return
-- [ ] The mirrored approval card in the main Lead chat and Saturn Remote's card show the same progress, at phone width on the web
-- [ ] Unit tests cover the phase transitions and the background memory update; touched SaturnCore suites (under timeout), web npm test and npm run build pass, and the unsigned xcodebuild succeeds
-- [ ] render-view light and dark screenshots of the card in the 'Preparing…' and 'Queued to merge (#2)' states, plus a phone-width web screenshot, are attached
+- [x] Within 1 s of clicking Approve & merge, the card shows a spinner with 'Preparing the delivery branch…', and both buttons are disabled
+- [x] The phase text moves through preparing, memory (if it's still on the critical path), queueing and 'Queued to merge (#n)', with n matching the item's merge-queue position
+- [x] Memory update no longer blocks queueing: a test with a slow fake memory updater shows the run queued before the updater finishes, and memories still get updated afterwards
+- [x] If Finish fails (e.g. delivery conflict), the card shows the error text and the Approve and Request changes buttons return
+- [x] The mirrored approval card in the main Lead chat and Saturn Remote's card show the same progress, at phone width on the web
+- [x] Unit tests cover the phase transitions and the background memory update; touched SaturnCore suites (under timeout), web npm test and npm run build pass, and the unsigned xcodebuild succeeds
+- [x] render-view light and dark screenshots of the card in the 'Preparing…' and 'Queued to merge (#2)' states, plus a phone-width web screenshot, are attached
 
 ## Verification
 

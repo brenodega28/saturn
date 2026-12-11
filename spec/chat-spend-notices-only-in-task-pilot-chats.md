@@ -1,6 +1,6 @@
 ---
 title: Chat spend notices only in task (Pilot) chats
-status: in-progress
+status: done
 version: 1
 workflow: small-task
 workers:
@@ -30,9 +30,9 @@ The fix limits the warning query to chats with `kind = 'task'` and removes any o
 
 ## Acceptance criteria
 
-- [ ] A Commander or General chat whose usage passes $10, $25 and so on gets no spend notice; a task chat with the same usage still gets one per milestone, as before
-- [ ] Existing spend notices on Commander/General chats no longer show after the daemon starts
-- [ ] Unit tests in the ChatSpend/usage suite cover main chat (no notice), General chat (no notice) and task chat (notice), and pass under timeout
+- [x] A Commander or General chat whose usage passes $10, $25 and so on gets no spend notice; a task chat with the same usage still gets one per milestone, as before
+- [x] Existing spend notices on Commander/General chats no longer show after the daemon starts
+- [x] Unit tests in the ChatSpend/usage suite cover main chat (no notice), General chat (no notice) and task chat (notice), and pass under timeout
 
 ## Verification
 

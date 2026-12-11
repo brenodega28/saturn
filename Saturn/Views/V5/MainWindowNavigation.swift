@@ -62,6 +62,7 @@ enum MainScreen: Hashable {
     case run(Int64)
     case agent(Int64)
     case spec(String)
+    case machine
 
     var isChat: Bool { self == .chat }
 
@@ -81,7 +82,8 @@ extension AppModel {
         switch activePage?.kind {
         case nil: .none
         case .chat, .newChat: .chat
-        case .terminal: .terminal
+        case .terminal, .machineTerminal: .terminal
+        case .machine: .machine
         case .code: .code
         case .tool(let tool, _): .tool(tool)
         case .project(_, let section): .project(section.key)
@@ -127,6 +129,10 @@ extension AppModel {
 
     func goBack() {
         if let project = currentProject { currentWorkspace.showChat(in: project) }
+    }
+
+    func openMachine(_ id: DaemonID) {
+        pages.open(.machine(id))
     }
 
     func openTerminal() {
@@ -176,6 +182,7 @@ extension DaemonWorkspace {
         case .chat, .newChat, .terminal, .code, .spec, .tool, .project: kind.project.flatMap { project(withID: $0.id) }
         case .run(let id, _): run(withID: id).flatMap { project(withID: $0.projectId) }
         case .agent(let id, _): agent(id: id).flatMap { project(withID: $0.projectId) }
+        case .machine, .machineTerminal: nil
         }
     }
 
@@ -280,6 +287,8 @@ extension DaemonWorkspace {
             selectedAgents[agent.projectId] = agentID
         case .terminal(let project, _), .code(let project, _), .spec(_, let project):
             app.focusProject(project)
+        case .machine, .machineTerminal:
+            break
         }
     }
 
@@ -301,6 +310,8 @@ extension DaemonWorkspace {
             return agent(id: id).flatMap { project(withID: $0.projectId) } != nil
         case .terminal(let project, _), .code(let project, _), .spec(_, let project):
             return self.project(withID: project.id) != nil
+        case .machine, .machineTerminal:
+            return true
         }
     }
 
@@ -317,6 +328,8 @@ extension DaemonWorkspace {
         case .run(let id, _): run(withID: id).map { "Run · \($0.displayTitle)" } ?? "Run"
         case .agent(let id, _): agent(id: id).map { displayName(of: $0) } ?? "Agent"
         case .spec(let path, _): "Spec · \(specTitle(atPath: path))"
+        case .machine: machineName
+        case .machineTerminal: "Terminal · \(machineName)"
         }
     }
 

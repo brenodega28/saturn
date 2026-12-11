@@ -29,6 +29,8 @@ public struct AppPaths: Sendable {
     public var daemonIdentity: URL { root.appending(path: "daemon.json") }
 
     public var daemonSocket: URL { root.appending(path: "saturnd.sock") }
+    public var healthHistory: URL { root.appending(path: "health-history.json") }
+    public var machineDiagnostics: URL { root.appending(path: "machine-diagnostics.json") }
 
     public var daemonSettings: URL { root.appending(path: "daemon-settings.json") }
 

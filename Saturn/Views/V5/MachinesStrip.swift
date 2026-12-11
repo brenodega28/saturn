@@ -35,24 +35,28 @@ struct SidebarMachines: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 5)) { context in
-            MachinesStrip(machines: model.orderedWorkspaces.map { Self.entry($0, now: context.date) })
+            MachinesStrip(machines: model.orderedWorkspaces.map { Self.entry($0, now: context.date) }) { entry in
+                if let id = UUID(uuidString: entry.id) { model.openMachine(id) }
+            }
         }
     }
 
     static func entry(_ workspace: DaemonWorkspace, now: Date) -> MachineHealthEntry {
-        let connection = workspace.connection
-        let hostName = connection.environment.hostName.replacing(/\.local$/, with: "")
-        let name = workspace.isRemote || hostName.isEmpty ? workspace.displayName : hostName
-        return MachineHealthEntry(id: workspace.id.uuidString, name: name, systemImage: workspace.systemImage, health: connection.hostHealth(now: now))
+        MachineHealthEntry(
+            id: workspace.id.uuidString, name: workspace.machineName, systemImage: workspace.systemImage, health: workspace.connection.hostHealth(now: now)
+        )
     }
 }
 
 struct MachinesStrip: View {
     let machines: [MachineHealthEntry]
+    var open: (MachineHealthEntry) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(machines) { MachineStripRow(machine: $0) }
+            ForEach(machines) { machine in
+                MachineStripRow(machine: machine) { open(machine) }
+            }
         }
         .padding(EdgeInsets(top: 8, leading: 0, bottom: 2, trailing: 0))
         .overlay(alignment: .top) { Rectangle().fill(Tokens.hair).frame(height: 1) }
@@ -63,9 +67,26 @@ struct MachinesStrip: View {
 
 struct MachineStripRow: View {
     let machine: MachineHealthEntry
+    var open: () -> Void = {}
     @State private var isHovered = false
 
     var body: some View {
+        Button(action: open) { row }
+            .buttonStyle(.plain)
+            .onHover { isHovered = $0 }
+            .help(machine.tooltip)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(machine.name), \(machine.state)")
+            .accessibilityValue(accessibilityValue)
+            .accessibilityHint("Opens the machine page")
+            .accessibilityAddTraits(.isButton)
+    }
+
+    private var accessibilityValue: String {
+        machine.health.map { $0.isOffline ? $0.hoverLines.joined(separator: ", ") : "\($0.summary). \($0.problems.joined(separator: ", "))" } ?? ""
+    }
+
+    private var row: some View {
         HStack(spacing: 8) {
             Circle().fill(dotColor).frame(width: 7, height: 7)
             Image(systemName: machine.systemImage)
@@ -90,11 +111,6 @@ struct MachineStripRow: View {
         .frame(height: 30)
         .background(isHovered ? Tokens.hover : .clear, in: .rect(cornerRadius: 8, style: .continuous))
         .contentShape(.rect)
-        .onHover { isHovered = $0 }
-        .help(machine.tooltip)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(machine.name), \(machine.state)")
-        .accessibilityValue(machine.health.map { $0.isOffline ? $0.hoverLines.joined(separator: ", ") : "\($0.summary). \($0.problems.joined(separator: ", "))" } ?? "")
     }
 
     private var dotColor: Color {
@@ -123,6 +139,14 @@ struct MeterBar: View {
     }
 
     private var color: Color {
-        percent >= 80 ? Tokens.stuck : percent >= 55 ? Tokens.need : Tokens.text3
+        MeterBar.color(MeterLevel(percent: percent), normal: Tokens.text3)
+    }
+
+    static func color(_ level: MeterLevel, normal: Color) -> Color {
+        switch level {
+        case .hot: Tokens.stuck
+        case .warm: Tokens.need
+        case .normal: normal
+        }
     }
 }

@@ -176,6 +176,15 @@ enum FixtureCatalog {
                 onDismiss: {}
             )
         },
+        ViewFixture(view: "MachinePageView", name: "idle", size: MachinePageFixtures.size) {
+            MachinePageView(state: MachinePageFixtures.idle)
+        },
+        ViewFixture(view: "MachinePageView", name: "running", size: MachinePageFixtures.size) {
+            MachinePageView(state: MachinePageFixtures.running)
+        },
+        ViewFixture(view: "MachinePageView", name: "done-with-warnings", size: MachinePageFixtures.size) {
+            MachinePageView(state: MachinePageFixtures.doneWithWarnings)
+        },
     ]
 
     static func approvalCard(_ progress: FinishProgress?) -> some View {
@@ -431,5 +440,113 @@ enum SpendFixtures {
 
     static func date(_ text: String) -> Date {
         ISO8601DateFormatter().date(from: text)!
+    }
+}
+
+enum MachinePageFixtures {
+    static let size = CGSize(width: 1240, height: 980)
+    static let now = Date()
+
+    static func history(cpu: Double, memory: Double, disk: Double, net: Double) -> [HealthPoint] {
+        (0..<120).map { index in
+            let step = Double(index)
+            return HealthPoint(
+                at: now.addingTimeInterval(-30 * Double(119 - index)),
+                cpu: max(2, cpu + cpu * 0.4 * sin(step * 0.21)), memory: memory + 4 * sin(step * 0.09), disk: disk,
+                netBytesPerSec: max(50_000, net + net * 0.6 * sin(step * 0.33 + 1))
+            )
+        }
+    }
+
+    static func checks(_ states: [DiagnosticCheck.State], results: [String], notes: [String: (String, MachineFixID?)] = [:]) -> [DiagnosticCheck] {
+        MachineDiagnostics.checks.enumerated().map { index, check in
+            let state = states[index]
+            let note = state == .warn ? notes[check.id] : nil
+            return DiagnosticCheck(
+                id: check.id, name: check.name, state: state, result: state.isFinished ? results[index] : nil,
+                note: note?.0, fix: note?.1.map(DiagnosticFix.init)
+            )
+        }
+    }
+
+    static let serverResults = [
+        "SSH handshake 38 ms", "ada@example.com", "Ada Lovelace <ada@example.com>", ".crew/ in 2 projects", "480 GB",
+        "25.6 GB free", "3000–3029 free", "off by 0.2 s", "27.4.0",
+    ]
+
+    static let tools = [
+        MachineTool(name: "Claude CLI", version: "2.4.1", state: .ok), MachineTool(name: "git", version: "2.47.1", state: .ok),
+        MachineTool(name: "Node", version: "22.11.0", state: .ok), MachineTool(name: "Python", version: "3.12.7", state: .ok),
+        MachineTool(name: "uv", version: "0.5.11", state: .ok), MachineTool(name: "pnpm", version: "9.15.0", state: .ok),
+    ]
+
+    static let server: MachineDetail = {
+        let health = HostHealth(sample: HostHealthSample(
+            cpuPercent: 10, load1: 0.9, load5: 0.8, cores: 10, memoryPercent: 20, diskPercent: 52, diskFreeBytes: 480_000_000_000, sampledAt: now
+        ))
+        let passed = DiagnosticsReport(
+            state: .done, startedAt: now.addingTimeInterval(-2 * 86400 - 600), durationMs: 17_800,
+            checks: checks(Array(repeating: .ok, count: 9), results: serverResults)
+        )
+        return MachineDetail(
+            name: "ada@macserver.local", kind: .server, status: MachineDetail.Status(level: .green, text: "Online"),
+            connection: MachineDetail.Connection(kind: .ssh, text: "SSH · key ~/.ssh/id_ed25519"), model: "Mac mini · M2 Pro · 32 GB",
+            os: "macOS 15.1", uptimeSeconds: 21 * 86400, saturnVersion: "1.0.0", latencyMs: 4, health: health,
+            network: MachineNetwork(interface: "Ethernet", inBytesPerSec: 800_000, outBytesPerSec: 200_000),
+            memoryTopApp: MachineApp(name: "Docker", bytes: 2_400_000_000),
+            history: history(cpu: 10, memory: 20, disk: 52, net: 1_000_000),
+            projects: [
+                MachineProject(id: 1, name: "saturn", path: "/Users/ada/code/saturn", branch: "saturn/merge-agent", chats: [.init(stage: "building")], workers: [.init(role: "builder")], diskBytes: 3_400_000_000),
+                MachineProject(id: 2, name: "monorepo", path: "/Users/ada/code/monorepo", branch: "main", diskBytes: 5_800_000_000),
+            ],
+            agents: [
+                MachineAgent(id: 11, name: "Builder 1", role: "builder", project: "saturn", activity: "Hidden per-project merge agent · in .crew/builder-1", cpuPercent: 3.1, memoryBytes: 410_000_000, startedAt: now.addingTimeInterval(-840)),
+                MachineAgent(id: 12, name: "Commander", role: "commander", project: "saturn", activity: "Watching the merge agent", cpuPercent: 0.4, memoryBytes: 220_000_000, startedAt: now.addingTimeInterval(-840)),
+            ],
+            tools: tools + [MachineTool(name: "Docker", version: "27.4.0", state: .ok)], diagnostics: passed
+        )
+    }()
+
+    static var idle: MachinePageState {
+        MachinePageState(detail: server, canRunDiagnostics: true, diagnosticsButtonTitle: "Run diagnostics", isConnected: true, now: now)
+    }
+
+    static var running: MachinePageState {
+        var detail = server
+        let states: [DiagnosticCheck.State] = [.ok, .ok, .ok, .ok, .ok, .running, .waiting, .waiting, .waiting]
+        detail.diagnostics = DiagnosticsReport(state: .running, startedAt: now.addingTimeInterval(-9), checks: checks(states, results: serverResults))
+        return MachinePageState(detail: detail, canRunDiagnostics: false, diagnosticsButtonTitle: "Running diagnostics…", isConnected: true, now: now)
+    }
+
+    static var doneWithWarnings: MachinePageState {
+        let health = HostHealth(sample: HostHealthSample(
+            cpuPercent: 12, load1: 1.4, load5: 1.2, cores: 12, memoryPercent: 84, memoryPressure: .warn, diskPercent: 55, diskFreeBytes: 450_000_000_000, sampledAt: now
+        ))
+        let results = [
+            "Local · no SSH needed", "ada@example.com", "Ada Lovelace <ada@example.com>", ".crew/ in 2 projects", "450 GB",
+            "5.8 GB free", "3000–3029 free", "off by 0.2 s", "not running",
+        ]
+        let notes: [String: (String, MachineFixID?)] = [
+            "memory": ("Workers may slow down when memory goes past 80%. Xcode is using 6.1 GB.", .showTopApps),
+            "docker": ("2 projects list Docker in their setup command. Start Docker Desktop or remove it from setup.", .openDocker),
+        ]
+        let states: [DiagnosticCheck.State] = [.ok, .ok, .ok, .ok, .ok, .warn, .ok, .ok, .warn]
+        let detail = MachineDetail(
+            name: "adas-macbook-pro", kind: .laptop, status: MachineDetail.Status(level: .amber, text: "Online · RAM high"),
+            model: "MacBook Pro · M3 Max · 36 GB", os: "macOS 15.2", uptimeSeconds: 3 * 86400, saturnVersion: "1.0.0", health: health,
+            network: MachineNetwork(interface: "Wi-Fi", inBytesPerSec: 3_100_000, outBytesPerSec: 400_000),
+            memoryTopApp: MachineApp(name: "Xcode", bytes: 6_100_000_000),
+            history: history(cpu: 12, memory: 78, disk: 55, net: 2_500_000),
+            projects: [
+                MachineProject(id: 3, name: "perigee", path: "/Users/ada/code/perigee", branch: "saturn/phase-1", chats: [.init(stage: "stuck")], diskBytes: 2_100_000_000),
+                MachineProject(id: 4, name: "listo", path: "/Users/ada/code/listo", branch: "main", diskBytes: 640_000_000),
+            ],
+            tools: tools + [MachineTool(name: "Docker", version: "27.4.0", state: .notRunning)],
+            diagnostics: DiagnosticsReport(state: .done, startedAt: now.addingTimeInterval(-20), durationMs: 18_200, checks: checks(states, results: results, notes: notes))
+        )
+        return MachinePageState(
+            detail: detail, topApps: [MachineApp(name: "Xcode", bytes: 6_100_000_000), MachineApp(name: "Safari", bytes: 2_300_000_000), MachineApp(name: "Slack", bytes: 900_000_000)],
+            canRunDiagnostics: true, diagnosticsButtonTitle: "Run again", isConnected: true, now: now
+        )
     }
 }

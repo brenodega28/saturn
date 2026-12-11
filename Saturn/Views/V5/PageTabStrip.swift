@@ -147,6 +147,11 @@ private struct PageTab: View {
             StageDot(stage: nil).accessibilityHidden(true)
         case .project(let ref, _):
             if let project = workspace?.project(withID: ref.id) { ProjectTile(project: project, size: 16) }
+        case .machine:
+            Image(systemName: workspace?.systemImage ?? "laptopcomputer")
+                .font(.system(size: 12.5))
+                .frame(width: 16)
+                .accessibilityHidden(true)
         default:
             Image(systemName: Self.symbol(for: page.kind))
                 .font(.system(size: 12.5))
@@ -180,7 +185,8 @@ private struct PageTab: View {
     static func symbol(for kind: MainPageKind) -> String {
         switch kind {
         case .chat, .newChat: "bubble.left"
-        case .terminal: "terminal"
+        case .terminal, .machineTerminal: "terminal"
+        case .machine: "laptopcomputer"
         case .code: "chevron.left.forwardslash.chevron.right"
         case .tool(let tool, _): tool.systemImage
         case .project: "folder"

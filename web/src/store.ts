@@ -41,6 +41,7 @@ export interface AppState {
   version: number
   live: LiveState
   daemonName: string
+  daemonID: string
   chatID: number | null
   drawer: Drawer
   detailsTab: DetailsTab
@@ -48,6 +49,7 @@ export interface AppState {
   search: string
   reviewing: boolean
   composing: boolean
+  composingProjectID: number | null
   diffs: Record<number, DiffState>
   activity: Record<number, TaskActivityLine[]>
   notice: string | null
@@ -58,12 +60,13 @@ export interface AppState {
   disconnect: () => void
   openChat: (chatID: number) => void
   openGeneralChat: () => Promise<void>
+  openCommanderChat: (projectID: number) => Promise<void>
   setDrawer: (drawer: Drawer) => void
   setDetailsTab: (tab: DetailsTab) => void
   setProjectFilter: (projectID: number | null) => void
   setSearch: (search: string) => void
   setReviewing: (reviewing: boolean) => void
-  setComposing: (composing: boolean) => void
+  setComposing: (composing: boolean, projectID?: number | null) => void
   loadDiff: (runID: number, force?: boolean) => void
   loadActivity: (chatID: number) => void
   showNotice: (notice: string | null) => void
@@ -78,6 +81,7 @@ export const useApp = create<AppState>((set, get) => ({
   version: 0,
   live: emptyLive(),
   daemonName: '',
+  daemonID: '',
   chatID: null,
   drawer: 'none',
   detailsTab: 'task',
@@ -85,6 +89,7 @@ export const useApp = create<AppState>((set, get) => ({
   search: '',
   reviewing: false,
   composing: false,
+  composingProjectID: null,
   diffs: {},
   activity: {},
   notice: null,
@@ -113,7 +118,7 @@ export const useApp = create<AppState>((set, get) => ({
       },
       onReplica: () => set({ version: replica.version }),
       onLive: (live) => set({ live }),
-      onWelcome: (welcome) => set({ daemonName: welcome.daemon.name, activity: {} }),
+      onWelcome: (welcome) => set({ daemonName: welcome.daemon.name, daemonID: welcome.daemon.id, activity: {} }),
       onEvent: (event) => receiveEvent(event),
     })
     set({ session: { connection, replica, commands: commands(connection) }, status: 'connecting', everOnline: false, diffs: {}, activity: {} })
@@ -126,11 +131,15 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   openChat: (chatID) => {
-    set({ chatID, drawer: 'none', reviewing: false, composing: false })
+    set({ chatID, drawer: 'none', reviewing: false, composing: false, composingProjectID: null })
     void get().session?.commands.markViewed(chatID).catch(() => undefined)
   },
   openGeneralChat: async () => {
     const chat = await get().run((commands) => commands.generalChat(), 'Couldn’t open the General chat')
+    if (chat) get().openChat(chat.id)
+  },
+  openCommanderChat: async (projectID) => {
+    const chat = await get().run((commands) => commands.mainChat(projectID), 'Couldn’t open the Commander chat')
     if (chat) get().openChat(chat.id)
   },
   setDrawer: (drawer) => set({ drawer }),
@@ -138,7 +147,7 @@ export const useApp = create<AppState>((set, get) => ({
   setProjectFilter: (projectFilter) => set({ projectFilter }),
   setSearch: (search) => set({ search }),
   setReviewing: (reviewing) => set({ reviewing, drawer: 'none' }),
-  setComposing: (composing) => set({ composing, drawer: 'none' }),
+  setComposing: (composing, projectID = null) => set({ composing, composingProjectID: composing ? projectID : null, drawer: 'none' }),
   showNotice: (notice) => set({ notice }),
 
   loadDiff: (runID, force = false) => {

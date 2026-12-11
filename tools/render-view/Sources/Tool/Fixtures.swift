@@ -44,11 +44,17 @@ enum FixtureCatalog {
             ])
             .padding(16)
         },
-        ViewFixture(view: "MachinesSection", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 370)) {
-            MachinesSection(machines: MachineFixtures.all)
+        ViewFixture(view: "MachinesStrip", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 220)) {
+            MachinesStrip(machines: MachineFixtures.all)
                 .padding(10)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .background(Tokens.side)
+        },
+        ViewFixture(view: "ChatSidebar", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 900)) {
+            SidebarFixtures.sidebar(needsYouOnly: false)
+        },
+        ViewFixture(view: "ChatSidebar", name: "needs-you", size: CGSize(width: Tokens.Size.sidebar, height: 900)) {
+            SidebarFixtures.sidebar(needsYouOnly: true)
         },
         ViewFixture(view: "SpendLimitsCard", name: "every-mac", size: CGSize(width: 360, height: 440)) {
             SpendLimitsCard(macs: SpendFixtures.macs, limits: SpendFixtures.limits)
@@ -204,6 +210,109 @@ enum MachineFixtures {
         MachineHealthEntry(id: "mini", name: "build-mini", systemImage: "server.rack", health: health(cpu: 22, load: 1.8, cores: 8, memory: 44, disk: 96, free: 9_000_000_000)),
         MachineHealthEntry(id: "old", name: "old-imac", systemImage: "server.rack", health: .offline(since: now.addingTimeInterval(-600))),
     ]
+}
+
+@MainActor
+enum SidebarFixtures {
+    static let local = UUID(uuidString: "00000000-0000-0000-0000-00000000F1C5")!
+    static let server = UUID(uuidString: "00000000-0000-0000-0000-00000000F1C6")!
+    static let now = Date()
+
+    struct Fixture {
+        let daemon: DaemonID
+        let project: Project
+    }
+
+    static let projects = [
+        Fixture(daemon: local, project: project(1, "saturn")),
+        Fixture(daemon: server, project: project(2, "perigee", host: "bgomes@macserver")),
+        Fixture(daemon: local, project: project(3, "monorepo")),
+        Fixture(daemon: local, project: project(4, "lavish")),
+    ]
+
+    static func project(_ id: Int64, _ name: String, host: String? = nil) -> Project {
+        Project(id: id, name: name, path: "/Users/me/code/\(name)", host: host, isOpen: true, createdAt: now, lastOpenedAt: now)
+    }
+
+    static let builder = Agent(id: 9, projectId: 1, role: "builder", name: "Builder 70", status: .working, task: "Your task: ProjectSidebar helper and macOS sidebar", taskId: 11, createdAt: now, updatedAt: now)
+
+    static let chats = [
+        summary(11, projects[0], "Left bar v6", .building, minutes: 2, cost: 3.42, workers: [builder]),
+        summary(12, projects[0], "Fix flaky merge queue test", .needsYou, minutes: 14, cost: 0.81),
+        summary(13, projects[0], "Usage page copy", .idle, minutes: 300),
+        summary(21, projects[1], "Healthz endpoint", .stuck, minutes: 6, cost: 1.95),
+        summary(22, projects[1], "Pool SSH sessions", .inReview, minutes: 40, cost: 7.10),
+        summary(30, projects[2], "Commander", .idle, minutes: 900, kind: .chat),
+    ]
+
+    static func summary(_ id: Int64, _ fixture: Fixture, _ title: String, _ stage: ChatStage, minutes: Double, cost: Double = 0, workers: [Agent] = [], kind: RequestKind = .task) -> ChatSummary {
+        let date = now.addingTimeInterval(-minutes * 60)
+        let chat = Chat(id: id, projectId: fixture.project.id ?? 0, title: title, body: "", source: .chat, status: .running, kind: kind, createdAt: date, updatedAt: date)
+        return ChatSummary(daemon: fixture.daemon, chat: chat, project: fixture.project, stage: stage, lastActivity: date, workers: workers, isUnread: false, costUSD: cost)
+    }
+
+    static func key(_ daemon: DaemonID, _ project: Project) -> String {
+        ProjectFilterKey.make(daemon: daemon, projectID: project.id)
+    }
+
+    static func rows(needsYouOnly: Bool) -> (projects: [SidebarProject], total: Int) {
+        let result = ProjectSidebar.sections(
+            projects: projects, chats: chats, needsYouOnly: needsYouOnly,
+            projectId: { key($0.daemon, $0.project) }, name: \.project.name, chatProject: { key($0.daemon, $0.project) },
+            chat: \.chat, stage: \.stage, lastActivity: \.lastActivity
+        )
+        let rows = result.projects.compactMap { entry in
+            projects.first { key($0.daemon, $0.project) == entry.projectId }.map { fixture in
+                SidebarProject(
+                    daemon: fixture.daemon, project: fixture.project, remoteHost: fixture.daemon == server ? "macserver" : nil,
+                    badge: .none, isSelected: false, entry: entry
+                )
+            }
+        }
+        return (rows, result.needsYouTotal)
+    }
+
+    static func sidebar(needsYouOnly: Bool) -> some View {
+        let (rows, total) = rows(needsYouOnly: needsYouOnly)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 2) {
+                Spacer()
+                SidebarIconLabel(symbol: "folder.badge.plus")
+                SidebarIconLabel(symbol: "square.and.pencil")
+            }
+            .frame(height: 30)
+            .padding(EdgeInsets(top: 4, leading: 6, bottom: 10, trailing: 0))
+            HStack(spacing: 6) {
+                SearchFieldLabel()
+                NeedsYouToggle(count: total, isOn: .constant(needsYouOnly))
+            }
+            .padding(.bottom, 8)
+            CommanderRowLabel(title: GeneralRow.title, subtitle: GeneralRow.subtitle, badge: .none)
+            ProjectsHead(needsYouOnly: needsYouOnly, count: rows.count)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(rows) { project in
+                    ProjectSectionView(project: project, forceOpen: needsYouOnly || project.project.name == "monorepo", openCommander: {}, newChat: {}) {
+                        ForEach(project.entry.chats) { chat in
+                            TaskChatRowLabel(
+                                summary: chat, host: chat.daemon == server ? "bgomes@macserver" : "This Mac", isRemote: chat.daemon == server,
+                                crew: chat.workers.isEmpty ? nil : .claude
+                            )
+                            if !chat.workers.isEmpty {
+                                SubtaskToggle(subtasks: chat.workers.map { Subtask(agent: $0, status: .running) }, isOpen: .constant(false))
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            FinishedRow(finished: 55, closed: 14) {}
+            MachinesStrip(machines: Array(MachineFixtures.all.prefix(2)))
+            SidebarFooterBar(weeklySpend: 403, usage: {}, settings: {}, spend: {})
+        }
+        .padding(EdgeInsets(top: 12, leading: 10, bottom: 10, trailing: 10))
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Tokens.side)
+    }
 }
 
 enum SpendFixtures {

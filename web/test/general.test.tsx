@@ -93,12 +93,9 @@ describe('General in the chats drawer', () => {
     const drawer = screen.getByRole('navigation', { name: 'Chats' })
     const row = within(drawer).getByRole('button', { name: /^General, all projects/ })
     const body = drawer.querySelector('.drawer-body')!
-    expect(body.firstElementChild).toHaveAttribute('aria-label', 'Machines')
-    expect(body.children[1]).toBe(row)
+    expect(body.firstElementChild).toBe(row)
     expect(within(row).getByText('All projects')).toBeInTheDocument()
     expect(within(drawer).queryByRole('button', { name: /^General, Open/ })).not.toBeInTheDocument()
-    expect(within(within(drawer).getByRole('group', { name: 'Filter by project' })).queryAllByRole('button').map((chip) => chip.textContent))
-      .not.toContain('All projectsAll projects')
     expect(Object.values(selectGroups(useApp.getState())).flat().some((summary) => summary.chat.id === GENERAL_CHAT)).toBe(false)
 
     server.pushChanges([upsert('chatMessage', 960, { projectId: GLOBAL_PROJECT, taskId: GENERAL_CHAT, kind: 'note', title: 'task-report:1:needs-you', text: 'Task needs you', createdAt: '2027-01-01 10:00:00.000' })])

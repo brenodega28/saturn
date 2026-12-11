@@ -5,7 +5,7 @@ public enum RemoteAccessPolicy {
     static let deniedCommands: Set<String> = ["chat.delete", "run.stageForMergeTool", "chat.createTaskFromSpec", "chat.messageTask"]
     static let allowedCommands: Set<String> = [
         "agent.send", "agent.perform", "agent.setModel", "settings.status",
-        "machine.detail", "machine.runDiagnostics", "machine.fix", "machine.report", "fleet.unregister",
+        "machine.detail", "machine.runDiagnostics", "machine.fix", "machine.report",
     ]
     static let allowedFiles: Set<FileKind> = [.transcript, .specDraft, .attachment]
 

@@ -491,10 +491,11 @@ final class FakeMachineProbe: MachineProbe {
     }
 
     @Test func remoteDevicesCanUseTheMachinePage() {
-        for name in ["machine.detail", "machine.runDiagnostics", "machine.fix", "machine.report", "fleet.unregister"] {
+        for name in ["machine.detail", "machine.runDiagnostics", "machine.fix", "machine.report"] {
             #expect(RemoteAccessPolicy.allows(command: name))
         }
         #expect(!RemoteAccessPolicy.allows(command: "fleet.register"))
+        #expect(!RemoteAccessPolicy.allows(command: "fleet.unregister"))
     }
 }
 

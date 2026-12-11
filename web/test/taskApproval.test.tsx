@@ -39,7 +39,7 @@ async function showWaitingCard(handlers = {}) {
     run('waitingOnYou'),
     approvalStep('waitingOnYou', null),
     upsert('chatRequest', 950, { projectId: 1, taskId: 70, runId: 77, kind: 'approval', title: 'You approve', body: 'Merge the footer tidy-up?', status: 'open', createdAt: '2026-11-25 15:05:00.000' }),
-    upsert('leadMessage', 940, {
+    upsert('chatMessage', 940, {
       projectId: 1, taskId: 3, kind: 'note', text: 'Task “Tidy the footer” is ready to merge — saturn://chat/70', title: 'task-report:70:ready-to-merge:77:900',
       createdAt: '2026-11-25 15:05:01.000',
     }),
@@ -51,7 +51,7 @@ function lastCommand(name: string) {
   return server!.commands.filter((command) => command.name === name).at(-1)
 }
 
-describe('Task approval card in the Lead chat', () => {
+describe('Task approval card in the Commander chat', () => {
   it('parses only ready-to-merge notes that carry a run and step', () => {
     expect(taskReportApproval('task-report:70:ready-to-merge:77:900')).toEqual({ taskId: 70, runId: 77, stepId: 900 })
     expect(taskReportApproval('task-report:70:ready-to-merge')).toBeNull()
@@ -132,7 +132,7 @@ describe('Task approval card in the Lead chat', () => {
   it('keeps an old ready-to-merge note plain', async () => {
     server = await startFixture()
     await renderApp(server)
-    server.pushChanges([upsert('leadMessage', 941, {
+    server.pushChanges([upsert('chatMessage', 941, {
       projectId: 1, taskId: 3, kind: 'note', text: 'Task “Old” is ready to merge — saturn://chat/71', title: 'task-report:71:ready-to-merge', createdAt: '2026-11-25 15:05:01.000',
     })])
     expect(await screen.findByText(/Task “Old” is ready to merge/)).toBeInTheDocument()

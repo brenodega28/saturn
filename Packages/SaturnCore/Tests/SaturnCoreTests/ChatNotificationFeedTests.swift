@@ -10,8 +10,8 @@ import Testing
         launch.addingTimeInterval(minutes * 60)
     }
 
-    func message(_ id: Int64, _ kind: LeadMessageKind, minutes: Double, text: String = "Hello", title: String? = nil, status: ProposalStatus? = nil) -> LeadMessage {
-        LeadMessage(id: id, projectId: 1, taskId: 7, kind: kind, text: text, title: title, status: status ?? (kind == .proposal ? .open : nil), createdAt: at(minutes))
+    func message(_ id: Int64, _ kind: ChatMessageKind, minutes: Double, text: String = "Hello", title: String? = nil, status: ProposalStatus? = nil) -> ChatMessage {
+        ChatMessage(id: id, projectId: 1, taskId: 7, kind: kind, text: text, title: title, status: status ?? (kind == .proposal ? .open : nil), createdAt: at(minutes))
     }
 
     func run(_ id: Int64, _ status: RunStatus, endedMinutes: Double?, title: String = "Ship it") -> Run {
@@ -34,17 +34,17 @@ import Testing
             messages: [
                 message(1, .permission, minutes: 1, text: "git push origin main", title: "Builder 2"),
                 message(2, .proposal, minutes: 2, text: "Build the feed", title: "Notify for chat events"),
-                message(3, .lead, minutes: 3, text: longReply),
+                message(3, .agent, minutes: 3, text: longReply),
                 message(4, .user, minutes: 4),
                 message(5, .note, minutes: 5),
             ],
             runs: [run(10, .succeeded, endedMinutes: 6), run(11, .failed, endedMinutes: 7), run(12, .cancelled, endedMinutes: 8)]
         )
-        feed.receiveLeadTurnEnd(messages: [message(20, .user, minutes: 9), message(21, .lead, minutes: 10, text: longReply)], runs: [])
+        feed.receiveChatTurnEnd(messages: [message(20, .user, minutes: 9), message(21, .agent, minutes: 10, text: longReply)], runs: [])
 
         let items = notified()
         try #require(items.count == 6)
-        #expect(items.map(\.event) == [.permissionCard, .runProposal, .runFinished, .runFinished, .runFinished, .leadReply])
+        #expect(items.map(\.event) == [.permissionCard, .runProposal, .runFinished, .runFinished, .runFinished, .chatReply])
         #expect(items[0].title.contains("Builder 2"))
         #expect(items[0].body == "git push origin main")
         #expect(items[1].title.contains("Notify for chat events"))
@@ -57,73 +57,73 @@ import Testing
         #expect(Set(items.map(\.dedupeKey)).count == items.count)
     }
 
-    @Test func leadRowsAloneNeverNotify() throws {
+    @Test func pilotRowsAloneNeverNotify() throws {
         let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
         let notified = collect(feed)
 
-        feed.receive(messages: [message(1, .user, minutes: 1), message(2, .lead, minutes: 2)], runs: [])
+        feed.receive(messages: [message(1, .user, minutes: 1), message(2, .agent, minutes: 2)], runs: [])
 
         #expect(notified().isEmpty)
     }
 
-    @Test func leadReplyWaitsUntilNoRunIsInProgress() throws {
+    @Test func pilotReplyWaitsUntilNoRunIsInProgress() throws {
         let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
         let notified = collect(feed)
-        let chat = [message(1, .user, minutes: 1), message(2, .lead, minutes: 2, text: "Planning step done")]
+        let chat = [message(1, .user, minutes: 1), message(2, .agent, minutes: 2, text: "Planning step done")]
 
-        feed.receiveLeadTurnEnd(messages: chat, runs: [run(1, .running, endedMinutes: nil)])
+        feed.receiveChatTurnEnd(messages: chat, runs: [run(1, .running, endedMinutes: nil)])
         #expect(notified().isEmpty)
 
         for (index, status) in [RunStatus.pending, .running, .paused, .interrupted].enumerated() {
             let id = Int64(3 + index)
-            let reply = message(id, .lead, minutes: Double(id), text: "Step \(id)")
-            feed.receiveLeadTurnEnd(messages: chat + [reply], runs: [run(1, .succeeded, endedMinutes: 2), run(2, status, endedMinutes: nil)])
+            let reply = message(id, .agent, minutes: Double(id), text: "Step \(id)")
+            feed.receiveChatTurnEnd(messages: chat + [reply], runs: [run(1, .succeeded, endedMinutes: 2), run(2, status, endedMinutes: nil)])
         }
         #expect(notified().isEmpty)
 
         for (index, status) in [RunStatus.waitingOnYou, .succeeded, .failed, .cancelled].enumerated() {
             let id = Int64(10 + index)
-            let reply = message(id, .lead, minutes: Double(id), text: "Over to you \(id)")
-            feed.receiveLeadTurnEnd(messages: chat + [message(id * 10, .user, minutes: Double(id) - 0.5), reply], runs: [run(1, status, endedMinutes: nil)])
+            let reply = message(id, .agent, minutes: Double(id), text: "Over to you \(id)")
+            feed.receiveChatTurnEnd(messages: chat + [message(id * 10, .user, minutes: Double(id) - 0.5), reply], runs: [run(1, status, endedMinutes: nil)])
         }
         #expect(notified().map(\.body) == ["Over to you 10", "Over to you 11", "Over to you 12", "Over to you 13"])
     }
 
-    @Test func leadReplySkipsTurnsThatRaisedAProposalOrPermissionCard() throws {
+    @Test func pilotReplySkipsTurnsThatRaisedAProposalOrPermissionCard() throws {
         let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
         let notified = collect(feed)
-        var chat = [message(1, .user, minutes: 1), message(2, .proposal, minutes: 2, title: "Plan"), message(3, .lead, minutes: 3)]
+        var chat = [message(1, .user, minutes: 1), message(2, .proposal, minutes: 2, title: "Plan"), message(3, .agent, minutes: 3)]
 
-        feed.receiveLeadTurnEnd(messages: chat, runs: [])
-        chat += [message(4, .permission, minutes: 4, title: "Ada"), message(5, .lead, minutes: 5, text: "Ada asked to push")]
-        feed.receiveLeadTurnEnd(messages: chat, runs: [run(1, .waitingOnYou, endedMinutes: nil)])
+        feed.receiveChatTurnEnd(messages: chat, runs: [])
+        chat += [message(4, .permission, minutes: 4, title: "Ada"), message(5, .agent, minutes: 5, text: "Ada asked to push")]
+        feed.receiveChatTurnEnd(messages: chat, runs: [run(1, .waitingOnYou, endedMinutes: nil)])
         #expect(notified().isEmpty)
 
-        chat += [message(6, .user, minutes: 6), message(7, .note, minutes: 6.5), message(8, .lead, minutes: 7, text: "Done")]
-        feed.receiveLeadTurnEnd(messages: chat, runs: [])
+        chat += [message(6, .user, minutes: 6), message(7, .note, minutes: 6.5), message(8, .agent, minutes: 7, text: "Done")]
+        feed.receiveChatTurnEnd(messages: chat, runs: [])
         #expect(notified().map(\.body) == ["Done"])
     }
 
-    @Test func leadReplyNotifiesOnceAndIgnoresTurnsWithoutANewReply() throws {
+    @Test func pilotReplyNotifiesOnceAndIgnoresTurnsWithoutANewReply() throws {
         let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
         let notified = collect(feed)
-        let chat = [message(1, .user, minutes: 1), message(2, .lead, minutes: 2, text: "Hi")]
+        let chat = [message(1, .user, minutes: 1), message(2, .agent, minutes: 2, text: "Hi")]
 
-        feed.receiveLeadTurnEnd(messages: chat, runs: [])
-        feed.receiveLeadTurnEnd(messages: chat, runs: [])
-        feed.receiveLeadTurnEnd(messages: chat + [message(3, .user, minutes: 3)], runs: [])
-        feed.receiveLeadTurnEnd(messages: [message(9, .user, minutes: -2), message(10, .lead, minutes: -1)], runs: [])
+        feed.receiveChatTurnEnd(messages: chat, runs: [])
+        feed.receiveChatTurnEnd(messages: chat, runs: [])
+        feed.receiveChatTurnEnd(messages: chat + [message(3, .user, minutes: 3)], runs: [])
+        feed.receiveChatTurnEnd(messages: [message(9, .user, minutes: -2), message(10, .agent, minutes: -1)], runs: [])
 
-        #expect(notified().map(\.dedupeKey) == ["lead-message-2"])
+        #expect(notified().map(\.dedupeKey) == ["chat-message-2"])
     }
 
     @Test func aReplySkippedDuringARunDoesNotNotifyLater() throws {
         let feed = ChatNotificationFeed(database: try AppDatabase.inMemory(), launchedAt: launch)
         let notified = collect(feed)
-        let chat = [message(1, .user, minutes: 1), message(2, .lead, minutes: 2)]
+        let chat = [message(1, .user, minutes: 1), message(2, .agent, minutes: 2)]
 
-        feed.receiveLeadTurnEnd(messages: chat, runs: [run(1, .running, endedMinutes: nil)])
-        feed.receiveLeadTurnEnd(messages: chat, runs: [run(1, .succeeded, endedMinutes: 3)])
+        feed.receiveChatTurnEnd(messages: chat, runs: [run(1, .running, endedMinutes: nil)])
+        feed.receiveChatTurnEnd(messages: chat, runs: [run(1, .succeeded, endedMinutes: 3)])
 
         #expect(notified().isEmpty)
     }
@@ -152,7 +152,7 @@ import Testing
             runs: [run(1, .succeeded, endedMinutes: -1), run(2, .failed, endedMinutes: 2)]
         )
 
-        #expect(notified().map(\.dedupeKey) == ["lead-message-2", "run-2"])
+        #expect(notified().map(\.dedupeKey) == ["chat-message-2", "run-2"])
     }
 
     @Test func dedupesAcrossRepeatedReceives() throws {
@@ -166,7 +166,7 @@ import Testing
         feed.receive(messages: [first, message(2, .permission, minutes: 3)], runs: [finished])
         feed.receive(messages: [], runs: [run(1, .succeeded, endedMinutes: 2)])
 
-        #expect(notified().map(\.dedupeKey) == ["lead-message-1", "run-1", "lead-message-2"])
+        #expect(notified().map(\.dedupeKey) == ["chat-message-1", "run-1", "chat-message-2"])
     }
 
     @Test func messageAndRunWithTheSameIdBothNotify() throws {
@@ -184,28 +184,28 @@ import Testing
         let projectId = try #require(project.id)
         let task = try database.insert(Chat(projectId: projectId, title: "T", body: "", source: .chat, status: .incoming, createdAt: at(-60), updatedAt: at(-60)))
         let taskId = try #require(task.id)
-        try database.insert(LeadMessage(projectId: projectId, taskId: taskId, kind: .lead, text: "Old", createdAt: at(-5)))
+        try database.insert(ChatMessage(projectId: projectId, taskId: taskId, kind: .agent, text: "Old", createdAt: at(-5)))
 
         let feed = ChatNotificationFeed(database: database, launchedAt: launch)
         let notified = collect(feed)
         feed.start()
         #expect(notified().isEmpty)
 
-        try database.insert(LeadMessage(projectId: projectId, taskId: taskId, kind: .user, text: "Hi", createdAt: at(1)))
-        try database.insert(LeadMessage(projectId: projectId, taskId: taskId, kind: .lead, text: "Hello back", createdAt: at(2)))
+        try database.insert(ChatMessage(projectId: projectId, taskId: taskId, kind: .user, text: "Hi", createdAt: at(1)))
+        try database.insert(ChatMessage(projectId: projectId, taskId: taskId, kind: .agent, text: "Hello back", createdAt: at(2)))
         try await Task.sleep(for: .milliseconds(100))
         #expect(notified().isEmpty)
-        feed.leadTurnEnded(taskId: taskId)
-        #expect(notified().map(\.event) == [.leadReply])
+        feed.chatTurnEnded(taskId: taskId)
+        #expect(notified().map(\.event) == [.chatReply])
         #expect(notified().first?.body == "Hello back")
 
         let running = Run(projectId: projectId, taskId: taskId, workflow: "feature-delivery", status: .running, startedAt: at(1), title: "Deliver")
         var row = try await database.writer.write { db in try running.inserted(db) }
-        try database.insert(LeadMessage(projectId: projectId, taskId: taskId, kind: .lead, text: "Step done", createdAt: at(2.5)))
-        feed.leadTurnEnded(taskId: taskId)
+        try database.insert(ChatMessage(projectId: projectId, taskId: taskId, kind: .agent, text: "Step done", createdAt: at(2.5)))
+        feed.chatTurnEnded(taskId: taskId)
         #expect(notified().count == 1)
-        try database.insert(LeadMessage(projectId: projectId, taskId: taskId, kind: .lead, text: "Live state says waiting", createdAt: at(2.6)))
-        feed.leadTurnEnded(taskId: taskId) { run in
+        try database.insert(ChatMessage(projectId: projectId, taskId: taskId, kind: .agent, text: "Live state says waiting", createdAt: at(2.6)))
+        feed.chatTurnEnded(taskId: taskId) { run in
             var live = run
             live.status = .waitingOnYou
             return live
@@ -219,7 +219,7 @@ import Testing
         #expect(notified().last?.event == .runFinished)
         #expect(notified().last?.title == "Deliver")
 
-        try database.insert(LeadMessage(projectId: projectId, taskId: taskId, kind: .note, text: "Note", createdAt: at(4)))
+        try database.insert(ChatMessage(projectId: projectId, taskId: taskId, kind: .note, text: "Note", createdAt: at(4)))
         try await Task.sleep(for: .milliseconds(100))
         #expect(notified().count == 3)
         feed.stop()

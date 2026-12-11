@@ -47,9 +47,9 @@ import Testing
             try await second.send(RunCommands.ApprovePlan(runID: runID, plan: plan, requestID: request.id))
         }
 
-        let lead = try #require(try first.database?.agents(inProject: projectID).first { $0.role == "lead" && $0.runId == runID })
+        let owner = try #require(try first.database?.agents(inProject: projectID).first { $0.role == "pilot" && $0.runId == runID })
         try await waitUntil(timeout: .seconds(30)) { first.database.flatMap { try? $0.engineState(runId: runID).hold?.reason } == .approval }
-        _ = try await h.host.driver.receive(.question("Which name?"), from: lead.id!)
+        _ = try await h.host.driver.receive(.question("Which name?"), from: owner.id!)
         try await waitUntil { ((try? second.database?.openChatRequests(projectId: projectID)) ?? []).contains { $0.kind == .question } }
         let question = try #require(try second.database?.openChatRequests(projectId: projectID).first { $0.kind == .question })
         try await second.send(ApprovalCommands.AnswerQuestion(requestID: question.id!, text: "alpha"))

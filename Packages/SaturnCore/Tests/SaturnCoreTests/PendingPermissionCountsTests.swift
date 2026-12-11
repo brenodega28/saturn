@@ -17,8 +17,8 @@ struct PendingPermissionCountsTests {
         }
 
         @discardableResult
-        func card(taskId: Int64, in projectId: Int64? = nil, status: PermissionCardStatus? = .pending, kind: LeadMessageKind = .permission) throws -> LeadMessage {
-            try database.insert(LeadMessage(
+        func card(taskId: Int64, in projectId: Int64? = nil, status: PermissionCardStatus? = .pending, kind: ChatMessageKind = .permission) throws -> ChatMessage {
+            try database.insert(ChatMessage(
                 projectId: projectId ?? self.projectId, taskId: taskId, kind: kind, text: "npm install", title: "Dev 1",
                 createdAt: .now, permissionStatus: status, capability: .installPackages
             ))
@@ -40,7 +40,7 @@ struct PendingPermissionCountsTests {
         try f.card(taskId: busy)
         try f.card(taskId: busy)
         try f.card(taskId: busy, status: .denied)
-        try f.card(taskId: quiet, status: nil, kind: .lead)
+        try f.card(taskId: quiet, status: nil, kind: .agent)
         try f.card(taskId: answered, status: .allowedOnce)
         try f.card(taskId: answered, status: .allowedForRun)
 

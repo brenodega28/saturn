@@ -18,22 +18,22 @@ public final class RemoteTaskReports {
     let database: AppDatabase
     let origin: DaemonIdentity
     let relay: any ChatRouting
-    weak var leadChat: LeadChat?
+    weak var chatSession: ChatSession?
     private var syncing: Set<String> = []
     private var resync: Set<String> = []
 
-    init(fleet: FleetBridge, database: AppDatabase, origin: DaemonIdentity, relay: any ChatRouting, leadChat: LeadChat) {
+    init(fleet: FleetBridge, database: AppDatabase, origin: DaemonIdentity, relay: any ChatRouting, chatSession: ChatSession) {
         self.fleet = fleet
         self.database = database
         self.origin = origin
         self.relay = relay
-        self.leadChat = leadChat
+        self.chatSession = chatSession
     }
 
     public func createTask(
         spec markdown: String, workflow: String?, workers: [SpecWorker]?, projectId: Int64, projectName: String, destination: String, originChat: Chat
     ) async throws -> RemoteTaskRef {
-        guard let chatId = originChat.id else { throw CommandFailure.notFound("The Lead chat") }
+        guard let chatId = originChat.id else { throw CommandFailure.notFound("The Commander chat") }
         let command = ChatCommands.CreateTaskFromSpec(
             projectId: projectId, spec: markdown, workflow: workflow, workers: workers,
             origin: TaskOriginRef(daemon: origin.id, chatId: chatId, name: "\(originChat.title) on \(origin.name)")
@@ -46,7 +46,7 @@ public final class RemoteTaskReports {
             destination: destination, daemonId: daemon.uuidString, remoteTaskId: created.taskId, remoteProjectId: projectId,
             projectName: projectName, title: title, originChatId: chatId
         ))
-        try database.insert(LeadMessage(projectId: originChat.projectId, taskId: chatId, kind: .note, text: Self.createdNote(ref), createdAt: .now))
+        try database.insert(ChatMessage(projectId: originChat.projectId, taskId: chatId, kind: .note, text: Self.createdNote(ref), createdAt: .now))
         return ref
     }
 
@@ -80,11 +80,11 @@ public final class RemoteTaskReports {
         guard let chat = try? database.task(id: ref.originChatId) else { return }
         var ref = ref
         ref.title = title
-        _ = try? database.insert(LeadMessage(
+        _ = try? database.insert(ChatMessage(
             projectId: chat.projectId, taskId: ref.originChatId, kind: .note, text: Self.note(ref, state: state),
             title: "\(Self.marker):\(ref.daemonId.lowercased()):\(ref.remoteTaskId):\(state.rawValue)", createdAt: .now
         ))
-        leadChat?.wakeMainLead(chat, with: Self.leadPrompt(ref, state: state))
+        chatSession?.wakeCommander(chat, with: Self.commanderPrompt(ref, state: state))
     }
 
     static func label(_ ref: RemoteTaskRef) -> String {
@@ -99,10 +99,10 @@ public final class RemoteTaskReports {
         "Created task “\(ref.title)” \(label(ref)) — \(ref.link)"
     }
 
-    static func leadPrompt(_ ref: RemoteTaskRef, state: TaskReportState) -> String {
+    static func commanderPrompt(_ ref: RemoteTaskRef, state: TaskReportState) -> String {
         """
         Saturn task update (not written by the user): task \(ref.remoteTaskId) “\(ref.title)” \(label(ref)) \(state.phrase). Link: \(ref.link)
-        It runs on \(ref.hostName)’s daemon (daemon \(ref.daemonId.lowercased())) and its sub-lead handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)` (pass that daemon), pass instructions with `\(HandoffTool.messageTask.qualifiedName)` (pass that daemon), and tell the user briefly when it matters to them.
+        It runs on \(ref.hostName)’s daemon (daemon \(ref.daemonId.lowercased())) and its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)` (pass that daemon), pass instructions with `\(HandoffTool.messageTask.qualifiedName)` (pass that daemon), and tell the user briefly when it matters to them.
         """
     }
 }
@@ -135,14 +135,14 @@ extension RemoteTaskReports: RemoteTaskRouting {
 
     public func messageRemoteTask(_ taskId: Int64, daemon: DaemonID, originChatId: Int64, message: String) async throws -> String {
         guard let ref = try database.remoteTask(daemonId: daemon, taskId: taskId), ref.originChatId == originChatId else {
-            throw HandoffError.notAllowed("Task \(taskId) on daemon \(daemon.uuidString.lowercased()) isn’t a task of this Lead chat. Use list_tasks to see yours.")
+            throw HandoffError.notAllowed("Task \(taskId) on daemon \(daemon.uuidString.lowercased()) isn’t a task of this Commander chat. Use list_tasks to see yours.")
         }
         do {
             _ = try await fleet.send(ChatCommands.MessageTask(taskId: taskId, message: message), to: ref.destination)
         } catch let error as FleetUnreachable {
             throw HandoffError.notAllowed("\(error.host) is unreachable, so the message wasn’t sent. Try again once it reconnects.")
         }
-        return "Sent to the sub-lead of task \(taskId) “\(ref.title)” on \(ref.hostName)."
+        return "Sent to the Pilot of task \(taskId) “\(ref.title)” on \(ref.hostName)."
     }
 }
 
@@ -213,7 +213,7 @@ extension RemoteTaskReports: ChatRouting {
 
 extension TaskSeed {
     static func originTitle(_ origin: TaskOrigin) -> String {
-        origin.daemonName ?? "a Lead on daemon \(origin.daemonId.lowercased())"
+        origin.daemonName ?? "a Commander on daemon \(origin.daemonId.lowercased())"
     }
 
     static func note(origin: TaskOrigin, brief: String) -> String {

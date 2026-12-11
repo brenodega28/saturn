@@ -22,7 +22,7 @@ describe('chatStage mirrors ChatStage.of', () => {
     expect(chatStage({ latestRun: { status: 'running' }, currentStep: { agent: 'checker', type: 'agent' } })).toBe('inReview')
     expect(chatStage({ latestRun: { status: 'running' }, currentStep: { type: 'gates' } })).toBe('inReview')
     expect(chatStage({ latestRun: { status: 'running' }, currentStep: { agent: 'builder', type: 'agent' } })).toBe('building')
-    expect(chatStage({ leadIsWorking: true })).toBe('building')
+    expect(chatStage({ commanderIsWorking: true })).toBe('building')
     expect(chatStage({ isFinished: true })).toBe('finished')
     expect(chatStage({ latestRun: { status: 'succeeded' } })).toBe('finished')
     expect(chatStage({})).toBe('idle')

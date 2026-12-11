@@ -1,0 +1,3 @@
+branch_prefix: crew
+default_workflow: verttices-delivery
+approve_plans: true

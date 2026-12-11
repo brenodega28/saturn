@@ -27,7 +27,7 @@ struct AgentsView: View {
     }
 
     private var intro: some View {
-        SectionIntro(title: "Agents", subtitle: "Who can work in \(project.name). The Lead decides who to start for each chat; you decide who exists and what they may do.") {
+        SectionIntro(title: "Agents", subtitle: "Who can work in \(project.name). Each task’s Pilot decides who to start; you decide who exists and what they may do.") {
             if workspace.agentSessions(in: project).contains(where: { $0.isRunning || $0.isQueued }) {
                 Button("Pause all") { workspace.pauseAllAgents(in: project) }
                     .buttonStyle(CompactSecondaryPillStyle())

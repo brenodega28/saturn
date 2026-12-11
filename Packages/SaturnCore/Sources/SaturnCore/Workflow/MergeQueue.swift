@@ -142,7 +142,7 @@ public final class MergeQueue {
     let database: AppDatabase
     private weak var driver: AgentWorkflowDriver?
     private weak var engine: RunEngine?
-    public var wakeLead: Wake?
+    public var wakeCommander: Wake?
     public var onChange: (@MainActor () -> Void)?
     public private(set) var entries: [MergeQueueEntry] = []
     private var drains: [Int64: Task<Void, Never>] = [:]
@@ -653,12 +653,12 @@ public final class MergeQueue {
 
     private func post(_ text: String, for item: MergeQueueItem) {
         guard let chat = ownerChat(of: item), let chatId = chat.id else { return }
-        _ = try? database.insert(LeadMessage(projectId: chat.projectId, taskId: chatId, kind: .note, text: text, createdAt: clock()))
+        _ = try? database.insert(ChatMessage(projectId: chat.projectId, taskId: chatId, kind: .note, text: text, createdAt: clock()))
     }
 
     private func wake(_ item: MergeQueueItem, _ prompt: String) {
         guard let chat = ownerChat(of: item) else { return }
-        wakeLead?(chat, prompt)
+        wakeCommander?(chat, prompt)
     }
 
     static func conflictPrompt(_ item: MergeQueueItem, title: String, base: String) -> String {

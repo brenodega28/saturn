@@ -66,7 +66,7 @@ describe('Chats drawer', () => {
 })
 
 describe('Chat screen', () => {
-  it('renders the header, Lead messages, spec card, events, review card and composer line', async () => {
+  it('renders the header, Commander messages, spec card, events, review card and composer line', async () => {
     server = await startFixture()
     await renderApp(server)
     const header = screen.getByRole('banner')
@@ -76,7 +76,7 @@ describe('Chat screen', () => {
     expect(within(header).getByText('$4.15')).toBeInTheDocument()
     expect(within(header).getByRole('img', { name: /3 chats need you/ })).toBeInTheDocument()
 
-    const log = screen.getByRole('log', { name: 'Chat with the Lead' })
+    const log = screen.getByRole('log', { name: 'Chat with the Pilot' })
     expect(within(log).getByText('In mobile, create a hamburger icon with animation that opens a menu')).toBeInTheDocument()
     expect(within(log).getByText('One task for Front-end Dev, then a review. You approved the spec.')).toBeInTheDocument()
     const spec = within(log).getByRole('region', { name: /Spec Hamburger menu/ })
@@ -105,14 +105,14 @@ describe('Chat screen', () => {
   it('sends a message with chat.send and streams the reply in', async () => {
     server = await startFixture({
       'chat.send': (args, fixture) => {
-        fixture.pushChanges([upsert('leadMessage', 600, { projectId: 1, taskId: 3, kind: 'user', text: args.text, createdAt: '2026-11-25 15:00:00.000' })])
-        setTimeout(() => fixture.pushChanges([upsert('leadMessage', 601, { projectId: 1, taskId: 3, kind: 'lead', text: 'On it. I’ll ask the Reviewer to look again.', createdAt: '2026-11-25 15:00:05.000' })]), 30)
+        fixture.pushChanges([upsert('chatMessage', 600, { projectId: 1, taskId: 3, kind: 'user', text: args.text, createdAt: '2026-11-25 15:00:00.000' })])
+        setTimeout(() => fixture.pushChanges([upsert('chatMessage', 601, { projectId: 1, taskId: 3, kind: 'agent', text: 'On it. I’ll ask the Reviewer to look again.', createdAt: '2026-11-25 15:00:05.000' })]), 30)
         return {}
       },
     })
     await renderApp(server)
     const user = userEvent.setup()
-    const box = screen.getByRole('textbox', { name: 'Message the Lead' })
+    const box = screen.getByRole('textbox', { name: 'Message the Pilot' })
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
     await user.type(box, 'Make the icon a bit larger')
     await user.click(screen.getByRole('button', { name: 'Send' }))
@@ -122,7 +122,7 @@ describe('Chat screen', () => {
     expect(box).toHaveValue('')
   })
 
-  it('answers a Lead question with an option', async () => {
+  it('answers a Commander question with an option', async () => {
     server = await startFixture({
       'approval.answerQuestion': (args, fixture) => {
         fixture.pushChanges([upsert('chatRequest', 11, {
@@ -134,7 +134,7 @@ describe('Chat screen', () => {
     })
     await renderApp(server, 1)
     const user = userEvent.setup()
-    const card = screen.getByRole('region', { name: 'Question from the Lead' })
+    const card = screen.getByRole('region', { name: 'Question from the chat' })
     expect(within(card).getByText('Which limit should anonymous clients get?')).toBeInTheDocument()
     await user.click(within(card).getByRole('button', { name: '60 per minute' }))
     await waitFor(() => expect(lastCommand('approval.answerQuestion')?.args).toEqual({ requestID: 11, text: '60 per minute' }))
@@ -168,7 +168,7 @@ describe('Chat screen', () => {
     const user = userEvent.setup()
     const old = screen.getByRole('region', { name: /Spec E2E coverage check/ })
     expect(within(old).queryByRole('button', { name: 'Quick view' })).not.toBeInTheDocument()
-    server.pushChanges([upsert('leadMessage', 700, {
+    server.pushChanges([upsert('chatMessage', 700, {
       projectId: 1, taskId: 5, kind: 'specDraft', title: 'Quick spec', status: 'open', createdAt: '2026-11-24 16:10:00.000',
       text: '{"brief":"Adds an e2e test for the whole flow.","criteria":2,"criteriaText":["The test passes","It runs in CI"],"version":1}',
     })])
@@ -201,10 +201,10 @@ describe('Slash commands', () => {
     server = await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
-    const box = screen.getByRole('textbox', { name: 'Message the Lead' })
+    const box = screen.getByRole('textbox', { name: 'Message the Pilot' })
     await user.type(box, '/')
     const list = screen.getByRole('listbox', { name: 'Commands' })
-    expect(within(list).getByRole('option', { name: /\/onboarding Rerun project onboarding with the Lead/ })).toHaveAttribute('aria-selected', 'true')
+    expect(within(list).getByRole('option', { name: /\/onboarding Rerun project onboarding with the Commander/ })).toHaveAttribute('aria-selected', 'true')
     await user.type(box, 'x')
     expect(screen.queryByRole('listbox', { name: 'Commands' })).not.toBeInTheDocument()
     await user.clear(box)
@@ -218,7 +218,7 @@ describe('Slash commands', () => {
     server = await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
-    const box = screen.getByRole('textbox', { name: 'Message the Lead' })
+    const box = screen.getByRole('textbox', { name: 'Message the Pilot' })
     await user.type(box, '/')
     await user.click(screen.getByRole('option', { name: /\/onboarding/ }))
     expect(box).toHaveValue('/onboarding ')
@@ -228,7 +228,7 @@ describe('Slash commands', () => {
     server = await startFixture({ 'chat.rerunOnboarding': (args) => ({ id: args.chatID, projectId: 1, isOnboarding: true }) })
     await renderApp(server)
     const user = userEvent.setup()
-    const box = screen.getByRole('textbox', { name: 'Message the Lead' })
+    const box = screen.getByRole('textbox', { name: 'Message the Pilot' })
     await user.type(box, '/onb')
     await user.keyboard('{Enter}')
     expect(box).toHaveValue('/onboarding ')
@@ -242,10 +242,10 @@ describe('Slash commands', () => {
     server = await startFixture({ 'chat.rerunOnboarding': () => ({ error: { code: 'failed', message: 'Onboarding can’t restart while a run in this chat is going.' } }) })
     await renderApp(server)
     const user = userEvent.setup()
-    await user.type(screen.getByRole('textbox', { name: 'Message the Lead' }), '/onboarding ')
+    await user.type(screen.getByRole('textbox', { name: 'Message the Pilot' }), '/onboarding ')
     await user.click(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t restart onboarding: Onboarding can’t restart while a run in this chat is going.')
-    expect(screen.getByRole('textbox', { name: 'Message the Lead' })).toHaveValue('/onboarding ')
+    expect(screen.getByRole('textbox', { name: 'Message the Pilot' })).toHaveValue('/onboarding ')
   })
 })
 

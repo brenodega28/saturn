@@ -34,7 +34,7 @@ public enum SpecFeedback {
         return "\(heading)\(version):\n\n" + lines.joined(separator: "\n")
     }
 
-    public static func leadPrompt(_ message: String) -> String {
+    public static func chatOwnerPrompt(_ message: String) -> String {
         """
         \(message)
 

@@ -27,7 +27,7 @@ public final class TaskActivityFeed {
         let transcripts = agents.map { agent in
             AgentTranscript(agent: agent, isWorking: working.contains(agent.id ?? -1), tools: tools(of: agent))
         }
-        let lines = TaskActivity.lines(chat: chat, messages: try database.leadMessages(taskId: taskId), transcripts: transcripts)
+        let lines = TaskActivity.lines(chat: chat, messages: try database.chatMessages(taskId: taskId), transcripts: transcripts)
         published[taskId] = lines
         return lines
     }

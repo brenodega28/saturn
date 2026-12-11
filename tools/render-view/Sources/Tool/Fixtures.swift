@@ -8,7 +8,7 @@ import SwiftUI
 enum FixtureCatalog {
     static let all: [ViewFixture] = [
         ViewFixture(view: "EmptyState", name: "default", size: CGSize(width: 520, height: 360)) {
-            EmptyState("No tasks yet", message: "Describe what you want built and the Lead plans it.")
+            EmptyState("No tasks yet", message: "Describe what you want built and the Commander plans it.")
         },
         ViewFixture(view: "StatusDot", name: "default", size: CGSize(width: 120, height: 40)) {
             HStack(spacing: 12) {
@@ -42,6 +42,54 @@ enum FixtureCatalog {
                 TodoItem(content: "Plan", status: .completed),
                 TodoItem(content: "Build", status: .completed),
             ])
+            .padding(16)
+        },
+        ViewFixture(view: "SpendLimitsCard", name: "every-mac", size: CGSize(width: 360, height: 440)) {
+            SpendLimitsCard(macs: SpendFixtures.macs, limits: SpendFixtures.limits)
+        },
+        ViewFixture(view: "SpendLimitsCard", name: "not-signed-in", size: CGSize(width: 360, height: 300)) {
+            SpendLimitsCard(
+                macs: [SpendFixtures.macs[0]],
+                limits: PlanLimits(claude: .signedOut, antigravity: .notInstalledLimits)
+            )
+        },
+        ViewFixture(view: "SpendLimitsCard", name: "keychain-locked", size: CGSize(width: 360, height: 360)) {
+            SpendLimitsCard(
+                macs: [SpendFixtures.macs[0]],
+                limits: PlanLimits(claude: .keychainLocked, antigravity: SpendFixtures.limits.antigravity)
+            )
+        },
+        ViewFixture(view: "CommanderRowLabel", name: "sidebar", size: CGSize(width: 300, height: 190)) {
+            VStack(alignment: .leading, spacing: 4) {
+                CommanderRowLabel(title: GeneralRow.title, subtitle: GeneralRow.subtitle, badge: .needsYou)
+                Divider()
+                CommanderRowLabel(title: "saturn", subtitle: "\(AgentKind.commander.name) · Local", badge: .readyToMerge)
+                CommanderRowLabel(title: "monorepo", subtitle: "\(AgentKind.commander.name) · Local", badge: .none)
+                CommanderRowLabel(title: "perigee", subtitle: "\(AgentKind.commander.name) · SSH · build-box", badge: .unread)
+            }
+            .padding(12)
+        },
+        ViewFixture(view: "TaskHeading", name: "pilot", size: CGSize(width: 420, height: 150)) {
+            TaskHeading(
+                chat: Chat(projectId: 1, title: "Hamburger menu for mobile", body: "A 3-bar menu that folds into an X, with a focus trap.", source: .chat, status: .running, kind: .task, createdAt: .now.addingTimeInterval(-3600), updatedAt: .now),
+                stage: .building, owner: AgentKind.pilot.name
+            )
+            .padding(16)
+        },
+        ViewFixture(view: "LegacyAgentNamesHint", name: "default", size: CGSize(width: 460, height: 90)) {
+            LegacyAgentNamesHint(files: ["workflows/feature-delivery.yaml", "agents/lead.md"]) {}
+                .padding(16)
+        },
+        ViewFixture(view: "PlanCrewModels", name: "default", size: CGSize(width: 640, height: 250)) {
+            PlanCrewModels(plan: .constant(Plan(
+                summary: "Add model tiers",
+                tasks: [
+                    PlanTask(id: "engine", title: "Plan models in SaturnCore and the daemon", model: "opus", modelReason: "Engine and protocol work across many files"),
+                    PlanTask(id: "card", title: "Plan card model picker", model: "sonnet", modelReason: "UI tweak in two views"),
+                ],
+                checkers: [PlanChecker(step: "review", model: "sonnet", modelReason: "Reads a small diff"), PlanChecker(step: "qa", model: "opus", modelReason: "Runs the full app flow")]
+            )))
+            .background(Theme.fill, in: .rect(cornerRadius: 18, style: .continuous))
             .padding(16)
         },
         ViewFixture(view: "ProviderIcon", name: "sizes", size: CGSize(width: 240, height: 120)) {
@@ -103,5 +151,30 @@ struct ViewFixture {
         self.name = name
         self.size = size
         self.make = { AnyView(make()) }
+    }
+}
+
+enum SpendFixtures {
+    static let macs = [
+        MacSpend(id: "local", name: "This Mac", spend: SpendSummary(weekUSD: 0, monthUSD: 12)),
+        MacSpend(id: "studio", name: "SSH · studio.local", spend: SpendSummary(weekUSD: 257, monthUSD: 642)),
+        MacSpend(id: "mini", name: "SSH · mini", spend: SpendSummary(weekUSD: 18, monthUSD: 75), isOffline: true),
+    ]
+
+    static let limits = PlanLimits(
+        claude: PlanLimits.Claude(
+            session: PlanLimits.Window(utilization: 27, resetsAt: date("2026-12-10T22:00:00Z")),
+            week: PlanLimits.Window(utilization: 41, resetsAt: date("2026-12-14T01:00:00Z"))
+        ),
+        antigravity: AntigravityLimits(quotas: AntigravityUsage.parse("""
+            Gemini Models\tWeekly Limit Remaining\t74%\t2026-12-17T19:40:07Z
+            Gemini Models\tFive Hour Limit Remaining\t1%\t2026-12-11T00:40:07Z
+            Claude and GPT models\tWeekly Limit Remaining\t100%\t
+            Claude and GPT models\tFive Hour Limit Remaining\t100%\t
+            """))
+    )
+
+    static func date(_ text: String) -> Date {
+        ISO8601DateFormatter().date(from: text)!
     }
 }

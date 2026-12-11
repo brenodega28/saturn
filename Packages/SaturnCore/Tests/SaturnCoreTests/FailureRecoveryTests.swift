@@ -192,13 +192,13 @@ import Testing
 }
 
 @MainActor
-@Suite(.serialized) struct LeadHandledHoldTests {
+@Suite(.serialized) struct PilotHandledHoldTests {
     typealias H = WorkflowHarness
 
-    func failedBuild(_ h: H) async throws -> (LeadInbox, Int64) {
-        let lead = LeadInbox(h)
+    func failedBuild(_ h: H) async throws -> (PilotInbox, Int64) {
+        let owner = PilotInbox(h)
         h.driver.script("build", .failure("compiler exploded"), H.done())
-        return (lead, try await lead.start(RunEngineTests.oneBuild))
+        return (owner, try await owner.start(RunEngineTests.oneBuild))
     }
 
     func facts(_ h: H, _ id: Int64) throws -> ChatStage.Facts {
@@ -206,16 +206,16 @@ import Testing
         return ChatStage.Facts(latestRun: run, currentStep: RunEngineTests.oneBuild.step("build"), hold: try h.hold(id))
     }
 
-    @Test func aLeadHoldIsWorkSaysLeadIsFixingAndIsNotStuck() async throws {
+    @Test func aPilotHoldIsWorkSaysPilotIsFixingAndIsNotStuck() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
         let (_, id) = try await failedBuild(h)
 
         #expect(ChatStage.of(try facts(h, id)) == .building)
-        #expect(ChatStage.detail(try facts(h, id)) == "Lead is fixing: “build” failed")
+        #expect(ChatStage.detail(try facts(h, id)) == "Pilot is fixing: “build” failed")
         let timeline = try h.database.timeline(for: try h.run(id), workflow: RunEngineTests.oneBuild)
         #expect(timeline.stages.first { $0.id == "build" }?.state == .current)
-        #expect(timeline.leadFixing == "Lead is fixing: “build” failed")
+        #expect(timeline.pilotFixing == "Pilot is fixing: “build” failed")
         #expect(timeline.holdItem == nil)
         let graph = RunGraph(workflow: RunEngineTests.oneBuild, run: try h.run(id), steps: try h.steps(id), hold: try h.hold(id))
         #expect(graph.node("build")?.state == .running)
@@ -230,7 +230,7 @@ import Testing
         #expect(escalated.holdItem?.body.contains("Which compiler?") == true)
     }
 
-    @Test func aLeadHoldSendsNoNotificationUntilItEscalates() async throws {
+    @Test func aPilotHoldSendsNoNotificationUntilItEscalates() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
         let feed = ChatRequestFeed(database: h.database, launchedAt: .distantPast)
@@ -250,7 +250,7 @@ import Testing
         #expect(notified.first?.title == "“build” failed")
     }
 
-    @Test func theLeadsReplyWhileFixingSendsNoNotificationUntilItEscalates() async throws {
+    @Test func thePilotsReplyWhileFixingSendsNoNotificationUntilItEscalates() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
         let feed = ChatNotificationFeed(database: h.database, launchedAt: .distantPast)
@@ -259,24 +259,24 @@ import Testing
         let (_, id) = try await failedBuild(h)
         let run = try h.run(id)
         func reply(_ text: String) throws {
-            _ = try h.database.insert(LeadMessage(projectId: run.projectId, taskId: run.taskId, kind: .lead, text: text, createdAt: .now))
+            _ = try h.database.insert(ChatMessage(projectId: run.projectId, taskId: run.taskId, kind: .agent, text: text, createdAt: .now))
         }
 
         try reply("Asking Dev 1 to fix the build.")
-        feed.leadTurnEnded(taskId: run.taskId)
+        feed.chatTurnEnded(taskId: run.taskId)
         #expect(notified.isEmpty)
 
         try h.engine.escalateToUser(run, note: "Which compiler?")
         try reply("I need your call on the compiler.")
-        feed.leadTurnEnded(taskId: run.taskId)
-        #expect(notified.map(\.event) == [.leadReply])
+        feed.chatTurnEnded(taskId: run.taskId)
+        #expect(notified.map(\.event) == [.chatReply])
     }
 
-    @Test func leadHoldsDontCountAsChangesWaitingOnYou() async throws {
+    @Test func pilotHoldsDontCountAsChangesWaitingOnYou() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
         let (_, id) = try await failedBuild(h)
         #expect(h.engine.changesWaitingOnYou(projectID: try #require(h.project.id), excluding: -1) == 0)
-        #expect(h.engine.leadHeldRuns(taskId: try h.run(id).taskId).map(\.id) == [id])
+        #expect(h.engine.pilotHeldRuns(taskId: try h.run(id).taskId).map(\.id) == [id])
     }
 }

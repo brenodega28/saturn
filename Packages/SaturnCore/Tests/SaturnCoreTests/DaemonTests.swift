@@ -14,8 +14,8 @@ import Testing
         return (project, chat)
     }
 
-    func addMessage(_ h: DaemonHarness, chat: Chat, _ text: String) throws -> LeadMessage {
-        try h.host.database.insert(LeadMessage(projectId: chat.projectId, taskId: chat.id!, kind: .lead, text: text, createdAt: .now))
+    func addMessage(_ h: DaemonHarness, chat: Chat, _ text: String) throws -> ChatMessage {
+        try h.host.database.insert(ChatMessage(projectId: chat.projectId, taskId: chat.id!, kind: .agent, text: text, createdAt: .now))
     }
 
     func rollBackLatestMigration(replicaAt url: URL) throws {
@@ -32,7 +32,7 @@ import Testing
     }
 
     func replicaMessages(_ client: DaemonClient, chat: Chat) -> [String] {
-        ((try? client.database?.leadMessages(taskId: chat.id!)) ?? []).map(\.text)
+        ((try? client.database?.chatMessages(taskId: chat.id!)) ?? []).map(\.text)
     }
 
     @Test func serveTakesTheLockAcceptsAClientAndASecondServeRefuses() async throws {
@@ -146,8 +146,10 @@ import Testing
             let chatID = db.lastInsertedRowID
             var run = Run(projectId: project.id!, taskId: chatID, workflow: "feature-delivery", status: .succeeded, startedAt: now, endedAt: now, title: "Old run")
             try run.insert(db)
-            var message = LeadMessage(projectId: project.id!, taskId: chatID, kind: .lead, text: "Done before the update", createdAt: now)
-            try message.insert(db)
+            try db.execute(
+                sql: "INSERT INTO leadMessage (projectId, taskId, kind, text, createdAt) VALUES (?, ?, 'lead', 'Done before the update', ?)",
+                arguments: [project.id!, chatID, now]
+            )
             return (project.id!, chatID, run.id!)
         }
         try legacy.close()
@@ -159,7 +161,7 @@ import Testing
         #expect(try client.database?.openProjects().map(\.id) == [projectID])
         #expect(try client.database?.task(id: chatID)?.title == "Old chat")
         #expect(try client.database?.run(id: runID)?.title == "Old run")
-        #expect(try client.database?.leadMessages(taskId: chatID).map(\.text) == ["Done before the update"])
+        #expect(try client.database?.chatMessages(taskId: chatID).map(\.text) == ["Done before the update"])
         client.stop()
         await host.stop()
     }
@@ -220,7 +222,7 @@ import Testing
                 status: .pending, createdAt: .now
             )
             try request.insert(db)
-            var card = LeadMessage(
+            var card = ChatMessage(
                 projectId: project.id!, taskId: chat.id!, kind: .permission, text: "curl example.com", title: "Builder 1", runId: run.id,
                 createdAt: .now, permissionRequestId: request.id, permissionStatus: .pending, capability: .network
             )
@@ -375,7 +377,7 @@ import Testing
         await h.cleanUp()
     }
 
-    @Test func createEmptyArchivesTheCurrentLeadChatSoOnlyOneStaysOpen() async throws {
+    @Test func createEmptyArchivesTheCurrentPilotChatSoOnlyOneStaysOpen() async throws {
         let h = try await DaemonHarness.make()
         let client = try await h.connectedClient()
         defer { client.stop() }
@@ -383,7 +385,7 @@ import Testing
         let projectID = try #require(project.id)
         let database = await h.host.database
         let first = try #require(try database.mainChat(projectId: projectID))
-        try database.insert(LeadMessage(projectId: projectID, taskId: first.id!, kind: .user, text: "hi", createdAt: .now))
+        try database.insert(ChatMessage(projectId: projectID, taskId: first.id!, kind: .user, text: "hi", createdAt: .now))
 
         let created = try await client.send(ChatCommands.CreateEmpty(projectID: projectID, title: "Set up", body: "Onboard"))
 
@@ -413,14 +415,14 @@ import Testing
         func hold() -> RunHold? { (try? client.database?.engineState(runId: runID))?.hold }
         try await waitUntil(timeout: .seconds(30)) { hold()?.reason == .planApproval }
 
-        let lead = try #require(try client.database?.agents(inProject: projectID).first { $0.role == "lead" && $0.runId == runID })
-        try await waitUntil(timeout: .seconds(10)) { !client.live.agent(lead.id).isRunning }
-        _ = try await h.host.driver.receive(.question("Which database?"), from: lead.id!)
+        let owner = try #require(try client.database?.agents(inProject: projectID).first { $0.role == "pilot" && $0.runId == runID })
+        try await waitUntil(timeout: .seconds(10)) { !client.live.agent(owner.id).isRunning }
+        _ = try await h.host.driver.receive(.question("Which database?"), from: owner.id!)
         try await waitUntil { ((try? client.database?.openChatRequests(projectId: projectID)) ?? []).contains { $0.kind == .question } }
         let question = try #require(try client.database?.openChatRequests(projectId: projectID).first { $0.kind == .question })
         try await client.send(ApprovalCommands.AnswerQuestion(requestID: question.id!, text: "SQLite"))
         #expect(try client.database?.chatRequest(id: question.id!)?.response == "SQLite")
-        try await waitUntil(timeout: .seconds(10)) { !client.live.agent(lead.id).isRunning && !client.live.agent(lead.id).isQueued }
+        try await waitUntil(timeout: .seconds(10)) { !client.live.agent(owner.id).isRunning && !client.live.agent(owner.id).isQueued }
 
         let planStep = try #require(try client.database?.runSteps(runId: runID).first { $0.stepId == "plan" })
         let plan = try #require(planStep.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
@@ -454,7 +456,7 @@ import Testing
         try await h.installWorkflows()
         try "expectations: [unit, screenshots]\n".write(to: TestingExpectations.file(in: h.repo.root), atomically: true, encoding: .utf8)
         var probes = 0
-        h.host.leadChat.capabilities.probe = { _ in
+        h.host.chatSession.capabilities.probe = { _ in
             probes += 1
             return HostCapabilities(available: [.docker], details: [.display: "No display."], checkedAt: .now)
         }
@@ -490,7 +492,7 @@ import Testing
 
     @Test func aFailedRecheckIsReportedAsACommandFailure() async throws {
         let h = try await DaemonHarness.make()
-        h.host.leadChat.capabilities.probe = { _ in throw HostCapabilityProbeError.timedOut(seconds: 30) }
+        h.host.chatSession.capabilities.probe = { _ in throw HostCapabilityProbeError.timedOut(seconds: 30) }
         let client = try await h.connectedClient()
         defer { client.stop() }
         let project = try await client.send(ProjectCommands.Open(path: h.repo.root.path))

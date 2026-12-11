@@ -32,7 +32,7 @@ import Testing
         let docs = try database.openProject(at: URL(fileURLWithPath: "/tmp/docs-site"))
         let task = try database.insert(Chat(projectId: shop.id!, title: "Refunds", body: "", source: .chat, status: .running, createdAt: now, updatedAt: now))
         let run = try database.insert(Run(projectId: shop.id!, taskId: task.id!, workflow: "feature-delivery", status: .succeeded, startedAt: now, title: "Refunds v2"), state: RunEngineState())
-        let lead = try database.insert(Agent(projectId: shop.id!, runId: run.id, role: "tech-lead", name: "Tech Lead", status: .idle, createdAt: now, updatedAt: now))
+        let owner = try database.insert(Agent(projectId: shop.id!, runId: run.id, role: "tech-lead", name: "Tech Lead", status: .idle, createdAt: now, updatedAt: now))
         let dev = try database.insert(Agent(projectId: shop.id!, runId: run.id, role: "claude-code", name: "Dev 1", status: .idle, createdAt: now, updatedAt: now))
         let solo = try database.insert(Agent(projectId: docs.id!, role: "claude-code", name: "Solo", status: .idle, createdAt: now, updatedAt: now))
 
@@ -42,7 +42,7 @@ import Testing
                 inputTokens: tokens, outputTokens: tokens / 2, costUSD: cost, recordedAt: Self.date(date)
             ))
         }
-        try usage(shop, run: run, agent: lead, model: "claude-opus-5-5", cost: 3.00, at: "2026-10-21T09:00:00Z")
+        try usage(shop, run: run, agent: owner, model: "claude-opus-5-5", cost: 3.00, at: "2026-10-21T09:00:00Z")
         try usage(shop, run: run, agent: dev, model: "claude-sonnet-5-5", cost: 1.50, at: "2026-10-22T09:00:00Z")
         try usage(shop, run: run, agent: dev, model: "claude-sonnet-5-5", cost: 0.50, at: "2026-10-05T09:00:00Z")
         try usage(docs, agent: solo, model: "claude-sonnet-5-5", cost: 2.00, at: "2026-10-20T09:00:00Z")
@@ -132,7 +132,7 @@ import Testing
         let database: AppDatabase
         let project: Project
         let chat: Chat
-        let lead: Agent
+        let owner: Agent
         let run: Run
         let builder: Agent
     }
@@ -140,11 +140,11 @@ import Testing
     func makeFixture() throws -> Fixture {
         let database = try AppDatabase.inMemory()
         let project = try database.openProject(at: URL(fileURLWithPath: "/tmp/shopfront"))
-        let chat = try database.insert(Chat(projectId: project.id!, title: "Refunds", body: "", source: .chat, status: .running, createdAt: now, updatedAt: now))
-        let lead = try database.insert(Agent(projectId: project.id!, role: "lead", name: "Lead", status: .idle, taskId: chat.id, createdAt: now, updatedAt: now))
+        let chat = try database.insert(Chat(projectId: project.id!, title: "Refunds", body: "", source: .chat, status: .running, kind: .task, createdAt: now, updatedAt: now))
+        let owner = try database.insert(Agent(projectId: project.id!, role: "lead", name: "Lead", status: .idle, taskId: chat.id, createdAt: now, updatedAt: now))
         let run = try database.insert(Run(projectId: project.id!, taskId: chat.id!, workflow: "feature-delivery", status: .running, startedAt: now), state: RunEngineState())
         let builder = try database.insert(Agent(projectId: project.id!, runId: run.id, role: "builder", name: "Dev 1", status: .idle, createdAt: now, updatedAt: now))
-        return Fixture(database: database, project: project, chat: chat, lead: lead, run: run, builder: builder)
+        return Fixture(database: database, project: project, chat: chat, owner: owner, run: run, builder: builder)
     }
 
     func spend(_ fixture: Fixture, _ cost: Double, agent: Agent? = nil, run: Run? = nil) throws {
@@ -157,7 +157,7 @@ import Testing
         let fixture = try makeFixture()
         let database = fixture.database
 
-        try spend(fixture, 9.99, agent: fixture.lead)
+        try spend(fixture, 9.99, agent: fixture.owner)
         #expect(try database.recordChatSpendWarnings(at: now).isEmpty)
 
         try spend(fixture, 0.01, agent: fixture.builder)
@@ -177,7 +177,7 @@ import Testing
         try spend(fixture, 80, run: fixture.run)
         #expect(try database.recordChatSpendWarnings(at: now).map(\.title) == ["This chat has passed $100"])
 
-        try spend(fixture, 500, agent: fixture.lead)
+        try spend(fixture, 500, agent: fixture.owner)
         #expect(try database.recordChatSpendWarnings(at: now).isEmpty)
         #expect(try database.chatRequests(taskId: fixture.chat.id!).map(\.title) == [
             "This chat has passed $10", "This chat has passed $25", "This chat has passed $100",
@@ -187,36 +187,92 @@ import Testing
     @Test func spendIsCountedPerChatAndClosedChatsStayQuiet() throws {
         let fixture = try makeFixture()
         let database = fixture.database
-        let other = try database.insert(Chat(projectId: fixture.project.id!, title: "Docs", body: "", source: .chat, status: .running, createdAt: now, updatedAt: now))
-        let otherLead = try database.insert(Agent(projectId: fixture.project.id!, role: "lead", name: "Lead 2", status: .idle, taskId: other.id, createdAt: now, updatedAt: now))
-        let closed = try database.insert(Chat(projectId: fixture.project.id!, title: "Old", body: "", source: .chat, status: .done, closedAt: now, createdAt: now, updatedAt: now))
-        let closedLead = try database.insert(Agent(projectId: fixture.project.id!, role: "lead", name: "Lead 3", status: .idle, taskId: closed.id, createdAt: now, updatedAt: now))
+        let other = try database.insert(Chat(projectId: fixture.project.id!, title: "Docs", body: "", source: .chat, status: .running, kind: .task, createdAt: now, updatedAt: now))
+        let otherOwner = try database.insert(Agent(projectId: fixture.project.id!, role: "lead", name: "Lead 2", status: .idle, taskId: other.id, createdAt: now, updatedAt: now))
+        let closed = try database.insert(Chat(projectId: fixture.project.id!, title: "Old", body: "", source: .chat, status: .done, closedAt: now, kind: .task, createdAt: now, updatedAt: now))
+        let closedOwner = try database.insert(Agent(projectId: fixture.project.id!, role: "lead", name: "Lead 3", status: .idle, taskId: closed.id, createdAt: now, updatedAt: now))
 
-        try spend(fixture, 6, agent: fixture.lead)
-        try spend(fixture, 6, agent: otherLead)
-        try spend(fixture, 30, agent: closedLead)
+        try spend(fixture, 6, agent: fixture.owner)
+        try spend(fixture, 6, agent: otherOwner)
+        try spend(fixture, 30, agent: closedOwner)
         try spend(fixture, 30)
         #expect(try database.recordChatSpendWarnings(at: now).isEmpty)
 
-        try spend(fixture, 5, agent: otherLead)
+        try spend(fixture, 5, agent: otherOwner)
         let warnings = try database.recordChatSpendWarnings(at: now)
         #expect(warnings.map(\.taskId) == [other.id])
         #expect(warnings.map(\.title) == ["This chat has passed $10"])
     }
 
-    @Test func chatSpendSumsLeadRunAndAgentUsageForEveryChat() throws {
+    func ownerAgent(of chat: Chat, in fixture: Fixture, role: String) throws -> Agent {
+        try fixture.database.insert(Agent(projectId: chat.projectId, role: role, name: role, status: .idle, taskId: chat.id, createdAt: now, updatedAt: now))
+    }
+
+    @Test func onlyTaskChatsGetSpendNotices() throws {
+        let fixture = try makeFixture()
+        let database = fixture.database
+        let main = try database.ensureMainChat(projectId: fixture.project.id!)
+        let general = try database.generalChat()
+        let commander = try ownerAgent(of: main, in: fixture, role: "commander")
+        let theGeneral = try ownerAgent(of: general, in: fixture, role: "general")
+
+        for cost in [10.0, 15, 25, 25, 25] {
+            try spend(fixture, cost, agent: commander)
+            try spend(fixture, cost, agent: theGeneral)
+            try spend(fixture, cost, agent: fixture.builder)
+            #expect(try database.recordChatSpendWarnings(at: now).map(\.taskId) == [fixture.chat.id])
+        }
+        #expect(try database.chatRequests(taskId: main.id!).isEmpty)
+        #expect(try database.chatRequests(taskId: general.id!).isEmpty)
+        #expect(try database.chatRequests(taskId: fixture.chat.id!).map(\.title) == ChatSpendWarning.milestonesUSD.map(ChatSpendWarning.title))
+        #expect(try database.chatSpend()[main.id!] == 100)
+    }
+
+    @Test func startupRemovesSpendNoticesFromCommanderAndGeneralChats() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appending(path: "saturn-spend-\(UUID().uuidString)", directoryHint: .isDirectory)
+            .appending(path: "saturn.sqlite")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+        let (main, general, task, unrelated): (Chat, Chat, Chat, ChatRequest)
+        do {
+            let database = try AppDatabase.open(at: url)
+            let project = try database.openProject(at: URL(fileURLWithPath: "/tmp/shopfront"))
+            main = try database.ensureMainChat(projectId: project.id!)
+            general = try database.generalChat()
+            task = try database.insert(Chat(projectId: project.id!, title: "Refunds", body: "", source: .chat, status: .running, kind: .task, createdAt: now, updatedAt: now))
+            for chat in [main, general, task] {
+                try database.createChatRequest(ChatRequest(
+                    projectId: chat.projectId, taskId: chat.id, kind: .notice, title: ChatSpendWarning.title(for: 25), createdAt: now
+                ))
+            }
+            unrelated = try database.createChatRequest(ChatRequest(
+                projectId: main.projectId, taskId: main.id, kind: .notice, title: "Something else", createdAt: now
+            ))
+            try database.writer.write { db in
+                try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v38-spend-notices-only-in-tasks'")
+            }
+        }
+
+        let restarted = try AppDatabase.open(at: url)
+        #expect(try restarted.chatRequests(taskId: main.id!).map(\.id) == [unrelated.id])
+        #expect(try restarted.chatRequests(taskId: general.id!).isEmpty)
+        #expect(try restarted.chatRequests(taskId: task.id!).map(\.title) == ["This chat has passed $25"])
+    }
+
+    @Test func chatSpendSumsPilotRunAndAgentUsageForEveryChat() throws {
         let fixture = try makeFixture()
         let database = fixture.database
         let finished = try database.insert(Chat(projectId: fixture.project.id!, title: "Shipped", body: "", source: .chat, status: .done, finishedAt: now, createdAt: now, updatedAt: now))
-        let finishedLead = try database.insert(Agent(projectId: fixture.project.id!, role: "lead", name: "Lead 2", status: .idle, taskId: finished.id, createdAt: now, updatedAt: now))
+        let finishedOwner = try database.insert(Agent(projectId: fixture.project.id!, role: "lead", name: "Lead 2", status: .idle, taskId: finished.id, createdAt: now, updatedAt: now))
         let closed = try database.insert(Chat(projectId: fixture.project.id!, title: "Old", body: "", source: .chat, status: .done, closedAt: now, createdAt: now, updatedAt: now))
-        let closedLead = try database.insert(Agent(projectId: fixture.project.id!, role: "lead", name: "Lead 3", status: .idle, taskId: closed.id, createdAt: now, updatedAt: now))
+        let closedOwner = try database.insert(Agent(projectId: fixture.project.id!, role: "lead", name: "Lead 3", status: .idle, taskId: closed.id, createdAt: now, updatedAt: now))
 
-        try spend(fixture, 1.25, agent: fixture.lead)
+        try spend(fixture, 1.25, agent: fixture.owner)
         try spend(fixture, 2.00, run: fixture.run)
         try spend(fixture, 0.90, agent: fixture.builder)
-        try spend(fixture, 3.00, agent: finishedLead)
-        try spend(fixture, 4.50, agent: closedLead)
+        try spend(fixture, 3.00, agent: finishedOwner)
+        try spend(fixture, 4.50, agent: closedOwner)
         try spend(fixture, 7)
 
         let spent = try database.chatSpend()

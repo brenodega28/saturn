@@ -14,12 +14,12 @@ public enum ChatCommand: String, CaseIterable, Sendable, Identifiable {
 
     public var summary: String {
         switch self {
-        case .spec: "Ask the Lead to write or update the spec"
+        case .spec: "Ask the Commander or Pilot to write or update the spec"
         case .status: "Where the work stands right now"
-        case .stop: "Stop the Lead and this chat’s workers"
+        case .stop: "Stop this chat’s agent and crew"
         case .retry: "Retry the step that failed"
         case .budget: "What this chat has spent so far"
-        case .compact: "Shorten the Lead’s context to save tokens"
+        case .compact: "Shorten the agent’s context to save tokens"
         case .rateRepo: "Rate how ready this repo is for agents"
         }
     }

@@ -10,8 +10,8 @@ import Testing
         let driver: AgentWorkflowDriver
         let otherProjectFolder: URL
         let task: Chat
-        let messages: [LeadMessage]
-        let lead: Agent
+        let messages: [ChatMessage]
+        let owner: Agent
         let run: Run
         let builder: Agent
         let outsider: Agent
@@ -53,20 +53,20 @@ import Testing
             status: .running, createdAt: base, updatedAt: base
         ))
         let taskID = try #require(task.id)
-        var messages: [LeadMessage] = []
+        var messages: [ChatMessage] = []
         for index in 0..<messageCount {
-            let kind: LeadMessageKind = index % 2 == 0 ? .user : .lead
+            let kind: ChatMessageKind = index % 2 == 0 ? .user : .agent
             let attachments: [StoredChatAttachment]? = index == 0 ? [.pastedText(id: UUID(), index: 1, text: "line 1\nline 2")] : nil
-            messages.append(try database.insert(LeadMessage(
+            messages.append(try database.insert(ChatMessage(
                 projectId: projectA, taskId: taskID, kind: kind, text: "Message number \(index)",
                 createdAt: base.addingTimeInterval(Double(index)), attachments: attachments
             )))
         }
-        messages.append(try database.insert(LeadMessage(
+        messages.append(try database.insert(ChatMessage(
             projectId: projectA, taskId: taskID, kind: .proposal, text: "Fix the redirect check",
             workflow: "small-task", title: "Stop the loop", status: .started, createdAt: base.addingTimeInterval(Double(messageCount))
         )))
-        let lead = try database.insert(Agent(
+        let owner = try database.insert(Agent(
             projectId: projectA, role: "tech-lead", name: "Lead", status: .idle, readOnly: true, taskId: taskID, createdAt: base, updatedAt: base
         ))
         let run = try database.insert(Run(
@@ -99,7 +99,7 @@ import Testing
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
         return Fixture(
             harness: harness, driver: driver, otherProjectFolder: otherProjectFolder, task: task, messages: messages,
-            lead: lead, run: run, builder: builder, outsider: outsider
+            owner: owner, run: run, builder: builder, outsider: outsider
         )
     }
 
@@ -119,7 +119,7 @@ import Testing
         #expect(text.hasPrefix("Request chat \(f.taskID): Fix the login loop"))
         #expect(text.contains("Project: \(f.harness.project.name) (\(f.harness.project.path))"))
         #expect(text.contains("Login redirects forever."))
-        #expect(text.contains("Lead: Lead (tech-lead, id \(f.lead.id!))"))
+        #expect(text.contains("Owner: Lead (tech-lead, id \(f.owner.id!))"))
         #expect(text.contains("- run \(f.run.id!) · workflow small-task · status succeeded · step review"))
         #expect(text.contains("Agents: Dev 1 (claude-code, id \(f.builder.id!))"))
         #expect(text.contains("Message number 0\nAttachments: Pasted text #1 · 2 lines"))
@@ -180,8 +180,8 @@ import Testing
 
         let projectID = f.task.projectId
         for index in 0..<6 {
-            try f.harness.database.insert(LeadMessage(
-                projectId: projectID, taskId: f.taskID, kind: .lead, text: String(repeating: "x", count: 12_000),
+            try f.harness.database.insert(ChatMessage(
+                projectId: projectID, taskId: f.taskID, kind: .agent, text: String(repeating: "x", count: 12_000),
                 createdAt: Date(timeIntervalSince1970: 1_900_000_000 + Double(index))
             ))
         }
@@ -262,7 +262,7 @@ import Testing
         #expect(throws: ChatReaderError.self) {
             try f.reader.read(ChatReadRequest(requestID: f.taskID, section: .transcript, agent: "Outsider"))
         }
-        #expect(throws: ChatReaderError.missingTranscript(agent: "Lead", id: try #require(f.lead.id))) {
+        #expect(throws: ChatReaderError.missingTranscript(agent: "Lead", id: try #require(f.owner.id))) {
             try f.reader.read(ChatReadRequest(requestID: f.taskID, section: .transcript, agent: "Lead"))
         }
     }
@@ -273,7 +273,7 @@ import Testing
         #expect(f.outsider.taskId == nil && f.outsider.runId == nil)
         #expect(f.driver.tools(for: f.outsider) == [.readChat])
         #expect(f.driver.tools(for: f.builder).contains(.readChat))
-        #expect(f.driver.tools(for: f.lead).contains(.readChat))
+        #expect(f.driver.tools(for: f.owner).contains(.readChat))
 
         try await f.driver.ensureServer()
         let setup = try f.harness.runtime.turnSetup(for: f.outsider)

@@ -9,7 +9,89 @@ import Testing
         let tables = try database.writer.read { db in
             try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'grdb_%' ORDER BY name")
         }
-        #expect(tables == ["agent", "changeLog", "chatRequest", "correction", "evidence", "fleetHost", "hostCapabilities", "leadMessage", "mergeQueue", "permissionRequest", "pin", "project", "remoteTask", "repoRating", "reviewViewedFile", "run", "runStep", "task", "taskOrigin", "usage"])
+        #expect(tables == ["agent", "changeLog", "chatMessage", "chatRequest", "correction", "evidence", "fleetHost", "hostCapabilities", "mergeQueue", "permissionRequest", "pin", "project", "remoteTask", "repoRating", "reviewViewedFile", "run", "runStep", "task", "taskOrigin", "usage"])
+    }
+
+    @Test func agentTiersMigrationRewritesPilotsByChatKindAndKeepsEveryMessage() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: "v35-merge-queue")
+        let now = Date()
+        try queue.write { db in
+            try db.execute(sql: "INSERT INTO project (id, name, path, isOpen, createdAt, lastOpenedAt) VALUES (1, 'p', '/tmp/p', 1, ?, ?)", arguments: [now, now])
+            try db.execute(sql: "INSERT INTO project (id, name, path, isOpen, createdAt, lastOpenedAt, kind) VALUES (2, 'All projects', '/tmp/home', 1, ?, ?, 'global')", arguments: [now, now])
+            try db.execute(sql: "INSERT INTO task (id, projectId, title, source, status, kind, leadModel, createdAt, updatedAt) VALUES (10, 1, 'Lead', 'chat', 'incoming', 'chat', 'haiku', ?, ?)", arguments: [now, now])
+            try db.execute(sql: "INSERT INTO task (id, projectId, title, source, status, kind, parentChatId, createdAt, updatedAt) VALUES (11, 1, 'Fix it', 'chat', 'incoming', 'task', 10, ?, ?)", arguments: [now, now])
+            try db.execute(sql: "INSERT INTO task (id, projectId, title, source, status, kind, createdAt, updatedAt) VALUES (12, 2, 'Lead', 'chat', 'incoming', 'chat', ?, ?)", arguments: [now, now])
+            try db.execute(sql: """
+                INSERT INTO run (id, projectId, taskId, workflow, status, startedAt, workflowSnapshot, engineState) VALUES (20, 1, 11, 'feature', 'waiting_on_you', ?, ?, ?)
+                """, arguments: [now, "name: Feature\nsteps:\n  - id: plan\n    type: agent\n    agent: lead\n", #"{"hold":{"reason":"step_failed","stepId":"qa","message":"x","handledBy":"lead"},"leadAttempts":{"qa":1}}"#])
+            try db.execute(sql: "INSERT INTO runStep (runId, stepId, status, startedAt, input) VALUES (20, 'plan', 'done', ?, ?)", arguments: [now, #"{"plan":{"tasks":[{"agent":"lead","title":"t"}]}}"#])
+            let agents: [(Int, Int, String, String, Int?, Int?)] = [
+                (1, 1, "lead", "Lead", 10, nil), (2, 1, "lead", "Lead 2", 11, nil), (3, 1, "lead", "Lead 3", nil, 20),
+                (4, 1, "builder", "Builder", 11, 20), (5, 2, "lead", "Lead", 12, nil), (6, 1, "lead", "Pilot 7", 11, nil),
+            ]
+            for (id, project, role, name, taskId, runId) in agents {
+                try db.execute(
+                    sql: "INSERT INTO agent (id, projectId, role, name, status, taskId, runId, createdAt, updatedAt) VALUES (?, ?, ?, ?, 'idle', ?, ?, ?, ?)",
+                    arguments: [id, project, role, name, taskId, runId, now, now]
+                )
+            }
+            for (task, kind, title) in [(10, "lead", nil), (10, "user", nil), (11, "lead", nil), (11, "permission", "Lead 2"), (12, "note", nil), (10, "permission", "Lead"), (11, "permission", "Lead 40"), (11, "permission", "Lead Backup")] as [(Int, String, String?)] {
+                try db.execute(sql: "INSERT INTO leadMessage (projectId, taskId, kind, text, title, createdAt) VALUES (1, ?, ?, 'hi', ?, ?)", arguments: [task, kind, title, now])
+            }
+        }
+
+        let database = try AppDatabase(queue)
+
+        let agents = try database.writer.read { db in try Row.fetchAll(db, sql: "SELECT id, role, name FROM agent ORDER BY id") }
+            .map { "\($0["role"] as String):\($0["name"] as String)" }
+        #expect(agents == ["commander:Commander", "pilot:Pilot 2", "pilot:Pilot 3", "builder:Builder", "general:General", "pilot:Pilot 7"])
+        #expect(try database.agent(id: 1)?.kind == .commander)
+        #expect(try database.agent(id: 5)?.kind == .general)
+
+        let messages = try database.writer.read { db in try Row.fetchAll(db, sql: "SELECT kind, title FROM chatMessage ORDER BY id") }
+        #expect(messages.count == 8)
+        #expect(messages.map { $0["kind"] as String } == ["agent", "user", "agent", "permission", "note", "permission", "permission", "permission"])
+        #expect(messages.map { $0["title"] as String? } == [nil, nil, nil, "Pilot 2", nil, "Commander", "Pilot 40", "Lead Backup"])
+
+        #expect(try database.task(id: 10)?.title == "Commander")
+        #expect(try database.task(id: 12)?.title == "General")
+        #expect(try database.task(id: 10)?.chatModel == "haiku")
+
+        let run = try #require(try database.writer.read { db in try Row.fetchOne(db, sql: "SELECT workflowSnapshot, engineState FROM run WHERE id = 20") })
+        #expect((run["workflowSnapshot"] as String).contains("agent: pilot"))
+        let state = try JSONDecoder().decode(RunEngineState.self, from: Data((run["engineState"] as String).utf8))
+        #expect(state.hold?.handledBy == .pilot)
+        #expect(state.pilotAttempts == ["qa": 1])
+        #expect(!(run["engineState"] as String).contains("lead"))
+        let input = try database.writer.read { db in try String.fetchOne(db, sql: "SELECT input FROM runStep WHERE runId = 20") }
+        #expect(input?.contains(#""agent":"pilot""#) == true)
+
+        try database.writer.write { db in try AgentTierMigration.migrate(db) }
+        let again = try database.writer.read { db in try Int.fetchOne(db, sql: "SELECT count(*) FROM chatMessage") }
+        #expect(again == 8)
+        #expect(try database.agent(id: 2)?.name == "Pilot 2")
+    }
+
+    @Test func snapshotsKeepALeadMessageCopyForOlderRemoteBuilds() throws {
+        let database = try AppDatabase.inMemory()
+        let now = Date()
+        try database.writer.write { db in
+            try db.execute(sql: "INSERT INTO project (id, name, path, isOpen, createdAt, lastOpenedAt) VALUES (1, 'p', '/tmp/p', 1, ?, ?)", arguments: [now, now])
+            try db.execute(sql: "INSERT INTO task (id, projectId, title, source, status, createdAt, updatedAt) VALUES (3, 1, 'c', 'chat', 'incoming', ?, ?)", arguments: [now, now])
+            try db.execute(sql: "INSERT INTO chatMessage (id, projectId, taskId, kind, text, createdAt) VALUES (7, 1, 3, 'agent', 'Hi', ?), (9, 1, 3, 'user', 'Yo', ?)", arguments: [now, now])
+            try LegacyReplicaTables.add(db)
+            try LegacyReplicaTables.add(db)
+        }
+        let rows = try database.writer.read { db in try Row.fetchAll(db, sql: "SELECT rowid, kind, text FROM leadMessage ORDER BY rowid") }
+        #expect(rows.map { "\($0["rowid"] as Int64):\($0["kind"] as String):\($0["text"] as String)" } == ["7:lead:Hi", "9:user:Yo"])
+    }
+
+    @Test func agentTiersMigrationRenamesAroundTakenNames() {
+        #expect(AgentTierMigration.renamed("Lead 7", to: .pilot, taken: ["pilot 7"]) == "Pilot 8")
+        #expect(AgentTierMigration.renamed("Lead", to: .commander, taken: []) == "Commander")
+        #expect(AgentTierMigration.renamed("Ada", to: .pilot, taken: []) == "Ada")
+        #expect(WorkflowYAMLRewrite.pilotSteps(in: "steps:\n  - id: a\n    agent: lead\n    title: lead the way\n") == "steps:\n  - id: a\n    agent: pilot\n    title: lead the way\n")
     }
 
     @Test func chatFirstMigrationTurnsGitHubTasksIntoChatsAndDropsGitHubAndDirectMessages() throws {

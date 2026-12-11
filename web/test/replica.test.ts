@@ -35,16 +35,16 @@ describe('Replica', () => {
     const replica = await loadedReplica()
     const before = replica.version
     replica.apply(batch(120, [
-      upsert('leadMessage', 500, { projectId: 1, taskId: 3, kind: 'lead', text: 'Merged.', createdAt: '2026-11-25 15:00:00.000' }),
+      upsert('chatMessage', 500, { projectId: 1, taskId: 3, kind: 'agent', text: 'Merged.', createdAt: '2026-11-25 15:00:00.000' }),
       upsert('task', 3, { projectId: 1, title: 'Hamburger menu', source: 'chat', status: 'done', createdAt: '2026-11-25 13:43:00.000', updatedAt: '2026-11-25 15:00:00.000' }),
-      remove('leadMessage', 1),
+      remove('chatMessage', 1),
     ]))
     expect(replica.seq).toBe(123)
     expect(replica.version).toBe(before + 1)
-    expect(replica.row('leadMessage', 500)?.text).toBe('Merged.')
+    expect(replica.row('chatMessage', 500)?.text).toBe('Merged.')
     expect(replica.row('task', 3)?.title).toBe('Hamburger menu')
     expect(replica.row('task', 3)?.status).toBe('done')
-    expect(replica.row('leadMessage', 1)).toBeUndefined()
+    expect(replica.row('chatMessage', 1)).toBeUndefined()
   })
 
   it('decodes every DBValue form', async () => {

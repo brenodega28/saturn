@@ -33,14 +33,14 @@ final class SpecGateDriver: WorkflowDriver {
         acceptanceCriteria: ["alpha.txt exists", "beta.txt exists"], verification: "ls the repository root"
     )
 
-    func makeChat() async throws -> (Setup, LeadChat) {
+    func makeChat() async throws -> (Setup, ChatSession) {
         let setup = try await WorkflowDriverTests().makeSetup()
-        let chat = LeadChat(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
+        let chat = ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
         return (setup, chat)
     }
 
-    func messages(_ setup: Setup, _ task: Chat) -> [LeadMessage] {
-        (try? setup.harness.database.leadMessages(taskId: task.id!)) ?? []
+    func messages(_ setup: Setup, _ task: Chat) -> [ChatMessage] {
+        (try? setup.harness.database.chatMessages(taskId: task.id!)) ?? []
     }
 
     func draftURL(_ setup: Setup, _ task: Chat) -> URL {
@@ -51,17 +51,17 @@ final class SpecGateDriver: WorkflowDriver {
         try await setup.harness.repo.git.run(["status", "--porcelain"], in: setup.harness.repo.root).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    @Test func theRequestLeadDraftsAndReplacesTheSpecOutsideTheCheckout() async throws {
+    @Test func theRequestPilotDraftsAndReplacesTheSpecOutsideTheCheckout() async throws {
         let (setup, chat) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
-        let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
-        #expect(setup.driver.tools(for: leadAgent).contains(.draftSpec))
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
+        let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
+        #expect(setup.driver.tools(for: chatOwner).contains(.draftSpec))
         let launch = try #require(setup.harness.launches().last)
         #expect(launch.contains("mcp__saturn__draft_spec"))
 
-        let reply = try await setup.driver.receive(.draftSpec(request), from: leadAgent.id!)
+        let reply = try await setup.driver.receive(.draftSpec(request), from: chatOwner.id!)
         #expect(reply.contains("rendered its review page"))
         #expect(reply.contains("The Lavish review page did not open"))
         #expect(!reply.contains(HandoffTool.replySpec.qualifiedName))
@@ -83,7 +83,7 @@ final class SpecGateDriver: WorkflowDriver {
         revised.owner = nil
         revised.acceptanceCriteria.append("gamma.txt exists")
         revised.workers = [SpecWorker(role: "builder", name: "Claude Code 1")]
-        _ = try await setup.driver.receive(.draftSpec(revised), from: leadAgent.id!)
+        _ = try await setup.driver.receive(.draftSpec(revised), from: chatOwner.id!)
         let second = try SpecDocument(markdown: String(contentsOf: url, encoding: .utf8))
         #expect(second.version == 2)
         #expect(second.workers == [SpecWorker(role: "builder", name: "Claude Code 1")])
@@ -97,26 +97,26 @@ final class SpecGateDriver: WorkflowDriver {
         #expect(!FileManager.default.fileExists(atPath: url.deletingPathExtension().appendingPathExtension("seen").path))
 
         revised.acceptanceCriteria[2] = "gamma.txt exists and says hello"
-        let third = try await setup.driver.receive(.draftSpec(revised), from: leadAgent.id!)
+        let third = try await setup.driver.receive(.draftSpec(revised), from: chatOwner.id!)
         #expect(third.contains("re-rendered"))
         #expect(try SpecDocument(markdown: String(contentsOf: url, encoding: .utf8)).acceptanceCriteria.last?.text == "gamma.txt exists and says hello")
         #expect(try String(contentsOf: page, encoding: .utf8).contains("gamma.txt exists and says hello"))
 
         try await chat.send("CHAT what changed?", to: task, in: setup.project)
-        try await waitUntil { messages(setup, task).filter { $0.kind == .lead }.count == 2 }
-        let transcript = try String(contentsOf: setup.harness.runtime.paths.transcript(leadAgent.id!), encoding: .utf8)
+        try await waitUntil { messages(setup, task).filter { $0.kind == .agent }.count == 2 }
+        let transcript = try String(contentsOf: setup.harness.runtime.paths.transcript(chatOwner.id!), encoding: .utf8)
         #expect(!transcript.contains("the user edited this request’s spec draft"))
         #expect(try await mainCheckoutStatus(setup).isEmpty)
     }
 
-    @Test func rejectingASpecTellsTheLeadAndTheNextDraftIsANewVersion() async throws {
+    @Test func rejectingASpecTellsThePilotAndTheNextDraftIsANewVersion() async throws {
         let (setup, chat) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
-        let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
-        _ = try await setup.driver.receive(.draftSpec(request), from: leadAgent.id!)
-        let proposal = try setup.harness.database.insert(LeadMessage(
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
+        let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
+        _ = try await setup.driver.receive(.draftSpec(request), from: chatOwner.id!)
+        let proposal = try setup.harness.database.insert(ChatMessage(
             projectId: setup.project.id!, taskId: task.id!, kind: .proposal, text: "Brief", workflow: "feature-delivery", title: "Alpha", status: .open, createdAt: .now
         ))
 
@@ -126,14 +126,14 @@ final class SpecGateDriver: WorkflowDriver {
         #expect(try SpecDocument(markdown: String(contentsOf: url, encoding: .utf8)).status == .rejected)
         #expect(messages(setup, task).first { $0.id == proposal.id }?.status == .dismissed)
         try await chat.send("CHAT not like this, use one file", to: task, in: setup.project)
-        try await waitUntil { messages(setup, task).filter { $0.kind == .lead }.count == 2 }
-        let sent = setup.harness.runtime.session(for: leadAgent)?.transcript.entries.compactMap { entry -> String? in
+        try await waitUntil { messages(setup, task).filter { $0.kind == .agent }.count == 2 }
+        let sent = setup.harness.runtime.session(for: chatOwner)?.transcript.entries.compactMap { entry -> String? in
             if case .user(let text) = entry.content { return text }
             return nil
         } ?? []
         #expect(sent.last?.contains("the user rejected spec v1 “Alpha and beta files”") == true)
 
-        _ = try await setup.driver.receive(.draftSpec(request), from: leadAgent.id!)
+        _ = try await setup.driver.receive(.draftSpec(request), from: chatOwner.id!)
         let next = try SpecDocument(markdown: String(contentsOf: url, encoding: .utf8))
         #expect(next.status == .draft && next.version == 2)
     }
@@ -143,8 +143,8 @@ final class SpecGateDriver: WorkflowDriver {
         defer { setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
-        let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
-        _ = try await setup.driver.receive(.draftSpec(request), from: leadAgent.id!)
+        let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
+        _ = try await setup.driver.receive(.draftSpec(request), from: chatOwner.id!)
 
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
@@ -166,11 +166,11 @@ final class SpecGateDriver: WorkflowDriver {
         let plan = try #require(planStep.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
         #expect(plan.spec?.acceptanceCriteria == ["alpha.txt exists", "beta.txt exists"])
         #expect(plan.spec?.verification == "ls the repository root")
-        let transcript = try String(contentsOf: setup.harness.runtime.paths.transcript(leadAgent.id!), encoding: .utf8)
+        let transcript = try String(contentsOf: setup.harness.runtime.paths.transcript(chatOwner.id!), encoding: .utf8)
         #expect(transcript.contains("The user’s spec"))
 
-        let planner = Plan(summary: "x", tasks: plan.tasks, spec: PlanSpec(interfaces: ["gamma()"], acceptanceCriteria: ["Something else"], verification: "Other"))
-        _ = try await setup.driver.receive(.plan(planner), from: leadAgent.id!)
+        let planner = Plan(summary: "x", tasks: plan.tasks, spec: PlanSpec(interfaces: ["gamma()"], acceptanceCriteria: ["Something else"], verification: "Other"), checkers: plan.checkers)
+        _ = try await setup.driver.receive(.plan(planner), from: chatOwner.id!)
         try await setup.engine.cancel(try #require(setup.engine.runs[runID]))
     }
 
@@ -236,8 +236,8 @@ final class SpecGateDriver: WorkflowDriver {
         defer { setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
-        let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
-        _ = try await setup.driver.receive(.draftSpec(request), from: leadAgent.id!)
+        let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
+        _ = try await setup.driver.receive(.draftSpec(request), from: chatOwner.id!)
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
 
@@ -281,8 +281,8 @@ final class SpecGateDriver: WorkflowDriver {
         defer { setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
-        let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
-        _ = try await setup.driver.receive(.draftSpec(request), from: leadAgent.id!)
+        let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
+        _ = try await setup.driver.receive(.draftSpec(request), from: chatOwner.id!)
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
         let runID = try #require(run.id)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
@@ -292,7 +292,7 @@ final class SpecGateDriver: WorkflowDriver {
         try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
         let runAgents = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == runID }
-        let reviewer = try #require(runAgents.first { $0.kind == .lead && $0.taskId == nil })
+        let reviewer = try #require(runAgents.first { $0.ownsChat && $0.taskId == nil })
         let qa = try #require(runAgents.first { $0.kind == .checker })
         for agent in [reviewer, qa] {
             let transcript = try String(contentsOf: setup.harness.runtime.paths.transcript(agent.id!), encoding: .utf8)

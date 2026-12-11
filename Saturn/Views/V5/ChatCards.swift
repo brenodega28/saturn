@@ -29,7 +29,7 @@ extension PermissionCapability {
 struct PermissionCard: View {
     @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
-    let card: LeadMessage
+    let card: ChatMessage
     let project: Project
     @State private var agent: Agent?
     @State private var rules: [String] = []
@@ -67,7 +67,7 @@ struct PermissionCard: View {
                     HStack(spacing: 8) {
                         Button("Allow in this chat") { workspace.answerPermission(card, decision: .allow) }
                             .buttonStyle(PrimaryPillStyle())
-                            .help("Let the lead and every worker in this chat run this and similar commands without asking again")
+                            .help("Let this chat’s agent and its crew run this and similar commands without asking again")
                         Button("Deny") { workspace.answerPermission(card, decision: .deny) }
                             .buttonStyle(.plain)
                             .foregroundStyle(Tokens.danger)

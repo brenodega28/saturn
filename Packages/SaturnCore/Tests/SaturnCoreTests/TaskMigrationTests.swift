@@ -49,13 +49,13 @@ import Testing
         let chat = try #require(try database.task(id: 1))
         #expect(chat.kind == .chat && chat.isMainChat)
         #expect(chat.closeReason == .archived && chat.isClosed && chat.finishedAt == nil)
-        #expect(try database.leadMessages(taskId: 1).map(\.text) == ["hello", "hi"])
-        #expect(try database.leadAgent(taskId: 1)?.id == 20)
+        #expect(try database.chatMessages(taskId: 1).map(\.text) == ["hello", "hi"])
+        #expect(try database.chatOwner(taskId: 1)?.id == 20)
         #expect(try database.agent(id: 20)?.runId == nil)
 
         let tasks = try database.tasks(parentChatId: 1)
         #expect(tasks.map(\.title) == ["First run", "Second run"])
-        #expect(tasks.allSatisfy { $0.isTask && $0.parentChatId == 1 && $0.leadModel == "sonnet" && $0.leadEffort == .high })
+        #expect(tasks.allSatisfy { $0.isTask && $0.parentChatId == 1 && $0.chatModel == "sonnet" && $0.chatEffort == .high })
         #expect(tasks.map(\.body) == ["Build the cart", "Fix totals"])
         #expect(tasks.map(\.closeReason) == [.done, .done])
 
@@ -66,9 +66,9 @@ import Testing
         #expect(try database.requestAgents(taskId: first).map(\.id) == [21])
         #expect(try database.requestAgents(taskId: second).map(\.id) == [22, 23])
         #expect(try database.requestQuestions(taskId: second).count == 1)
-        #expect(try database.leadAgent(taskId: second) == nil)
+        #expect(try database.chatOwner(taskId: second) == nil)
 
-        let seed = try #require(try database.leadMessages(taskId: second).first)
+        let seed = try #require(try database.chatMessages(taskId: second).first)
         #expect(seed.kind == .note && seed.text.contains("Two runs") && seed.text.contains("Fix totals"))
     }
 
@@ -88,9 +88,9 @@ import Testing
 
         let plain = try #require(try database.task(id: 2))
         #expect(plain.isMainChat && plain.isArchived && plain.parentChatId == nil)
-        #expect(try database.leadMessages(taskId: 2).map(\.text) == ["just talking"])
+        #expect(try database.chatMessages(taskId: 2).map(\.text) == ["just talking"])
         #expect(try database.tasks(parentChatId: 2).isEmpty)
-        #expect(try database.leadAgent(taskId: 2)?.id == 24)
+        #expect(try database.chatOwner(taskId: 2)?.id == 24)
 
         #expect(try database.mainChat(projectId: 1)?.id == 3)
         #expect(try database.tasks(parentChatId: 3).map(\.title) == ["Live run"])

@@ -14,7 +14,7 @@ const url = option('url', 'http://127.0.0.1:4173/')
 const out = resolve(option('out', 'screenshots'))
 mkdirSync(out, { recursive: true })
 
-const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const browser = await chromium.launch({ channel: 'chrome', headless: true }).catch(() => chromium.launch({ headless: true }))
 const problems = []
 
 async function open(scheme, width) {
@@ -61,6 +61,12 @@ for (const scheme of ['dark', 'light']) {
   await page.waitForTimeout(200)
   await audit(page, `${scheme} chats drawer`)
   await page.screenshot({ path: `${out}/chats-drawer-${scheme}.png` })
+  await page.getByRole('button', { name: /^Spend & limits,/ }).click()
+  await page.getByRole('dialog', { name: 'Spend & limits' }).waitFor()
+  await page.waitForTimeout(200)
+  await audit(page, `${scheme} spend & limits`)
+  await page.screenshot({ path: `${out}/spend-limits-${scheme}.png` })
+  await page.getByRole('button', { name: 'Close spend and limits' }).last().click()
   await page.getByRole('button', { name: 'Close chats' }).click()
   await page.getByRole('button', { name: 'Open task details' }).click()
   await page.waitForTimeout(300)
@@ -90,6 +96,18 @@ for (const scheme of ['dark', 'light']) {
   await page.waitForTimeout(250)
   await audit(page, `${scheme} report drawer`)
   await page.screenshot({ path: `${out}/repo-report-${scheme}.png` })
+  await page.getByRole('button', { name: 'Close report' }).click().catch(() => page.keyboard.press('Escape'))
+  await page.waitForTimeout(200)
+  await page.getByRole('button', { name: 'Open chats' }).click()
+  await page.getByRole('button', { name: /^Tidy the footer,/ }).click()
+  const plan = page.getByRole('region', { name: 'Plan approval' })
+  await plan.waitFor()
+  await page.waitForTimeout(300)
+  await audit(page, `${scheme} plan approval`)
+  await plan.getByRole('radio', { name: 'Opus' }).nth(1).click()
+  await page.waitForTimeout(150)
+  await plan.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `${out}/plan-approval-${scheme}.png` })
   await context.close()
 }
 

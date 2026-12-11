@@ -1,18 +1,19 @@
 import { useMemo, useState } from 'react'
 import type { ChatGroup, ChatSummary } from '../chats'
-import type { LeadBadge } from '../chats'
-import { GROUP_TITLES, GROUPS, STAGE_TITLES, STAGE_TONE, filterChats, globalChat, groupChats, leadBadge, needsAttention, visibleProjects, withoutGlobal } from '../chats'
+import type { CommanderBadge } from '../chats'
+import { GROUP_TITLES, GROUPS, STAGE_TITLES, STAGE_TONE, filterChats, generalChat, groupChats, commanderBadge, needsAttention, visibleProjects, withoutGlobal } from '../chats'
 import { formatCost, hostTitle, shortTime } from '../format'
 import { agentKind } from '../records'
 import { selectCurrent, selectRecords, selectSummaries, useApp } from '../store'
 import { Avatar, Icon, IconButton, ProjectTile } from '../ui'
+import { SpendLimitsPanel, replicaMonthSpend, replicaWeekSpend } from './SpendLimitsPanel'
 
 export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
   const state = useApp()
   const summaries = selectSummaries(state)
   const records = selectRecords(state)
   const projects = visibleProjects(records)
-  const global = globalChat(records)
+  const global = generalChat(records)
   const current = selectCurrent(state)
   const groups = useMemo(() => {
     const open = groupChats(filterChats(withoutGlobal(summaries.open), state.projectFilter, state.search))
@@ -47,7 +48,7 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
         )}
       </div>
       <div className="drawer-body">
-        <GlobalLeadRow badge={global ? leadBadge(records, global) : 'none'} current={current !== null && current.chat.id === global?.id} />
+        <GeneralRow badge={global ? commanderBadge(records, global) : 'none'} current={current !== null && current.chat.id === global?.id} />
         {total === 0 && (
           <p className="drawer-empty">{searching || state.projectFilter !== null ? 'No chats match.' : 'No chats yet. Start one with the + button.'}</p>
         )}
@@ -79,22 +80,22 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
   )
 }
 
-const BADGE_LABEL: Record<LeadBadge, string> = { none: '', unread: ', new updates', readyToMerge: ', a task is ready to merge', needsYou: ', a task needs you' }
-const BADGE_TONE: Record<LeadBadge, string> = { none: '', unread: 'fill-accent', readyToMerge: 'fill-ready', needsYou: 'fill-need' }
+const BADGE_LABEL: Record<CommanderBadge, string> = { none: '', unread: ', new updates', readyToMerge: ', a task is ready to merge', needsYou: ', a task needs you' }
+const BADGE_TONE: Record<CommanderBadge, string> = { none: '', unread: 'fill-accent', readyToMerge: 'fill-ready', needsYou: 'fill-need' }
 
-export function GlobalLeadRow({ badge, current }: { badge: LeadBadge; current: boolean }) {
-  const openGlobalChat = useApp((state) => state.openGlobalChat)
+export function GeneralRow({ badge, current }: { badge: CommanderBadge; current: boolean }) {
+  const openGeneralChat = useApp((state) => state.openGeneralChat)
   const unread = badge !== 'none'
-  const label = `Lead, all projects${BADGE_LABEL[badge]}`
+  const label = `General, all projects${BADGE_LABEL[badge]}`
   return (
-    <button type="button" className={`chat-row hover global-lead ${unread ? 'unread' : ''}`} aria-current={current ? 'page' : undefined}
-      aria-label={label} onClick={() => void openGlobalChat()}>
+    <button type="button" className={`chat-row hover general-row ${unread ? 'unread' : ''}`} aria-current={current ? 'page' : undefined}
+      aria-label={label} onClick={() => void openGeneralChat()}>
       <span className="global-glyph" aria-hidden="true">
         <Icon name="sparkles" size={14} />
         {unread && <span className={`global-dot ${BADGE_TONE[badge]}`} />}
       </span>
       <span className="body" aria-hidden="true">
-        <span className="top"><span className="name">Lead</span></span>
+        <span className="top"><span className="name">General</span></span>
         <span className="meta"><span>All projects</span></span>
       </span>
     </button>
@@ -138,14 +139,17 @@ function ChatRow({ summary, current, onOpen }: { summary: ChatSummary; current: 
 function WeekSpend() {
   const state = useApp()
   const records = selectRecords(state)
-  const start = new Date()
-  start.setHours(0, 0, 0, 0)
-  start.setDate(start.getDate() - ((start.getDay() + 6) % 7))
-  const spent = records.usage.filter((entry) => entry.recordedAt && entry.recordedAt >= start).reduce((total, entry) => total + entry.costUSD, 0)
+  const [open, setOpen] = useState(false)
+  const spent = state.live.spend?.weekUSD ?? replicaWeekSpend(records.usage)
+  const name = state.daemonName || 'Saturn'
   return (
-    <div className="drawer-footer">
-      <span>{state.daemonName || 'Saturn'}</span>
-      <span style={{ marginLeft: 'auto' }}><span className="mono" style={{ color: 'var(--text)' }}>{formatCost(spent)}</span> · wk</span>
-    </div>
+    <>
+      <button type="button" className="drawer-footer spend-button" aria-label={`Spend & limits, ${formatCost(spent)} this week`} onClick={() => setOpen(true)}>
+        <span>{name}</span>
+        <span style={{ marginLeft: 'auto' }}><span className="mono" style={{ color: 'var(--text)' }}>{formatCost(spent)}</span> · wk</span>
+      </button>
+      {open && <SpendLimitsPanel name={name} weekUSD={spent} monthUSD={state.live.spend?.monthUSD ?? replicaMonthSpend(records.usage)}
+        limits={state.live.planLimits} onClose={() => setOpen(false)} />}
+    </>
   )
 }

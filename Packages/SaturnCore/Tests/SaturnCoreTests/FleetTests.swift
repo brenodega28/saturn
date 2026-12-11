@@ -58,13 +58,13 @@ struct FleetPair {
         return task
     }
 
-    func reports() -> [LeadMessage] {
-        ((try? local.host.database.leadMessages(taskId: originChat.id!)) ?? []).filter { $0.title?.hasPrefix("task-report:remote:") == true }
+    func reports() -> [ChatMessage] {
+        ((try? local.host.database.chatMessages(taskId: originChat.id!)) ?? []).filter { $0.title?.hasPrefix("task-report:remote:") == true }
     }
 
     func askQuestion(on task: Chat, database: AppDatabase? = nil) throws {
         _ = try (database ?? remote.host.database).createChatRequest(ChatRequest(
-            projectId: task.projectId, taskId: task.id, kind: .question, title: "Sub-lead asks", body: "Blue or green?", createdAt: .now
+            projectId: task.projectId, taskId: task.id, kind: .question, title: "Pilot asks", body: "Blue or green?", createdAt: .now
         ))
     }
 
@@ -149,13 +149,13 @@ extension DaemonHarness {
         let origin = try #require(try database.taskOrigin(taskId: ref.remoteTaskId))
         #expect(origin.chatId == pair.originChat.id && origin.daemonId == pair.local.host.identity.id.uuidString.lowercased())
         #expect(try database.runs(taskId: ref.remoteTaskId).count == 1)
-        let seed = try database.leadMessages(taskId: ref.remoteTaskId).first?.text ?? ""
+        let seed = try database.chatMessages(taskId: ref.remoteTaskId).first?.text ?? ""
         #expect(seed.contains("saturn://chat/\(pair.originChat.id!)?daemon=\(pair.local.host.identity.id.uuidString.lowercased())"))
         let store = SpecStore(paths: pair.remote.host.paths, database: database)
         #expect(try store.draft(projectId: task.projectId, taskId: ref.remoteTaskId)?.workers.map(\.name) == ["Builder"])
 
         #expect(ref.link == "saturn://chat/\(ref.remoteTaskId)?daemon=\(pair.remoteID.uuidString.lowercased())")
-        let notes = try pair.local.host.database.leadMessages(taskId: pair.originChat.id!).map(\.text)
+        let notes = try pair.local.host.database.chatMessages(taskId: pair.originChat.id!).map(\.text)
         #expect(notes.contains("Created task “Hello line” in \(pair.remoteProject.name) · SSH · \(FleetPair.destination) — \(ref.link)"))
         await pair.cleanUp()
     }
@@ -198,7 +198,7 @@ extension DaemonHarness {
         await pair.cleanUp()
     }
 
-    @Test func remoteStageChangesPostReportsToTheOriginChatAndWakeItsLead() async throws {
+    @Test func remoteStageChangesPostReportsToTheOriginChatAndWakeItsCommander() async throws {
         let pair = try await FleetPair.make()
         let task = try pair.remoteTask("Colours")
         try await pair.register()
@@ -216,9 +216,9 @@ extension DaemonHarness {
         #expect(pair.reports().last?.text.contains("failed — \(link)") == true)
         #expect(pair.reports().last?.title == "task-report:remote:\(pair.remoteID.uuidString.lowercased()):\(task.id!):failed")
 
-        let lead = try #require(try pair.local.host.database.leadAgent(taskId: pair.originChat.id!))
+        let owner = try #require(try pair.local.host.database.chatOwner(taskId: pair.originChat.id!))
         try await waitUntil(timeout: .seconds(15)) {
-            let entries = pair.local.host.runtime.session(for: lead)?.transcript.entries ?? []
+            let entries = pair.local.host.runtime.session(for: owner)?.transcript.entries ?? []
             return entries.contains { entry in
                 if case .user(let text) = entry.content { return text.contains("Saturn task update") && text.contains(link) }
                 return false
@@ -262,24 +262,24 @@ extension DaemonHarness {
         try await pair.remote.host.database.writer.write { db in try db.execute(sql: "UPDATE taskOrigin SET daemonId = upper(daemonId)") }
         try await pair.local.host.database.writer.write { db in try db.execute(sql: "UPDATE remoteTask SET daemonId = upper(daemonId)") }
         try await pair.register()
-        let lead = try pair.local.host.leadChat.leadSession(for: pair.originChat, in: pair.localProject).agent
+        let owner = try pair.local.host.chatSession.ownerSession(for: pair.originChat, in: pair.localProject).agent
         let driver = pair.local.host.driver
 
-        let listed = try await driver.receive(.listTasks, from: lead.id!)
+        let listed = try await driver.receive(.listTasks, from: owner.id!)
         #expect(listed.contains("task \(task.id!) “Bridge me” in \(pair.remoteProject.name) · SSH · build-box, daemon \(pair.remoteID.uuidString.lowercased())"))
         #expect(listed.contains("stage idle"))
 
-        let read = try await driver.receive(.readChat(ChatReadRequest(requestID: task.id!, daemon: pair.remoteID)), from: lead.id!)
+        let read = try await driver.receive(.readChat(ChatReadRequest(requestID: task.id!, daemon: pair.remoteID)), from: owner.id!)
         #expect(read.contains("Bridge me"))
 
-        let sent = try await driver.receive(.messageTask(taskID: task.id!, message: "Use blue", daemon: pair.remoteID), from: lead.id!)
-        #expect(sent.contains("Sent to the sub-lead of task \(task.id!)"))
+        let sent = try await driver.receive(.messageTask(taskID: task.id!, message: "Use blue", daemon: pair.remoteID), from: owner.id!)
+        #expect(sent.contains("Sent to the Pilot of task \(task.id!)"))
         try await waitUntil(timeout: .seconds(10)) {
-            ((try? pair.remote.host.database.leadMessages(taskId: task.id!)) ?? []).contains { $0.text.contains("Use blue") }
+            ((try? pair.remote.host.database.chatMessages(taskId: task.id!)) ?? []).contains { $0.text.contains("Use blue") }
         }
 
         await #expect(throws: HandoffError.self) {
-            _ = try await driver.receive(.messageTask(taskID: 999, message: "x", daemon: pair.remoteID), from: lead.id!)
+            _ = try await driver.receive(.messageTask(taskID: 999, message: "x", daemon: pair.remoteID), from: owner.id!)
         }
 
         let stranger = try await pair.remote.connectedClient("stranger")
@@ -290,30 +290,30 @@ extension DaemonHarness {
             #expect(failure.code == .forbidden)
         }
         stranger.stop()
-        #expect(try pair.remote.host.database.leadMessages(taskId: task.id!).allSatisfy { !$0.text.contains("Use red") })
+        #expect(try pair.remote.host.database.chatMessages(taskId: task.id!).allSatisfy { !$0.text.contains("Use red") })
         await pair.cleanUp()
     }
-    @Test func theGlobalLeadListsDraftsAndApprovesATaskOnAnSSHHost() async throws {
+    @Test func theGeneralListsDraftsAndApprovesATaskOnAnSSHHost() async throws {
         var pair = try await FleetPair.make()
         try await pair.register()
         let local = pair.local.host
-        let global = try await local.perform(ChatCommands.GlobalChat())
-        let globalProject = try #require(try local.database.project(id: global.projectId))
-        let lead = try local.leadChat.leadSession(for: global, in: globalProject).agent
+        let general = try await local.perform(ChatCommands.GeneralChat())
+        let globalProject = try #require(try local.database.project(id: general.projectId))
+        let owner = try local.chatSession.ownerSession(for: general, in: globalProject).agent
         let name = pair.remoteProject.name
 
-        let listed = try await local.driver.receive(.listProjects, from: lead.id!)
+        let listed = try await local.driver.receive(.listProjects, from: owner.id!)
         #expect(listed.contains("\"host\":\"build-box\"") && listed.contains("\"id\":\(pair.remoteProject.id!),\"name\":\"\(name)\""))
 
         let unknown = SpecDraftRequest(title: "Nope", summary: "x", acceptanceCriteria: ["y"], draftId: "nope", project: "missing@build-box")
-        await #expect(throws: HandoffError.self) { _ = try await local.driver.receive(.draftSpec(unknown), from: lead.id!) }
+        await #expect(throws: HandoffError.self) { _ = try await local.driver.receive(.draftSpec(unknown), from: owner.id!) }
 
         let request = SpecDraftRequest(
             title: "Hello line", summary: "Add a hello line on the build box.", acceptanceCriteria: ["hello.txt exists"], verification: "cat hello.txt",
             workers: [SpecWorker(role: "builder", name: "Builder")], draftId: "hello", project: "\(name)@build-box"
         )
-        _ = try await local.driver.receive(.draftSpec(request), from: lead.id!)
-        func card() throws -> LeadMessage? { try local.database.leadMessages(taskId: global.id!).last { $0.kind == .specDraft } }
+        _ = try await local.driver.receive(.draftSpec(request), from: owner.id!)
+        func card() throws -> ChatMessage? { try local.database.chatMessages(taskId: general.id!).last { $0.kind == .specDraft } }
         let info = try #require(try card()?.specDraft)
         #expect(info.projectId == pair.remoteProject.id && info.host == FleetPair.destination)
         #expect(info.targetLabel == "\(name) · SSH · build-box")
@@ -321,30 +321,30 @@ extension DaemonHarness {
         await pair.remote.host.stop()
         try await waitUntil(timeout: .seconds(10)) { local.fleet.statuses.first?.state != .connected }
         do {
-            _ = try await local.perform(ChatCommands.ApproveSpec(chatID: global.id!, draftID: "hello"))
+            _ = try await local.perform(ChatCommands.ApproveSpec(chatID: general.id!, draftID: "hello"))
             Issue.record("Expected the host to be unreachable")
         } catch {
             #expect(error.localizedDescription == "build-box is unreachable — reconnect it and approve again.")
         }
         #expect(try card()?.status == .open)
         let store = SpecStore(paths: local.paths, database: local.database)
-        #expect(try store.draft(projectId: global.projectId, taskId: global.id!, draftId: "hello")?.status != .approved)
+        #expect(try store.draft(projectId: general.projectId, taskId: general.id!, draftId: "hello")?.status != .approved)
 
         pair.remote = try await pair.remote.restarted()
         try await pair.waitUntilConnected()
-        _ = try await local.perform(ChatCommands.ApproveSpec(chatID: global.id!, draftID: "hello"))
+        _ = try await local.perform(ChatCommands.ApproveSpec(chatID: general.id!, draftID: "hello"))
 
-        let ref = try #require(try local.database.remoteTasks(originChatId: global.id!).first)
+        let ref = try #require(try local.database.remoteTasks(originChatId: general.id!).first)
         let task = try #require(try pair.remote.host.database.task(id: ref.remoteTaskId))
         #expect(task.title == "Hello line" && task.parentChatId == nil && task.projectId == pair.remoteProject.id)
         #expect(try pair.remote.host.database.runs(taskId: ref.remoteTaskId).count == 1)
         #expect(try card()?.status == .started)
-        let notes = try local.database.leadMessages(taskId: global.id!).map(\.text)
+        let notes = try local.database.chatMessages(taskId: general.id!).map(\.text)
         #expect(notes.contains("Created task “Hello line” in \(name) · SSH · build-box — \(ref.link)"))
 
         try pair.askQuestion(on: task, database: pair.remote.host.database)
         try await waitUntil(timeout: .seconds(15)) {
-            ((try? local.database.leadMessages(taskId: global.id!)) ?? []).contains { $0.text == "Task “Hello line” in \(name) · SSH · build-box needs you — \(ref.link)" }
+            ((try? local.database.chatMessages(taskId: general.id!)) ?? []).contains { $0.text == "Task “Hello line” in \(name) · SSH · build-box needs you — \(ref.link)" }
         }
         await pair.cleanUp()
     }

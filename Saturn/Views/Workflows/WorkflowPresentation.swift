@@ -144,7 +144,7 @@ extension FailureAction {
 extension ChatSource {
     var title: String {
         switch self {
-        case .chat: "Lead chat"
+        case .chat: "Commander chat"
         }
     }
 }

@@ -146,7 +146,9 @@ struct TokensTests {
 
 struct RobotFaceTests {
     @Test func roleIconsPickTheirFace() {
-        #expect(RobotFace.Kind(icon: "lead") == .lead)
+        #expect(RobotFace.Kind(icon: "commander") == .commander)
+        #expect(RobotFace.Kind(icon: "lead") == .commander)
+        #expect(RolePalette(id: "lead") == .commander)
         #expect(RobotFace.Kind(icon: "django") == .backend)
         #expect(RobotFace.Kind(icon: "react") == .frontend)
         #expect(RobotFace.Kind(icon: "qa") == .review)

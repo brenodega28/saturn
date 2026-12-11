@@ -16,7 +16,7 @@ afterEach(async () => {
 })
 
 const GLOBAL_PROJECT = 900
-const GLOBAL_CHAT = 901
+const GENERAL_CHAT = 901
 const at = '2026-11-25 15:00:00.000'
 const daemon = '6f1c2a5e-8f0b-4c71-9a43-0d2b7c1e9a10'
 
@@ -32,18 +32,18 @@ describe('Remote project labels', () => {
     expect(REMOTE_DEVICE_DENIED_COMMANDS).toEqual(expect.arrayContaining(['chat.createTaskFromSpec', 'chat.messageTask']))
   })
 
-  it('shows the host on a remote spec card and its report notes in the global chat', async () => {
-    server = await startFixture({ 'chat.globalChat': () => ({ id: GLOBAL_CHAT, projectId: GLOBAL_PROJECT, kind: 'chat' }) })
+  it('shows the host on a remote spec card and its report notes in the General chat', async () => {
+    server = await startFixture({ 'chat.generalChat': () => ({ id: GENERAL_CHAT, projectId: GLOBAL_PROJECT, kind: 'chat' }) })
     await renderApp(server)
     server.pushChanges([
       upsert('project', GLOBAL_PROJECT, { name: 'All projects', path: '/Users/dev', isOpen: true, kind: 'global', settings: '{}', createdAt: at, lastOpenedAt: at }),
-      upsert('task', GLOBAL_CHAT, { projectId: GLOBAL_PROJECT, title: 'Lead', status: 'incoming', kind: 'chat', createdAt: at, updatedAt: at }),
-      upsert('leadMessage', 970, {
-        projectId: GLOBAL_PROJECT, taskId: GLOBAL_CHAT, kind: 'specDraft', status: 'open', title: 'Hello line', createdAt: at,
+      upsert('task', GENERAL_CHAT, { projectId: GLOBAL_PROJECT, title: 'General', status: 'incoming', kind: 'chat', createdAt: at, updatedAt: at }),
+      upsert('chatMessage', 970, {
+        projectId: GLOBAL_PROJECT, taskId: GENERAL_CHAT, kind: 'specDraft', status: 'open', title: 'Hello line', createdAt: at,
         text: JSON.stringify({ version: 1, criteria: 1, draftId: 'hello', projectId: 4, projectName: 'api', host: 'build-box' }),
       }),
-      upsert('leadMessage', 971, {
-        projectId: GLOBAL_PROJECT, taskId: GLOBAL_CHAT, kind: 'note', title: `task-report:remote:${daemon}:12:finished`, createdAt: '2026-11-25 15:05:00.000',
+      upsert('chatMessage', 971, {
+        projectId: GLOBAL_PROJECT, taskId: GENERAL_CHAT, kind: 'note', title: `task-report:remote:${daemon}:12:finished`, createdAt: '2026-11-25 15:05:00.000',
         text: `Task “Hello line” in api · SSH · build-box finished — saturn://chat/12?daemon=${daemon}`,
       }),
     ])
@@ -51,7 +51,7 @@ describe('Remote project labels', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open chats' }))
     const drawer = screen.getByRole('navigation', { name: 'Chats' })
-    await user.click(within(drawer).getByRole('button', { name: /^Lead, all projects/ }))
+    await user.click(within(drawer).getByRole('button', { name: /^General, all projects/ }))
 
     const card = await screen.findByRole('region', { name: 'Spec Hello line' })
     expect(within(card).getByText('in api · SSH · build-box')).toBeInTheDocument()

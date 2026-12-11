@@ -9,7 +9,7 @@ enum DraftSlot: Hashable {
 struct NewChatOptions: Hashable {
     var workflow: String?
     var model: String?
-    var effort: LeadEffort?
+    var effort: ChatEffort?
 }
 
 extension DaemonWorkspace {
@@ -36,19 +36,19 @@ extension DaemonWorkspace {
         newChatOptionsByProject[id] = options
     }
 
-    func leadModel(for chat: Chat?, in project: Project) -> String {
-        chat?.leadModel ?? chat.flatMap { leadSession(for: $0)?.agent.model } ?? newChatOptions(for: project).model ?? leadRole(in: project).model
+    func chatModel(for chat: Chat?, in project: Project) -> String {
+        chat?.chatModel ?? chat.flatMap { ownerSession(for: $0)?.agent.model } ?? newChatOptions(for: project).model ?? ownerRole(in: project).model
     }
 
-    func leadEffort(for chat: Chat?, in project: Project) -> LeadEffort {
-        chat?.leadEffort ?? newChatOptions(for: project).effort ?? .medium
+    func chatEffort(for chat: Chat?, in project: Project) -> ChatEffort {
+        chat?.chatEffort ?? newChatOptions(for: project).effort ?? .medium
     }
 
     func chatWorkflow(for chat: Chat?, in project: Project) -> String? {
         chat?.workflow ?? newChatOptions(for: project).workflow ?? config(for: project).preferences.defaultWorkflow ?? config(for: project).workflows.first?.id
     }
 
-    func setLead(model: String, effort: LeadEffort, for chat: Chat?, in project: Project) {
+    func setChatModel(model: String, effort: ChatEffort, for chat: Chat?, in project: Project) {
         guard let chat else {
             var options = newChatOptions(for: project)
             options.model = model
@@ -57,8 +57,8 @@ extension DaemonWorkspace {
             return
         }
         guard let chatID = chat.id else { return }
-        dispatch("Couldn’t change the Lead’s model", ChatCommands.SetLead(chatID: chatID, model: model, effort: effort))
-        leadChatRevision += 1
+        dispatch("Couldn’t change the chat’s model", ChatCommands.SetChatModel(chatID: chatID, model: model, effort: effort))
+        chatRevision += 1
     }
 
     func setWorkflow(_ workflow: String, for chat: Chat?, in project: Project) {
@@ -69,16 +69,16 @@ extension DaemonWorkspace {
             return
         }
         dispatch("Couldn’t change the workflow", ChatCommands.SetWorkflow(chatID: chatID, workflow: workflow))
-        leadChatRevision += 1
+        chatRevision += 1
     }
 
-    func isLeadBusy(_ chat: Chat?) -> Bool {
-        guard let session = chat.flatMap(leadSession(for:)) else { return false }
+    func isOwnerBusy(_ chat: Chat?) -> Bool {
+        guard let session = chat.flatMap(ownerSession(for:)) else { return false }
         return session.isRunning || session.isQueued
     }
 
-    func stopLead(_ chat: Chat) {
-        leadSession(for: chat)?.stop()
+    func stopOwner(_ chat: Chat) {
+        ownerSession(for: chat)?.stop()
         for session in workingSessions(for: chat) { session.stop() }
     }
 
@@ -86,7 +86,7 @@ extension DaemonWorkspace {
         guard let chat else { return }
         switch command {
         case .stop:
-            stopLead(chat)
+            stopOwner(chat)
         case .retry:
             guard let run = latestRun(of: chat), heldForFailure(run) else {
                 alert = AppAlert(title: "Nothing to retry", message: "No step in this chat is waiting after a failure.")

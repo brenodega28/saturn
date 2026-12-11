@@ -265,7 +265,7 @@ struct WorkflowEditingTests {
         let second = workflow.addStep(.agent, agent: .checker)
         let gate = workflow.addStep(.condition)
         let spawn = workflow.addStep(.spawn, agent: .checker)
-        let approval = workflow.addStep(.approval, agent: .lead)
+        let approval = workflow.addStep(.approval, agent: .pilot)
         #expect(second.id == "checker-2")
         #expect(gate.condition == StepCondition())
         #expect(spawn.maxAgents == AgentLimits.ceiling)

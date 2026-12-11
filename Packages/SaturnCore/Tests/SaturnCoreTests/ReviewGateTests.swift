@@ -363,8 +363,8 @@ struct StubRegistry: PackageRegistry {
         #expect(outputs[3]?.gates?.passed == true)
         #expect(steps[4].outcome == StepOutcome.approved)
 
-        let lead = try #require(try harness.database.agents(inProject: harness.project.id!).first { $0.runId == run.id && $0.role == "lead" })
-        let transcript = try String(contentsOf: harness.runtime.paths.transcript(lead.id!), encoding: .utf8)
+        let owner = try #require(try harness.database.agents(inProject: harness.project.id!).first { $0.runId == run.id && $0.role == "pilot" })
+        let transcript = try String(contentsOf: harness.runtime.paths.transcript(owner.id!), encoding: .utf8)
         #expect(transcript.contains("## How to plan"))
         #expect(transcript.contains("## How to review"))
     }

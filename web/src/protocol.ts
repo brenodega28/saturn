@@ -271,10 +271,46 @@ export interface EffectiveExpectations {
   note?: string
 }
 
-export const GLOBAL_CHAT = 'chat.globalChat'
-export const NEW_GLOBAL_CHAT = 'chat.newGlobalChat'
+export const GENERAL_CHAT = 'chat.generalChat'
+export const NEW_GENERAL_CHAT = 'chat.newGeneralChat'
 
 export type ProjectKind = 'project' | 'global'
+
+export interface PlanTask {
+  id: string
+  title: string
+  details?: string
+  agent?: string
+  skills?: string[]
+  files?: string[]
+  model?: string
+  model_reason?: string
+}
+
+export interface PlanChecker {
+  step: string
+  model?: string
+  model_reason?: string
+}
+
+export interface Plan {
+  summary: string
+  tasks: PlanTask[]
+  spec?: Record<string, unknown>
+  checkers?: PlanChecker[]
+}
+
+export interface ApprovePlanArgs {
+  runID: number
+  plan: Plan
+  requestID?: number
+  models?: Record<string, string>
+}
+
+export const CREW_MODELS: Record<'claude' | 'antigravity', string[]> = {
+  claude: ['opus', 'sonnet'],
+  antigravity: ['agy:gemini-4-neon-medium', 'agy:gemini-4-carbon-medium'],
+}
 
 export interface ApproveSpecArgs {
   chatID: number
@@ -372,6 +408,8 @@ export interface LiveStateWire {
   mcpReady: boolean
   startedAt: ISODate
   mergeQueue?: MergeQueueEntry[]
+  spend?: SpendSummary
+  planLimits?: PlanLimits
   finishProgress?: FinishProgress[]
 }
 
@@ -382,6 +420,44 @@ export interface FinishProgress {
   phase: FinishPhase
   position?: number
   error?: string
+}
+
+export interface SpendSummary {
+  weekUSD: number
+  monthUSD: number
+}
+
+export interface PlanWindow {
+  utilization: number
+  resetsAt?: ISODate
+}
+
+export interface ClaudeLimits {
+  session?: PlanWindow
+  week?: PlanWindow
+  needsSignIn: boolean
+  needsKeychainAccess?: boolean
+}
+
+export type AntigravityWindow = 'fiveHour' | 'weekly'
+
+export interface AntigravityQuota {
+  group: string
+  window: AntigravityWindow
+  remaining: number
+  resetsAt?: ISODate
+}
+
+export interface AntigravityLimits {
+  quotas: AntigravityQuota[]
+  needsSignIn: boolean
+  notInstalled: boolean
+}
+
+export interface PlanLimits {
+  claude?: ClaudeLimits
+  antigravity?: AntigravityLimits
+  updatedAt: ISODate
 }
 
 export type MergeQueueState = 'queued' | 'merging' | 'conflict' | 'resolving' | 'held' | 'merged' | 'failed'
@@ -412,10 +488,12 @@ export interface LiveState {
   providerLimits: Record<string, ISODate>
   mergeQueue: MergeQueueEntry[]
   finishProgress: FinishProgress[]
+  spend: SpendSummary | null
+  planLimits: PlanLimits | null
 }
 
 export type DaemonEvent =
-  | { leadTurnEnded: { taskId: number } }
+  | { chatTurnEnded: { taskId: number } }
   | { worktreeRemoving: { path: string } }
   | { agentReplied: { agentId: number } }
   | { specDrafted: { projectId: number; taskId: number; path: string } }
@@ -502,6 +580,8 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     providerLimits: wire.providerLimits ?? {},
     mergeQueue: wire.mergeQueue ?? [],
     finishProgress: wire.finishProgress ?? [],
+    spend: wire.spend ?? null,
+    planLimits: wire.planLimits ?? null,
   }
 }
 
@@ -517,6 +597,8 @@ export function emptyLive(): LiveState {
     providerLimits: {},
     mergeQueue: [],
     finishProgress: [],
+    spend: null,
+    planLimits: null,
   }
 }
 

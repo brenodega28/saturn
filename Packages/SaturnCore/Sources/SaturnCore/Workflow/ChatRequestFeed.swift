@@ -34,20 +34,22 @@ public final class ChatRequestFeed {
     public private(set) var lastError: String?
 
     @ObservationIgnored public var onNewItems: (@MainActor ([ChatRequest]) -> Void)?
+    @ObservationIgnored public private(set) var isPaused = false
     @ObservationIgnored private let database: AppDatabase
-    @ObservationIgnored private let launchedAt: Date
     @ObservationIgnored private var seen: Set<Int64> = []
+    @ObservationIgnored private var takesBaseline = false
     @ObservationIgnored private var cancellable: AnyDatabaseCancellable?
 
-    public init(database: AppDatabase, launchedAt: Date = .now) {
+    public init(database: AppDatabase) {
         self.database = database
-        self.launchedAt = launchedAt
     }
 
     public var count: Int { items.count }
 
     public func start() {
         guard cancellable == nil else { return }
+        takesBaseline = true
+        isPaused = false
         let observation = ValueObservation.tracking(AppDatabase.fetchOpenChatRequestsInOpenProjects)
         cancellable = observation.start(
             in: database.writer,
@@ -62,15 +64,62 @@ public final class ChatRequestFeed {
         cancellable = nil
     }
 
-    public func receive(_ newItems: [ChatRequest]) {
-        let fresh = newItems.filter { item in
-            guard let id = item.id else { return false }
-            return !seen.contains(id) && item.createdAt >= launchedAt
+    public func pause() {
+        isPaused = true
+    }
+
+    public func rebaseline(announcing: Bool = true) {
+        guard cancellable != nil else { return }
+        do {
+            items = try database.writer.read(AppDatabase.fetchOpenChatRequestsInOpenProjects)
+        } catch {
+            lastError = error.localizedDescription
         }
-        seen.formUnion(newItems.compactMap(\.id))
+        let missed = items.filter { $0.id.map { !seen.contains($0) } ?? false }
+        seen.formUnion(items.compactMap(\.id))
+        isPaused = false
+        let latest = Self.latestPerTask(missed)
+        if announcing, !latest.isEmpty {
+            onNewItems?(latest)
+        }
+    }
+
+    public func follow(_ step: NotificationGate.Step) {
+        switch step {
+        case .pause: pause()
+        case .resume(let announcing): rebaseline(announcing: announcing)
+        }
+    }
+
+    public func receive(_ newItems: [ChatRequest]) {
         items = newItems
+        let ids = newItems.compactMap(\.id)
+        if takesBaseline {
+            takesBaseline = false
+            seen.formUnion(ids)
+            return
+        }
+        guard !isPaused else { return }
+        let fresh = newItems.filter { $0.id.map { !seen.contains($0) } ?? false }
+        seen.formUnion(ids)
         if !fresh.isEmpty {
             onNewItems?(fresh)
+        }
+    }
+
+    static func latestPerTask(_ items: [ChatRequest]) -> [ChatRequest] {
+        let latest = Dictionary(items.map { (TaskKey($0), $0) }) { current, next in
+            (next.createdAt, next.id ?? 0) >= (current.createdAt, current.id ?? 0) ? next : current
+        }
+        return latest.values.sorted { ($0.createdAt, $0.id ?? 0) < ($1.createdAt, $1.id ?? 0) }
+    }
+
+    private enum TaskKey: Hashable {
+        case task(Int64)
+        case item(Int64?)
+
+        init(_ item: ChatRequest) {
+            self = item.taskId.map(TaskKey.task) ?? .item(item.id)
         }
     }
 

@@ -32,8 +32,15 @@ profiles:
   network: allow
   install_packages: never
   git_push: never
-- id: lead
-  name: Lead
+- id: commander
+  name: Commander
+  edit_files: never
+  run_shell: allow
+  network: allow
+  install_packages: never
+  git_push: never
+- id: pilot
+  name: Pilot
   edit_files: never
   run_shell: allow
   network: allow

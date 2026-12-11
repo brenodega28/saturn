@@ -7,20 +7,20 @@ import Testing
     typealias Setup = WorkflowDriverTests.Setup
     let helper = MainChatTaskTests()
 
-    func reports(_ setup: Setup, in chat: Chat) -> [LeadMessage] {
+    func reports(_ setup: Setup, in chat: Chat) -> [ChatMessage] {
         helper.messages(setup, chat).filter { $0.title?.hasPrefix("task-report:") == true }
     }
 
     func question(_ setup: Setup, task: Chat) throws {
         _ = try setup.harness.database.createChatRequest(ChatRequest(
-            projectId: task.projectId, taskId: task.id, kind: .question, title: "Sub-lead asks", body: "Blue or green?", createdAt: .now
+            projectId: task.projectId, taskId: task.id, kind: .question, title: "Pilot asks", body: "Blue or green?", createdAt: .now
         ))
     }
 
-    @Test func aTaskThatNeedsTheUserPostsOneLinkedUpdateAndWakesTheMainLead() async throws {
+    @Test func aTaskThatNeedsTheUserPostsOneLinkedUpdateAndWakesTheCommander() async throws {
         let (setup, chat, reviews, _) = try await helper.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead) = try await helper.mainChat(setup, chat)
+        let (main, owner) = try await helper.mainChat(setup, chat)
         let task = try helper.task(setup, parent: main, title: "Colours")
 
         try question(setup, task: task)
@@ -31,7 +31,7 @@ import Testing
 
         let posted = reports(setup, in: main)
         #expect(posted.map(\.text) == ["Task “Colours” needs you — saturn://chat/\(task.id!)"])
-        try await waitUntil { helper.sent(setup, to: lead).contains { $0.contains("Saturn task update") && $0.contains("needs you") } }
+        try await waitUntil { helper.sent(setup, to: owner).contains { $0.contains("Saturn task update") && $0.contains("needs you") } }
         let unread = try #require(try setup.harness.database.lastActivity(projectId: main.projectId)[main.id!])
         #expect(ChatActivity.isUnread(viewedAt: .now.addingTimeInterval(-60), createdAt: main.createdAt, lastActivity: unread))
     }
@@ -42,7 +42,7 @@ import Testing
         let (main, _) = try await helper.mainChat(setup, chat)
         let task = try helper.task(setup, parent: main, title: "Needs a curl")
 
-        try setup.harness.database.insert(LeadMessage(
+        try setup.harness.database.insert(ChatMessage(
             projectId: task.projectId, taskId: task.id!, kind: .permission, text: "curl example.com", title: "Builder",
             createdAt: .now, permissionRequestId: 1, permissionStatus: .pending, capability: .network
         ))
@@ -75,7 +75,7 @@ import Testing
     @Test func aTaskHeldAtTheFinalApprovalReportsReadyToMerge() async throws {
         let (setup, chat, reviews, _) = try await helper.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead) = try await helper.mainChat(setup, chat)
+        let (main, owner) = try await helper.mainChat(setup, chat)
         let task = try helper.task(setup, parent: main, title: "Ship it")
         let database = setup.harness.database
 
@@ -92,7 +92,7 @@ import Testing
         try await waitUntil { !reports(setup, in: main).isEmpty }
         #expect(reports(setup, in: main).map(\.text) == ["Task “Ship it” is ready to merge — saturn://chat/\(task.id!)"])
         #expect(reports(setup, in: main).first?.title == "task-report:\(task.id!):ready-to-merge")
-        try await waitUntil { helper.sent(setup, to: lead).contains { $0.contains("Saturn task update") && $0.contains("is ready to merge") } }
+        try await waitUntil { helper.sent(setup, to: owner).contains { $0.contains("Saturn task update") && $0.contains("is ready to merge") } }
     }
 
     @Test func eachFinalApprovalStepPostsItsOwnNoteWithRunAndStepIds() async throws {
@@ -124,10 +124,10 @@ import Testing
         #expect(reports(setup, in: main).count == 2)
     }
 
-    @Test func anArchivedParentStillGetsTheUpdateAndItsExistingLeadWakes() async throws {
+    @Test func anArchivedParentStillGetsTheUpdateAndItsExistingPilotWakes() async throws {
         let (setup, chat, reviews, _) = try await helper.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        let (main, lead) = try await helper.mainChat(setup, chat)
+        let (main, owner) = try await helper.mainChat(setup, chat)
         let task = try helper.task(setup, parent: main, title: "Keeps running")
         let fresh = try setup.harness.database.startNewMainChat(projectId: main.projectId, reusingEmpty: true)
 
@@ -135,11 +135,11 @@ import Testing
 
         try await waitUntil { reports(setup, in: main).count == 1 }
         #expect(reports(setup, in: fresh).isEmpty)
-        try await waitUntil { helper.sent(setup, to: lead).contains { $0.contains("Keeps running") } }
-        #expect(try setup.harness.database.leadAgent(taskId: fresh.id!) == nil)
+        try await waitUntil { helper.sent(setup, to: owner).contains { $0.contains("Keeps running") } }
+        #expect(try setup.harness.database.chatOwner(taskId: fresh.id!) == nil)
     }
 
-    @Test func anArchivedParentWithoutALeadOnlyStoresTheUpdate() async throws {
+    @Test func anArchivedParentWithoutAPilotOnlyStoresTheUpdate() async throws {
         let (setup, chat, reviews, _) = try await helper.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let database = setup.harness.database
@@ -150,7 +150,7 @@ import Testing
         try database.setFinished(taskId: task.id!, at: .now)
 
         try await waitUntil { reports(setup, in: old).count == 1 }
-        #expect(try database.leadAgent(taskId: old.id!) == nil)
+        #expect(try database.chatOwner(taskId: old.id!) == nil)
     }
 
     @Test func aTaskReportsAgainOnlyAfterLeavingThatState() async throws {
@@ -180,6 +180,6 @@ import Testing
         #expect(TaskReportState.of(ChatStage.Facts(hold: RunHold(reason: .approval, stepId: "approve", message: "x"), openRequests: [.approval])) == .readyToMerge)
         #expect(TaskReportState.readyToMerge.rawValue == "ready-to-merge")
         #expect(TaskReportState.readyToMerge.phrase == "is ready to merge")
-        #expect(TaskReportState.of(ChatStage.Facts(hold: RunHold(reason: .stepFailed, stepId: "build", message: "x", handledBy: .lead))) == nil)
+        #expect(TaskReportState.of(ChatStage.Facts(hold: RunHold(reason: .stepFailed, stepId: "build", message: "x", handledBy: .pilot))) == nil)
     }
 }

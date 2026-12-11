@@ -7,7 +7,7 @@ struct RunGraphLayoutTests {
         WorkflowStep(id: "triage", type: .condition, routes: ["yes": WorkflowRoute(to: "backend"), "no": WorkflowRoute(to: "frontend")]),
         WorkflowStep(id: "backend", type: .agent, agent: .builder, next: "review"),
         WorkflowStep(id: "frontend", type: .agent, agent: .builder, next: "review"),
-        WorkflowStep(id: "review", type: .agent, agent: .lead, routes: [
+        WorkflowStep(id: "review", type: .agent, agent: .pilot, routes: [
             "approved": WorkflowRoute(to: "end"),
             "changes_requested": WorkflowRoute(to: "triage", maxLoops: 2),
             "again": WorkflowRoute(to: "review"),

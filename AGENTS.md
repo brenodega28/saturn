@@ -37,7 +37,7 @@ Kind of app: a native macOS desktop app with a backend daemon and a small web cl
 
 ## Purpose
 
-Saturn's own source: the native macOS ADE (agentic development environment), its `saturnd` daemon and its remote web client. Together they let a solo developer chat with a Lead that plans work and runs builder and checker agents in isolated git worktrees, on this Mac or over SSH, with deterministic checks, AI review pins and human approval before anything reaches `main`. Mission and specs live in `spec/`.
+Saturn's own source: the native macOS ADE (agentic development environment), its `saturnd` daemon and its remote web client. Together they let a solo developer chat with a General across all projects and a Commander per project, whose Pilots plan each task and run the crew (builder and checker agents) in isolated git worktrees, on this Mac or over SSH, with deterministic checks, AI review pins and human approval before anything reaches `main`. Mission and specs live in `spec/`.
 
 ## Testing
 

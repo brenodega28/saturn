@@ -97,8 +97,8 @@ struct TaskActivityTests {
         Chat(id: 1, projectId: 1, title: "T", body: "", source: .chat, status: .running, kind: kind, createdAt: at(0), updatedAt: at(0))
     }
 
-    func message(_ id: Int64, _ kind: LeadMessageKind, _ seconds: Double) -> LeadMessage {
-        LeadMessage(id: id, projectId: 1, taskId: 1, kind: kind, text: "m", createdAt: at(seconds))
+    func message(_ id: Int64, _ kind: ChatMessageKind, _ seconds: Double) -> ChatMessage {
+        ChatMessage(id: id, projectId: 1, taskId: 1, kind: kind, text: "m", createdAt: at(seconds))
     }
 
     func tool(_ name: String, _ input: [String: JSONValue], at seconds: Double, error: Bool = false) -> ToolActivity {
@@ -142,12 +142,12 @@ struct TaskActivityTests {
 
     @Test func toolsAreCutIntoStretchesAtChatMessages() {
         let developer = transcript(2, "Developer", [edit("/a", at: 1), edit("/b", at: 2), bash("swift test", at: 12), edit("/c", at: 22)])
-        let lead = transcript(1, "Lead", [read("/spec.md", at: 1.5), read("/plan.md", at: 13)])
-        let messages = [message(1, .user, 0), message(2, .lead, 10), message(3, .permission, 11), message(4, .user, 20)]
+        let owner = transcript(1, "Pilot", [read("/spec.md", at: 1.5), read("/plan.md", at: 13)])
+        let messages = [message(1, .user, 0), message(2, .agent, 10), message(3, .permission, 11), message(4, .user, 20)]
 
-        let lines = TaskActivity.lines(chat: chat(), messages: messages, transcripts: [developer, lead])
+        let lines = TaskActivity.lines(chat: chat(), messages: messages, transcripts: [developer, owner])
 
-        #expect(lines.map(\.agentName) == ["Developer", "Lead", "Developer", "Lead", "Developer"])
+        #expect(lines.map(\.agentName) == ["Developer", "Pilot", "Developer", "Pilot", "Developer"])
         #expect(lines.map(\.summary) == ["Edited 2 files", "Read 1 file", "Ran tests", "Read 1 file", "Edited 1 file"])
         #expect(lines.map(\.id) == ["activity-2-1", "activity-1-1", "activity-2-2", "activity-1-2", "activity-2-3"])
     }
@@ -191,9 +191,9 @@ struct TaskActivityTests {
         #expect(TaskActivity.lines(chat: chat(), messages: [], transcripts: [developer]).isEmpty)
     }
 
-    @Test func mainLeadChatsHaveNoLines() {
-        let lead = transcript(1, "Lead", [read("/a", at: 1)])
-        #expect(TaskActivity.lines(chat: chat(.chat), messages: [], transcripts: [lead]).isEmpty)
+    @Test func mainCommanderChatsHaveNoLines() {
+        let owner = transcript(1, "Pilot", [read("/a", at: 1)])
+        #expect(TaskActivity.lines(chat: chat(.chat), messages: [], transcripts: [owner]).isEmpty)
     }
 
     @Test func linesEncodeLabelsAndRoundTrip() throws {
@@ -226,8 +226,8 @@ struct RequestThreadActivityTests {
     func thread(kind: RequestKind) -> RequestThread {
         let chat = Chat(id: 1, projectId: 1, title: "T", body: "", source: .chat, status: .running, kind: kind, createdAt: at(0), updatedAt: at(0))
         let messages = [
-            LeadMessage(id: 1, projectId: 1, taskId: 1, kind: .user, text: "go", createdAt: at(1)),
-            LeadMessage(id: 2, projectId: 1, taskId: 1, kind: .lead, text: "done", createdAt: at(10)),
+            ChatMessage(id: 1, projectId: 1, taskId: 1, kind: .user, text: "go", createdAt: at(1)),
+            ChatMessage(id: 2, projectId: 1, taskId: 1, kind: .agent, text: "done", createdAt: at(10)),
         ]
         return RequestThread(
             task: chat, messages: messages, runs: [], timelines: [:], requests: [], heldRunIDs: [],
@@ -297,14 +297,14 @@ struct ToolLogTests {
             try task.insert(db)
             var chat = Chat(projectId: project.id!, title: "Main", body: "", source: .chat, status: .running, kind: .chat, createdAt: start, updatedAt: start)
             try chat.insert(db)
-            var lead = Agent(projectId: project.id!, role: "lead", name: "Lead", status: .idle, taskId: task.id, createdAt: start, updatedAt: start)
-            try lead.insert(db)
-            var developer = Agent(projectId: project.id!, role: "developer", name: "Developer", status: .working, spawnedById: lead.id, createdAt: start, updatedAt: start)
+            var owner = Agent(projectId: project.id!, role: "pilot", name: "Pilot", status: .idle, taskId: task.id, createdAt: start, updatedAt: start)
+            try owner.insert(db)
+            var developer = Agent(projectId: project.id!, role: "developer", name: "Developer", status: .working, spawnedById: owner.id, createdAt: start, updatedAt: start)
             try developer.insert(db)
-            var message = LeadMessage(projectId: project.id!, taskId: task.id!, kind: .user, text: "go", createdAt: start)
+            var message = ChatMessage(projectId: project.id!, taskId: task.id!, kind: .user, text: "go", createdAt: start)
             try message.insert(db)
-            var mainLead = Agent(projectId: project.id!, role: "lead", name: "Main Lead", status: .idle, taskId: chat.id, createdAt: start, updatedAt: start)
-            try mainLead.insert(db)
+            var commander = Agent(projectId: project.id!, role: "commander", name: "Commander", status: .idle, taskId: chat.id, createdAt: start, updatedAt: start)
+            try commander.insert(db)
             return (task, chat, developer)
         }
         let transcript = h.paths.transcript(developer.id!)

@@ -13,14 +13,14 @@ import Testing
 
     @Test func taskLeadsRunOnTheirProvidersMidModel() {
         func parent(_ model: String?) -> Chat {
-            Chat(projectId: 1, title: "", body: "", source: .chat, status: .incoming, leadModel: model, createdAt: .now, updatedAt: .now)
+            Chat(projectId: 1, title: "", body: "", source: .chat, status: .incoming, chatModel: model, createdAt: .now, updatedAt: .now)
         }
-        #expect(LeadChat.taskLeadModel(parent: parent("sonnet")) == "opus")
-        #expect(LeadChat.taskLeadModel(parent: parent("fable")) == "opus")
-        #expect(LeadChat.taskLeadModel(parent: parent("claude-haiku-5-5")) == "opus")
-        #expect(LeadChat.taskLeadModel(parent: parent(nil)) == "opus")
-        #expect(LeadChat.taskLeadModel(parent: parent("agy:gemini-4-hydrogen-low")) == neon)
-        #expect(LeadChat.taskLeadModel(parent: parent("agy:gemini-4-neon-xhigh")) == neon)
+        #expect(ChatSession.pilotModel(parent: parent("sonnet")) == "opus")
+        #expect(ChatSession.pilotModel(parent: parent("fable")) == "opus")
+        #expect(ChatSession.pilotModel(parent: parent("claude-haiku-5-5")) == "opus")
+        #expect(ChatSession.pilotModel(parent: parent(nil)) == "opus")
+        #expect(ChatSession.pilotModel(parent: parent("agy:gemini-4-hydrogen-low")) == neon)
+        #expect(ChatSession.pilotModel(parent: parent("agy:gemini-4-neon-xhigh")) == neon)
     }
 
     @Test func aPlanNeedsAModelFromTheCrewPairForEveryWorker() {
@@ -51,7 +51,7 @@ import Testing
 
     @Test func checkerStepsAreAgentStepsThatResolveToACheckerOrItsProfile() {
         let workflow = WorkflowDefinition(id: "w", name: "W", description: "", steps: [
-            WorkflowStep(id: "plan", type: .agent, agent: .lead, next: "build"),
+            WorkflowStep(id: "plan", type: .agent, agent: .pilot, next: "build"),
             WorkflowStep(id: "build", type: .spawn, agent: .builder, next: "review"),
             WorkflowStep(id: "review", type: .agent, agent: .checker, next: "qa"),
             WorkflowStep(id: "qa", type: .agent, profile: "qa-tester", next: "approve"),
@@ -94,7 +94,7 @@ import Testing
         }
         #expect(fields["model"] != nil && fields["model_reason"] != nil && properties["checkers"] != nil)
         #expect(HandoffTool.submitPlan.description.contains(PlanModels.rule))
-        #expect(AgentKind.taskLeadPrompt.contains(PlanModels.rule))
+        #expect(AgentKind.pilotPrompt.contains(PlanModels.rule))
     }
 
     @Test func approvePlanDecodesOptionalModels() throws {
@@ -115,7 +115,7 @@ import Testing
     }
 
     func crew(_ setup: Setup, run: Run) throws -> [Agent] {
-        try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id && $0.kind != .lead }
+        try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id && $0.kind != .pilot }
     }
 
     func useCheckerReview(_ setup: Setup) async throws {
@@ -133,12 +133,12 @@ import Testing
         try await useCheckerReview(setup)
         let database = setup.harness.database
         let (parent, lead) = try await main.mainChat(setup, chat)
-        try await database.writer.write { db in try db.execute(sql: "UPDATE task SET leadModel = 'sonnet' WHERE id = ?", arguments: [parent.id!]) }
+        try await database.writer.write { db in try db.execute(sql: "UPDATE task SET chatModel = 'sonnet' WHERE id = ?", arguments: [parent.id!]) }
         _ = try await setup.driver.receive(.draftSpec(main.spec("Alpha and beta", draftId: "alpha")), from: lead.id!)
 
         let task = try await chat.approveMainChatSpec(chatId: parent.id!, draftId: "alpha", in: setup.project)
-        #expect(task.leadModel == "opus" && task.leadEffort == .medium)
-        let subLead = try #require(try database.leadAgent(taskId: task.id!))
+        #expect(task.chatModel == "opus" && task.chatEffort == .medium)
+        let subLead = try #require(try database.chatOwner(taskId: task.id!))
         #expect(subLead.model == "opus")
         let run = try #require(try database.runs(taskId: task.id!).first)
 

@@ -81,9 +81,9 @@ import Yams
         #expect(preferences.role(for: .checker).permissionMode == .supervised)
         #expect(preferences.role(for: .builder).permissionMode == .auto)
 
-        let yaml = try PermissionModeEdit.settingRoleMode(.fullAccess, for: .lead, inPreferences: try ProjectConfigLoader.encodeYAML(preferences))
+        let yaml = try PermissionModeEdit.settingRoleMode(.fullAccess, for: .pilot, inPreferences: try ProjectConfigLoader.encodeYAML(preferences))
         let decoded = ProjectPreferences.parse(yaml)
-        #expect(decoded.role(for: .lead).permissionMode == .fullAccess)
+        #expect(decoded.role(for: .pilot).permissionMode == .fullAccess)
         #expect(decoded.role(for: .checker).permissionMode == .supervised)
         #expect(ProjectPreferences.parse("branch_prefix: crew\n").role(for: .builder).permissionMode == .auto)
         #expect(ProjectPreferences.parse(try PermissionModeEdit.settingRoleMode(.auto, for: .checker, inPreferences: yaml)).rolePermissionModes[AgentKind.checker.rawValue] == nil)

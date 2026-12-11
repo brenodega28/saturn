@@ -65,7 +65,7 @@ import Testing
         WorkflowStep(id: "qa", type: .agent, title: "QA", agent: .checker, routes: routes)
     }
 
-    func runQA(_ step: WorkflowStep, testing: String) async throws -> (StepResult, [LeadMessage], Int) {
+    func runQA(_ step: WorkflowStep, testing: String) async throws -> (StepResult, [ChatMessage], Int) {
         let (harness, driver, _, run, task) = try await GateRunnerTests().makeBuilder()
         defer { harness.cleanUp() }
         try FileManager.default.createDirectory(at: ProjectConfig.directory(in: harness.project.filesRoot), withIntermediateDirectories: true)
@@ -75,7 +75,7 @@ import Testing
             runStepID: 1, start: .fresh, inputs: StepInputs(taskTitle: task.title, taskBody: "", labels: [])
         )
         let result = try await driver.runAgentStep(context)
-        let notes = try harness.database.leadMessages(taskId: try #require(task.id)).filter { $0.kind == .note }
+        let notes = try harness.database.chatMessages(taskId: try #require(task.id)).filter { $0.kind == .note }
         let agents = try harness.runtime.runSessions(runId: try #require(run.id), projectId: try #require(harness.project.id)).count
         return (result, notes, agents)
     }

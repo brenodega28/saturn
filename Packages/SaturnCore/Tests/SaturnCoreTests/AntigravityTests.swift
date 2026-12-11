@@ -341,13 +341,13 @@ import Testing
 
         let driver = AgentWorkflowDriver(runtime: h.runtime)
         let engine = RunEngine(database: h.database, driver: driver)
-        let chat = LeadChat(runtime: h.runtime, engine: engine, driver: driver)
+        let chat = ChatSession(runtime: h.runtime, engine: engine, driver: driver)
 
-        let created = try await chat.createRequest("Explain the project", in: h.project, leadModel: "agy:gemini-4-neon-high", kind: .task)
+        let created = try await chat.createRequest("Explain the project", in: h.project, chatModel: "agy:gemini-4-neon-high", kind: .task)
         let chatId = try #require(created.id)
         try await waitUntil {
-            let messages = (try? h.database.leadMessages(taskId: chatId)) ?? []
-            return messages.contains { $0.kind == .lead && $0.text.contains("Hello from Antigravity!") }
+            let messages = (try? h.database.chatMessages(taskId: chatId)) ?? []
+            return messages.contains { $0.kind == .agent && $0.text.contains("Hello from Antigravity!") }
         }
         try await waitUntil {
             (try? h.database.task(id: chatId))??.title == "Antigravity Generated Title"
@@ -358,7 +358,7 @@ import Testing
 @MainActor
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["SATURN_REAL_AGY"] == "1"))
 struct RealAntigravityTests {
-    @Test func realAgyDiscoversAllModelsAndRunsLeadTurn() async throws {
+    @Test func realAgyDiscoversAllModelsAndRunsCommanderTurn() async throws {
         let locator = ToolLocator()
         let agy = try #require(locator.locate("agy"))
         let checker = EnvironmentChecker(
@@ -379,13 +379,13 @@ struct RealAntigravityTests {
 
         let driver = AgentWorkflowDriver(runtime: h.runtime)
         let engine = RunEngine(database: h.database, driver: driver)
-        let chat = LeadChat(runtime: h.runtime, engine: engine, driver: driver)
+        let chat = ChatSession(runtime: h.runtime, engine: engine, driver: driver)
 
-        let created = try await chat.createRequest("Reply with exactly one word: SATURN_AGY_OK", in: h.project, leadModel: "agy:gemini-4-hydrogen-low", kind: .task)
+        let created = try await chat.createRequest("Reply with exactly one word: SATURN_AGY_OK", in: h.project, chatModel: "agy:gemini-4-hydrogen-low", kind: .task)
         let chatId = try #require(created.id)
         try await waitUntil(timeout: .seconds(45)) {
-            let messages = (try? h.database.leadMessages(taskId: chatId)) ?? []
-            return messages.contains { $0.kind == .lead && $0.text.contains("SATURN_AGY_OK") }
+            let messages = (try? h.database.chatMessages(taskId: chatId)) ?? []
+            return messages.contains { $0.kind == .agent && $0.text.contains("SATURN_AGY_OK") }
         }
     }
 }

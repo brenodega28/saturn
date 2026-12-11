@@ -5,13 +5,13 @@ extension DaemonWorkspace {
     func rerateRepo(_ chat: Chat) {
         guard let chatID = chat.id else { return }
         dispatch("Couldn’t re-rate the repo", ChatCommands.RerateRepo(chatID: chatID))
-        leadChatRevision += 1
+        chatRevision += 1
     }
 
     @discardableResult
     func startFixChats(ratingID: Int64, fixIDs: [String]) async -> [Int64] {
         let chats = await command("Couldn’t start the fix chats", ChatCommands.StartFixChats(ratingID: ratingID, fixIDs: fixIDs)) ?? []
-        leadChatRevision += 1
+        chatRevision += 1
         return chats
     }
 

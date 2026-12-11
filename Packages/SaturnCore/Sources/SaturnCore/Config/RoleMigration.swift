@@ -89,7 +89,7 @@ public enum RoleMigration {
                     if step.model == nil { step.model = role.model }
                 } else {
                     kind = AgentKind.guessing(roleID: roleID)
-                    if AgentKind(rawValue: roleID) == nil {
+                    if AgentKind(id: roleID) == nil {
                         notices.append(MigrationNotice(file: name, message: "steps.\(step.id): role “\(roleID)” has no file, so it became a \(kind.name) by its name"))
                     }
                 }
@@ -116,17 +116,19 @@ public enum RoleMigration {
             guard readers != index.docs[position].readers else { continue }
             index.docs[position].readers = readers
             changed = true
-            notices.append(MigrationNotice(file: relative(file, to: repository), message: "“\(index.docs[position].title)” is now read by \(AgentKind.allCases.filter(kinds.contains).map(\.name).joined(separator: ", "))"))
+            notices.append(MigrationNotice(file: relative(file, to: repository), message: "“\(index.docs[position].title)” is now read by \(AgentKind.projectKinds.filter(kinds.contains).map(\.name).joined(separator: ", "))"))
         }
         if changed { try ProjectConfigLoader.write(index, repository: repository) }
     }
 
     static func readers(for kinds: Set<AgentKind>) -> DocReaders {
-        if kinds == Set(AgentKind.allCases) { return .all }
-        if kinds == [.lead] { return .leads }
+        var kinds = kinds
+        if kinds.contains(where: \.ownsChat) { kinds.formUnion([.commander, .pilot]) }
+        if kinds.isSuperset(of: AgentKind.projectKinds) { return .all }
+        if !kinds.isEmpty, kinds.allSatisfy(\.ownsChat) { return .commanders }
         if kinds == [.builder] { return .coding }
         if kinds == [.checker] { return .reviewers }
-        return .roles(AgentKind.allCases.filter(kinds.contains).map(\.rawValue))
+        return .roles(AgentKind.projectKinds.filter(kinds.contains).map(\.rawValue))
     }
 
     static func migratePermissions(in repository: URL, roles: [String: RoleDefinition], notices: inout [MigrationNotice]) throws {
@@ -165,7 +167,7 @@ public enum RoleMigration {
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try skillMarkdown(for: role).write(to: file, atomically: true, encoding: .utf8)
-        notices.append(MigrationNotice(file: name, message: "made from role “\(role.id)” so the Lead can give its expertise to builders and checkers"))
+        notices.append(MigrationNotice(file: name, message: "made from role “\(role.id)” so the Commander and Pilots can give its expertise to builders and checkers"))
     }
 
     static func skillMarkdown(for role: RoleDefinition) -> String {
@@ -190,7 +192,7 @@ public enum RoleMigration {
             }
             try FileManager.default.removeItem(at: source)
         }
-        notices.append(MigrationNotice(file: "\(ProjectConfig.directoryName)/\(rolesFolderName)", message: "moved to \(target); agents are now Lead, Builder or Checker"))
+        notices.append(MigrationNotice(file: "\(ProjectConfig.directoryName)/\(rolesFolderName)", message: "moved to \(target); agents are now Commander, Pilot, Builder or Checker"))
     }
 
     private static func freeName(for name: String, in directory: URL) -> URL {
@@ -229,7 +231,7 @@ public enum RoleMigration {
     static let bundledSentences: Set<String> = Set(bundledPrompts.flatMap(sentences(of:)))
 
     static let bundledPrompts: [String] = [
-        AgentKind.leadPrompt,
+        AgentKind.chatOwnerPrompt,
         AgentKind.builderPrompt,
         AgentKind.checkerPrompt,
         """

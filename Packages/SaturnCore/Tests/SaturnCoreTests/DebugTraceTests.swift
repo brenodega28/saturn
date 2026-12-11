@@ -15,7 +15,7 @@ import Testing
         trace.runEvent("run_started", runId: 3, title: "Refunds v2", fields: ["workflow": JSONValue("small-task")])
         trace.lifecycle("started", agent: chatAgent)
         trace.lifecycle("started", agent: runAgent)
-        trace.chatMessage("Hi", direction: "user_to_agent", chat: "lead", agent: chatAgent)
+        trace.chatMessage("Hi", direction: "user_to_agent", chat: "owner", agent: chatAgent)
         trace.flush()
 
         let logs = root.appending(path: "debug-logs")

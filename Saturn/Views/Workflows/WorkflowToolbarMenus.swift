@@ -48,7 +48,7 @@ struct AddStepMenu: View {
         }
         .menuStyle(.button)
         .fixedSize()
-        .help("Add a step done by the Lead, a builder or a checker, or a parallel build, condition, approval or notify step")
+        .help("Add a step done by the Pilot, a builder or a checker, or a parallel build, condition, approval or notify step")
     }
 }
 

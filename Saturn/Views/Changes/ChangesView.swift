@@ -30,7 +30,7 @@ struct ChangesView: View {
                 .task(id: reloadKey(run)) { await store.load(run, in: project, workspace: workspace) }
                 .task(id: run.id) { await observePins(of: run) }
         } else {
-            EmptyState("Nothing to review", message: "Diffs across a run’s branches and the pins agents flag for you appear here before anything reaches main. Ask the Lead in a chat to start a run.") {
+            EmptyState("Nothing to review", message: "Diffs across a run’s branches and the pins agents flag for you appear here before anything reaches main. Ask the Commander in a chat to start a run.") {
                 Button("New Chat") { workspace.newChat(in: project) }.buttonStyle(SectionButtonStyle(kind: .primary))
             }
         }

@@ -55,18 +55,18 @@ struct RoleAppearance: Hashable {
             self = .claude
             return
         }
-        self.palette = RolePalette(rawValue: role.color) ?? .neutral
+        self.palette = RolePalette(id: role.color)
         self.symbol = Self.symbol(for: role.icon)
         self.face = RobotFace.Kind(icon: role.icon)
     }
 
-    static let iconChoices = ["terminal", "lead", "reviewer", "qa", "django", "react", "scrum", "sparkle"]
+    static let iconChoices = ["terminal", "commander", "reviewer", "qa", "django", "react", "scrum", "sparkle"]
     static let colorChoices = RolePalette.allCases.map(\.rawValue)
 
     static func symbol(for icon: String) -> String {
         switch icon {
         case "terminal", "claude": "terminal"
-        case "lead", "compass": "safari"
+        case "commander", "general", "pilot", "lead", "compass": "safari"
         case "reviewer", "review": "text.magnifyingglass"
         case "qa", "test": "checkmark.shield"
         case "django", "database", "backend": "cylinder.split.1x2"

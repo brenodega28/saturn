@@ -6,7 +6,7 @@ struct ModelPicker: View {
     @Environment(AppModel.self) private var appModel: AppModel?
     let selection: String
     let onSelect: (String) -> Void
-    var effort: Binding<LeadEffort>?
+    var effort: Binding<ChatEffort>?
     var customProviders: [ModelProvider]?
     var defaultOptionTitle: String?
     var popoverEdge: Edge
@@ -17,7 +17,7 @@ struct ModelPicker: View {
     init(
         selection: String,
         onSelect: @escaping (String) -> Void,
-        effort: Binding<LeadEffort>? = nil,
+        effort: Binding<ChatEffort>? = nil,
         providers: [ModelProvider]? = nil,
         defaultOptionTitle: String? = nil,
         popoverEdge: Edge = .bottom

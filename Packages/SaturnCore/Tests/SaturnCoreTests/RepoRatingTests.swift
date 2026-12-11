@@ -118,7 +118,7 @@ import Testing
             "report can’t be empty",
             "fix “docs”: 1 points is more than the 0 that “instructions” is missing (21/20)",
             "fix “more-types”: 7 points is more than the 6 that “types” is missing (9/15)",
-            "fix “blank”: needs a prompt a fresh Lead chat can act on alone",
+            "fix “blank”: needs a prompt a fresh Commander chat can act on alone",
             "fix “blank”: 1 points is more than the 0 that “build” is missing (15/15)",
             "fix id “dup” is used more than once",
             "fix “fast”: category “speed” isn’t one of instructions, tests, build, types, structure, tooling",
@@ -140,17 +140,17 @@ import Testing
 @Suite(.serialized) struct RepoRatingFlowTests {
     typealias Setup = WorkflowDriverTests.Setup
 
-    func makeChat() async throws -> (Setup, LeadChat) {
+    func makeChat() async throws -> (Setup, ChatSession) {
         let setup = try await WorkflowDriverTests().makeSetup()
-        return (setup, LeadChat(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver))
+        return (setup, ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver))
     }
 
-    func cards(_ setup: Setup, _ chat: Chat) -> [LeadMessage] {
-        ((try? setup.harness.database.leadMessages(taskId: chat.id!)) ?? []).filter { $0.kind == .repoRating }
+    func cards(_ setup: Setup, _ chat: Chat) -> [ChatMessage] {
+        ((try? setup.harness.database.chatMessages(taskId: chat.id!)) ?? []).filter { $0.kind == .repoRating }
     }
 
-    func rate(_ setup: Setup, _ lead: LeadChat) async throws -> (Chat, RepoRatingPayload) {
-        let chat = try await lead.createRequest("/rate-repo", in: setup.project)
+    func rate(_ setup: Setup, _ owner: ChatSession) async throws -> (Chat, RepoRatingPayload) {
+        let chat = try await owner.createRequest("/rate-repo", in: setup.project)
         try await waitUntil(timeout: .seconds(20)) { !cards(setup, chat).isEmpty }
         return (chat, try #require(cards(setup, chat).last?.repoRating))
     }
@@ -160,11 +160,11 @@ import Testing
     }
 
     @Test func rateRepoRunsTheBundledSkillAndPostsACardWithoutWritingToTheRepo() async throws {
-        let (setup, lead) = try await makeChat()
+        let (setup, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let before = try await gitOutput(setup, ["status", "--porcelain"])
 
-        let (chat, card) = try await rate(setup, lead)
+        let (chat, card) = try await rate(setup, owner)
 
         #expect(card.score == 72 && card.band == "Good" && card.previous == nil && card.delta == nil)
         #expect(card.score == card.categories.map(\.points).reduce(0, +))
@@ -178,7 +178,7 @@ import Testing
         #expect(card.summary == "Agents can do most work here.")
         #expect(try await gitOutput(setup, ["status", "--porcelain"]) == before)
 
-        let messages = try setup.harness.database.leadMessages(taskId: chat.id!)
+        let messages = try setup.harness.database.chatMessages(taskId: chat.id!)
         #expect(messages.first?.kind == .user && messages.first?.text == "/rate-repo")
         let launch = try #require(setup.harness.launches().last)
         let plugin = SaturnSkills.pluginDirectory(paths: setup.harness.runtime.paths)
@@ -188,8 +188,8 @@ import Testing
         let skill = try String(contentsOf: plugin.appending(path: "skills/rate-repo/SKILL.md"), encoding: .utf8)
         #expect(skill.hasPrefix("---\nname: rate-repo\n"))
         #expect(skill.contains("mcp__saturn__post_repo_rating"))
-        let leadAgent = try #require(try setup.harness.database.leadAgent(taskId: chat.id!))
-        let transcript = try String(contentsOf: setup.harness.runtime.paths.transcript(leadAgent.id!), encoding: .utf8)
+        let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: chat.id!))
+        let transcript = try String(contentsOf: setup.harness.runtime.paths.transcript(chatOwner.id!), encoding: .utf8)
         #expect(transcript.contains("/saturn:rate-repo"))
 
         let rating = try #require(try setup.harness.database.repoRating(id: card.ratingId))
@@ -198,9 +198,9 @@ import Testing
     }
 
     @Test func theCardTextIsExactlyTheWebContract() async throws {
-        let (setup, lead) = try await makeChat()
+        let (setup, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (chat, card) = try await rate(setup, lead)
+        let (chat, card) = try await rate(setup, owner)
         let text = try #require(cards(setup, chat).last?.text)
         let object = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
 
@@ -216,60 +216,60 @@ import Testing
     }
 
     @Test func reratingPostsSlashRateRepoInTheSameChatAndShowsTheDelta() async throws {
-        let (setup, lead) = try await makeChat()
+        let (setup, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (chat, first) = try await rate(setup, lead)
-        let session = try #require(lead.leadSession(for: chat))
+        let (chat, first) = try await rate(setup, owner)
+        let session = try #require(owner.ownerSession(for: chat))
         try await waitUntil { !session.isRunning }
         let better = ##"{"categories":[{"id":"instructions","points":18},{"id":"tests","points":18},{"id":"build","points":15},{"id":"types","points":9},{"id":"structure","points":11},{"id":"tooling","points":15}],"fixes":[],"report":"# Better","summary":"Better."}"##
         try better.write(to: setup.harness.bin.appending(path: "rating.json"), atomically: true, encoding: .utf8)
 
-        try await lead.rerateRepo(in: chat, project: setup.project)
+        try await owner.rerateRepo(in: chat, project: setup.project)
         try await waitUntil(timeout: .seconds(20)) { cards(setup, chat).count == 2 }
 
         let second = try #require(cards(setup, chat).last?.repoRating)
         #expect(second.score == 86 && second.band == "Excellent")
         #expect(second.previous == PreviousRating(score: first.score, createdAt: first.createdAt))
         #expect(second.delta == 14)
-        let users = try setup.harness.database.leadMessages(taskId: chat.id!).filter { $0.kind == .user }.map(\.text)
+        let users = try setup.harness.database.chatMessages(taskId: chat.id!).filter { $0.kind == .user }.map(\.text)
         #expect(users == ["/rate-repo", "/rate-repo"])
         #expect(try setup.harness.database.repoRatings(projectId: setup.project.id!).map(\.score) == [72, 86])
     }
 
     @Test func startFixChatsOpensOneChatPerFixWithItsPromptAndMarksThemStarted() async throws {
-        let (setup, lead) = try await makeChat()
+        let (setup, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let (chat, card) = try await rate(setup, lead)
-        let before = try setup.harness.database.leadRequests(projectId: setup.project.id!).count
+        let (chat, card) = try await rate(setup, owner)
+        let before = try setup.harness.database.chats(projectId: setup.project.id!).count
 
-        let one = try await lead.startFixChats(ratingId: card.ratingId, fixIds: ["tests"])
+        let one = try await owner.startFixChats(ratingId: card.ratingId, fixIds: ["tests"])
         #expect(one.count == 1)
-        #expect(try setup.harness.database.leadRequests(projectId: setup.project.id!).count == before + 1)
-        let first = try setup.harness.database.leadMessages(taskId: one[0])
+        #expect(try setup.harness.database.chats(projectId: setup.project.id!).count == before + 1)
+        let first = try setup.harness.database.chatMessages(taskId: one[0])
         #expect(first.first?.kind == .user)
         #expect(first.first?.text == "FIX-TESTS Add a make test target that runs every suite.")
 
-        let again = try await lead.startFixChats(ratingId: card.ratingId, fixIds: ["tests"])
+        let again = try await owner.startFixChats(ratingId: card.ratingId, fixIds: ["tests"])
         #expect(again == one)
 
-        let two = try await lead.startFixChats(ratingId: card.ratingId, fixIds: ["strict", "env"])
+        let two = try await owner.startFixChats(ratingId: card.ratingId, fixIds: ["strict", "env"])
         #expect(two.count == 2 && Set(two).isDisjoint(with: one))
-        #expect(try setup.harness.database.leadMessages(taskId: two[1]).first?.text == "FIX-ENV Document every environment variable in AGENTS.md.")
-        #expect(try setup.harness.database.leadRequests(projectId: setup.project.id!).count == before + 3)
+        #expect(try setup.harness.database.chatMessages(taskId: two[1]).first?.text == "FIX-ENV Document every environment variable in AGENTS.md.")
+        #expect(try setup.harness.database.chats(projectId: setup.project.id!).count == before + 3)
 
         let updated = try #require(cards(setup, chat).last?.repoRating)
         #expect(updated.started == ["tests": one[0], "strict": two[0], "env": two[1]])
         #expect(try setup.harness.database.repoRating(id: card.ratingId)?.startedChats == updated.started)
 
-        await #expect(throws: RepoRatingError.unknownFixes(["nope"])) { try await lead.startFixChats(ratingId: card.ratingId, fixIds: ["nope"]) }
-        await #expect(throws: RepoRatingError.notFound) { try await lead.startFixChats(ratingId: 999, fixIds: ["tests"]) }
+        await #expect(throws: RepoRatingError.unknownFixes(["nope"])) { try await owner.startFixChats(ratingId: card.ratingId, fixIds: ["nope"]) }
+        await #expect(throws: RepoRatingError.notFound) { try await owner.startFixChats(ratingId: 999, fixIds: ["tests"]) }
     }
 
-    @Test func anInvalidRatingGoesBackToTheLeadWithoutACard() async throws {
-        let (setup, lead) = try await makeChat()
+    @Test func anInvalidRatingGoesBackToThePilotWithoutACard() async throws {
+        let (setup, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let chat = try await lead.createRequest("CHAT hi", in: setup.project)
-        let agent = try #require(try setup.harness.database.leadAgent(taskId: chat.id!))
+        let chat = try await owner.createRequest("CHAT hi", in: setup.project)
+        let agent = try #require(try setup.harness.database.chatOwner(taskId: chat.id!))
         #expect(setup.driver.tools(for: agent).contains(.postRepoRating))
         var draft = try RepoRatingDraftTests().draft()
         draft.fixes[0].prompt = ""
@@ -279,17 +279,17 @@ import Testing
             Issue.record("an invalid rating was accepted")
         } catch {
             #expect(error.localizedDescription.contains("The rating has problems, so the user didn’t see it."))
-            #expect(error.localizedDescription.contains("- fix “env”: needs a prompt a fresh Lead chat can act on alone"))
+            #expect(error.localizedDescription.contains("- fix “env”: needs a prompt a fresh Commander chat can act on alone"))
         }
         #expect(cards(setup, chat).isEmpty)
         #expect(try setup.harness.database.repoRatings(projectId: setup.project.id!).isEmpty)
     }
 
     @Test func onboardingEndsWithARatingCardAfterTheSetupIsApplied() async throws {
-        let (setup, lead) = try await makeChat()
+        let (setup, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        let onboarding = try await lead.openOnboarding(in: setup.project, scan: ProjectScanner.scanFiles(repository: setup.project.filesRoot))
-        let agent = try #require(try setup.harness.database.leadAgent(taskId: onboarding.id!))
+        let onboarding = try await owner.openOnboarding(in: setup.project, scan: ProjectScanner.scanFiles(repository: setup.project.filesRoot))
+        let agent = try #require(try setup.harness.database.chatOwner(taskId: onboarding.id!))
         #expect(setup.driver.tools(for: agent).isSuperset(of: [.proposeSetup, .postRepoRating]))
         #expect(OnboardingDefinition.bundled.instructions.contains("Rate the repo."))
         #expect(OnboardingDefinition.bundled.instructions.contains("exactly one builder profile, with the id `developer`"))
@@ -298,8 +298,8 @@ import Testing
 
         guard case .setupProposal(let proposal) = try HandoffTool.proposeSetup.decode(SetupProposalTests.arguments) else { return }
         _ = try await setup.driver.receive(.setupProposal(proposal), from: agent.id!)
-        let card = try #require(try setup.harness.database.leadMessages(taskId: onboarding.id!).last { $0.kind == .setupProposal })
-        let files = try lead.applySetup(card, in: setup.project)
+        let card = try #require(try setup.harness.database.chatMessages(taskId: onboarding.id!).last { $0.kind == .setupProposal })
+        let files = try owner.applySetup(card, in: setup.project)
 
         #expect(files.map(\.path).contains("api/AGENTS.md"))
         #expect(ProjectConfigLoader.load(repository: setup.project.filesRoot).agents.filter { $0.kind == .builder }.map(\.id) == ["developer"])
@@ -343,7 +343,7 @@ import Testing
             #expect(skill.contains("### \(category.id) · \(category.name) · \(category.max)"))
         }
         #expect(skill.contains("A fix's points never exceed the points its category is missing"))
-        #expect(skill.contains("`prompt`: the first message of a brand-new Lead chat"))
+        #expect(skill.contains("`prompt`: the first message of a brand-new Commander chat"))
         #expect(skill.contains("Call `mcp__saturn__post_repo_rating`"))
     }
 }
@@ -388,7 +388,7 @@ import Testing
         try await withHarness { h in
             let project = try h.host.database.openProject(at: h.repo.root)
             let chat = try await h.host.perform(ChatCommands.Create(projectID: project.id!, text: "/rate-repo"))
-            @MainActor func ratings() -> [LeadMessage] { ((try? h.host.database.leadMessages(taskId: chat.id!)) ?? []).filter { $0.kind == .repoRating } }
+            @MainActor func ratings() -> [ChatMessage] { ((try? h.host.database.chatMessages(taskId: chat.id!)) ?? []).filter { $0.kind == .repoRating } }
             try await waitUntil(timeout: .seconds(20)) { !ratings().isEmpty }
             let card = try #require(ratings().first?.repoRating)
 
@@ -406,10 +406,10 @@ import Testing
 
             let started = try await h.host.perform(ChatCommands.StartFixChats(ratingID: card.ratingId, fixIDs: ["tests", "strict"]))
             #expect(started.count == 2)
-            #expect(try h.host.database.leadMessages(taskId: started[0]).first?.text == "FIX-TESTS Add a make test target that runs every suite.")
+            #expect(try h.host.database.chatMessages(taskId: started[0]).first?.text == "FIX-TESTS Add a make test target that runs every suite.")
             #expect(ratings().first?.repoRating?.started == ["tests": started[0], "strict": started[1]])
 
-            let session = try #require(h.host.leadChat.leadSession(for: chat))
+            let session = try #require(h.host.chatSession.ownerSession(for: chat))
             try await waitUntil(timeout: .seconds(20)) { !session.isRunning }
             try await h.host.perform(ChatCommands.RerateRepo(chatID: chat.id!))
             try await waitUntil(timeout: .seconds(20)) { ratings().count == 2 }

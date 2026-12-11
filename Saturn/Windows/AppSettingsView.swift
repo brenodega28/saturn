@@ -17,7 +17,7 @@ enum NotificationPreferences {
     }
 
     static func isEnabled(_ event: ChatNotificationEvent) -> Bool {
-        AppDefaults.store.object(forKey: key(event)) as? Bool ?? (event != .leadReply)
+        AppDefaults.store.object(forKey: key(event)) as? Bool ?? (event != .chatReply)
     }
 }
 
@@ -139,7 +139,7 @@ private struct NotificationSettings: View {
                     ))
                 }
             }
-            Text("Lead chat").font(.system(size: 13, weight: .semibold))
+            Text("Commander chat").font(.system(size: 13, weight: .semibold))
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(ChatNotificationEvent.allCases, id: \.self) { event in
                     Toggle(RequestNotifier.eventTitle(event), isOn: Binding(

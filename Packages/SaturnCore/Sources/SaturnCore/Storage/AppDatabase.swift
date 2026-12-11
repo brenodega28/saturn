@@ -340,12 +340,12 @@ public final class AppDatabase: Sendable {
             let rows = try Row.fetchAll(db, sql: "SELECT id, role, readOnly, taskId FROM agent")
             for row in rows {
                 let role: String = row["role"]
-                guard AgentKind(rawValue: role) == nil else { continue }
+                guard !["lead", "builder", "checker"].contains(role) else { continue }
                 let readOnly: Bool = row["readOnly"]
                 let taskId: Int64? = row["taskId"]
                 let guessed = AgentKind.guessing(roleID: role)
-                let kind: AgentKind = taskId != nil || guessed == .lead ? .lead : readOnly ? .checker : .builder
-                try db.execute(sql: "UPDATE agent SET role = ? WHERE id = ?", arguments: [kind.rawValue, row["id"] as Int64])
+                let kind = taskId != nil || guessed.ownsChat ? "lead" : readOnly ? "checker" : "builder"
+                try db.execute(sql: "UPDATE agent SET role = ? WHERE id = ?", arguments: [kind, row["id"] as Int64])
             }
         }
         migrator.registerMigration("v20-permission-scopes") { db in
@@ -489,6 +489,7 @@ public final class AppDatabase: Sendable {
             }
         }
         migrator.registerMigration("v36-fleet", migrate: createFleetTables)
+        migrator.registerMigration(AgentTierMigration.identifier, migrate: AgentTierMigration.migrate)
 
         return migrator
     }
@@ -512,7 +513,7 @@ public final class AppDatabase: Sendable {
             for run in runs {
                 try moveRun(run, outOf: chat, db: db)
             }
-            try db.execute(sql: "UPDATE agent SET runId = NULL WHERE taskId = ? AND role = ?", arguments: [chatId, AgentKind.lead.rawValue])
+            try db.execute(sql: "UPDATE agent SET runId = NULL WHERE taskId = ? AND role = ?", arguments: [chatId, "lead"])
             if newest[chat["projectId"] as Int64] == chatId {
                 try db.execute(sql: "UPDATE task SET closedAt = NULL, closeReason = NULL, finishedAt = NULL WHERE id = ?", arguments: [chatId])
             } else {
@@ -551,7 +552,7 @@ public final class AppDatabase: Sendable {
         try db.execute(sql: "UPDATE run SET taskId = ? WHERE id = ?", arguments: [taskId, runId])
         try db.execute(sql: "UPDATE chatRequest SET taskId = ? WHERE runId = ?", arguments: [taskId, runId])
         try db.execute(sql: "UPDATE permissionRequest SET taskId = ? WHERE runId = ? AND taskId = ?", arguments: [taskId, runId, chatId])
-        try db.execute(sql: "UPDATE agent SET taskId = ? WHERE runId = ? AND taskId = ? AND role <> ?", arguments: [taskId, runId, chatId, AgentKind.lead.rawValue])
+        try db.execute(sql: "UPDATE agent SET taskId = ? WHERE runId = ? AND taskId = ? AND role <> ?", arguments: [taskId, runId, chatId, "lead"])
         try db.execute(sql: """
             INSERT INTO leadMessage (projectId, taskId, kind, text, runId, createdAt) VALUES (?, ?, 'note', ?, ?, ?)
             """, arguments: [chat["projectId"], taskId, TaskSeed.note(parentTitle: chat["title"], brief: brief), runId, startedAt])
@@ -662,17 +663,17 @@ extension AppDatabase {
     }
 
     @discardableResult
-    public func globalChat() throws -> Chat {
+    public func generalChat() throws -> Chat {
         try ensureMainChat(projectId: try globalProject().id ?? -1)
     }
 
     public func specDraftTarget(chatId: Int64, draftId: String?) throws -> Int64? {
         try writer.read { db in
             try Int64.fetchOne(db, sql: """
-                SELECT json_extract(text, '$.projectId') FROM leadMessage
+                SELECT json_extract(text, '$.projectId') FROM chatMessage
                 WHERE taskId = ? AND kind = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?
                 ORDER BY id DESC LIMIT 1
-                """, arguments: [chatId, LeadMessageKind.specDraft.rawValue, draftId ?? ""])
+                """, arguments: [chatId, ChatMessageKind.specDraft.rawValue, draftId ?? ""])
         }
     }
 
@@ -711,7 +712,7 @@ extension AppDatabase {
             return try Chat.fetchAll(db, sql: """
                 SELECT task.* FROM task
                 WHERE task.projectId = ? AND task.kind = 'chat' AND task.id <> ?
-                  AND (EXISTS (SELECT 1 FROM leadMessage WHERE leadMessage.taskId = task.id)
+                  AND (EXISTS (SELECT 1 FROM chatMessage WHERE chatMessage.taskId = task.id)
                        OR EXISTS (SELECT 1 FROM task AS child WHERE child.parentChatId = task.id))
                 ORDER BY task.updatedAt DESC, task.id DESC
                 """, arguments: [projectId, main])
@@ -720,18 +721,23 @@ extension AppDatabase {
 
     static func isEmpty(chatId: Int64, db: Database) throws -> Bool {
         try !Bool.fetchOne(db, sql: """
-            SELECT EXISTS (SELECT 1 FROM leadMessage WHERE taskId = ?)
+            SELECT EXISTS (SELECT 1 FROM chatMessage WHERE taskId = ?)
                 OR EXISTS (SELECT 1 FROM task WHERE parentChatId = ?)
                 OR EXISTS (SELECT 1 FROM agent WHERE taskId = ?)
                 OR EXISTS (SELECT 1 FROM run WHERE taskId = ?)
             """, arguments: [chatId, chatId, chatId, chatId])!
     }
 
+    static func mainChatTitle(projectId: Int64, db: Database) throws -> String {
+        let kind = try String.fetchOne(db, sql: "SELECT kind FROM project WHERE id = ?", arguments: [projectId])
+        return kind == ProjectKind.global.rawValue ? AgentKind.general.name : AgentKind.commander.name
+    }
+
     @discardableResult
     public func ensureMainChat(projectId: Int64, now: Date = .now) throws -> Chat {
         try writer.write { db in
             if let main = try Self.mainChat(projectId: projectId, db: db) { return main }
-            var chat = Chat(projectId: projectId, title: "Lead", body: "", source: .chat, status: .incoming, createdAt: now, updatedAt: now)
+            var chat = Chat(projectId: projectId, title: try Self.mainChatTitle(projectId: projectId, db: db), body: "", source: .chat, status: .incoming, createdAt: now, updatedAt: now)
             try chat.insert(db)
             return chat
         }
@@ -758,7 +764,7 @@ extension AppDatabase {
                 UPDATE task SET closedAt = ?, closeReason = ?, finishedAt = NULL, updatedAt = ?
                 WHERE projectId = ? AND kind = 'chat' AND closedAt IS NULL
                 """, arguments: [now, RequestCloseReason.archived.rawValue, now, projectId])
-            var chat = Chat(projectId: projectId, title: "Lead", body: "", source: .chat, status: .incoming, createdAt: now, updatedAt: now)
+            var chat = Chat(projectId: projectId, title: try Self.mainChatTitle(projectId: projectId, db: db), body: "", source: .chat, status: .incoming, createdAt: now, updatedAt: now)
             try chat.insert(db)
             return chat
         }

@@ -341,7 +341,7 @@ public final class AgentRuntime {
         let mode = mcpServer == nil ? .supervised : permissionMode(for: agent, config: config, global: global)
         let shellRules = ClaudeLaunch.shellRules(policy, mode: mode, guarded: mcpServer != nil)
         var prompt = global
-            ? GlobalLead.systemPrompt(agentName: name, home: directory, shellRules: shellRules, role: (config?.preferences ?? ProjectPreferences()).globalLeadRole)
+            ? General.systemPrompt(agentName: name, home: directory, shellRules: shellRules, role: (config?.preferences ?? ProjectPreferences()).generalRole)
             : agent.readOnly
             ? ClaudeLaunch.readOnlySystemPrompt(
                 agentName: name, directory: directory, canOpenWorktree: mcpServer != nil && tools.contains(.openWorktree),
@@ -349,7 +349,7 @@ public final class AgentRuntime {
             )
             : ClaudeLaunch.systemPrompt(agentName: name, worktree: directory, branch: agent.branch, shellRules: shellRules)
         if let guide = ClaudeLaunch.askGuide(policy, mode: mode), mcpServer != nil { prompt += "\n\n" + guide }
-        let isLead = agent.kind == .lead
+        let ownsChat = agent.ownsChat
         if global {
             prompt += "\n\n" + Self.webToolsGuide
             if let files, let memory = memoryPromptSection(for: agent, repository: files) { prompt += "\n\n" + memory }
@@ -360,19 +360,19 @@ public final class AgentRuntime {
                 ).systemPrompt
                 if !context.isEmpty { prompt += "\n\n" + context }
             }
-            if isLead {
+            if ownsChat {
                 prompt += "\n\n" + Self.skillsGuide(SkillLibrary.skills(in: files, pluginSkills: pluginSkills(project)))
                 if let guide = Self.agentProfilesGuide(config) { prompt += "\n\n" + guide }
             }
             if let taskId = agent.taskId {
                 let request = try database.task(id: taskId)
-                if isLead, request?.isMainChat == true {
-                    prompt += "\n\n" + AgentKind.mainChatPrompt + "\n" + Self.webToolsGuide
+                if ownsChat, request?.isMainChat == true {
+                    prompt += "\n\n" + AgentKind.commanderPrompt + "\n" + Self.webToolsGuide
                 } else {
-                    prompt += "\n\n" + Self.leadChatGuide(workflows: config.workflows, defaultWorkflow: config.preferences.defaultWorkflow)
-                    if isLead, request?.isTask == true { prompt += "\n\n" + AgentKind.taskLeadPrompt }
+                    prompt += "\n\n" + Self.chatGuide(workflows: config.workflows, defaultWorkflow: config.preferences.defaultWorkflow)
+                    if ownsChat, request?.isTask == true { prompt += "\n\n" + AgentKind.pilotPrompt }
                 }
-                if isLead, request?.isOnboarding == true {
+                if ownsChat, request?.isOnboarding == true {
                     prompt += "\n\n" + OnboardingDefinition.bundled.instructions
                 }
             } else if agent.runId != nil {
@@ -389,7 +389,7 @@ public final class AgentRuntime {
         }
 
         var additional: [URL] = []
-        if agent.readOnly || isLead, let runId = agent.runId {
+        if agent.readOnly || ownsChat, let runId = agent.runId {
             let resolve: (URL) -> String = { realPath(of: $0) }
             let root = resolve(directory) + "/"
             additional = try database.agents(inProject: agent.projectId)
@@ -431,7 +431,7 @@ public final class AgentRuntime {
                 setup.hooks = Self.hookSettings(checks: hookChecks, policy: policy, mode: mode, url: hookURL)
             }
         }
-        if provider == .claude, isLead { setup.extraArguments += SaturnSkills.launchArguments(paths: paths) }
+        if provider == .claude, ownsChat { setup.extraArguments += SaturnSkills.launchArguments(paths: paths) }
         setup = try addingMemoryAccess(to: setup, for: agent, repository: files)
         if provider == .antigravity, let agentID = agent.id {
             setup.agyConfigDirectory = try AntigravityLaunch.prepareConfigDirectory(
@@ -450,13 +450,13 @@ public final class AgentRuntime {
 
     func permissionPolicy(for agent: Agent, global: Bool, config: ProjectConfig?, directory: String) -> PermissionPolicy {
         let permissions = config?.permissions ?? PermissionsConfig()
-        return global ? permissions.globalLeadPolicy() : permissions.policy(for: agent.kind, readOnly: agent.readOnly, repository: directory)
+        return global ? permissions.generalPolicy() : permissions.policy(for: agent.kind, readOnly: agent.readOnly, repository: directory)
     }
 
     func permissionMode(for agent: Agent, config: ProjectConfig?, global: Bool = false) -> PermissionMode {
         if let id = agent.id, let lowered = loweredModes[id] { return lowered }
         if let mode = agent.permissionMode { return mode }
-        if global { return (config?.preferences ?? ProjectPreferences()).globalLeadRole.permissionMode }
+        if global { return (config?.preferences ?? ProjectPreferences()).generalRole.permissionMode }
         guard let kind = agent.kind else { return .standard }
         return (config?.role(for: kind) ?? kind.builtInRole).permissionMode
     }
@@ -485,16 +485,16 @@ public final class AgentRuntime {
         return quoted.dropLast().joined(separator: ", ") + " and " + last
     }
 
-    static func leadChatGuide(workflows: [WorkflowDefinition], defaultWorkflow: String? = nil) -> String {
+    static func chatGuide(workflows: [WorkflowDefinition], defaultWorkflow: String? = nil) -> String {
         let list = workflows.map { workflow in
             let marker = workflow.id == defaultWorkflow ? " (the default: propose it unless another fits clearly better)" : ""
             return "- `\(workflow.id)`: \(workflow.displayName)\(marker)\(workflow.description.isEmpty ? "" : " — \(workflow.description)")"
         }
         return """
         # Chatting with the user
-        You are the lead for one request in Saturn. The user talks to you in a chat; each of their messages arrives as your next turn, and your final text in a turn is shown to them as your reply. Keep replies short and direct.
-        Answer questions by reading the code. \(webToolsGuide) When work should be done, propose a run with `\(HandoffTool.proposeRun.qualifiedName)`. The user starts it; then you plan it as the run's lead, with everything you discussed. Only change code yourself when it can't wait for a run, after opening your own worktree with `\(HandoffTool.openWorktree.qualifiedName)`.
-        When you draft a spec with `\(HandoffTool.draftSpec.qualifiedName)`, it carries every approval the run needs up front: name its `workflow` and list every worker the run will use, each with its role, reason, skills and model. The page shows the user the workflow, the workers and the total agent count, and its Approve & start button approves the spec and starts the run. That approval is the user's go-ahead: as the run's lead, plan within the approved workers and don't ask again for approval of the plan, the workflow or the number of agents. Only a plan with more builders or a role the spec doesn't list stops for the user's approval.
+        You own one chat in Saturn. The user talks to you in a chat; each of their messages arrives as your next turn, and your final text in a turn is shown to them as your reply. Keep replies short and direct.
+        Answer questions by reading the code. \(webToolsGuide) When work should be done, propose a run with `\(HandoffTool.proposeRun.qualifiedName)`. The user starts it; then you plan it as the run's Pilot, with everything you discussed. Only change code yourself when it can't wait for a run, after opening your own worktree with `\(HandoffTool.openWorktree.qualifiedName)`.
+        When you draft a spec with `\(HandoffTool.draftSpec.qualifiedName)`, it carries every approval the run needs up front: name its `workflow` and list every worker the run will use, each with its role, reason, skills and model. The page shows the user the workflow, the workers and the total agent count, and its Approve & start button approves the spec and starts the run. That approval is the user's go-ahead: as the run's Pilot, plan within the approved workers and don't ask again for approval of the plan, the workflow or the number of agents. Only a plan with more builders or a role the spec doesn't list stops for the user's approval.
         When the user types `\(SaturnSkills.rateRepoCommand)`, Saturn runs its bundled `\(SaturnSkills.qualifiedRateRepo)` skill: follow it to rate this repo for agent readiness and finish by calling `\(HandoffTool.postRepoRating.qualifiedName)`. To rate the repo on your own, invoke that skill with the Skill tool. It never writes files.
         While a run is going, the user's messages come with its status. Answer from that status, and use `\(HandoffTool.messageAgent.qualifiedName)` to pass instructions on to the run's agents.
         During a run, questions the run's agents ask with `\(HandoffTool.askHuman.qualifiedName)` come to you, not the user, batched in one message from Saturn. Answer what you can from the code, the conversation and the brief, and fix environment problems yourself where your tools allow (for example `\(HandoffTool.openWorktree.qualifiedName)` and allowed commands), replying to each agent with `\(HandoffTool.messageAgent.qualifiedName)`. Bring everything you can't resolve to the user as ONE merged `\(HandoffTool.askHuman.qualifiedName)` that names the agents each point affects, and once they answer, pass the answers back to each agent with `\(HandoffTool.messageAgent.qualifiedName)`.
@@ -654,11 +654,11 @@ public final class AgentRuntime {
 
     func recordProviderFailover(for agent: Agent, from source: AgentProvider, to target: AgentProvider, newModel: String) {
         let title = ModelCatalog.title(for: newModel, in: ModelCatalog.providers(antigravityModels: availableAntigravityModels))
-        if agent.kind == .lead, let taskId = agent.taskId {
-            let existingEffort = (try? database.task(id: taskId))??.leadEffort
-            try? database.setLead(model: newModel, effort: existingEffort, chatId: taskId)
+        if agent.ownsChat, let taskId = agent.taskId {
+            let existingEffort = (try? database.task(id: taskId))??.chatEffort
+            try? database.setChatModel(model: newModel, effort: existingEffort, chatId: taskId)
             let summary = ProviderFailover.switchSummary(from: source, to: target, newModelTitle: title)
-            _ = try? database.insert(LeadMessage(
+            _ = try? database.insert(ChatMessage(
                 projectId: agent.projectId,
                 taskId: taskId,
                 kind: .note,
@@ -877,21 +877,26 @@ extension AgentRuntime {
         try Self.refuseSSHProject(project)
         let agent = session.agent
         let baseBranch = try await git.baseBranch(of: project.url)
-        let taskSlug = Slug.make((agent.task.nilIfEmpty ?? "lead").split(whereSeparator: \.isWhitespace).prefix(6).joined(separator: " "))
+        let taskSlug = Slug.make((agent.task.nilIfEmpty ?? "chat").split(whereSeparator: \.isWhitespace).prefix(6).joined(separator: " "))
         let worktree = try await WorktreeManager(project: project, git: git)
-            .create(agent: agent.name, slug: taskSlug.isEmpty ? "lead" : taskSlug, from: baseBranch)
+            .create(agent: agent.name, slug: taskSlug.isEmpty ? "chat" : taskSlug, from: baseBranch)
         session.adoptWorktree(worktree, baseBranch: baseBranch, port: try nextPort(forProject: agent.projectId))
         usageDidChange()
         try await prepareWorktree(of: session)
+    }
+
+    func chatOwnerKind(in project: Project, taskId: Int64) throws -> AgentKind {
+        AgentKind.owner(of: try database.task(id: taskId), global: project.isGlobal)
     }
 
     func configuredRole(_ kind: AgentKind, in project: Project) -> RoleDefinition {
         ProjectPreferences.load(repository: project.filesRoot).role(for: kind)
     }
 
-    public func createLeadAgent(in project: Project, taskId: Int64, model: String? = nil, now: Date = .now) throws -> AgentSession {
+    public func createChatOwner(in project: Project, taskId: Int64, model: String? = nil, now: Date = .now) throws -> AgentSession {
         guard let projectId = project.id else { throw AgentError.emptyTask }
-        let role = project.isGlobal ? ProjectPreferences.load(repository: project.filesRoot).globalLeadRole : configuredRole(.lead, in: project)
+        let kind = try chatOwnerKind(in: project, taskId: taskId)
+        let role = configuredRole(kind, in: project)
         let resolvedModel = model?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? role.model
         guard ModelCatalog.isValid(resolvedModel) else { throw AgentError.unknownModel(resolvedModel) }
         if ModelCatalog.agentProvider(for: resolvedModel) == .claude {
@@ -901,7 +906,7 @@ extension AgentRuntime {
             throw WorktreeError.invalidName(role.name)
         }
         let agent = try database.insert(Agent(
-            projectId: projectId, role: AgentKind.lead.rawValue, name: name, status: .idle, model: resolvedModel,
+            projectId: projectId, role: kind.rawValue, name: name, status: .idle, model: resolvedModel,
             readOnly: !project.isGlobal, taskId: taskId, createdAt: now, updatedAt: now
         ))
         guard let session = session(for: agent) else { throw AgentError.emptyTask }

@@ -203,9 +203,9 @@ struct RunDetailControls: View {
                     .help("Stop the run and dismiss what it’s waiting on")
             }
             Button {
-                workspace.openRunInLead(run)
-            } label: { Label("Open in Lead Chat", systemImage: "bubble.left.and.text.bubble.right") }
-                .help("Show this run in the Lead tab")
+                workspace.openRunInChat(run)
+            } label: { Label("Open in Chat", systemImage: "bubble.left.and.text.bubble.right") }
+                .help("Show this run in its chat")
         }
         .buttonStyle(PillButtonStyle(height: 28))
         .font(.system(size: 12))

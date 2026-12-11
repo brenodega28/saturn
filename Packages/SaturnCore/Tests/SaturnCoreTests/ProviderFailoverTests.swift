@@ -180,7 +180,7 @@ struct ProviderFailoverEndToEndTests {
         return script
     }
 
-    @Test("Claude rate limit automatically switches a Lead chat to Antigravity and completes the turn")
+    @Test("Claude rate limit automatically switches a Commander chat to Antigravity and completes the turn")
     func claudeLimitFailsOverToAntigravity() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
@@ -190,10 +190,10 @@ struct ProviderFailoverEndToEndTests {
 
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
         let engine = RunEngine(database: harness.database, driver: driver)
-        let chat = LeadChat(runtime: harness.runtime, engine: engine, driver: driver)
+        let chat = ChatSession(runtime: harness.runtime, engine: engine, driver: driver)
 
-        let created = try await chat.createRequest("Ship the feature", in: harness.project, leadModel: "opus", kind: .task)
-        let session = try #require(chat.leadSession(for: created))
+        let created = try await chat.createRequest("Ship the feature", in: harness.project, chatModel: "opus", kind: .task)
+        let session = try #require(chat.ownerSession(for: created))
         try await waitUntil(timeout: .seconds(10)) {
             session.agent.status == .idle && !session.isRunning && !session.isQueued
         }
@@ -203,10 +203,10 @@ struct ProviderFailoverEndToEndTests {
         #expect(!harness.runtime.isProviderLimited(.antigravity))
 
         let storedChat = try #require(try harness.database.task(id: created.id!))
-        #expect(storedChat.leadModel == "agy:claude-opus-5-5-high")
+        #expect(storedChat.chatModel == "agy:claude-opus-5-5-high")
 
-        let messages = try harness.database.leadMessages(taskId: created.id!)
-        #expect(messages.contains { $0.kind == .lead && $0.text == "AGY_SAVED_THE_DAY" })
+        let messages = try harness.database.chatMessages(taskId: created.id!)
+        #expect(messages.contains { $0.kind == .agent && $0.text == "AGY_SAVED_THE_DAY" })
         #expect(messages.contains { $0.kind == .note && $0.text.contains("automatically switched to Antigravity") })
 
         let notices = session.transcript.entries.compactMap { entry -> SaturnNotice? in
@@ -226,10 +226,10 @@ struct ProviderFailoverEndToEndTests {
 
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
         let engine = RunEngine(database: harness.database, driver: driver)
-        let chat = LeadChat(runtime: harness.runtime, engine: engine, driver: driver)
+        let chat = ChatSession(runtime: harness.runtime, engine: engine, driver: driver)
 
-        let created = try await chat.createRequest("Review the PR", in: harness.project, leadModel: "agy:gemini-4-neon-high", kind: .task)
-        let session = try #require(chat.leadSession(for: created))
+        let created = try await chat.createRequest("Review the PR", in: harness.project, chatModel: "agy:gemini-4-neon-high", kind: .task)
+        let session = try #require(chat.ownerSession(for: created))
         try await waitUntil(timeout: .seconds(10)) {
             session.agent.status == .idle && !session.isRunning && !session.isQueued
         }
@@ -238,8 +238,8 @@ struct ProviderFailoverEndToEndTests {
         #expect(harness.runtime.isProviderLimited(.antigravity))
         #expect(!harness.runtime.isProviderLimited(.claude))
 
-        let messages = try harness.database.leadMessages(taskId: created.id!)
-        #expect(messages.contains { $0.kind == .lead && $0.text == "CLAUDE_SAVED_THE_DAY" })
+        let messages = try harness.database.chatMessages(taskId: created.id!)
+        #expect(messages.contains { $0.kind == .agent && $0.text == "CLAUDE_SAVED_THE_DAY" })
         #expect(messages.contains { $0.kind == .note && $0.text.contains("automatically switched to Claude Code") })
     }
 
@@ -254,10 +254,10 @@ struct ProviderFailoverEndToEndTests {
 
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
         let engine = RunEngine(database: harness.database, driver: driver)
-        let chat = LeadChat(runtime: harness.runtime, engine: engine, driver: driver)
+        let chat = ChatSession(runtime: harness.runtime, engine: engine, driver: driver)
 
-        let created = try await chat.createRequest("Draft spec", in: harness.project, leadModel: "sonnet", kind: .task)
-        let session = try #require(chat.leadSession(for: created))
+        let created = try await chat.createRequest("Draft spec", in: harness.project, chatModel: "sonnet", kind: .task)
+        let session = try #require(chat.ownerSession(for: created))
         try await waitUntil(timeout: .seconds(10)) {
             session.agent.status == .idle && !session.isRunning && !session.isQueued
         }
@@ -265,8 +265,8 @@ struct ProviderFailoverEndToEndTests {
         #expect(session.agent.model == "agy:claude-sonnet-5-5-medium")
         let claudeLogPath = harness.bin.appending(path: "claude-launches.log").path
         #expect(!FileManager.default.fileExists(atPath: claudeLogPath))
-        let messages = try harness.database.leadMessages(taskId: created.id!)
-        #expect(messages.contains { $0.kind == .lead && $0.text == "PROACTIVE_AGY" })
+        let messages = try harness.database.chatMessages(taskId: created.id!)
+        #expect(messages.contains { $0.kind == .agent && $0.text == "PROACTIVE_AGY" })
     }
 
     @Test("Mid-conversation failover passes recent context to the fallback subscription")
@@ -279,10 +279,10 @@ struct ProviderFailoverEndToEndTests {
 
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
         let engine = RunEngine(database: harness.database, driver: driver)
-        let chat = LeadChat(runtime: harness.runtime, engine: engine, driver: driver)
+        let chat = ChatSession(runtime: harness.runtime, engine: engine, driver: driver)
 
-        let created = try await chat.createRequest("First message", in: harness.project, leadModel: "opus", kind: .task)
-        let session = try #require(chat.leadSession(for: created))
+        let created = try await chat.createRequest("First message", in: harness.project, chatModel: "opus", kind: .task)
+        let session = try #require(chat.ownerSession(for: created))
         try await waitUntil(timeout: .seconds(10)) {
             session.agent.status == .idle && !session.isRunning
         }

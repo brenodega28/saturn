@@ -264,18 +264,18 @@ struct FakeCapabilityHost {
 
     static let headless = HostCapabilities(available: [.docker, .networkEgress], details: [.display: "No display."], checkedAt: .now)
 
-    func makeChat(testing: String, probe: @escaping @MainActor (Project) async throws -> HostCapabilities) async throws -> (Setup, LeadChat) {
+    func makeChat(testing: String, probe: @escaping @MainActor (Project) async throws -> HostCapabilities) async throws -> (Setup, ChatSession) {
         let setup = try await WorkflowDriverTests().makeSetup()
         try testing.write(to: TestingExpectations.file(in: setup.harness.repo.root), atomically: true, encoding: .utf8)
-        let chat = LeadChat(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
+        let chat = ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
         chat.capabilities.probe = probe
         return (setup, chat)
     }
 
-    func startProposal(_ setup: Setup, _ chat: LeadChat) async throws -> (Chat, Run) {
+    func startProposal(_ setup: Setup, _ chat: ChatSession) async throws -> (Chat, Run) {
         let task = try await chat.createRequest("CHAT-PROPOSE build alpha and beta", in: setup.project, kind: .task)
-        try await waitUntil { ((try? setup.harness.database.leadMessages(taskId: task.id!)) ?? []).contains { $0.kind == .proposal } }
-        let proposal = try #require(try setup.harness.database.leadMessages(taskId: task.id!).first { $0.kind == .proposal })
+        try await waitUntil { ((try? setup.harness.database.chatMessages(taskId: task.id!)) ?? []).contains { $0.kind == .proposal } }
+        let proposal = try #require(try setup.harness.database.chatMessages(taskId: task.id!).first { $0.kind == .proposal })
         return (task, try await chat.start(proposal, in: setup.project))
     }
 
@@ -327,7 +327,7 @@ struct FakeCapabilityHost {
         let effective = try #require(try setup.harness.database.effectiveExpectations(runId: run.id!))
         #expect(!effective.isDowngraded)
         #expect(effective.promptBlock == TestingExpectations(expectations: [.unit, .screenshots]).promptBlock)
-        let note = try #require(try setup.harness.database.leadMessages(taskId: task.id!).last { $0.kind == .note && $0.runId == run.id })
+        let note = try #require(try setup.harness.database.chatMessages(taskId: task.id!).last { $0.kind == .note && $0.runId == run.id })
         #expect(note.text == "The host capability check failed (The capability check didn’t finish within 30 seconds.) and there’s no earlier result, so this run uses testing.yaml as written.")
         #expect(effective.note == note.text)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
@@ -346,7 +346,7 @@ struct FakeCapabilityHost {
         #expect(probes == 1)
         let effective = try #require(try setup.harness.database.effectiveExpectations(runId: run.id!))
         #expect(effective.resolution(of: .screenshots) == .fallback("headless-browser screenshots"))
-        #expect(try setup.harness.database.leadMessages(taskId: task.id!).contains { $0.kind == .note && $0.text.contains("uses the result from") })
+        #expect(try setup.harness.database.chatMessages(taskId: task.id!).contains { $0.kind == .note && $0.text.contains("uses the result from") })
         try await WorkflowDriverTests().waitForHold(setup, run: run, .planApproval)
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
 

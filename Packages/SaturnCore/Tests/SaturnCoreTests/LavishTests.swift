@@ -261,9 +261,9 @@ final class DraftLog {
         workers: [SpecWorker(role: "builder", name: "Builder", reason: "Writes both files")]
     )
 
-    func make() async throws -> (Setup, LeadChat, SpecReviews, FakeLavish) {
+    func make() async throws -> (Setup, ChatSession, SpecReviews, FakeLavish) {
         let setup = try await WorkflowDriverTests().makeSetup()
-        let chat = LeadChat(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
+        let chat = ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
         let fake = FakeLavish()
         let paths = setup.harness.runtime.paths
         let reviews = SpecReviews(paths: paths, database: setup.harness.database) { fake.runtime(paths: paths) }
@@ -272,11 +272,11 @@ final class DraftLog {
         return (setup, chat, reviews, fake)
     }
 
-    func messages(_ setup: Setup, _ task: Chat) -> [LeadMessage] {
-        (try? setup.harness.database.leadMessages(taskId: task.id!)) ?? []
+    func messages(_ setup: Setup, _ task: Chat) -> [ChatMessage] {
+        (try? setup.harness.database.chatMessages(taskId: task.id!)) ?? []
     }
 
-    @Test func draftingOpensOneListenerAndFeedbackWakesTheLead() async throws {
+    @Test func draftingOpensOneListenerAndFeedbackWakesThePilot() async throws {
         let (setup, chat, reviews, fake) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let drafted = DraftLog()
@@ -285,11 +285,11 @@ final class DraftLog {
             drafted.paths.append(path)
         }
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
-        let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
+        let owner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
 
-        _ = try await setup.driver.receive(.draftSpec(request), from: lead.id!)
-        _ = try await setup.driver.receive(.draftSpec(request), from: lead.id!)
+        _ = try await setup.driver.receive(.draftSpec(request), from: owner.id!)
+        _ = try await setup.driver.receive(.draftSpec(request), from: owner.id!)
         #expect(drafted.ids == [task.id!, task.id!])
         #expect(drafted.paths.allSatisfy { $0.hasSuffix("/\(task.id!).html") })
         let status = await reviews.status(taskId: task.id!)
@@ -304,8 +304,8 @@ final class DraftLog {
         let feedback = messages(setup, task).filter { $0.kind == .specFeedback }
         #expect(feedback.count == 1)
         #expect(feedback[0].text.contains("On criterion 2 “beta.txt exists”: Make this measurable"))
-        try await waitUntil { messages(setup, task).filter { $0.kind == .lead }.count == 2 }
-        let sent = setup.harness.runtime.session(for: lead)?.transcript.entries.compactMap { entry -> String? in
+        try await waitUntil { messages(setup, task).filter { $0.kind == .agent }.count == 2 }
+        let sent = setup.harness.runtime.session(for: owner)?.transcript.entries.compactMap { entry -> String? in
             if case .user(let text) = entry.content { return text }
             return nil
         } ?? []
@@ -342,19 +342,19 @@ final class DraftLog {
         #expect(sent.ids == [task.id!])
     }
 
-    @Test func replySpecPostsToTheOpenSessionAndOnlyTheLeadHasIt() async throws {
+    @Test func replySpecPostsToTheOpenSessionAndOnlyThePilotHasIt() async throws {
         let (setup, chat, reviews, fake) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
-        let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
-        #expect(setup.driver.tools(for: lead).contains(.replySpec))
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
+        let owner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
+        #expect(setup.driver.tools(for: owner).contains(.replySpec))
 
-        await #expect(throws: HandoffError.self) { try await setup.driver.receive(.replySpec("Thanks"), from: lead.id!) }
+        await #expect(throws: HandoffError.self) { try await setup.driver.receive(.replySpec("Thanks"), from: owner.id!) }
         #expect(fake.commands("reply").isEmpty)
 
-        _ = try await setup.driver.receive(.draftSpec(request), from: lead.id!)
-        let reply = try await setup.driver.receive(.replySpec("Made criterion 2 measurable."), from: lead.id!)
+        _ = try await setup.driver.receive(.draftSpec(request), from: owner.id!)
+        let reply = try await setup.driver.receive(.replySpec("Made criterion 2 measurable."), from: owner.id!)
         #expect(reply.contains("marked done"))
         #expect(fake.commands("reply").last == ["reply", SpecStore(paths: setup.harness.runtime.paths).pageURL(projectId: setup.project.id!, taskId: task.id!).path, "--agent-reply", "Made criterion 2 measurable."])
 
@@ -368,8 +368,8 @@ final class DraftLog {
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
-        let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
-        _ = try await setup.driver.receive(.draftSpec(request), from: lead.id!)
+        let owner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
+        _ = try await setup.driver.receive(.draftSpec(request), from: owner.id!)
         try await waitUntil { fake.commands("poll").count == 1 }
 
         reviews.stopListening()
@@ -392,11 +392,11 @@ final class DraftLog {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .lead } }
+        try await waitUntil { messages(setup, task).contains { $0.kind == .agent } }
         #expect(await reviews.status(taskId: task.id!).reason == SpecReviewError.noDraft.localizedDescription)
-        let lead = try #require(try setup.harness.database.leadAgent(taskId: task.id!))
+        let owner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
         reviews.makeRuntime = { throw LavishError.nodeMissing }
-        _ = try await setup.driver.receive(.draftSpec(request), from: lead.id!)
+        _ = try await setup.driver.receive(.draftSpec(request), from: owner.id!)
         #expect(await reviews.status(taskId: task.id!).reason == LavishError.nodeMissing.localizedDescription)
         #expect(FileManager.default.fileExists(atPath: SpecStore(paths: setup.harness.runtime.paths).pageURL(projectId: setup.project.id!, taskId: task.id!).path))
     }

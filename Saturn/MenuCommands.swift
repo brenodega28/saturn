@@ -409,9 +409,9 @@ extension CommandRegistry {
                              isEnabled: { selected($0).map { $0.isClosed || $0.isFinished } ?? false }) { context in
             if let (workspace, chat) = focused(context) { workspace.reopenChat(chat) }
         })
-        register(MenuCommand(id: "chat.stop-lead", title: "Stop the Lead", menu: "Chat", section: 2, order: 0,
-                             isEnabled: { context in focused(context).map { $0.workspace.isLeadBusy($0.chat) } ?? false }) { context in
-            if let (workspace, chat) = focused(context) { workspace.stopLead(chat) }
+        register(MenuCommand(id: "chat.stop-agent", title: "Stop the Chat’s Agent", menu: "Chat", section: 2, order: 0,
+                             isEnabled: { context in focused(context).map { $0.workspace.isOwnerBusy($0.chat) } ?? false }) { context in
+            if let (workspace, chat) = focused(context) { workspace.stopOwner(chat) }
         })
         register(MenuCommand(id: "chat.copy-link", title: "Copy Link to Chat", menu: "Chat", section: 3, order: 0,
                              isEnabled: { selected($0) != nil }) { context in

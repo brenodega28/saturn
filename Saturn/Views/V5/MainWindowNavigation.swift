@@ -42,7 +42,7 @@ enum MainTool: String, CaseIterable, Identifiable, Hashable, Codable, Sendable {
 
     init?(tab: ProjectTab) {
         switch tab {
-        case .lead: return nil
+        case .chat: return nil
         case .changes: self = .changes
         case .agents: self = .agents
         case .workflows: self = .workflows
@@ -250,14 +250,14 @@ extension DaemonWorkspace {
         switch kind {
         case .chat(let chatID, let project):
             app.focusProject(project)
-            app.tabs[project] = .lead
+            app.tabs[project] = .chat
             runDetailIDs[project.id] = nil
-            leadSelections[project.id] = chatID.map(LeadSelection.request) ?? .newRequest
+            chatSelections[project.id] = chatID.map(ChatSelection.request) ?? .newRequest
         case .newChat(_, let project):
             app.focusProject(project)
-            app.tabs[project] = .lead
+            app.tabs[project] = .chat
             runDetailIDs[project.id] = nil
-            leadSelections[project.id] = .newRequest
+            chatSelections[project.id] = .newRequest
         case .tool(let tool, let project?):
             app.focusProject(project)
             if let tab = tool.projectTab { app.tabs[project] = tab }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Builds fixtures/mobile-v6.jsonl: the lines saturnd sends a new client (welcome, snapshot, live),
-// with a SQLite snapshot that uses saturnd's schema (Storage/AppDatabase.swift, migrations v1–v29) and made-up rows.
+// with a SQLite snapshot that uses saturnd's schema (Storage/AppDatabase.swift, migrations v1–v35) and made-up rows.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,14 +13,14 @@ const RATING = JSON.parse(readFileSync(resolve(root, 'fixtures/repo-rating.json'
 const SCHEMA = `
 CREATE TABLE grdb_migrations (identifier TEXT NOT NULL PRIMARY KEY);
 CREATE TABLE "project" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "name" TEXT NOT NULL, "path" TEXT NOT NULL, "host" TEXT, "isOpen" BOOLEAN NOT NULL DEFAULT 0, "createdAt" DATETIME NOT NULL, "lastOpenedAt" DATETIME NOT NULL, "settings" TEXT NOT NULL DEFAULT '{}');
-CREATE TABLE "task" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "projectId" INTEGER NOT NULL REFERENCES "project"("id") ON DELETE CASCADE, "title" TEXT NOT NULL, "body" TEXT NOT NULL DEFAULT '', "source" TEXT NOT NULL, "sourceURL" TEXT, "workflow" TEXT, "status" TEXT NOT NULL, "createdAt" DATETIME NOT NULL, "updatedAt" DATETIME NOT NULL, "externalNumber" INTEGER, "repository" TEXT, "labels" TEXT NOT NULL DEFAULT '[]', "closedAt" DATETIME, "closeReason" TEXT, "viewedAt" DATETIME, "leadModel" TEXT, "leadEffort" TEXT, "finishedAt" DATETIME, "isOnboarding" BOOLEAN NOT NULL DEFAULT 0);
+CREATE TABLE "task" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "projectId" INTEGER NOT NULL REFERENCES "project"("id") ON DELETE CASCADE, "title" TEXT NOT NULL, "body" TEXT NOT NULL DEFAULT '', "source" TEXT NOT NULL, "sourceURL" TEXT, "workflow" TEXT, "status" TEXT NOT NULL, "createdAt" DATETIME NOT NULL, "updatedAt" DATETIME NOT NULL, "externalNumber" INTEGER, "repository" TEXT, "labels" TEXT NOT NULL DEFAULT '[]', "closedAt" DATETIME, "closeReason" TEXT, "viewedAt" DATETIME, "chatModel" TEXT, "chatEffort" TEXT, "finishedAt" DATETIME, "isOnboarding" BOOLEAN NOT NULL DEFAULT 0, "kind" TEXT NOT NULL DEFAULT 'chat', "parentChatId" INTEGER);
 CREATE TABLE "run" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "projectId" INTEGER NOT NULL REFERENCES "project"("id") ON DELETE CASCADE, "taskId" INTEGER NOT NULL REFERENCES "task"("id") ON DELETE CASCADE, "workflow" TEXT NOT NULL, "workflowVersion" TEXT, "currentStep" TEXT, "status" TEXT NOT NULL, "outcome" TEXT, "costUSD" DOUBLE NOT NULL DEFAULT 0, "startedAt" DATETIME NOT NULL, "endedAt" DATETIME, "title" TEXT NOT NULL DEFAULT '', "workflowSnapshot" TEXT NOT NULL DEFAULT '', "budgetUSD" DOUBLE, "endAction" TEXT, "pullRequestURL" TEXT, "lastError" TEXT, "engineState" TEXT NOT NULL DEFAULT '{}', "brief" TEXT, "deliveryBranch" TEXT, "baseBranch" TEXT, "mergedAt" DATETIME, "linesChanged" INTEGER, "filesChanged" INTEGER, "pushedAt" DATETIME);
 CREATE TABLE "agent" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "projectId" INTEGER NOT NULL REFERENCES "project"("id") ON DELETE CASCADE, "runId" INTEGER REFERENCES "run"("id") ON DELETE SET NULL, "role" TEXT NOT NULL, "name" TEXT NOT NULL, "step" TEXT, "worktreePath" TEXT, "branch" TEXT, "status" TEXT NOT NULL, "sessionId" TEXT, "inputTokens" INTEGER NOT NULL DEFAULT 0, "outputTokens" INTEGER NOT NULL DEFAULT 0, "costUSD" DOUBLE NOT NULL DEFAULT 0, "isPinned" BOOLEAN NOT NULL DEFAULT 0, "createdAt" DATETIME NOT NULL, "updatedAt" DATETIME NOT NULL, "model" TEXT NOT NULL DEFAULT 'sonnet', "task" TEXT NOT NULL DEFAULT '', "baseBranch" TEXT, "cacheReadTokens" INTEGER NOT NULL DEFAULT 0, "cacheWriteTokens" INTEGER NOT NULL DEFAULT 0, "processID" INTEGER, "lastError" TEXT, "runStepId" INTEGER REFERENCES "runStep"("id") ON DELETE SET NULL, "readOnly" BOOLEAN NOT NULL DEFAULT 0, "planTaskId" TEXT, "port" INTEGER, "archivedAt" DATETIME, "taskId" INTEGER REFERENCES "task"("id") ON DELETE SET NULL, "spawnedById" INTEGER, "sessionCostUSD" DOUBLE NOT NULL DEFAULT 0, "sessionOutputTokens" INTEGER NOT NULL DEFAULT 0, "skills" TEXT NOT NULL DEFAULT '[]', UNIQUE ("projectId", "name"));
 CREATE TABLE "usage" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "projectId" INTEGER NOT NULL REFERENCES "project"("id") ON DELETE CASCADE, "runId" INTEGER REFERENCES "run"("id") ON DELETE SET NULL, "agentId" INTEGER REFERENCES "agent"("id") ON DELETE SET NULL, "model" TEXT NOT NULL, "inputTokens" INTEGER NOT NULL DEFAULT 0, "outputTokens" INTEGER NOT NULL DEFAULT 0, "cacheReadTokens" INTEGER NOT NULL DEFAULT 0, "cacheWriteTokens" INTEGER NOT NULL DEFAULT 0, "costUSD" DOUBLE NOT NULL, "recordedAt" DATETIME NOT NULL);
 CREATE TABLE "runStep" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "runId" INTEGER NOT NULL REFERENCES "run"("id") ON DELETE CASCADE, "stepId" TEXT NOT NULL, "iteration" INTEGER NOT NULL DEFAULT 1, "status" TEXT NOT NULL, "outcome" TEXT, "output" TEXT, "input" TEXT, "costUSD" DOUBLE NOT NULL DEFAULT 0, "startedAt" DATETIME NOT NULL, "endedAt" DATETIME);
 CREATE TABLE "pin" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "runId" INTEGER NOT NULL REFERENCES "run"("id") ON DELETE CASCADE, "agentId" INTEGER REFERENCES "agent"("id") ON DELETE SET NULL, "file" TEXT NOT NULL, "startLine" INTEGER NOT NULL, "endLine" INTEGER NOT NULL, "title" TEXT NOT NULL, "tags" TEXT NOT NULL DEFAULT '[]', "explanation" TEXT NOT NULL, "status" TEXT NOT NULL, "response" TEXT, "createdAt" DATETIME NOT NULL, "updatedAt" DATETIME NOT NULL, "side" TEXT NOT NULL DEFAULT 'new', "byUser" BOOLEAN NOT NULL DEFAULT 0, "confidence" DOUBLE, "category" TEXT);
 CREATE TABLE "reviewViewedFile" ("runId" INTEGER NOT NULL REFERENCES "run"("id") ON DELETE CASCADE, "path" TEXT NOT NULL, "fingerprint" TEXT NOT NULL, "viewedAt" DATETIME NOT NULL, PRIMARY KEY ("runId", "path"));
-CREATE TABLE "leadMessage" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "projectId" INTEGER NOT NULL REFERENCES "project"("id") ON DELETE CASCADE, "taskId" INTEGER NOT NULL REFERENCES "task"("id") ON DELETE CASCADE, "kind" TEXT NOT NULL, "text" TEXT NOT NULL DEFAULT '', "workflow" TEXT, "title" TEXT, "status" TEXT, "runId" INTEGER REFERENCES "run"("id") ON DELETE SET NULL, "createdAt" DATETIME NOT NULL, "attachments" TEXT, "permissionRequestId" INTEGER, "permissionStatus" TEXT, "capability" TEXT);
+CREATE TABLE "chatMessage" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "projectId" INTEGER NOT NULL REFERENCES "project"("id") ON DELETE CASCADE, "taskId" INTEGER NOT NULL REFERENCES "task"("id") ON DELETE CASCADE, "kind" TEXT NOT NULL, "text" TEXT NOT NULL DEFAULT '', "workflow" TEXT, "title" TEXT, "status" TEXT, "runId" INTEGER REFERENCES "run"("id") ON DELETE SET NULL, "createdAt" DATETIME NOT NULL, "attachments" TEXT, "permissionRequestId" INTEGER, "permissionStatus" TEXT, "capability" TEXT);
 CREATE TABLE "evidence" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "runId" INTEGER NOT NULL REFERENCES "run"("id") ON DELETE CASCADE, "agentId" INTEGER, "kind" TEXT NOT NULL, "title" TEXT NOT NULL, "file" TEXT NOT NULL, "note" TEXT NOT NULL, "createdAt" DATETIME NOT NULL);
 CREATE TABLE "correction" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "projectId" INTEGER NOT NULL REFERENCES "project"("id") ON DELETE CASCADE, "runId" INTEGER, "pinId" INTEGER, "file" TEXT, "text" TEXT NOT NULL, "createdAt" DATETIME NOT NULL, "encodedAt" DATETIME, "encoding" TEXT);
 CREATE TABLE "permissionRequest" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "projectId" INTEGER NOT NULL REFERENCES "project"("id") ON DELETE CASCADE, "agentId" INTEGER NOT NULL, "capability" TEXT NOT NULL, "request" TEXT NOT NULL, "status" TEXT NOT NULL, "requestId" INTEGER, "createdAt" DATETIME NOT NULL, "answeredAt" DATETIME, "scope" TEXT NOT NULL DEFAULT 'once', "runId" INTEGER, "consumedAt" DATETIME, "taskId" INTEGER, "rules" TEXT NOT NULL DEFAULT '[]');
@@ -68,15 +68,15 @@ const rows = {
     { id: 3, name: 'perigee', path: '/Users/dev/code/perigee', host: null, isOpen: 1, createdAt: at('09:00:00', '2026-11-01'), lastOpenedAt: at('09:00:00'), settings: '{}' },
   ],
   task: [
-    { id: 1, projectId: 1, title: 'Rate-limit the public API before the launch', source: 'chat', status: 'waitingOnYou', createdAt: at('13:30:00'), updatedAt: at('13:40:00'), viewedAt: at('13:31:00'), leadModel: 'opus', leadEffort: 'high' },
-    { id: 2, projectId: 3, title: 'Let’s work on phase 1', source: 'chat', status: 'failed', createdAt: at('10:00:00', '2026-11-01'), updatedAt: at('11:00:00', '2026-11-01') },
-    { id: 3, projectId: 1, title: 'Hamburger menu for mobile', source: 'chat', workflow: 'feature-delivery', status: 'waitingOnYou', createdAt: at('13:43:00'), updatedAt: at('14:22:00'), viewedAt: at('14:22:00'), leadModel: 'opus', leadEffort: 'medium' },
-    { id: 4, projectId: 2, title: 'Check the deploy script on the build box', source: 'chat', status: 'running', createdAt: at('13:20:00'), updatedAt: at('13:32:00') },
+    { id: 1, projectId: 1, title: 'Rate-limit the public API before the launch', source: 'chat', status: 'waitingOnYou', createdAt: at('13:30:00'), updatedAt: at('13:40:00'), viewedAt: at('13:31:00'), chatModel: 'opus', chatEffort: 'high' },
+    { id: 2, kind: 'task', projectId: 3, title: 'Let’s work on phase 1', source: 'chat', status: 'failed', createdAt: at('10:00:00', '2026-11-01'), updatedAt: at('11:00:00', '2026-11-01') },
+    { id: 3, kind: 'task', projectId: 1, title: 'Hamburger menu for mobile', source: 'chat', workflow: 'feature-delivery', status: 'waitingOnYou', createdAt: at('13:43:00'), updatedAt: at('14:22:00'), viewedAt: at('14:22:00'), chatModel: 'opus', chatEffort: 'medium' },
+    { id: 4, kind: 'task', projectId: 2, title: 'Check the deploy script on the build box', source: 'chat', status: 'running', createdAt: at('13:20:00'), updatedAt: at('13:32:00') },
     { id: 5, projectId: 1, title: 'Verify if there’s an e2e test for the complete flow', source: 'chat', status: 'incoming', createdAt: at('16:00:00', '2026-11-24'), updatedAt: at('16:05:00', '2026-11-24'), viewedAt: at('16:10:00', '2026-11-24') },
     { id: 6, projectId: 2, title: 'Analyze t3code and list what we could borrow', source: 'chat', status: 'incoming', createdAt: at('10:00:00', '2026-11-22'), updatedAt: at('10:00:00', '2026-11-22'), viewedAt: at('11:00:00', '2026-11-22') },
-    { id: 7, projectId: 1, title: 'Given the new pricing table, update the checkout copy', source: 'chat', status: 'done', createdAt: at('09:00:00', '2026-11-24'), updatedAt: at('12:00:00', '2026-11-24'), finishedAt: at('12:00:00', '2026-11-24'), viewedAt: at('12:30:00', '2026-11-24') },
+    { id: 7, kind: 'task', projectId: 1, title: 'Given the new pricing table, update the checkout copy', source: 'chat', status: 'done', createdAt: at('09:00:00', '2026-11-24'), updatedAt: at('12:00:00', '2026-11-24'), finishedAt: at('12:00:00', '2026-11-24'), viewedAt: at('12:30:00', '2026-11-24') },
     { id: 8, projectId: 3, title: 'Try a WebGL renderer', source: 'chat', status: 'dismissed', createdAt: at('09:00:00', '2026-11-20'), updatedAt: at('09:30:00', '2026-11-20'), closedAt: at('09:30:00', '2026-11-20'), closeReason: 'dropped' },
-    { id: 9, projectId: 3, title: 'Add a CHANGELOG entry for 2.4', source: 'chat', status: 'waitingOnYou', createdAt: at('12:00:00'), updatedAt: at('12:05:00') },
+    { id: 9, kind: 'task', projectId: 3, title: 'Add a CHANGELOG entry for 2.4', source: 'chat', status: 'waitingOnYou', createdAt: at('12:00:00'), updatedAt: at('12:05:00') },
     { id: 10, projectId: 1, title: 'Document the environment variables', source: 'chat', status: 'incoming', createdAt: at('14:33:00'), updatedAt: at('14:33:00'), viewedAt: at('14:33:00') },
     { id: 11, projectId: 1, title: 'Rate the repo', source: 'chat', status: 'incoming', createdAt: at('14:30:00'), updatedAt: at('14:31:00'), viewedAt: at('14:32:00') },
   ],
@@ -97,40 +97,40 @@ const rows = {
     { id: 70, runId: 7, stepId: 'build', iteration: 1, status: 'succeeded', outcome: 'done', output: '{"summary":"Updated the checkout copy"}', startedAt: at('09:10:00', '2026-11-24'), endedAt: at('11:00:00', '2026-11-24') },
   ],
   agent: [
-    { id: 1, projectId: 1, role: 'lead', name: 'Lead', status: 'idle', model: 'opus', taskId: 1, createdAt: at('13:30:00'), updatedAt: at('13:40:00') },
-    { id: 2, projectId: 3, role: 'lead', name: 'Lead 2', status: 'idle', model: 'opus', taskId: 2, createdAt: at('10:00:00', '2026-11-01'), updatedAt: at('10:00:00', '2026-11-01') },
-    { id: 3, projectId: 1, role: 'lead', name: 'Lead 3', status: 'idle', model: 'opus', taskId: 3, createdAt: at('13:43:00'), updatedAt: at('14:22:00') },
-    { id: 4, projectId: 2, role: 'lead', name: 'Lead 4', status: 'idle', model: 'opus', taskId: 4, createdAt: at('13:20:00'), updatedAt: at('13:20:00') },
+    { id: 1, projectId: 1, role: 'commander', name: 'Commander', status: 'idle', model: 'opus', taskId: 1, createdAt: at('13:30:00'), updatedAt: at('13:40:00') },
+    { id: 2, projectId: 3, role: 'pilot', name: 'Pilot 2', status: 'idle', model: 'opus', taskId: 2, createdAt: at('10:00:00', '2026-11-01'), updatedAt: at('10:00:00', '2026-11-01') },
+    { id: 3, projectId: 1, role: 'pilot', name: 'Pilot 3', status: 'idle', model: 'opus', taskId: 3, createdAt: at('13:43:00'), updatedAt: at('14:22:00') },
+    { id: 4, projectId: 2, role: 'pilot', name: 'Pilot 4', status: 'idle', model: 'opus', taskId: 4, createdAt: at('13:20:00'), updatedAt: at('13:20:00') },
     { id: 10, projectId: 3, runId: 2, runStepId: 20, role: 'builder', name: 'Django Dev', status: 'failed', model: 'sonnet', task: 'Write the phase 1 migrations', branch: 'saturn/phase-1', baseBranch: 'main', createdAt: at('10:10:00', '2026-11-01'), updatedAt: at('11:00:00', '2026-11-01') },
     { id: 11, projectId: 1, runId: 3, runStepId: 30, role: 'builder', name: 'Front-end Dev', status: 'idle', model: 'sonnet', task: 'Built the menu and the focus trap', branch: 'saturn/hamburger-menu', baseBranch: 'main', createdAt: at('13:45:00'), updatedAt: at('14:03:00') },
     { id: 12, projectId: 1, runId: 3, runStepId: 32, role: 'checker', name: 'Reviewer', status: 'idle', model: 'opus', task: 'Review MobileMenu.tsx', createdAt: at('14:05:00'), updatedAt: at('14:22:00') },
     { id: 13, projectId: 2, runId: 4, runStepId: 40, role: 'builder', name: 'Claude Code', status: 'working', model: 'sonnet', task: 'Read the deploy script and list what breaks', branch: 'saturn/deploy-check', baseBranch: 'main', createdAt: at('13:26:00'), updatedAt: at('13:32:00') },
     { id: 14, projectId: 1, runId: 7, role: 'builder', name: 'Copy Writer', status: 'idle', model: 'sonnet', task: 'Update the checkout copy', archivedAt: at('12:00:00', '2026-11-24'), createdAt: at('09:10:00', '2026-11-24'), updatedAt: at('12:00:00', '2026-11-24') },
-    { id: 15, projectId: 3, role: 'lead', name: 'Lead 9', status: 'idle', model: 'opus', taskId: 9, createdAt: at('12:00:00'), updatedAt: at('12:00:00') },
+    { id: 15, projectId: 3, role: 'pilot', name: 'Pilot 9', status: 'idle', model: 'opus', taskId: 9, createdAt: at('12:00:00'), updatedAt: at('12:00:00') },
   ],
-  leadMessage: [
+  chatMessage: [
     { id: 1, projectId: 1, taskId: 1, kind: 'user', text: 'Rate-limit the public API before the launch', createdAt: at('13:30:00') },
-    { id: 2, projectId: 1, taskId: 1, kind: 'lead', text: 'I need one decision before I write the spec.', createdAt: at('13:40:00') },
+    { id: 2, projectId: 1, taskId: 1, kind: 'agent', text: 'I need one decision before I write the spec.', createdAt: at('13:40:00') },
     { id: 10, projectId: 1, taskId: 3, kind: 'user', text: 'In mobile, create a hamburger icon with animation that opens a menu', createdAt: at('13:43:00') },
-    { id: 11, projectId: 1, taskId: 3, kind: 'lead', text: 'One task for Front-end Dev, then a review. You approved the spec.', createdAt: at('13:44:00') },
+    { id: 11, projectId: 1, taskId: 3, kind: 'agent', text: 'One task for Front-end Dev, then a review. You approved the spec.', createdAt: at('13:44:00') },
     { id: 12, projectId: 1, taskId: 3, kind: 'specDraft', title: 'Hamburger menu', status: 'started', text: JSON.stringify({
       brief: 'Adds an animated hamburger icon on phones that opens a full-height menu and closes on Escape.', criteria: 3, version: 1,
       criteriaText: ['The icon shows below 768px and morphs into a close icon', 'The menu traps focus and closes on Escape', 'An e2e test opens and closes the menu'],
     }), createdAt: at('13:43:30') },
     { id: 20, projectId: 2, taskId: 4, kind: 'user', text: 'Check the deploy script on the build box', createdAt: at('13:20:00') },
-    { id: 21, projectId: 2, taskId: 4, kind: 'lead', text: 'Starting Claude Code on it now.', createdAt: at('13:24:00') },
+    { id: 21, projectId: 2, taskId: 4, kind: 'agent', text: 'Starting Claude Code on it now.', createdAt: at('13:24:00') },
     { id: 30, projectId: 1, taskId: 5, kind: 'user', text: 'Verify if there’s an e2e test for the complete flow', createdAt: at('16:00:00', '2026-11-24') },
     { id: 31, projectId: 1, taskId: 5, kind: 'specDraft', title: 'E2E coverage check', status: 'open', text: '{"criteria":4,"version":2}', createdAt: at('16:05:00', '2026-11-24') },
     { id: 40, projectId: 2, taskId: 6, kind: 'user', text: 'Analyze t3code and list what we could borrow', createdAt: at('10:00:00', '2026-11-22') },
     { id: 50, projectId: 1, taskId: 7, kind: 'user', text: 'Given the new pricing table, update the checkout copy', createdAt: at('09:00:00', '2026-11-24') },
-    { id: 51, projectId: 1, taskId: 7, kind: 'lead', text: 'Done and merged into main.', createdAt: at('12:00:00', '2026-11-24') },
+    { id: 51, projectId: 1, taskId: 7, kind: 'agent', text: 'Done and merged into main.', createdAt: at('12:00:00', '2026-11-24') },
     { id: 60, projectId: 3, taskId: 8, kind: 'user', text: 'Try a WebGL renderer', createdAt: at('09:00:00', '2026-11-20') },
     { id: 70, projectId: 3, taskId: 9, kind: 'user', text: 'Add a CHANGELOG entry for 2.4', createdAt: at('12:00:00') },
-    { id: 71, projectId: 3, taskId: 9, kind: 'permission', text: 'Lead wants to run git log --oneline -20 in perigee.', capability: 'shell', permissionRequestId: 5, permissionStatus: 'pending', createdAt: at('12:05:00') },
+    { id: 71, projectId: 3, taskId: 9, kind: 'permission', text: 'Pilot wants to run git log --oneline -20 in perigee.', capability: 'shell', permissionRequestId: 5, permissionStatus: 'pending', createdAt: at('12:05:00') },
     { id: 80, projectId: 3, taskId: 2, kind: 'user', text: 'Let’s work on phase 1', createdAt: at('10:00:00', '2026-11-01') },
     { id: 90, projectId: 1, taskId: 10, kind: 'user', text: RATING.prompts.env, createdAt: at('14:33:00') },
     { id: 95, projectId: 1, taskId: 11, kind: 'user', text: '/rate-repo', createdAt: at('14:30:00') },
-    { id: 96, projectId: 1, taskId: 11, kind: 'lead', text: 'I read the repo the way a new worker would: instructions, tests, build, types and layout. monorepo scores 72. Pick the fixes you want and I’ll hand them to workers.', createdAt: at('14:31:00') },
+    { id: 96, projectId: 1, taskId: 11, kind: 'agent', text: 'I read the repo the way a new worker would: instructions, tests, build, types and layout. monorepo scores 72. Pick the fixes you want and I’ll hand them to workers.', createdAt: at('14:31:00') },
     { id: 97, projectId: 1, taskId: 11, kind: 'repoRating', text: JSON.stringify(RATING.payload), createdAt: at('14:31:01') },
   ],
   chatRequest: [
@@ -153,7 +153,7 @@ const rows = {
 const SQL = await initSqlJs()
 const db = new SQL.Database()
 db.run(SCHEMA)
-for (const identifier of ['v1', 'v29-onboarding-chat']) db.run('INSERT INTO grdb_migrations VALUES (?)', [identifier])
+for (const identifier of ['v1', 'v35-agent-tiers']) db.run('INSERT INTO grdb_migrations VALUES (?)', [identifier])
 for (const [table, list] of Object.entries(rows)) {
   for (const row of list) {
     const columns = Object.keys(row)

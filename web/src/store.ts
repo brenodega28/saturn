@@ -56,7 +56,7 @@ export interface AppState {
   connect: (options: SessionOptions) => void
   disconnect: () => void
   openChat: (chatID: number) => void
-  openGlobalChat: () => Promise<void>
+  openGeneralChat: () => Promise<void>
   setDrawer: (drawer: Drawer) => void
   setDetailsTab: (tab: DetailsTab) => void
   setProjectFilter: (projectID: number | null) => void
@@ -124,8 +124,8 @@ export const useApp = create<AppState>((set, get) => ({
     set({ chatID, drawer: 'none', reviewing: false, composing: false })
     void get().session?.commands.markViewed(chatID).catch(() => undefined)
   },
-  openGlobalChat: async () => {
-    const chat = await get().run((commands) => commands.globalChat(), 'Couldn’t open the Lead for all projects')
+  openGeneralChat: async () => {
+    const chat = await get().run((commands) => commands.generalChat(), 'Couldn’t open the General chat')
     if (chat) get().openChat(chat.id)
   },
   setDrawer: (drawer) => set({ drawer }),

@@ -56,7 +56,7 @@ public struct ChatReader {
         guard let task = try database.task(id: request.requestID), let taskID = task.id else {
             throw ChatReaderError.unknownRequest(request.requestID)
         }
-        let messages = try database.leadMessages(taskId: taskID)
+        let messages = try database.chatMessages(taskId: taskID)
         if let messageID = request.messageID, !messages.contains(where: { $0.id == messageID }) {
             throw ChatReaderError.unknownMessage(messageID, requestID: taskID)
         }
@@ -70,7 +70,7 @@ public struct ChatReader {
         return Self.capped(text)
     }
 
-    private func overview(_ task: Chat, taskID: Int64, messages: [LeadMessage], request: ChatReadRequest, config: ProjectConfig?) throws -> String {
+    private func overview(_ task: Chat, taskID: Int64, messages: [ChatMessage], request: ChatReadRequest, config: ProjectConfig?) throws -> String {
         var lines = ["Request chat \(taskID): \(task.title)"]
         if let project = try database.project(id: task.projectId) {
             lines.append("Project: \(project.name) (\(project.path))")
@@ -84,7 +84,7 @@ public struct ChatReader {
         if !task.body.isEmpty { lines.append("\nRequest:\n" + Self.truncated(task.body, to: Self.headerTextLimit)) }
 
         let agents = try database.requestAgents(taskId: taskID)
-        if let lead = agents.first(where: { $0.taskId == taskID }) { lines.append("\nLead: \(Self.describe(lead, config: config))") }
+        if let owner = agents.first(where: { $0.taskId == taskID }) { lines.append("\n\(owner.kind?.name ?? "Owner"): \(Self.describe(owner, config: config))") }
         let spawned = try database.spawnedAgents(taskId: taskID)
         if !spawned.isEmpty {
             lines.append("Spawned agents: " + spawned.map { Self.describe($0, config: config) + Self.spawner(of: $0, among: agents, config: config) }.joined(separator: ", "))
@@ -108,14 +108,14 @@ public struct ChatReader {
         return [header, "Messages:\n" + page, hints].joined(separator: "\n\n")
     }
 
-    private func messagesSection(taskID: Int64, messages: [LeadMessage], request: ChatReadRequest) -> String {
+    private func messagesSection(taskID: Int64, messages: [ChatMessage], request: ChatReadRequest) -> String {
         var header = "Messages in request chat \(taskID)"
         if let messageID = request.messageID { header += "; message \(messageID) is marked \(Self.referenceStart)" }
         let budget = Self.maxCharacters - header.count - 400
         return header + "\n\n" + messagePage(messages: messages, request: request, budget: budget, continuation: ", section=messages")
     }
 
-    private func messagePage(messages: [LeadMessage], request: ChatReadRequest, budget: Int, continuation: String) -> String {
+    private func messagePage(messages: [ChatMessage], request: ChatReadRequest, budget: Int, continuation: String) -> String {
         guard !messages.isEmpty else { return "(no messages)" }
         let items = messages.map { render($0, referenced: $0.id != nil && $0.id == request.messageID) }
         let limit = Self.limit(request)
@@ -125,7 +125,7 @@ public struct ChatReader {
         return Self.page(items, start: start, limit: limit, budget: budget, noun: "messages", continuation: continuation + messageArgument)
     }
 
-    private func render(_ message: LeadMessage, referenced: Bool) -> String {
+    private func render(_ message: ChatMessage, referenced: Bool) -> String {
         var fields = ["[message \(message.id.map(String.init) ?? "?")] \(message.kind.rawValue)", Self.timestamp(message.createdAt)]
         if let workflow = message.workflow { fields.append("workflow \(workflow)") }
         if let status = message.status { fields.append("status \(status.rawValue)") }
@@ -261,7 +261,7 @@ public struct ChatReader {
         if let runID = agent.runId {
             header += ", run \(runID)"
         } else if agent.taskId == taskID {
-            header += ", the request’s lead"
+            header += ", the chat’s owner"
         } else if agent.spawnedById != nil {
             header += Self.spawner(of: agent, among: requestAgents, config: config)
         }

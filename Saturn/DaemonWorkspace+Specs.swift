@@ -75,7 +75,7 @@ extension DaemonWorkspace {
     }
 
     func specDrafted(projectId: Int64, taskId: Int64) {
-        leadChatRevision += 1
+        chatRevision += 1
     }
 
     func closeSpecTabs(chatID: Int64) {
@@ -144,7 +144,7 @@ extension DaemonWorkspace {
         Task {
             await command("Couldn’t approve the spec", ChatCommands.ApproveSpec(chatID: taskID, draftID: draftId))
             closeSpecTunnel(chatID: taskID)
-            leadChatRevision += 1
+            chatRevision += 1
         }
     }
 

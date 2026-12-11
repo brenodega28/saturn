@@ -3,6 +3,11 @@ import Foundation
 public protocol DaemonCommand: Codable, Sendable {
     associatedtype Response: Codable & Sendable = Done
     static var name: String { get }
+    static var legacyNames: [String] { get }
+}
+
+extension DaemonCommand {
+    public static var legacyNames: [String] { [] }
 }
 
 public struct Done: Codable, Sendable, Equatable {
@@ -38,7 +43,13 @@ final class CommandRouter {
     private var handlers: [String: @MainActor (Data) async throws -> Data] = [:]
 
     func register<C: DaemonCommand>(_ type: C.Type, _ handler: @escaping @MainActor (C) async throws -> C.Response) {
-        handlers[C.name] = { data in
+        for name in [C.name] + C.legacyNames {
+            handlers[name] = Self.decoding(C.self, handler)
+        }
+    }
+
+    private static func decoding<C: DaemonCommand>(_ type: C.Type, _ handler: @escaping @MainActor (C) async throws -> C.Response) -> @MainActor (Data) async throws -> Data {
+        { data in
             let command: C
             do {
                 command = try CommandCoding.decoder.decode(C.self, from: data)

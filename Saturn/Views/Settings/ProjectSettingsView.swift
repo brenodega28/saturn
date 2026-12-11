@@ -332,6 +332,9 @@ private struct GeneralSettings: View {
             if !workspace.hasConfig(project) {
                 InstallDefaultsCard(project: project)
             }
+            if config.usesLegacyAgentNames {
+                LegacyAgentNamesHint(files: config.legacyAgentNameFiles) { workspace.updateAgentNames(in: project) }
+            }
             IssueList(issues: config.issues)
             Button("Reload Config") { workspace.reloadConfig(for: project) }
                 .buttonStyle(SectionButtonStyle())
@@ -358,7 +361,7 @@ private struct AgentsSettings: View {
     var body: some View {
         let config = workspace.config(for: project)
         let projectID = project.id ?? -1
-        SettingsPage("Roles", subtitle: "The kinds of agent the Lead can start in this project, and the limits on each.") {
+        SettingsPage("Roles", subtitle: "The Commander, the Pilots and the crew they can start in this project, and the limits on each.") {
             SettingsRows {
                 ForEach(config.roles) { role in
                     RoleRow(role: role, project: project)

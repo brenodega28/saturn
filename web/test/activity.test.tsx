@@ -86,7 +86,7 @@ describe('Task chat activity', () => {
   it('loads the lines with chat.activity and updates them from taskActivity events', async () => {
     server = await startFixture({ 'chat.activity': (args) => ((args as { chatID: number }).chatID === 3 ? [{ ...DEVELOPER_LINE, isRunning: true }] : []) })
     await renderApp(server)
-    const log = screen.getByRole('log', { name: 'Chat with the Lead' })
+    const log = screen.getByRole('log', { name: 'Chat with the Pilot' })
     const line = await within(log).findByRole('region', { name: 'Developer activity' })
     expect(within(line).getByRole('img', { name: 'Working' })).toBeInTheDocument()
     expect(server.commands.find((command) => command.name === 'chat.activity')?.args).toEqual({ chatID: 3 })

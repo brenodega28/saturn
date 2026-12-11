@@ -35,19 +35,19 @@ import Testing
         return files
     }
 
-    func onboardingPrompt(_ h: DaemonHarness, lead: Agent) throws -> Bool {
-        try h.host.runtime.turnSetup(for: lead).systemPrompt.contains("# Onboarding this project")
+    func onboardingPrompt(_ h: DaemonHarness, owner: Agent) throws -> Bool {
+        try h.host.runtime.turnSetup(for: owner).systemPrompt.contains("# Onboarding this project")
     }
 
-    @Test func rerunningOnboardingRunsTheSetupFlipsTheChatAndRestartsTheLead() async throws {
+    @Test func rerunningOnboardingRunsTheSetupFlipsTheChatAndRestartsThePilot() async throws {
         try await withHarness { h in
             let (project, chat) = try makeChat(h)
             let settings = ProjectSettings(maxConcurrentAgents: 9)
             try h.host.database.updateSettings(settings, forProject: project.id!)
             try await h.host.perform(ChatCommands.Send(chatID: chat.id!, text: "hello"))
-            let lead = try #require(try h.host.database.leadAgent(taskId: chat.id!))
-            #expect(!h.host.leadChat.driver.tools(for: lead).contains(.proposeSetup))
-            #expect(try !onboardingPrompt(h, lead: lead))
+            let owner = try #require(try h.host.database.chatOwner(taskId: chat.id!))
+            #expect(!h.host.chatSession.driver.tools(for: owner).contains(.proposeSetup))
+            #expect(try !onboardingPrompt(h, owner: owner))
 
             let onboarding = try await h.host.perform(ChatCommands.RerunOnboarding(chatID: chat.id!))
 
@@ -61,22 +61,22 @@ import Testing
             #expect(FileManager.default.fileExists(atPath: h.repo.root.appending(path: "AGENTS.md").path))
             #expect(try h.host.database.project(id: project.id!)?.settings.maxConcurrentAgents == 4)
 
-            let messages = try h.host.database.leadMessages(taskId: chat.id!)
+            let messages = try h.host.database.chatMessages(taskId: chat.id!)
             let note = try #require(messages.last { $0.kind == .note })
             #expect(note.text.hasPrefix("Onboarding restarted"))
             #expect(note.text.contains("Saturn's scan of this project"))
             #expect(messages.filter { $0.kind == .user }.map(\.text) == ["hello"])
 
-            let current = try #require(try h.host.database.leadAgent(taskId: chat.id!))
-            #expect(h.host.leadChat.driver.tools(for: current).contains(.proposeSetup))
-            #expect(try onboardingPrompt(h, lead: current))
+            let current = try #require(try h.host.database.chatOwner(taskId: chat.id!))
+            #expect(h.host.chatSession.driver.tools(for: current).contains(.proposeSetup))
+            #expect(try onboardingPrompt(h, owner: current))
             let transcript = h.host.runtime.paths.transcript(current.id!)
             try await waitUntil(timeout: .seconds(20)) {
                 ((try? String(contentsOf: transcript, encoding: .utf8)) ?? "").contains("the user restarted onboarding with /onboarding")
             }
-            #expect(current.id == lead.id)
-            let resumed = try h.host.database.agent(id: lead.id!)?.sessionId
-            #expect(resumed != nil && resumed == lead.sessionId)
+            #expect(current.id == owner.id)
+            let resumed = try h.host.database.agent(id: owner.id!)?.sessionId
+            #expect(resumed != nil && resumed == owner.sessionId)
         }
     }
 
@@ -91,8 +91,8 @@ import Testing
             let onboarding = try await h.host.perform(ChatCommands.RerunOnboarding(chatID: chat.id!))
 
             #expect(onboarding.isOnboarding)
-            let lead = try #require(try h.host.database.leadAgent(taskId: chat.id!))
-            #expect(h.host.leadChat.driver.tools(for: lead).contains(.proposeSetup))
+            let owner = try #require(try h.host.database.chatOwner(taskId: chat.id!))
+            #expect(h.host.chatSession.driver.tools(for: owner).contains(.proposeSetup))
         }
     }
 
@@ -106,8 +106,8 @@ import Testing
 
             #expect(snapshot(h.repo.root) == before)
             #expect(try h.host.database.task(id: chat.id!)?.isOnboarding == false)
-            #expect(try h.host.database.leadMessages(taskId: chat.id!).isEmpty)
-            #expect(try h.host.database.leadAgent(taskId: chat.id!) == nil)
+            #expect(try h.host.database.chatMessages(taskId: chat.id!).isEmpty)
+            #expect(try h.host.database.chatOwner(taskId: chat.id!) == nil)
         }
     }
 
@@ -125,13 +125,13 @@ import Testing
                 _ = try await h.host.perform(ChatCommands.RerunOnboarding(chatID: chat.id!))
                 Issue.record("Rerunning onboarding during a run should fail")
             } catch {
-                #expect(error.localizedDescription.contains(LeadChatError.onboardingDuringRun.errorDescription!))
+                #expect(error.localizedDescription.contains(ChatSessionError.onboardingDuringRun.errorDescription!))
             }
 
             #expect(snapshot(h.repo.root) == before)
             #expect(try h.host.database.project(id: project.id!)?.settings == settings)
             #expect(try h.host.database.task(id: chat.id!)?.isOnboarding == false)
-            #expect(try h.host.database.leadMessages(taskId: chat.id!).isEmpty)
+            #expect(try h.host.database.chatMessages(taskId: chat.id!).isEmpty)
         }
     }
 

@@ -72,7 +72,7 @@ struct SpecPlanSection {
 
     private var totalBlock: String {
         let workers = document.workers.count
-        return "<p class=\"total\"><strong>\(agentCount) agent\(agentCount == 1 ? "" : "s") total</strong> (the lead and \(workers) worker\(workers == 1 ? "" : "s"))</p>"
+        return "<p class=\"total\"><strong>\(agentCount) agent\(agentCount == 1 ? "" : "s") total</strong> (the Pilot and \(workers) worker\(workers == 1 ? "" : "s"))</p>"
     }
 
     private var remainingBlock: String {

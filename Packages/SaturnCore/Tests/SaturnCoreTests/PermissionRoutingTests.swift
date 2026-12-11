@@ -87,10 +87,13 @@ import Testing
         owner.attach(toRun: runId)
         var builders: [AgentSession] = []
         for (index, name) in builderNames.enumerated() {
-            builders.append(try await harness.runtime.createRunAgent(
-                in: harness.project, kind: .builder, name: name, runId: runId, runStepId: nil, planTaskId: "t\(runId)-\(index)",
-                task: "Check the JDK", git: harness.repo.git
+            let agent = try harness.database.insert(Agent(
+                projectId: projectId, runId: runId, role: AgentKind.builder.rawValue, name: name,
+                worktreePath: harness.repo.root.path, status: .idle, model: AgentKind.builder.defaultModel,
+                task: "Check the JDK", readOnly: false, planTaskId: "t\(runId)-\(index)",
+                createdAt: now, updatedAt: now
             ))
+            builders.append(try #require(harness.runtime.session(for: agent)))
         }
         return PilotRun(harness: harness, driver: driver, run: run, owner: owner, builders: builders)
     }
@@ -101,10 +104,13 @@ import Testing
             projectId: setup.projectId, taskId: setup.run.taskId, workflow: "feature-delivery", status: .running, startedAt: now,
             title: "Second pass", workflowSnapshot: setup.run.workflowSnapshot
         ), state: RunEngineState())
-        return try await setup.harness.runtime.createRunAgent(
-            in: setup.harness.project, kind: .builder, name: builderName, runId: try #require(run.id), runStepId: nil, planTaskId: "t-second",
-            task: "Clean up", git: setup.harness.repo.git
-        )
+        let agent = try setup.database.insert(Agent(
+            projectId: setup.projectId, runId: run.id, role: AgentKind.builder.rawValue, name: builderName,
+            worktreePath: setup.harness.repo.root.path, status: .idle, model: AgentKind.builder.defaultModel,
+            task: "Clean up", readOnly: false, planTaskId: "t-second",
+            createdAt: now, updatedAt: now
+        ))
+        return try #require(setup.harness.runtime.session(for: agent))
     }
 
     @Test func aRiskyCommandInAPilotChatRunBecomesAPendingCard() async throws {

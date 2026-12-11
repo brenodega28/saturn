@@ -284,7 +284,7 @@ import Testing
     }
 
     @Test func quittingMarksRunningAgentsInterruptedAndTranscriptSurvives() async throws {
-        let harness = try await AgentHarness.make(mode: "slow")
+        let harness = try await AgentHarness.make(mode: "slow", launcher: ClaudeProcessLauncher(drainGrace: .milliseconds(80)))
         defer { harness.cleanUp() }
         let session = try await harness.spawn()
         try await waitUntil { session.transcript.activeTool != nil }
@@ -413,7 +413,7 @@ import Testing
 @MainActor
 @Suite struct AgentQuitTests {
     @Test func quitKillsAgentsThatIgnoreTermination() async throws {
-        let harness = try await AgentHarness.make(mode: "slow")
+        let harness = try await AgentHarness.make(mode: "slow", launcher: ClaudeProcessLauncher(drainGrace: .milliseconds(80)))
         defer { harness.cleanUp() }
         try harness.setMode("stubborn")
         let script = FakeClaude.script.replacingOccurrences(of: "mode=\"${FAKE_MODE:-normal}\"", with: "trap '' TERM\nmode=\"${FAKE_MODE:-normal}\"")

@@ -135,11 +135,11 @@ describe('Machine screen', () => {
       const fetches = () => server!.commands.filter((command) => command.name === 'machine.detail').length
       const before = fetches()
       await act(async () => { vi.advanceTimersByTime(15_000) })
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)) })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)) })
       expect(fetches()).toBe(before + 1)
       await user.click(within(dialog).getByRole('button', { name: 'Back' }))
       await act(async () => { vi.advanceTimersByTime(60_000) })
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)) })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)) })
       expect(fetches()).toBe(before + 1)
     } finally {
       vi.useRealTimers()

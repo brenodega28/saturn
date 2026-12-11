@@ -1,6 +1,6 @@
 ---
 title: "The spec card replaces the agent's summary message"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Saturn Dev, reason: Prompt and result strings plus one drop rule in SaturnCore turn handling, model: sonnet, model_reason: "Small, well-scoped change in a few files"}
@@ -30,11 +30,11 @@ Today every draft_spec is followed by a chat message that repeats the spec card'
 
 ## Acceptance criteria
 
-- [ ] With a fake claude that calls draft_spec and then writes closing text, the chat shows the spec card and no agent message after it
-- [ ] Text the agent wrote before draft_spec in the same turn, or a turn where draft_spec failed, still appears
-- [ ] A turn that calls draft_spec and then ask_human shows the card and the question, with no extra summary
-- [ ] The draft_spec result, the tool description, and the Commander, Pilot and General instructions all say to end the turn without summarising and to use ask_human for open decisions; unit tests assert this
-- [ ] Existing spec draft, Lavish review and task-creation tests stay green
+- [x] With a fake claude that calls draft_spec and then writes closing text, the chat shows the spec card and no agent message after it
+- [x] Text the agent wrote before draft_spec in the same turn, or a turn where draft_spec failed, still appears
+- [x] A turn that calls draft_spec and then ask_human shows the card and the question, with no extra summary
+- [x] The draft_spec result, the tool description, and the Commander, Pilot and General instructions all say to end the turn without summarising and to use ask_human for open decisions; unit tests assert this
+- [x] Existing spec draft, Lavish review and task-creation tests stay green
 
 ## Verification
 

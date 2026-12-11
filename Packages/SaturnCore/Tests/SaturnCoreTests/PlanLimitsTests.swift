@@ -90,45 +90,26 @@ import Testing
         #expect(!limits.needsSignIn)
     }
 
-    @Test func aBlockedKeychainReadTimesOutAndIsNotRestarted() async throws {
-        let credentials = BlockingCredentials()
-        let reader = KeychainTokenReader(credentials: credentials)
-        await #expect(throws: KeychainTimeoutError.self) { try await reader.token(timeout: .milliseconds(100)) }
-        await #expect(throws: KeychainTimeoutError.self) { try await reader.token(timeout: .milliseconds(100)) }
-        #expect(credentials.calls == 1)
-        credentials.release(token: "late")
-        #expect(try await reader.token(timeout: .seconds(2)) == "late")
-        #expect(try await reader.token(timeout: .seconds(2)) == "late")
-        #expect(credentials.calls == 2)
-    }
-}
-
-struct StubCredentials: PlanUsageCredentialSource {
-    var token: String?
-    func accessToken() throws -> String? { token }
-}
-
-final class BlockingCredentials: PlanUsageCredentialSource {
-    private let gate = DispatchSemaphore(value: 0)
-    private let state = Mutex((calls: 0, token: String?.none, released: false))
-
-    var calls: Int { state.withLock { $0.calls } }
-
-    func accessToken() throws -> String? {
-        let released = state.withLock { state in
-            state.calls += 1
-            return state.released
+    @Test func readsTheTokenWithTheSecurityToolAndTimesOut() async throws {
+        let found = try AntigravityUsageTests.fakeAgy(#"[ "$1 $2 $3 $4" = "find-generic-password -s Claude Code-credentials -w" ] || exit 9; echo '{"claudeAiOauth":{"accessToken":"sk-ant-oat-x"}}'"#)
+        let missing = try AntigravityUsageTests.fakeAgy("echo 'item could not be found' >&2; exit 44")
+        let denied = try AntigravityUsageTests.fakeAgy("exit 51")
+        let hung = try AntigravityUsageTests.fakeAgy("exec sleep 30")
+        defer {
+            for script in [found, missing, denied, hung] { try? FileManager.default.removeItem(at: script.deletingLastPathComponent()) }
         }
-        if !released { gate.wait() }
-        return state.withLock { $0.token }
-    }
-
-    func release(token: String) {
-        state.withLock {
-            $0.token = token
-            $0.released = true
+        #expect(try await SecurityCommandTokenReader(executable: found).token() == "sk-ant-oat-x")
+        #expect(try await SecurityCommandTokenReader(executable: missing).token() == nil)
+        await #expect(throws: SecurityCommandTokenReader.Failure(exitCode: 51)) {
+            try await SecurityCommandTokenReader(executable: denied).token()
         }
-        gate.signal()
+        let started = ContinuousClock.now
+        await #expect(throws: AntigravityUsageError.self) {
+            try await SecurityCommandTokenReader(executable: hung, timeout: .milliseconds(300)).token()
+        }
+        #expect(ContinuousClock.now - started < .seconds(5))
+        let locked = try await PlanLimits.Claude.fetch(readToken: { try await SecurityCommandTokenReader(executable: denied).token() }) { _ in PlanUsage() }
+        #expect(locked == .keychainLocked)
     }
 }
 

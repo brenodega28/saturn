@@ -1,6 +1,4 @@
 import Foundation
-import Synchronization
-import Security
 
 public struct PlanLimits: Codable, Sendable, Hashable {
     public struct Window: Codable, Sendable, Hashable {
@@ -68,7 +66,7 @@ extension PlanLimits.Claude {
     public typealias TokenReader = @Sendable () async throws -> String?
 
     public static func fetch(
-        readToken: TokenReader = { try await KeychainTokenReader.shared.token() },
+        readToken: TokenReader = { try await SecurityCommandTokenReader().token() },
         fetch: @escaping PlanUsagePoller.Fetch = { try await PlanUsageClient(token: $0).fetch() }
     ) async throws -> PlanLimits.Claude {
         let token: String?
@@ -86,55 +84,33 @@ extension PlanLimits.Claude {
     }
 }
 
-public struct KeychainTimeoutError: Error, Sendable, Equatable {}
+public struct SecurityCommandTokenReader: Sendable {
+    public static let security = URL(fileURLWithPath: "/usr/bin/security")
+    public static let timeout: Duration = .seconds(10)
+    static let itemNotFound: Int32 = 44
 
-public final class KeychainTokenReader: Sendable {
-    public static let shared = KeychainTokenReader()
-    public static let timeout: Duration = .seconds(5)
-
-    private struct State {
-        var isReading = false
-        var result: Result<String?, Error>?
+    public struct Failure: Error, Sendable, Equatable {
+        public var exitCode: Int32
     }
 
-    private let credentials: any PlanUsageCredentialSource
-    private let queue = DispatchQueue(label: "saturn.keychain-token")
-    private let state = Mutex(State())
+    private let executable: URL
+    private let timeout: Duration
 
-    public init(credentials: any PlanUsageCredentialSource = ClaudeCodeKeychainCredentials(allowsInteraction: false)) {
-        self.credentials = credentials
+    public init(executable: URL = SecurityCommandTokenReader.security, timeout: Duration = SecurityCommandTokenReader.timeout) {
+        self.executable = executable
+        self.timeout = timeout
     }
 
-    public func token(timeout: Duration = KeychainTokenReader.timeout) async throws -> String? {
-        startUnlessReading()
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
-            if let result = takeResult() { return try result.get() }
-            try await Task.sleep(for: .milliseconds(25))
-        }
-        if let result = takeResult() { return try result.get() }
-        throw KeychainTimeoutError()
-    }
-
-    private func startUnlessReading() {
-        let starts = state.withLock { state in
-            guard !state.isReading else { return false }
-            state = State(isReading: true)
-            return true
-        }
-        guard starts else { return }
-        let credentials = credentials
-        queue.async { [self] in
-            let result = Result { try credentials.accessToken() }
-            state.withLock { $0 = State(result: result) }
-        }
-    }
-
-    private func takeResult() -> Result<String?, Error>? {
-        state.withLock { state in
-            defer { state.result = nil }
-            return state.result
-        }
+    public func token() async throws -> String? {
+        let result = try await TimedCommand.run(
+            executable,
+            ["find-generic-password", "-s", ClaudeCodeKeychainCredentials.service, "-w"],
+            environment: ProcessInfo.processInfo.environment,
+            timeout: timeout
+        )
+        if result.exitCode == Self.itemNotFound { return nil }
+        guard result.succeeded else { throw Failure(exitCode: result.exitCode) }
+        return ClaudeCodeKeychainCredentials.accessToken(fromCredentials: Data(result.standardOutput.trimmed.utf8))
     }
 }
 

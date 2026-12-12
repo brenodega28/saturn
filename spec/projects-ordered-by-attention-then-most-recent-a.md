@@ -1,6 +1,6 @@
 ---
 title: "Projects ordered by attention, then most recent activity"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: "Mac & Core Dev", reason: "Shared ordering function in ProjectSidebar/ProjectRecency and the multi-daemon sort in ChatSidebar/SidebarGroups, plus tests", model: sonnet, model_reason: "Small, well-scoped sort change in about 5 files"}

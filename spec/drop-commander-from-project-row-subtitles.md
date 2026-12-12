@@ -1,6 +1,6 @@
 ---
 title: "Drop \"Commander\" from project row subtitles"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Developer, reason: "One-line subtitle change in CommanderRow.swift and web/src/fleet.ts, plus tests and screenshots", model: sonnet, model_reason: Tiny UI copy change}

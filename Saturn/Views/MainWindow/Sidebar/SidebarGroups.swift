@@ -29,8 +29,6 @@ struct ProjectMerge: Equatable {
 }
 
 extension ChatGroup {
-    static let sidebarGroups: [ChatGroup] = [.mergeQueue, .readyToMerge, .needsYou, .inProgress, .notStarted]
-
     var title: String {
         switch self {
         case .mergeQueue: "Merge Queue"
@@ -140,31 +138,6 @@ struct MergeBadge: View {
             .background(Tokens.ready.opacity(0.16), in: Capsule())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(count) \(count == 1 ? "task" : "tasks") in the merge queue")
-        }
-    }
-}
-
-struct StatusGroup: View {
-    let group: ChatGroup
-    let summaries: [ChatSummary]
-    @AppStorage private var isCollapsed: Bool
-
-    init(group: ChatGroup, summaries: [ChatSummary]) {
-        self.group = group
-        self.summaries = summaries
-        _isCollapsed = AppStorage(wrappedValue: false, group.collapsedKey, store: AppDefaults.store)
-    }
-
-    var body: some View {
-        if !summaries.isEmpty {
-            VStack(alignment: .leading, spacing: 1) {
-                GroupHeader(title: group.title, color: group.titleColor, count: summaries.count, isOpen: !isCollapsed) { isCollapsed.toggle() }
-                if !isCollapsed {
-                    ForEach(summaries) { summary in TaskChatRow(summary: summary).inWorkspace(summary.daemon) }
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(group.title)
         }
     }
 }

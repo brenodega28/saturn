@@ -1,6 +1,6 @@
 ---
 title: Task rows show total time instead of the host machine
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: App Dev, reason: "Adds TaskDuration with tests, updates TaskChatRowLabel and TaskChatRow, and fixes the render-view fixtures; about 4 files", model: sonnet, model_reason: "Small, well-scoped UI change with a pure helper"}

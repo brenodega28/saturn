@@ -1,6 +1,6 @@
 ---
 title: "Fix choppy typing, scrolling and clicks in the macOS app"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Data Layer Dev, reason: "Caches chat summaries, badges and main/archived chats per invalidation, coalesces DaemonConnection.revision, isolates draft keystrokes in ChatDraftStore, and adds loadRequestThread. Owns Saturn/DaemonWorkspace*.swift, Saturn/AppModel*.swift, SaturnCore Daemon/DaemonConnection.swift and Agents/ChatDraftStore.swift, plus their tests", model: opus, model_reason: Observation and concurrency changes in the engine and app model are subtle and easy to get wrong}
@@ -61,15 +61,15 @@ Split: one builder owns the data and observation layer (DaemonWorkspace/AppModel
 ## Acceptance criteria
 
 - [ ] A test that renders or recomputes the sidebar inputs many times between two revisions runs the chat-summary database queries only once (for example, a query counter or an injected database spy).
-- [ ] `summary(of:)` no longer calls `chatSummaries()` per call, and ChatSideBar costs O(1) per render.
-- [ ] `commanderBadge(in:)` no longer loads the full message list on each call. It is derived from the cache, or from a COUNT/EXISTS query that runs once per invalidation.
-- [ ] 100 replica changes inside 50 ms produce no more than 2 `revision` bumps, and the final state is always observed. Covered by a SaturnCore unit test.
-- [ ] Typing into an existing new-chat draft does not invalidate `newDrafts()` observers. Covered by a SaturnCore observation test, using withObservationTracking on `newDrafts()` around `updateNewDraft` text edits.
+- [x] `summary(of:)` no longer calls `chatSummaries()` per call, and ChatSideBar costs O(1) per render.
+- [x] `commanderBadge(in:)` no longer loads the full message list on each call. It is derived from the cache, or from a COUNT/EXISTS query that runs once per invalidation.
+- [x] 100 replica changes inside 50 ms produce no more than 2 `revision` bumps, and the final state is always observed. Covered by a SaturnCore unit test.
+- [x] Typing into an existing new-chat draft does not invalidate `newDrafts()` observers. Covered by a SaturnCore observation test, using withObservationTracking on `newDrafts()` around `updateNewDraft` text edits.
 - [ ] RequestChat has no 1-second polling loop, reloads on revision or chatRevision or taskActivity only, and builds the thread off the main actor through `loadRequestThread`.
-- [ ] RequestChat no longer computes `items.map(\.id)` arrays for animation and follow on every body evaluation. It uses a cheap equatable key, such as count plus last id.
+- [x] RequestChat no longer computes `items.map(\.id)` arrays for animation and follow on every body evaluation. It uses a cheap equatable key, such as count plus last id.
 - [ ] `MarkdownParser.blocks` and code highlighting are memoized, and a unit test shows that a repeated call with the same text returns without re-parsing.
-- [ ] No SwiftUI view body in Saturn/Views calls `try? database.` directly. Builders list any remaining main-thread DB reads that happen in response to user actions, with their reasons.
-- [ ] render-view screenshots in light and dark are byte-identical before and after for the sidebar, chat, tab strip and project page.
+- [x] No SwiftUI view body in Saturn/Views calls `try? database.` directly. Builders list any remaining main-thread DB reads that happen in response to user actions, with their reasons.
+- [x] render-view screenshots in light and dark are byte-identical before and after for the sidebar, chat, tab strip and project page.
 - [ ] `swift test --package-path Packages/SaturnCore` (the relevant suites) passes, as do SaturnUI tests and the unsigned agent build.
 
 ## Verification

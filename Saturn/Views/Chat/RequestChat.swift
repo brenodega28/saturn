@@ -161,7 +161,7 @@ struct RequestChat: View {
         let generation = loadGeneration
         let taskID = task.id
         Task {
-            let latest = await workspace.loadThreadShim(for: task, in: project)
+            let latest = await workspace.loadRequestThread(for: task, in: project)
             guard generation == loadGeneration, taskID == task.id, let latest else { return }
             if latest.thread != data?.thread { data = latest }
         }
@@ -294,13 +294,6 @@ struct RequestChat: View {
         case .stepFailed, .timedOut: return "“\(step)” didn’t finish. Retry it, or stop the run."
         case .gates: return "The gates found things you need to decide on: continue, or send the work back."
         }
-    }
-}
-
-// Temporary: replace with `workspace.loadRequestThread(for:in:)` once the data branch lands.
-fileprivate extension DaemonWorkspace {
-    func loadThreadShim(for task: Chat, in project: Project) async -> RequestThreadData? {
-        await MainActor.run { requestThread(for: task, in: project) }
     }
 }
 

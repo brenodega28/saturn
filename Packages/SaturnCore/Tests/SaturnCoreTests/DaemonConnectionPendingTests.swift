@@ -56,15 +56,17 @@ import Testing
 
     @Test func aSuccessHoldsTheKeyUntilItSettles() async throws {
         let (connection, sender) = try Self.connection()
-        connection.settleTimeout = .milliseconds(80)
+        let settle = SlowSender()
+        connection.settleWait = { _ in try? await settle.send() }
 
         connection.perform("", key: "start:9", ChatCommands.StartProposal(messageID: 9))
         try await sender.waitForCalls(1)
         sender.release()
-        try await Self.waitUntil { sender.finished == 1 }
-        try await Task.sleep(for: .milliseconds(20))
+        try await settle.waitForCalls(1)
 
+        #expect(sender.finished == 1)
         #expect(connection.isPending("start:9"))
+        settle.release()
         try await Self.waitUntil { !connection.isPending("start:9") }
     }
 

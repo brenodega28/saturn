@@ -33,7 +33,7 @@ extension SaturnHost {
     func ensureMainChats() {
         for project in (try? database.openProjects()) ?? [] {
             guard let id = project.id else { continue }
-            _ = try? database.ensureMainChat(projectId: id)
+            FailureLog.attempt("create the main chat for \(project.name)") { try database.ensureMainChat(projectId: id) }
         }
     }
 
@@ -195,7 +195,7 @@ extension SaturnHost {
             }
             let config = ProjectConfigLoader.load(repository: project.filesRoot)
             reportMigration(RoleMigration.takeNotices(for: project.filesRoot), in: project)
-            _ = try? CheckSetupNotice.postIfNeeded(for: project, config: config, database: database)
+            FailureLog.attempt("post the check setup notice for \(project.name)") { try CheckSetupNotice.postIfNeeded(for: project, config: config, database: database) }
         }
         checkHostCapabilities(of: project)
         return ProjectStatus(
@@ -212,9 +212,9 @@ extension SaturnHost {
         guard let id = project.id, !notices.isEmpty else { return }
         let body = "Roles are now built-in Commander, Pilot, Builder and Checker agents. Saturn updated this project:\n\n"
             + notices.map { "- \($0.file): \($0.message)" }.joined(separator: "\n")
-        _ = try? database.createChatRequest(ChatRequest(
+        FailureLog.attempt("post the role migration notice for \(project.name)") { try database.createChatRequest(ChatRequest(
             projectId: id, kind: .notice, title: "\(project.name) moved from roles to agent kinds", body: body, createdAt: .now
-        ))
+        )) }
     }
 
     private func registerRunCommands() {

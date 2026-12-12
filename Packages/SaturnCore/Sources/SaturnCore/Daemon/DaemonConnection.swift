@@ -14,6 +14,7 @@ public final class DaemonConnection: Identifiable {
     public private(set) var taskActivity: [Int64: [TaskActivityLine]] = [:]
     public private(set) var pendingActions: Set<String> = []
     @ObservationIgnored public var settleTimeout: Duration = .seconds(1.5)
+    @ObservationIgnored var settleWait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     @ObservationIgnored var commandSender: (@MainActor (any DaemonCommand) async throws -> Void)?
     @ObservationIgnored private var settlingActions: [String: UUID] = [:]
     @ObservationIgnored private var loadingActivity: Set<Int64> = []
@@ -164,8 +165,8 @@ public final class DaemonConnection: Identifiable {
         }
         let token = UUID()
         settlingActions[key] = token
-        Task { @MainActor [weak self, settleTimeout] in
-            try? await Task.sleep(for: settleTimeout)
+        Task { @MainActor [weak self, settleTimeout, settleWait] in
+            await settleWait(settleTimeout)
             guard let self, self.settlingActions[key] == token else { return }
             self.settle(key)
         }

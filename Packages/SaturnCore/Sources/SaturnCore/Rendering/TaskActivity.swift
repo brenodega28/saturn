@@ -138,25 +138,13 @@ public enum ActivityClassifier {
             || segment.contains("xcuitest") || segment.contains("uitests") || segment.contains("e2e")
     }
 
-    private nonisolated(unsafe) static let testCommand = /\b(swift|go|cargo|bun|mix|deno) test\b/
-    private nonisolated(unsafe) static let jsTestCommand = /\b(npm|yarn|pnpm)( run)? test\b/
-    private nonisolated(unsafe) static let testRunner = /\b(vitest|pytest|jest|rspec)\b/
-    private nonisolated(unsafe) static let xcodebuildTest = /\bxcodebuild\b.*\btest\b/
-    private nonisolated(unsafe) static let buildToolTest = /\b(make|gradle|\.\/gradlew) test\b/
-
-    private nonisolated(unsafe) static let xcodebuild = /\bxcodebuild\b/
-    private nonisolated(unsafe) static let testWord = /\btest\b/
-    private nonisolated(unsafe) static let buildCommand = /\b(swift|cargo|go) build\b/
-    private nonisolated(unsafe) static let jsBuildCommand = /\b(npm|yarn|pnpm)( run)? build\b/
-    private nonisolated(unsafe) static let xcodegen = /\bxcodegen\b/
-
     static func isTest(_ segment: String) -> Bool {
         guard segment.contains("test") || segment.contains("jest") || segment.contains("rspec") else { return false }
-        return segment.contains(testCommand)
-            || segment.contains(jsTestCommand)
-            || segment.contains(testRunner)
-            || segment.contains(xcodebuildTest)
-            || segment.contains(buildToolTest)
+        return segment.contains(Patterns.ShellActivity.testCommand)
+            || segment.contains(Patterns.ShellActivity.jsTestCommand)
+            || segment.contains(Patterns.ShellActivity.testRunner)
+            || segment.contains(Patterns.ShellActivity.xcodebuildTest)
+            || segment.contains(Patterns.ShellActivity.buildToolTest)
     }
 
     static func isScreenshot(_ segment: String) -> Bool {
@@ -165,10 +153,10 @@ public enum ActivityClassifier {
 
     static func isBuild(_ segment: String) -> Bool {
         guard segment.contains("build") || segment.contains("xcodegen") else { return false }
-        return segment.contains(xcodebuild) && !segment.contains(testWord)
-            || segment.contains(buildCommand)
-            || segment.contains(jsBuildCommand)
-            || segment.contains(xcodegen)
+        return segment.contains(Patterns.ShellActivity.xcodebuild) && !segment.contains(Patterns.ShellActivity.testWord)
+            || segment.contains(Patterns.ShellActivity.buildCommand)
+            || segment.contains(Patterns.ShellActivity.jsBuildCommand)
+            || segment.contains(Patterns.ShellActivity.xcodegen)
     }
 
     static func displayName(ofTool name: String) -> String {

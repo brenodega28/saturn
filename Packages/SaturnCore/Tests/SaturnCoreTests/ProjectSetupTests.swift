@@ -98,7 +98,7 @@ import Testing
 extension ProjectSetupTests {
     @Test func templatesShipRecommendedSkillsWithoutRolesOrWorkflows() throws {
         let templates = CrewTemplates.bundled
-        #expect(Set(templates.map(\.id)) == ["django-react", "led-squad", "solo-with-review"])
+        #expect(Set(templates.map(\.id)) == ["django-react", "led-squad"])
         let django = try #require(CrewTemplates.template("django-react"))
         #expect(django.recommendedSkills == ["django-developer", "react-developer"])
         #expect(django.bundledSkills.map(\.name) == ["django-developer", "react-developer"])

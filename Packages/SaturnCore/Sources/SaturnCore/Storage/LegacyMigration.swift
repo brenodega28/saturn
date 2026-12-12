@@ -74,15 +74,17 @@ public enum LegacyMigration {
     static func copySecrets(from old: any SecretStore, to new: any SecretStore) {
         for key in SecretKey.allCases {
             guard (try? new.read(key)) == nil, let value = try? old.read(key) else { continue }
-            try? new.write(value, for: key)
+            FailureLog.attempt("copy the \(key.rawValue) secret") { try new.write(value, for: key) }
         }
     }
 
     static func moveDataDirectory(from legacy: URL, to root: URL, fileManager: FileManager = .default) {
         if legacy.standardizedFileURL != root.standardizedFileURL,
            fileManager.fileExists(atPath: legacy.path), !fileManager.fileExists(atPath: root.path) {
-            try? fileManager.createDirectory(at: root.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? fileManager.moveItem(at: legacy, to: root)
+            FailureLog.attempt("move \(legacy.path) to \(root.path)") {
+                try fileManager.createDirectory(at: root.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fileManager.moveItem(at: legacy, to: root)
+            }
         }
         let database = AppPaths(root: root).database
         guard !fileManager.fileExists(atPath: database.path) else { return }
@@ -91,14 +93,14 @@ public enum LegacyMigration {
         for suffix in ["", "-wal", "-shm"] {
             let source = URL(fileURLWithPath: oldDatabase.path + suffix)
             guard fileManager.fileExists(atPath: source.path) else { continue }
-            try? fileManager.moveItem(at: source, to: URL(fileURLWithPath: database.path + suffix))
+            FailureLog.attempt("move the database file \(source.lastPathComponent)") { try fileManager.moveItem(at: source, to: URL(fileURLWithPath: database.path + suffix)) }
         }
     }
 
     static func projectPaths(in database: URL) -> [URL] {
         guard FileManager.default.fileExists(atPath: database.path),
               let queue = try? DatabaseQueue(path: database.path) else { return [] }
-        let paths = (try? queue.read { db in try String.fetchAll(db, sql: "SELECT path FROM project WHERE host IS NULL") }) ?? []
+        let paths = FailureLog.attempt("read project paths from \(database.path)") { try queue.read { db in try String.fetchAll(db, sql: "SELECT path FROM project WHERE host IS NULL") } } ?? []
         return paths.map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
 
@@ -107,7 +109,7 @@ public enum LegacyMigration {
             let old = repo.appending(path: Legacy.projectDirectory, directoryHint: .isDirectory)
             let new = repo.appending(path: ProjectConfig.directoryName, directoryHint: .isDirectory)
             if fileManager.fileExists(atPath: old.path), !fileManager.fileExists(atPath: new.path) {
-                try? fileManager.moveItem(at: old, to: new)
+                FailureLog.attempt("rename \(old.path)") { try fileManager.moveItem(at: old, to: new) }
             }
             rewriteGitignore(repo.appending(path: ".gitignore"))
         }
@@ -116,7 +118,7 @@ public enum LegacyMigration {
     static func rewriteGitignore(_ url: URL) {
         guard let text = try? String(contentsOf: url, encoding: .utf8), text.contains(Legacy.projectDirectory) else { return }
         let rewritten = text.replacingOccurrences(of: Legacy.projectDirectory, with: ProjectConfig.directoryName)
-        try? rewritten.write(to: url, atomically: true, encoding: .utf8)
+        FailureLog.attempt("rewrite \(url.path)") { try rewritten.write(to: url, atomically: true, encoding: .utf8) }
     }
 
     static func removeLegacyLaunchAgent() {

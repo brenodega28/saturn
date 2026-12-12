@@ -5,6 +5,7 @@ public enum ChatSessionError: Error, LocalizedError, Equatable {
     case setupClosed
     case runInProgress
     case remoteOnboarding
+    case globalOnboarding
     case onboardingDuringRun
     case archivedChat
     case clearOnlyMainChats
@@ -15,6 +16,7 @@ public enum ChatSessionError: Error, LocalizedError, Equatable {
         case .setupClosed: "This setup was already applied or dismissed."
         case .runInProgress: "A run for this request is still going. Wait for it to end, or cancel it first."
         case .remoteOnboarding: "Remote projects can’t be onboarded with the Commander."
+        case .globalOnboarding: "\(AppDatabase.globalProjectName) is not a repository, so it has no setup or onboarding."
         case .onboardingDuringRun: "Onboarding can’t restart while a run in this chat is going. Wait for it to end, or cancel it first."
         case .clearOnlyMainChats: "/clear works only in a project’s Commander chat or a General chat, not in a task’s Pilot chat."
         case .archivedChat: "This Commander chat is in history and read-only. Talk with the Commander in the project’s current Commander chat."
@@ -115,6 +117,7 @@ public final class ChatSession {
 
     @discardableResult
     public func openOnboarding(in project: Project, scan: ProjectScan, now: Date = .now) async throws -> Chat {
+        guard !project.isGlobal else { throw ChatSessionError.globalOnboarding }
         guard let projectId = project.id else { throw AgentError.emptyTask }
         if let open = try database.openOnboardingChat(projectId: projectId) { return open }
         let summary = scan.onboardingSummary
@@ -142,6 +145,7 @@ public final class ChatSession {
     }
 
     public func checkCanRerunOnboarding(_ chat: Chat, in project: Project) throws {
+        guard !project.isGlobal else { throw ChatSessionError.globalOnboarding }
         guard let chatId = chat.id else { throw ChatActionError.notFound }
         guard !project.isRemote else { throw ChatSessionError.remoteOnboarding }
         guard !(try hasActiveRun(taskId: chatId)) else { throw ChatSessionError.onboardingDuringRun }

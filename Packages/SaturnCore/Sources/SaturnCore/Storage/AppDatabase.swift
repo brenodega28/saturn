@@ -44,7 +44,10 @@ extension AppDatabase {
     @discardableResult
     public func globalProject(home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true), now: Date = .now) throws -> Project {
         try writer.write { db in
-            if let global = try Self.globalProject(db: db) { return global }
+            if let global = try Self.globalProject(db: db) {
+                try Self.clearOnboarding(of: global, db: db)
+                return global
+            }
             var path = home.standardizedFileURL.path
             if try Project.filter(Project.Columns.path == path && Project.Columns.host == nil).fetchCount(db) > 0 {
                 path = Self.globalPath(home: path)
@@ -53,6 +56,15 @@ extension AppDatabase {
             try project.insert(db)
             return project
         }
+    }
+
+    static func clearOnboarding(of global: Project, db: Database) throws {
+        guard let id = global.id else { return }
+        try db.execute(sql: "UPDATE task SET isOnboarding = 0 WHERE projectId = ? AND isOnboarding = 1", arguments: [id])
+        try db.execute(
+            sql: "UPDATE task SET title = ? WHERE projectId = ? AND kind = 'chat' AND title = ?",
+            arguments: [AgentKind.general.name, id, "Set up \(global.name)"]
+        )
     }
 
     static func globalPath(home: String) -> String {

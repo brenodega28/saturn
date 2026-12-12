@@ -69,6 +69,7 @@ public final class DaemonClient {
     public private(set) var disconnectedAt: Date?
     public private(set) var identity: DaemonIdentity?
     public private(set) var buildVersion: String?
+    public private(set) var daemonVersion: String?
     public private(set) var replica: ReplicaDatabase?
     public private(set) var live = LiveState()
     public private(set) var snapshotsReceived = 0
@@ -262,6 +263,7 @@ public final class DaemonClient {
             }
             identity = welcome.daemon
             buildVersion = welcome.buildVersion
+            daemonVersion = welcome.daemonVersion
             if replica == nil {
                 replica = try openReplica(for: welcome.daemon.id)
             }

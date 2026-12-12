@@ -4,25 +4,47 @@ import Foundation
 public struct DaemonVersion: Codable, Sendable, Hashable {
     public var protocolVersion: Int
     public var buildVersion: String
+    public var binaryHash: String?
 
-    public init(protocolVersion: Int, buildVersion: String) {
+    public init(protocolVersion: Int, buildVersion: String, binaryHash: String? = nil) {
         self.protocolVersion = protocolVersion
         self.buildVersion = buildVersion
+        self.binaryHash = binaryHash
     }
 
     public static let current = DaemonVersion(protocolVersion: SaturnProtocol.version, buildVersion: SaturnProtocol.buildVersion)
 
+    public static var own: DaemonVersion {
+        DaemonVersion(protocolVersion: SaturnProtocol.version, buildVersion: SaturnProtocol.buildVersion, binaryHash: DaemonBuild.own?.binaryHash)
+    }
+
     public static func parse(_ text: String) -> DaemonVersion? {
         guard let data = text.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: String],
-              let protocolVersion = object["protocolVersion"].flatMap(Int.init),
-              let buildVersion = object["buildVersion"] else { return nil }
-        return DaemonVersion(protocolVersion: protocolVersion, buildVersion: buildVersion)
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let protocolVersion = integer(object["protocolVersion"]),
+              let buildVersion = object["buildVersion"] as? String else { return nil }
+        let hash = (object["binaryHash"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        return DaemonVersion(protocolVersion: protocolVersion, buildVersion: buildVersion, binaryHash: hash)
+    }
+
+    public var json: String {
+        let object: [String: Any] = ["protocolVersion": protocolVersion, "buildVersion": buildVersion, "binaryHash": binaryHash ?? NSNull()]
+        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func integer(_ value: Any?) -> Int? {
+        if let text = value as? String { return Int(text) }
+        return (value as? NSNumber)?.intValue
     }
 
     public static func isOlder(_ lhs: String, than rhs: String) -> Bool {
         lhs.compare(rhs, options: .numeric) == .orderedAscending
     }
+
+    static let legacyBuildVersions: Set<String> = ["1.0.0"]
+
+    var isLegacyBuild: Bool { Self.legacyBuildVersions.contains(buildVersion) }
 }
 
 public struct RemoteDaemonState: Sendable, Hashable {
@@ -144,9 +166,10 @@ public struct RemoteDaemonInstaller: Sendable {
         guard let installed = state.installed else { return .install }
         if installed.protocolVersion > local.protocolVersion { return .daemonIsNewer }
         if installed.protocolVersion < local.protocolVersion { return .upgrade }
+        if installed.isLegacyBuild && !local.isLegacyBuild { return .upgrade }
         if DaemonVersion.isOlder(local.buildVersion, than: installed.buildVersion) { return .daemonIsNewer }
         if DaemonVersion.isOlder(installed.buildVersion, than: local.buildVersion) { return .upgrade }
-        if let localHash, let remote = state.binaryHash, localHash != remote { return .upgrade }
+        if let localHash, (state.binaryHash ?? installed.binaryHash) != localHash { return .upgrade }
         return state.isLoaded ? .upToDate : .install
     }
 
@@ -185,11 +208,13 @@ public struct RemoteDaemonInstaller: Sendable {
     }
 
     @discardableResult
-    public func ensureInstalled(activeRuns: Int = 0, confirmedRestart: Bool = false) async throws -> RemoteDaemonState {
+    public func ensureInstalled(activeRuns: Int = 0, confirmedRestart: Bool = false, reinstall: Bool = false) async throws -> RemoteDaemonState {
         let state = try await probe()
         guard state.hasGUISession else { throw RemoteDaemonInstallerError.noConsoleSession(host) }
         guard state.architecture == "arm64" else { throw RemoteDaemonInstallerError.unsupportedArchitecture(host, state.architecture) }
-        switch plan(for: state) {
+        var plan = plan(for: state)
+        if reinstall, plan == .upToDate { plan = .upgrade }
+        switch plan {
         case .upToDate:
             if !state.isListening { try await waitUntilListening(state) }
         case .daemonIsNewer:

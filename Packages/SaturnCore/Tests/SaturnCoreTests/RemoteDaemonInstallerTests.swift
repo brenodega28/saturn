@@ -39,9 +39,61 @@ struct RemoteDaemonInstallerTests {
         #expect(installer.plan(for: state(current, hash: hash, loaded: false)) == .install)
         #expect(installer.plan(for: state(current, hash: "different")) == .upgrade)
         #expect(installer.plan(for: state(DaemonVersion(protocolVersion: current.protocolVersion - 1, buildVersion: "0.9"))) == .upgrade)
-        #expect(installer.plan(for: state(DaemonVersion(protocolVersion: current.protocolVersion, buildVersion: "0.9.9"), hash: hash)) == .upgrade)
+        #expect(installer.plan(for: state(DaemonVersion(protocolVersion: current.protocolVersion, buildVersion: "0.0.9"), hash: hash)) == .upgrade)
         #expect(installer.plan(for: state(DaemonVersion(protocolVersion: current.protocolVersion + 1, buildVersion: "9.0"))) == .daemonIsNewer)
         #expect(installer.plan(for: state(DaemonVersion(protocolVersion: current.protocolVersion, buildVersion: "99.0.0"))) == .daemonIsNewer)
+    }
+
+    @Test func aRebuiltBinaryWithTheSameBuildVersionIsAnUpgrade() throws {
+        let hash = try #require(installer.localHash)
+        let rebuilt = DaemonVersion(protocolVersion: SaturnProtocol.version, buildVersion: SaturnProtocol.buildVersion, binaryHash: "rebuilt")
+        #expect(installer.plan(for: state(rebuilt, hash: "rebuilt")) == .upgrade)
+        #expect(installer.plan(for: state(rebuilt)) == .upgrade)
+        let same = DaemonVersion(protocolVersion: SaturnProtocol.version, buildVersion: SaturnProtocol.buildVersion, binaryHash: hash)
+        #expect(installer.plan(for: state(same)) == .upToDate)
+        #expect(installer.plan(for: state(same, hash: hash)) == .upToDate)
+    }
+
+    @Test func aNewerRemoteProtocolIsNeverDowngraded() {
+        let newer = DaemonVersion(protocolVersion: SaturnProtocol.version + 1, buildVersion: SaturnProtocol.buildVersion, binaryHash: "other")
+        #expect(installer.plan(for: state(newer, hash: "other")) == .daemonIsNewer)
+    }
+
+    @Test func aLegacyOneDotZeroDaemonIsUpgradedNotRefused() {
+        let legacy = DaemonVersion(protocolVersion: SaturnProtocol.version, buildVersion: "1.0.0", binaryHash: "old")
+        #expect(installer.plan(for: state(legacy, hash: "old")) == .upgrade)
+        #expect(installer.plan(for: state(legacy)) == .upgrade)
+        let newerProtocol = DaemonVersion(protocolVersion: SaturnProtocol.version + 1, buildVersion: "1.0.0")
+        #expect(installer.plan(for: state(newerProtocol)) == .daemonIsNewer)
+    }
+
+    @Test func anOldDaemonWithoutAHashIsUpgraded() {
+        let old = DaemonVersion(protocolVersion: SaturnProtocol.version, buildVersion: SaturnProtocol.buildVersion)
+        #expect(installer.plan(for: state(old)) == .upgrade)
+    }
+
+    @Test func parsesOldAndNewVersionJSON() throws {
+        let old = try #require(DaemonVersion.parse(#"{"buildVersion":"1.0.0","protocolVersion":"1"}"#))
+        #expect(old == DaemonVersion(protocolVersion: 1, buildVersion: "1.0.0"))
+        #expect(old.binaryHash == nil)
+        let new = try #require(DaemonVersion.parse(#"{"binaryHash":"abc123","buildVersion":"0.1.1","protocolVersion":1}"#))
+        #expect(new == DaemonVersion(protocolVersion: 1, buildVersion: "0.1.1", binaryHash: "abc123"))
+        #expect(DaemonVersion.parse(#"{"binaryHash":null,"buildVersion":"0.1.1","protocolVersion":1}"#)?.binaryHash == nil)
+        #expect(DaemonVersion.parse(new.json) == new)
+        #expect(DaemonVersion.parse("not json") == nil)
+    }
+
+    @Test func displayVersionShowsTheHashPrefix() {
+        #expect(SaturnProtocol.displayVersion(build: DaemonBuild(binaryHash: "a1b2c3d4e5f6")) == "\(SaturnProtocol.buildVersion) (a1b2c3d)")
+        #expect(SaturnProtocol.displayVersion(build: nil) == SaturnProtocol.buildVersion)
+    }
+
+    @Test func buildVersionMatchesTheAppMarketingVersion() throws {
+        let config = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../../../../Configs/Base.xcconfig").standardized
+        let text = try String(contentsOf: config, encoding: .utf8)
+        let line = try #require(text.split(separator: "\n").first { $0.hasPrefix("MARKETING_VERSION") })
+        let version = line.split(separator: "=").last?.trimmingCharacters(in: .whitespaces)
+        #expect(version == SaturnProtocol.buildVersion)
     }
 
     @Test func theLaunchAgentRunsServeAtLoadAndRestartsOnCrash() throws {
@@ -72,7 +124,8 @@ struct RealRemoteDaemonTests {
         #expect(state.hasGUISession)
         #expect(state.isLoaded)
         #expect(state.isListening)
-        #expect(state.installed == .current)
+        #expect(state.installed?.protocolVersion == SaturnProtocol.version)
+        #expect(state.installed?.binaryHash == installer.localHash)
         #expect(state.binaryHash == installer.localHash)
 
         let client = DaemonClient(transport: RemoteDaemonInstaller.transport(destination: destination), replicasDirectory: DaemonTestPaths.shortDirectory("rr"))

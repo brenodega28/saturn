@@ -43,6 +43,8 @@ public struct MachineDetail: Codable, Sendable, Hashable {
     public var os: String
     public var uptimeSeconds: Double
     public var saturnVersion: String
+    public var daemonVersion: String
+    public var daemonUpdateAvailable: Bool?
     public var latencyMs: Double?
     public var health: HostHealth
     public var network: MachineNetwork
@@ -55,7 +57,7 @@ public struct MachineDetail: Codable, Sendable, Hashable {
 
     public init(
         name: String, kind: Kind, status: Status, connection: Connection = .thisMac, model: String, os: String, uptimeSeconds: Double,
-        saturnVersion: String, latencyMs: Double? = nil, health: HostHealth, network: MachineNetwork, memoryTopApp: MachineApp? = nil,
+        saturnVersion: String, daemonVersion: String = "", daemonUpdateAvailable: Bool? = nil, latencyMs: Double? = nil, health: HostHealth, network: MachineNetwork, memoryTopApp: MachineApp? = nil,
         history: [HealthPoint] = [], projects: [MachineProject] = [], agents: [MachineAgent] = [], tools: [MachineTool] = [],
         diagnostics: DiagnosticsReport? = nil
     ) {
@@ -67,6 +69,8 @@ public struct MachineDetail: Codable, Sendable, Hashable {
         self.os = os
         self.uptimeSeconds = uptimeSeconds
         self.saturnVersion = saturnVersion
+        self.daemonVersion = daemonVersion
+        self.daemonUpdateAvailable = daemonUpdateAvailable
         self.latencyMs = latencyMs
         self.health = health
         self.network = network
@@ -76,6 +80,29 @@ public struct MachineDetail: Codable, Sendable, Hashable {
         self.agents = agents
         self.tools = tools
         self.diagnostics = diagnostics
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        status = try c.decode(Status.self, forKey: .status)
+        connection = try c.decode(Connection.self, forKey: .connection)
+        model = try c.decode(String.self, forKey: .model)
+        os = try c.decode(String.self, forKey: .os)
+        uptimeSeconds = try c.decode(Double.self, forKey: .uptimeSeconds)
+        saturnVersion = try c.decode(String.self, forKey: .saturnVersion)
+        daemonVersion = try c.decodeIfPresent(String.self, forKey: .daemonVersion) ?? ""
+        daemonUpdateAvailable = try c.decodeIfPresent(Bool.self, forKey: .daemonUpdateAvailable)
+        latencyMs = try c.decodeIfPresent(Double.self, forKey: .latencyMs)
+        health = try c.decode(HostHealth.self, forKey: .health)
+        network = try c.decode(MachineNetwork.self, forKey: .network)
+        memoryTopApp = try c.decodeIfPresent(MachineApp.self, forKey: .memoryTopApp)
+        history = try c.decode([HealthPoint].self, forKey: .history)
+        projects = try c.decode([MachineProject].self, forKey: .projects)
+        agents = try c.decode([MachineAgent].self, forKey: .agents)
+        tools = try c.decode([MachineTool].self, forKey: .tools)
+        diagnostics = try c.decodeIfPresent(DiagnosticsReport.self, forKey: .diagnostics)
     }
 
     public var isOffline: Bool { status.level == .offline }

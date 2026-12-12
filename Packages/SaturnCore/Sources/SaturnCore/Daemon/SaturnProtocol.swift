@@ -5,7 +5,12 @@ public typealias DaemonID = UUID
 
 public enum SaturnProtocol {
     public static let version = 1
-    public static let buildVersion = "1.0.0"
+    public static let buildVersion = "0.1.1"
+
+    public static func displayVersion(build: DaemonBuild?) -> String {
+        guard let build, !build.binaryHash.isEmpty else { return buildVersion }
+        return "\(buildVersion) (\(build.shortHash))"
+    }
 }
 
 public struct DaemonIdentity: Codable, Sendable, Hashable {
@@ -130,6 +135,7 @@ public struct Welcome: Codable, Sendable {
     public var daemon: DaemonIdentity
     public var protocolVersion: Int
     public var buildVersion: String
+    public var daemonVersion: String?
 }
 
 public enum RefusalCode: String, Codable, Sendable {

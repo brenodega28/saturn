@@ -217,6 +217,9 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .slash-command .mono { flex: none; }
 .slash-description { min-width: 0; font-size: 13px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-meta { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 14px; padding-top: 8px; font-size: 12px; color: var(--text2); }
+.picker-wrap { position: relative; display: inline-flex; align-items: center; }
+.picker-wrap:has(.picker-spinner) .plan-picker { padding-right: 38px; }
+.picker-spinner { position: absolute; top: 50%; right: 26px; width: 10px; height: 10px; margin-top: -5px; box-sizing: border-box; border-width: 1.5px; color: var(--text2); pointer-events: none; }
 .plan-picker { height: 36px; padding: 0 8px; border: 1px solid var(--line, transparent); border-radius: 999px; background: var(--fill); color: var(--text2); font: inherit; font-size: 12px; }
 .composer-meta span { display: flex; align-items: center; gap: 5px; }
 .attachments { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 6px 6px; }

@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach, beforeEach } from 'vitest'
+import { usePendingSettings } from '../src/pendingSettings'
 import { useApp } from '../src/store'
 
 class MemoryStorage {
@@ -27,4 +28,5 @@ afterEach(() => {
   cleanup()
   useApp.getState().disconnect()
   useApp.setState(initial, true)
+  usePendingSettings.setState({ byChat: {} })
 })

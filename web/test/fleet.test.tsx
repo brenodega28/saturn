@@ -105,10 +105,10 @@ describe('fleet sessions', () => {
     await renderMachines()
     const drawer = await openDrawer()
     const projects = within(drawer.getByRole('region', { name: 'Projects' }))
-    await waitFor(() => expect(projects.getAllByRole('button', { name: /, Commander · / })).toHaveLength(8))
-    expect(projects.getByRole('button', { name: 'perigee, Commander · Local, 2 need you' })).toBeInTheDocument()
-    expect(projects.getByRole('button', { name: 'apogee, Commander · SSH · macserver, 2 need you' })).toBeInTheDocument()
-    expect(projects.getByRole('button', { name: /^relay, Commander · SSH · macserver/ })).toBeInTheDocument()
+    await waitFor(() => expect(projects.getAllByRole('button', { name: /, (Local|SSH)/ })).toHaveLength(8))
+    expect(projects.getByRole('button', { name: 'perigee, Local, 2 need you' })).toBeInTheDocument()
+    expect(projects.getByRole('button', { name: 'apogee, SSH · macserver, 2 need you' })).toBeInTheDocument()
+    expect(projects.getByRole('button', { name: /^relay, SSH · macserver/ })).toBeInTheDocument()
     expect(drawer.getByRole('button', { name: 'Needs you, 4 waiting' })).toBeInTheDocument()
     const machines = within(drawer.getByRole('region', { name: 'Machines' }))
     expect(machines.getByRole('button', { name: /^studio, / })).toBeInTheDocument()
@@ -150,7 +150,7 @@ describe('fleet sessions', () => {
     await userEvent.setup().click(drawer.getByRole('button', { name: 'Expand zenith' }))
     expect(within(drawer.getByRole('list', { name: 'zenith chats' })).getByRole('button', { name: 'New chat' })).toBeDisabled()
     expect(drawer.getByRole('group', { name: 'macserver, Offline, unhealthy, macserver is unreachable' })).toBeInTheDocument()
-    expect(drawer.getByRole('button', { name: 'perigee, Commander · Local, 2 need you' })).toBeEnabled()
+    expect(drawer.getByRole('button', { name: 'perigee, Local, 2 need you' })).toBeEnabled()
     expect(useApp.getState().status).toBe('online')
   })
 
@@ -162,7 +162,7 @@ describe('fleet sessions', () => {
     await waitFor(() => expect(useApp.getState().sessions[FLEET_ID]?.statusDetail).toBe('macserver is unreachable'))
     const drawer = await openDrawer()
     expect(drawer.getByRole('status')).toHaveTextContent('macserver offline')
-    expect(drawer.getAllByRole('button', { name: /, Commander · / })).toHaveLength(4)
+    expect(drawer.getAllByRole('button', { name: /, (Local|SSH)/ })).toHaveLength(4)
   })
 
   it('reconnects a fleet session on its own after it drops or is unreachable', async () => {
@@ -204,10 +204,13 @@ describe('fleet sessions', () => {
 describe('mergeProjectSections', () => {
   it('labels fleet and offline projects', () => {
     const project = { id: 1, name: 'api', path: '', host: null, isOpen: true, runCommand: '', kind: 'project' as const }
-    expect(projectSubtitle({ primary: true, machine: 'studio', offline: false, project })).toBe('Commander · Local')
-    expect(projectSubtitle({ primary: true, machine: 'studio', offline: false, project: { ...project, host: 'box' } })).toBe('Commander · SSH · box')
-    expect(projectSubtitle({ primary: false, machine: 'macserver', offline: false, project })).toBe('Commander · SSH · macserver')
+    expect(projectSubtitle({ primary: true, machine: 'studio', offline: false, project })).toBe('Local')
+    expect(projectSubtitle({ primary: true, machine: 'studio', offline: false, project: { ...project, host: 'box' } })).toBe('SSH · box')
+    expect(projectSubtitle({ primary: false, machine: 'macserver', offline: false, project })).toBe('SSH · macserver')
     expect(projectSubtitle({ primary: false, machine: 'macserver', offline: true, project })).toBe('macserver offline')
+    expect(projectSubtitle({ primary: true, machine: 'studio', offline: false, project: { ...project, host: '' } })).toBe('SSH')
+    expect(projectSubtitle({ primary: true, machine: 'studio', offline: false, project: { ...project, host: '  ' } })).toBe('SSH')
+    expect(projectSubtitle({ primary: false, machine: ' ', offline: false, project })).toBe('SSH')
   })
 
   it('interleaves machines by activity, with attention first', () => {

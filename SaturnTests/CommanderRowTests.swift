@@ -21,6 +21,11 @@ struct CommanderRowTests {
         #expect(CommanderRow.location(remoteHost: host) == "SSH · \(host)")
     }
 
+    @Test func emptyOrBlankHostReadsJustSSH() {
+        #expect(CommanderRow.location(remoteHost: "") == "SSH")
+        #expect(CommanderRow.location(remoteHost: "  \n ") == "SSH")
+    }
+
     @Test func readyToMergeShowsTheReadyDotUnlessSomethingNeedsYou() {
         #expect(CommanderBadge.of(unreadTitles: []) == .none)
         #expect(CommanderBadge.of(unreadTitles: [nil]) == .unread)

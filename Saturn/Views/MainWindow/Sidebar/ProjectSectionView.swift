@@ -19,7 +19,7 @@ struct SidebarProject: Identifiable {
     var isRunning: Bool { entry.runningCount > 0 || !merge.queued.isEmpty }
     var rank: Int { needsAttention ? 0 : 1 }
     var openKey: String { ProjectSidebar.openKey(daemonId: daemon.uuidString, projectId: project.id ?? -1) }
-    var subtitle: String { "\(AgentKind.commander.name) · \(CommanderRow.location(remoteHost: remoteHost))" }
+    var subtitle: String { CommanderRow.location(remoteHost: remoteHost) }
     var hasRows: Bool { !entry.chats.isEmpty || !drafts.isEmpty || !merge.isEmpty }
 }
 

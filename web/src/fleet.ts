@@ -30,8 +30,14 @@ export function chatKey(summary: Pick<ChatSummary, 'daemonID' | 'chat'>): string
 
 export function projectSubtitle(entry: Pick<MachineProjectEntry, 'primary' | 'machine' | 'offline' | 'project'>): string {
   if (entry.offline) return `${entry.machine} offline`
-  if (!entry.primary) return `Commander · SSH · ${entry.machine}`
-  return entry.project.host ? `Commander · SSH · ${entry.project.host}` : 'Commander · Local'
+  if (!entry.primary) return sshSubtitle(entry.machine)
+  const host = entry.project.host
+  return host == null ? 'Local' : sshSubtitle(host)
+}
+
+function sshSubtitle(host: string): string {
+  const trimmed = host.trim()
+  return trimmed ? `SSH · ${trimmed}` : 'SSH'
 }
 
 export function mergeProjectSections(slices: MachineSlice[], chats: ChatSummary[], needsYouOnly: boolean): FleetSidebar {

@@ -447,8 +447,8 @@ function QuestionCard({ request }: { request: ChatRequest }) {
   }
   const questions = request.questions.length > 0 ? request.questions : [{ question: request.body || request.title, options: [] }]
   return (
-    <section className={`card ${open ? 'bg-need' : ''}`} aria-label="Question from the chat">
-      <span className="card-title"><span>{request.title}</span>{open && <span className="pill bg-need tone-need">Needs you</span>}</span>
+    <section className={`card ${open ? 'bg-ready' : ''}`} aria-label="Question from the chat">
+      <span className="card-title"><span>{request.title}</span>{open && <span className="pill bg-ready tone-ready">Needs you</span>}</span>
       {questions.map((question, index) => (
         <div key={index} className="section">
           <p className="question-text">{question.question}</p>

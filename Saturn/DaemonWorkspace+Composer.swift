@@ -37,11 +37,14 @@ extension DaemonWorkspace {
     }
 
     func chatModel(for chat: Chat?, in project: Project) -> String {
-        chat?.chatModel ?? chat.flatMap { ownerSession(for: $0)?.agent.model } ?? newChatOptions(for: project).model ?? ownerRole(in: project).model
+        if case .model(let model, _) = pendingChange(.model, for: chat) { return model }
+        let chat = latest(chat)
+        return chat?.chatModel ?? chat.flatMap { ownerSession(for: $0)?.agent.model } ?? newChatOptions(for: project).model ?? ownerRole(in: project).model
     }
 
     func chatEffort(for chat: Chat?, in project: Project) -> ChatEffort {
-        chat?.chatEffort ?? newChatOptions(for: project).effort ?? .medium
+        if case .model(_, let effort) = pendingChange(.model, for: chat) { return effort }
+        return latest(chat)?.chatEffort ?? newChatOptions(for: project).effort ?? .medium
     }
 
     func setChatModel(model: String, effort: ChatEffort, for chat: Chat?, in project: Project) {
@@ -53,12 +56,16 @@ extension DaemonWorkspace {
             return
         }
         guard let chatID = chat.id else { return }
-        dispatch("Couldn’t change the chat’s model", ChatCommands.SetChatModel(chatID: chatID, model: model, effort: effort))
-        chatRevision += 1
+        changeChatSetting(.model(model, effort), chatID: chatID, "Couldn’t change the chat’s model", ChatCommands.SetChatModel(chatID: chatID, model: model, effort: effort))
     }
 
     func planOptions(for chat: Chat?, in project: Project) -> PlanOptions {
-        if let chat { return PlanOptions(chat) }
+        if let chat {
+            var options = PlanOptions(latest(chat) ?? chat)
+            if case .mode(let mode) = pendingChange(.mode, for: chat) { options.mode = mode }
+            if case .grill(let grill) = pendingChange(.grill, for: chat) { options.grill = grill }
+            return options
+        }
         if let draft = newChatOptions(for: project).plan { return draft }
         return chats(in: project).filter(\.isMainChat).max { $0.createdAt < $1.createdAt }.map(PlanOptions.init) ?? PlanOptions()
     }
@@ -71,7 +78,41 @@ extension DaemonWorkspace {
             return
         }
         guard let chatID = chat.id else { return }
-        sendPlanOptions(options, chatID: chatID, previous: PlanOptions(chat))
+        let shown = planOptions(for: chat, in: project)
+        if options.mode != shown.mode {
+            changeChatSetting(.mode(options.mode), chatID: chatID, "Couldn’t change the chat’s mode", ChatCommands.SetPlanOptions(chatID: chatID, planMode: options.mode))
+        }
+        if options.grill != shown.grill {
+            changeChatSetting(.grill(options.grill), chatID: chatID, "Couldn’t change the chat’s grill level", ChatCommands.SetPlanOptions(chatID: chatID, grillLevel: options.grill))
+        }
+    }
+
+    func isChangingSetting(_ setting: ChatSetting, of chat: Chat?) -> Bool {
+        guard let chatID = chat?.id else { return false }
+        return chatSettingOverrides.isPending(setting, chatID: chatID)
+    }
+
+    private func pendingChange(_ setting: ChatSetting, for chat: Chat?) -> ChatSettingChange? {
+        guard let chatID = chat?.id else { return nil }
+        return chatSettingOverrides.pendingChange(setting, chatID: chatID, revision: connection.revision)
+    }
+
+    private func latest(_ chat: Chat?) -> Chat? {
+        chat?.id.flatMap(self.chat(withID:)) ?? chat
+    }
+
+    private func changeChatSetting<C: DaemonCommand>(_ change: ChatSettingChange, chatID: Int64, _ failureTitle: String, _ command: C) {
+        chatSettingOverrides.prune(revision: connection.revision)
+        let ticket = chatSettingOverrides.apply(change, chatID: chatID)
+        Task {
+            do {
+                try await connection.sendRefreshing(command)
+                chatSettingOverrides.finish(ticket, succeeded: true, revision: connection.revision)
+            } catch {
+                chatSettingOverrides.finish(ticket, succeeded: false, revision: connection.revision)
+                alert = AppAlert(title: failureTitle, message: error.localizedDescription)
+            }
+        }
     }
 
     func sendPlanOptions(_ options: PlanOptions, chatID: Int64, previous: PlanOptions?) {

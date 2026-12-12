@@ -538,6 +538,7 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 }
 .text-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; border: 0; padding: 0; background: none; color: var(--link); font: inherit; font-size: 13px; cursor: pointer; flex: none; text-decoration: underline; }
 .task-approval-task { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.task-gate-findings { white-space: pre-wrap; overflow-wrap: anywhere; }
 .task-approval-task > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .merge-queue-dock { flex: none; padding: 0 12px; }

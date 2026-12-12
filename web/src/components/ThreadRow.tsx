@@ -9,6 +9,7 @@ import type { RunEvent, SpecInfo, TaskApprovalRef, ThreadItem } from '../thread'
 import { chatChecks, checksLabel, finishProgressLabel, reviewReady, shownFinishProgress, specTargetLabel, taskApprovalState } from '../thread'
 import { RepoRatingMessage } from '../screens/RepoRatingCard'
 import { Avatar, Icon, usePendingAction } from '../ui'
+import { TaskGateCard } from './TaskGateCard'
 
 export type NotePart = { text: string } | { text: string; chatID: number; messageID?: number }
 
@@ -69,6 +70,7 @@ export function ThreadRow({ item, queued, owner }: { item: ThreadItem; queued: S
     case 'events': return <EventRows events={item.events} />
     case 'activity': return <ActivityLine line={item.line} />
     case 'taskApproval': return <TaskApprovalCard approval={item.approval} />
+    case 'taskGate': return <TaskGateCard gate={item.gate} />
   }
 }
 

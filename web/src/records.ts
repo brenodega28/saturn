@@ -170,6 +170,7 @@ export interface RunHold {
   reason: string
   stepId: string
   requestId?: number
+  runStepId?: number
   message: string
 }
 

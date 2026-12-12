@@ -2,6 +2,11 @@ import SaturnCore
 import SaturnUI
 import SwiftUI
 
+private struct GeneralTrigger: Equatable {
+    let connected: Bool
+    let upgrade: Bool
+}
+
 struct ChatSidebar: View {
     @Environment(AppModel.self) private var model
     @AppStorage(ProjectSidebar.needsYouOnlyKey, store: AppDefaults.store) private var needsYouOnly = false
@@ -45,6 +50,9 @@ struct ChatSidebar: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Tokens.side)
         .overlay(alignment: .trailing) { Rectangle().fill(Tokens.hair).frame(width: 1) }
+        .task(id: GeneralTrigger(connected: model.local.isConnected, upgrade: model.local.needsDaemonUpgrade)) {
+            await model.local.ensureGeneralChat()
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("General and project chats")
         .onChange(of: model.attentionCount(summaries.open), initial: true) { _, count in model.updateDockBadge(attention: count) }

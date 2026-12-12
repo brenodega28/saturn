@@ -1,6 +1,6 @@
 ---
 title: "Project row: task count on the sparkles icon, open-project button at the end"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: UI Dev, reason: Small UI change in the Mac sidebar row and the web project row., model: sonnet, model_reason: A UI tweak in a few files.}

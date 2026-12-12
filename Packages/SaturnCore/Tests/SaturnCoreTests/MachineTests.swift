@@ -343,7 +343,7 @@ final class FakeMachineProbe: MachineProbe {
             projects: [MachineProject(id: 1, name: "perigee", path: "/Users/ada/code/perigee", branch: "main", chats: [.init(stage: "stuck")], workers: [.init(role: "builder")], diskBytes: 2_100_000_000)],
             agents: [RunningAgent(id: 7, name: "Builder 1", role: "builder", project: "perigee", activity: "Fix login · in .crew/builder-1", processID: 4242, fallbackStart: now.addingTimeInterval(-60))],
             processes: [4242: ProcessStats(cpuPercent: 3.1, memoryBytes: 410_000_000, elapsed: 840)],
-            tools: [MachineTool(name: "git", version: "2.47.1", state: .ok)], saturnVersion: "6.0.2", now: now
+            tools: [MachineTool(name: "git", version: "2.47.1", state: .ok)], saturnVersion: "6.0.2", daemonVersion: "6.0.2 (a1b2c3d)", now: now
         )
     }
 
@@ -357,6 +357,8 @@ final class FakeMachineProbe: MachineProbe {
         #expect(detail.os == "macOS 15.2")
         #expect(detail.uptimeSeconds == 3 * 86400)
         #expect(detail.saturnVersion == "6.0.2")
+        #expect(detail.daemonVersion == "6.0.2 (a1b2c3d)")
+        #expect(detail.daemonUpdateAvailable == nil)
         #expect(detail.latencyMs == nil)
         #expect(detail.network == MachineNetwork(interface: "Wi-Fi", inBytesPerSec: 3_100_000, outBytesPerSec: 400_000))
         #expect(detail.history.count == 1)
@@ -402,7 +404,7 @@ final class FakeMachineProbe: MachineProbe {
         detail.diagnostics = MachineDiagnostics.pending(startedAt: Self.now)
         let json = try #require(JSONSerialization.jsonObject(with: CommandCoding.encoder.encode(detail)) as? [String: Any])
         #expect(Set(json.keys) == [
-            "name", "kind", "status", "connection", "model", "os", "uptimeSeconds", "saturnVersion", "health", "network",
+            "name", "kind", "status", "connection", "model", "os", "uptimeSeconds", "saturnVersion", "daemonVersion", "health", "network",
             "memoryTopApp", "history", "projects", "agents", "tools", "diagnostics",
         ])
         #expect((json["history"] as? [[String: Any]])?.first?["at"] as? String == "2027-01-15T07:59:30Z")
@@ -411,9 +413,30 @@ final class FakeMachineProbe: MachineProbe {
         let diagnostics = try #require(json["diagnostics"] as? [String: Any])
         #expect(Set(diagnostics.keys) == ["state", "startedAt", "checks"])
         #expect(diagnostics["startedAt"] is String)
+        #expect(json["daemonVersion"] as? String == "6.0.2 (a1b2c3d)")
+        #expect(json["daemonUpdateAvailable"] == nil)
+        detail.daemonUpdateAvailable = true
+        let flagged = try #require(JSONSerialization.jsonObject(with: CommandCoding.encoder.encode(detail)) as? [String: Any])
+        #expect(flagged["daemonUpdateAvailable"] as? Bool == true)
         let event = try ProtocolMessage.encode(.event(.machineDiagnostics(MachineDiagnostics.pending(startedAt: Self.now))))
         let text = String(decoding: event, as: UTF8.self)
         #expect(text.hasPrefix(#"{"event":{"_0":{"machineDiagnostics":{"_0":{"#))
+    }
+
+    @Test func decodesDetailsWithAndWithoutTheDaemonKeys() throws {
+        var detail = MachineDetailBuilder.build(Self.parts(health: HostHealth(sample: HostHealthSample(sampledAt: Self.now))))
+        detail.daemonUpdateAvailable = false
+        let data = try CommandCoding.encoder.encode(detail)
+        #expect(try CommandCoding.decoder.decode(MachineDetail.self, from: data) == detail)
+
+        var old = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        old["daemonVersion"] = nil
+        old["daemonUpdateAvailable"] = nil
+        let decoded = try CommandCoding.decoder.decode(MachineDetail.self, from: JSONSerialization.data(withJSONObject: old))
+        #expect(decoded.daemonVersion == "")
+        #expect(decoded.daemonUpdateAvailable == nil)
+        #expect(decoded.name == detail.name)
+        #expect(decoded.daemonFact.value == "6.0.2")
     }
 
     @Test func dockerProjectsCountsSetupAndRunCommands() {
@@ -571,7 +594,13 @@ final class FakeMachineProbe: MachineProbe {
         #expect(model.diagnosticsButtonTitle == "Run diagnostics")
         await model.refresh()
         #expect(model.shown?.status == MachineDetail.Status(level: .green, text: "Online"))
-        #expect(model.shown?.facts.map(\.label) == ["Connection", "Model", "OS", "Up", "Saturn"])
+        #expect(model.shown?.facts.map(\.label) == ["Connection", "Model", "OS", "Up", "Daemon"])
+        #expect(model.shown?.daemonVersion == SaturnProtocol.displayVersion(build: .own))
+        model.bundledBuild = DaemonBuild(binaryHash: "0000000different")
+        #expect(model.shown?.daemonUpdateAvailable == true)
+        #expect(model.shown?.facts.first { $0.label == "Daemon" }?.tag == "Update available")
+        model.bundledBuild = .own
+        #expect(model.shown?.daemonUpdateAvailable == (DaemonBuild.own == nil ? nil : false))
         #expect(model.canRunDiagnostics)
         await model.runDiagnostics()
         #expect(model.diagnostics?.state == .done)
@@ -628,9 +657,34 @@ final class FakeMachineProbe: MachineProbe {
         #expect(cards[3].value == "3.5 MB/s")
         #expect(cards[3].subline == "Wi-Fi · ↓ 3.1 MB/s ↑ 400 KB/s")
         #expect(cards.allSatisfy { $0.bars.count == 24 })
-        #expect(detail.facts.map(\.value) == ["This Mac", "MacBook Pro · M3 Max · 36 GB", "macOS 15.2", "3 days", "6.0.2"])
+        #expect(detail.facts.map(\.value) == ["This Mac", "MacBook Pro · M3 Max · 36 GB", "macOS 15.2", "3 days", "6.0.2 (a1b2c3d)"])
         let remote = detail.reached(overSSH: "ada@mini", identityFile: nil, latencyMs: 4.2)
         #expect(remote.facts.last == MachineFact(label: "Latency", value: "4 ms", isMono: true))
+    }
+
+    @Test func daemonUpdateComparesTheBundledBuild() {
+        let bundled = DaemonBuild(binaryHash: "a1b2c3d4e5f6")
+        let shown = SaturnProtocol.displayVersion(build: bundled)
+        #expect(DaemonUpdate.isAvailable(daemonVersion: shown, bundled: bundled) == false)
+        #expect(DaemonUpdate.isAvailable(daemonVersion: "\(SaturnProtocol.buildVersion) (fffffff)", bundled: bundled) == true)
+        #expect(DaemonUpdate.isAvailable(daemonVersion: "", bundled: bundled) == true)
+        #expect(DaemonUpdate.isAvailable(daemonVersion: shown, bundled: nil) == nil)
+    }
+
+    @Test func daemonUpdateConfirmationCountsRunningTasks() {
+        #expect(DaemonUpdate.confirmationTitle(machine: "mini") == "Update the Saturn daemon on mini?")
+        #expect(DaemonUpdate.confirmationMessage(runningTasks: 0) == "No tasks are running.")
+        #expect(DaemonUpdate.confirmationMessage(runningTasks: 1) == "1 running task will be stopped while the daemon updates.")
+        #expect(DaemonUpdate.confirmationMessage(runningTasks: 3) == "3 running tasks will be stopped while the daemon updates.")
+    }
+
+    @Test func daemonFactTagsAnAvailableUpdate() {
+        var detail = MachineDetailBuilder.build(MachineDetailBuilderTests.parts(health: HostHealth(sample: HostHealthSample())))
+        #expect(detail.daemonFact == MachineFact(label: "Daemon", value: "6.0.2 (a1b2c3d)", isMono: true))
+        detail.daemonUpdateAvailable = true
+        #expect(detail.daemonFact.tag == "Update available")
+        detail.daemonUpdateAvailable = false
+        #expect(detail.daemonFact.tag == nil)
     }
 
     @Test func projectAndAgentTexts() {

@@ -13,6 +13,7 @@ public final class MachinePageModel {
     @ObservationIgnored public var cacheURL: URL? {
         didSet { if detail == nil { detail = loadCache() } }
     }
+    @ObservationIgnored public var bundledBuild: DaemonBuild?
     @ObservationIgnored private weak var connection: DaemonConnection?
     @ObservationIgnored private var identityFile: String??
 
@@ -23,7 +24,7 @@ public final class MachinePageModel {
     public var isConnected: Bool { connection?.isConnected ?? false }
 
     public var shown: MachineDetail? {
-        guard let detail else { return nil }
+        guard let detail = detail?.checkingUpdate(against: bundledBuild) else { return nil }
         return isConnected ? detail : detail.offline()
     }
 

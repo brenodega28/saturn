@@ -10,6 +10,7 @@ extension DaemonWorkspace {
     var machine: MachinePageModel {
         let model = connection.machine
         if model.cacheURL == nil {
+            model.bundledBuild = LocalDaemon.bundledBuild
             model.cacheURL = app.clientPaths.replicaFiles(connection.id).appending(path: "machine.json")
         }
         return model

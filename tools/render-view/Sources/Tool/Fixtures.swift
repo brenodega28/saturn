@@ -250,6 +250,18 @@ enum FixtureCatalog {
         ViewFixture(view: "MachinePageView", name: "idle", size: MachinePageFixtures.size) {
             MachinePageView(state: MachinePageFixtures.idle)
         },
+        ViewFixture(view: "MachinePageView", name: "up-to-date", size: MachinePageFixtures.size) {
+            MachinePageView(state: MachinePageFixtures.upToDate)
+        },
+        ViewFixture(view: "MachinePageView", name: "update-available", size: MachinePageFixtures.size) {
+            MachinePageView(state: MachinePageFixtures.updateAvailable)
+        },
+        ViewFixture(view: "MachinePageView", name: "confirming-update", size: MachinePageFixtures.size) {
+            MachinePageView(state: MachinePageFixtures.confirmingUpdate)
+        },
+        ViewFixture(view: "MachinePageView", name: "update-failed", size: MachinePageFixtures.size) {
+            MachinePageView(state: MachinePageFixtures.updateFailed)
+        },
         ViewFixture(view: "MachinePageView", name: "running", size: MachinePageFixtures.size) {
             MachinePageView(state: MachinePageFixtures.running)
         },
@@ -784,7 +796,7 @@ enum MachinePageFixtures {
         return MachineDetail(
             name: "ada@macserver.local", kind: .server, status: MachineDetail.Status(level: .green, text: "Online"),
             connection: MachineDetail.Connection(kind: .ssh, text: "SSH · key ~/.ssh/id_ed25519"), model: "Mac mini · M2 Pro · 32 GB",
-            os: "macOS 15.1", uptimeSeconds: 21 * 86400, saturnVersion: "1.0.0", latencyMs: 4, health: health,
+            os: "macOS 15.1", uptimeSeconds: 21 * 86400, saturnVersion: "0.1.1", daemonVersion: "0.1.1 (a1b2c3d)", daemonUpdateAvailable: false, latencyMs: 4, health: health,
             network: MachineNetwork(interface: "Ethernet", inBytesPerSec: 800_000, outBytesPerSec: 200_000),
             memoryTopApp: MachineApp(name: "Docker", bytes: 2_400_000_000),
             history: history(cpu: 10, memory: 20, disk: 52, net: 1_000_000),
@@ -802,6 +814,27 @@ enum MachinePageFixtures {
 
     static var idle: MachinePageState {
         MachinePageState(detail: server, canRunDiagnostics: true, diagnosticsButtonTitle: "Run diagnostics", isConnected: true, now: now)
+    }
+
+    static var upToDate: MachinePageState { idle }
+
+    static var updateAvailable: MachinePageState {
+        var state = idle
+        state.detail.daemonVersion = "0.1.0 (9f8e7d6)"
+        state.detail.daemonUpdateAvailable = true
+        return state
+    }
+
+    static var confirmingUpdate: MachinePageState {
+        var state = updateAvailable
+        state.daemonUpdate = DaemonUpdateState(isConfirming: true, runningTasks: 2)
+        return state
+    }
+
+    static var updateFailed: MachinePageState {
+        var state = updateAvailable
+        state.daemonUpdate = DaemonUpdateState(problem: "The Saturn daemon on macserver didn’t start.")
+        return state
     }
 
     static var running: MachinePageState {
@@ -826,7 +859,7 @@ enum MachinePageFixtures {
         let states: [DiagnosticCheck.State] = [.ok, .ok, .ok, .ok, .ok, .warn, .ok, .ok, .warn]
         let detail = MachineDetail(
             name: "adas-macbook-pro", kind: .laptop, status: MachineDetail.Status(level: .amber, text: "Online · RAM high"),
-            model: "MacBook Pro · M3 Max · 36 GB", os: "macOS 15.2", uptimeSeconds: 3 * 86400, saturnVersion: "1.0.0", health: health,
+            model: "MacBook Pro · M3 Max · 36 GB", os: "macOS 15.2", uptimeSeconds: 3 * 86400, saturnVersion: "0.1.1", daemonVersion: "0.1.1 (a1b2c3d)", daemonUpdateAvailable: false, health: health,
             network: MachineNetwork(interface: "Wi-Fi", inBytesPerSec: 3_100_000, outBytesPerSec: 400_000),
             memoryTopApp: MachineApp(name: "Xcode", bytes: 6_100_000_000),
             history: history(cpu: 12, memory: 78, disk: 55, net: 2_500_000),

@@ -205,7 +205,10 @@ final class ClientSession {
             return
         }
         clientID = hello.clientID
-        send(.welcome(Welcome(daemon: identity, protocolVersion: SaturnProtocol.version, buildVersion: SaturnProtocol.buildVersion)))
+        send(.welcome(Welcome(
+            daemon: identity, protocolVersion: SaturnProtocol.version, buildVersion: SaturnProtocol.buildVersion,
+            daemonVersion: SaturnProtocol.displayVersion(build: .own)
+        )))
         let replicaMatchesSchema = hello.replicaSchema.map { $0 == AppDatabase.latestMigration } ?? true
         let resume = hello.daemonID == identity.id && replicaMatchesSchema ? hello.lastSeq : nil
         isHandshaken = true

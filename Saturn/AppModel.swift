@@ -69,6 +69,8 @@ final class AppModel {
     var serverProblems: [String: ServerProblem] = [:]
     var serverChecks: Set<String> = []
     var addingServers: Set<String> = []
+    var updatingDaemons: Set<DaemonID> = []
+    var daemonUpdateProblems: [DaemonID: String] = [:]
     let locator: ToolLocator
     let runner: CommandRunner
     let requestNotifier = RequestNotifier()

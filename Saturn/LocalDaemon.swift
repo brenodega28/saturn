@@ -47,6 +47,8 @@ enum LocalDaemon {
         Bundle.main.bundleURL.appending(path: "Contents/Helpers/saturnd")
     }
 
+    static let bundledBuild = DaemonBuild(executable: helper)
+
     static func isListening(_ paths: AppPaths) -> Bool {
         guard let socket = try? UnixSocket.connect(path: paths.daemonSocket.path) else { return false }
         close(socket)
@@ -69,7 +71,7 @@ enum LocalDaemon {
     }
 
     static func runsOutdatedBuild(_ paths: AppPaths) -> Bool {
-        guard usesLaunchAgent, let bundled = DaemonBuild(executable: helper) else { return false }
+        guard usesLaunchAgent, let bundled = bundledBuild else { return false }
         return DaemonBuild.running(paths: paths) != bundled
     }
 

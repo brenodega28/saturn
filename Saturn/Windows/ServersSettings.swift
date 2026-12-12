@@ -62,7 +62,7 @@ private struct ServerRow: View {
                 Spacer()
                 if connection.isRemote {
                     Menu("More") {
-                        Button("Upgrade Daemon") { Task { await model.upgradeServer(workspace) } }
+                        Button("Upgrade Daemon") { Task { await model.updateDaemon(workspace) } }
                         Button("Stop Daemon") { model.stopServerDaemon(workspace) }
                         Button("Remove Server", role: .destructive) { model.removeServer(workspace) }
                     }
@@ -70,7 +70,7 @@ private struct ServerRow: View {
                 }
             }
             Group {
-                Text("Version \(connection.client.buildVersion ?? "unknown") · \(live.activeRunCount) active run\(live.activeRunCount == 1 ? "" : "s") · \(live.agents.values.filter(\.isRunning).count) running agent\(live.agents.values.filter(\.isRunning).count == 1 ? "" : "s")")
+                Text("Version \(connection.client.daemonVersion ?? connection.client.buildVersion ?? "unknown") · \(live.activeRunCount) active run\(live.activeRunCount == 1 ? "" : "s") · \(live.agents.values.filter(\.isRunning).count) running agent\(live.agents.values.filter(\.isRunning).count == 1 ? "" : "s")")
                 Text(environment.loginSummary).foregroundStyle(environment.isLoginReady ? Theme.secondaryText : Theme.warning)
                 if let claude = environment.claudeProblem { Text(claude).foregroundStyle(Theme.warning) }
             }
@@ -88,12 +88,12 @@ private struct ServerRow: View {
             if connection.needsDaemonUpgrade, problem == nil {
                 Text("This server runs an older Saturn daemon, so its projects are hidden until you upgrade it.")
                     .font(.system(size: 11.5)).foregroundStyle(Theme.warning).fixedSize(horizontal: false, vertical: true)
-                Button("Upgrade Daemon") { Task { await model.upgradeServer(workspace) } }
+                Button("Upgrade Daemon") { Task { await model.updateDaemon(workspace) } }
             }
             if let problem {
                 Text(problem.message).font(.system(size: 11.5)).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true)
                 if problem.runsActive != nil {
-                    Button("Upgrade Anyway") { Task { await model.upgradeServer(workspace) } }
+                    Button("Upgrade Anyway") { Task { await model.updateDaemon(workspace) } }
                 }
             }
         }

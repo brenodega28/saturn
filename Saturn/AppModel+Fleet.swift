@@ -82,11 +82,11 @@ extension AppModel {
         }
     }
 
-    func checkServer(_ destination: String, activeRuns: Int, confirmedRestart: Bool) async {
+    func checkServer(_ destination: String, activeRuns: Int, confirmedRestart: Bool, reinstall: Bool = false) async {
         serverChecks.insert(destination)
         defer { serverChecks.remove(destination) }
         do {
-            _ = try await installer(for: destination).ensureInstalled(activeRuns: activeRuns, confirmedRestart: confirmedRestart)
+            _ = try await installer(for: destination).ensureInstalled(activeRuns: activeRuns, confirmedRestart: confirmedRestart, reinstall: reinstall)
             serverProblems[destination] = nil
         } catch let error as RemoteDaemonInstallerError {
             if case .runsActive(let count) = error {
@@ -101,7 +101,7 @@ extension AppModel {
 
     func upgradeServer(_ workspace: DaemonWorkspace) async {
         guard let destination = workspace.connection.destination else { return }
-        await checkServer(destination, activeRuns: workspace.live.activeRunCount, confirmedRestart: true)
+        await checkServer(destination, activeRuns: workspace.live.activeRunCount, confirmedRestart: true, reinstall: true)
     }
 
     @discardableResult

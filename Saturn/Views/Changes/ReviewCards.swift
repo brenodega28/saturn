@@ -37,7 +37,7 @@ struct GatesCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(report.summary, systemImage: report.passed ? "checkmark.shield" : "exclamationmark.shield.fill")
                 .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(report.passed ? Tokens.need : Tokens.danger)
+                .foregroundStyle(report.passed ? Tokens.caution : Tokens.danger)
             if !report.criteria.isEmpty {
                 CriteriaList(results: report.criteria)
             }
@@ -54,8 +54,8 @@ struct GatesCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tokens.needBackground, in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tokens.needLine))
+        .background(Tokens.cautionBackground, in: .rect(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tokens.cautionLine))
     }
 }
 

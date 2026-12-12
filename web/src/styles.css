@@ -5,8 +5,9 @@
   --text: #F5F5F7; --text2: rgba(235,235,245,0.62); --text3: rgba(235,235,245,0.4);
   --sel: rgba(142,197,255,0.12); --hover: rgba(255,255,255,0.05); --fill: rgba(255,255,255,0.06); --fill2: rgba(255,255,255,0.12);
   --tabOn: rgba(142,197,255,0.16); --priBg: #F5F5F7; --priFg: #0A0A0C; --link: #8EC5FF; --accent: #8EC5FF;
-  --need: #FF7EB3; --stuck: #FF5C8A; --build: #A99BFF; --review: #C9A7FF; --done: #4FD1C5; --idle: #8C9BB8;
-  --needBg: rgba(255,126,179,0.09); --needLine: rgba(255,126,179,0.38); --stuckBg: rgba(255,92,138,0.09); --stuckLine: rgba(255,92,138,0.38);
+  --need: #E3F1FF; --stuck: #FF5C8A; --build: #A99BFF; --review: #C9A7FF; --done: #4FD1C5; --idle: #8C9BB8;
+  --cautionBg: rgba(255,181,71,0.1);
+  --needBg: rgba(227,241,255,0.1); --needLine: rgba(227,241,255,0.4); --stuckBg: rgba(255,92,138,0.09); --stuckLine: rgba(255,92,138,0.38);
   --buildBg: rgba(169,155,255,0.13); --reviewBg: rgba(201,167,255,0.12); --reviewLine: rgba(201,167,255,0.32);
   --doneBg: rgba(79,209,197,0.12); --doneLine: rgba(79,209,197,0.35); --idleBg: rgba(140,155,184,0.12);
   --ready: #E3F1FF; --readyBg: rgba(227,241,255,0.1); --readyLine: rgba(227,241,255,0.4);
@@ -25,8 +26,9 @@
     --text: #1D1D1F; --text2: rgba(60,60,67,0.74); --text3: rgba(60,60,67,0.5);
     --sel: rgba(0,0,0,0.06); --hover: rgba(0,0,0,0.035); --fill: rgba(0,0,0,0.05); --fill2: rgba(0,0,0,0.1);
     --tabOn: #FFFFFF; --priBg: #1D1D1F; --priFg: #FFFFFF; --link: #0066CC; --accent: #0A84FF;
-    --need: #C2410C; --stuck: #C7000F; --build: #0058B8; --review: #946200; --done: #17803A; --idle: #6B7A96;
-    --needBg: rgba(234,88,12,0.07); --needLine: rgba(234,88,12,0.38); --stuckBg: rgba(215,0,21,0.06); --stuckLine: rgba(215,0,21,0.35);
+    --need: #2F6FB0; --stuck: #C7000F; --build: #0058B8; --review: #946200; --done: #17803A; --idle: #6B7A96;
+    --cautionBg: rgba(154,82,0,0.08);
+    --needBg: rgba(47,111,176,0.08); --needLine: rgba(47,111,176,0.35); --stuckBg: rgba(215,0,21,0.06); --stuckLine: rgba(215,0,21,0.35);
     --buildBg: rgba(0,102,204,0.08); --reviewBg: rgba(202,138,4,0.1); --reviewLine: rgba(202,138,4,0.32);
     --doneBg: rgba(23,128,58,0.08); --doneLine: rgba(23,128,58,0.3); --idleBg: rgba(0,0,0,0.05);
     --ready: #2F6FB0; --readyBg: rgba(47,111,176,0.08); --readyLine: rgba(47,111,176,0.35);
@@ -255,7 +257,7 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .project-sub .icon { flex: none; }
 .project-sub span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pill { flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; }
-.pill.need { background: var(--stuckBg); color: var(--stuck); }
+.pill.need { background: var(--needBg); color: var(--need); }
 .pill.run { background: var(--buildBg); color: var(--build); }
 .pill.merge { display: inline-flex; align-items: center; gap: 3px; background: var(--readyBg); color: var(--ready); }
 .merge-subgroup { list-style: none; }
@@ -297,7 +299,7 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .meters { flex: none; display: flex; gap: 10px; }
 .meter { width: 30px; height: 4px; border-radius: 2px; background: var(--fill); overflow: hidden; }
 .meter .fill { display: block; height: 100%; background: var(--text2); }
-.meter .fill.warm { background: var(--need); } .meter .fill.hot { background: var(--stuck); }
+.meter .fill.warm { background: var(--caution); } .meter .fill.hot { background: var(--stuck); }
 .spend-button { width: 100%; min-height: 44px; background: transparent; border-left: 0; border-right: 0; border-bottom: 0; color: var(--text2); text-align: left; font: inherit; font-size: 13px; }
 .scrim.spend-scrim { z-index: 42; }
 .drawer.spend-panel { z-index: 43; }
@@ -582,7 +584,7 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .status-pill { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--idleBg); color: var(--text2); }
 .status-pill .pill-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .status-pill.green { background: var(--doneBg); color: var(--done); }
-.status-pill.amber { background: var(--needBg); color: var(--caution); }
+.status-pill.amber { background: var(--cautionBg); color: var(--caution); }
 .status-pill.red, .status-pill.offline { background: var(--stuckBg); color: var(--danger); }
 .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: machinespin 0.8s linear infinite; }
 @keyframes machinespin { to { transform: rotate(360deg); } }

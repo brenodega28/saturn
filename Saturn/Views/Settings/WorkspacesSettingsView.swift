@@ -45,7 +45,7 @@ struct WorkspacesSettingsView: View {
                             .help("Leave empty to give agents no port. Existing agents keep their ports.")
                     }
                     if !isPortValid {
-                        SettingsNote("Use a number from 1024 to 65000.", color: Tokens.need)
+                        SettingsNote("Use a number from 1024 to 65000.", color: Tokens.caution)
                     }
                 }
                 HStack(alignment: .top, spacing: 14) {

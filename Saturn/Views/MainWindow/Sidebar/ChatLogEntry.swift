@@ -11,6 +11,7 @@ struct ChatLogEntry: Identifiable, Hashable {
 
     enum Tone: Hashable {
         case need
+        case caution
         case stuck
         case build
         case done
@@ -19,6 +20,7 @@ struct ChatLogEntry: Identifiable, Hashable {
         var color: Color {
             switch self {
             case .need: Tokens.need
+            case .caution: Tokens.caution
             case .stuck: Tokens.stuck
             case .build: Tokens.build
             case .done: Tokens.done
@@ -29,6 +31,7 @@ struct ChatLogEntry: Identifiable, Hashable {
         var background: Color {
             switch self {
             case .need: Tokens.needBackground
+            case .caution: Tokens.cautionBackground
             case .stuck: Tokens.stuckBackground
             case .build: Tokens.buildBackground
             case .done: Tokens.doneBackground
@@ -105,7 +108,7 @@ extension DaemonWorkspace {
             let lines = log.message.split(separator: "\n", maxSplits: 1)
             entries.append(ChatLogEntry(
                 id: "log-\(log.id)", date: log.date, who: agent.map { displayName(of: $0, in: project) } ?? log.source,
-                agent: agent ?? owner, tag: log.level == .error ? "Error" : "Warning", tone: log.level == .error ? .stuck : .need,
+                agent: agent ?? owner, tag: log.level == .error ? "Error" : "Warning", tone: log.level == .error ? .stuck : .caution,
                 text: lines.first.map(String.init) ?? log.message, kind: .tool, detail: lines.count > 1 ? Self.detail(String(lines[1])) : nil
             ))
         }

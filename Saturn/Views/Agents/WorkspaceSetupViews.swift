@@ -161,7 +161,7 @@ struct SetupLogSection: View {
         switch record.status {
         case .succeeded: return Theme.successText
         case .failed, .timedOut: return Theme.danger
-        case .running: return Theme.warning
+        case .running: return Tokens.caution
         }
     }
 

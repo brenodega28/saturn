@@ -200,6 +200,15 @@ enum FixtureCatalog {
                 .padding(16)
                 .actionTracker(FixedActionTracker(pending: ["answer:3:Postgres"]))
         },
+        ViewFixture(view: "ChatRequestCard", name: "gate", size: CGSize(width: 640, height: 150)) {
+            ProjectPaneFixtures.requestCard(.gate, "Gate: deploy to production", "Builder 2 wants to run the deploy script.")
+        },
+        ViewFixture(view: "ChatRequestCard", name: "budget", size: CGSize(width: 640, height: 150)) {
+            ProjectPaneFixtures.requestCard(.budget, "Budget reached: $20.00", "This run hit its spend limit and is on hold.")
+        },
+        ViewFixture(view: "ChatRequestCard", name: "failure", size: CGSize(width: 640, height: 150)) {
+            ProjectPaneFixtures.requestCard(.failure, "Run failed", "The build step exited with code 1.")
+        },
         ViewFixture(view: "ProposalActions", name: "pending", size: CGSize(width: 640, height: 150)) {
             PendingFixtures.proposalCard
                 .actionTracker(FixedActionTracker(pending: ["proposal:11:start"]))
@@ -639,6 +648,14 @@ enum ProjectPaneFixtures {
         return model.local
     }()
     nonisolated(unsafe) private static var projectModel: AppModel?
+
+    static func requestCard(_ kind: ChatRequestKind, _ title: String, _ body: String) -> some View {
+        let item = ChatRequest(id: 20, projectId: 1, kind: kind, title: title, body: body, createdAt: .now)
+        return ChatRequestCard(item: item)
+            .padding(16)
+            .environment(workspace)
+            .environment(projectModel!)
+    }
 
     static func pane() -> some View {
         ProjectPane(project: SidebarFixtures.projects[0].project)

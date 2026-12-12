@@ -138,7 +138,7 @@ struct ProjectRow: View {
                     }
                     Spacer(minLength: 4)
                     if !isOpen { MergeBadge(count: project.merge.queued.count) }
-                    CountPill(count: project.entry.needsYouCount, color: Tokens.stuck)
+                    CountPill(count: project.entry.needsYouCount, color: Tokens.need)
                     CountPill(count: project.entry.runningCount, color: Tokens.build)
                 }
                 .padding(EdgeInsets(top: 7, leading: 8, bottom: 7, trailing: 4))

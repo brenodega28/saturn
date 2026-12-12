@@ -227,17 +227,73 @@ import Testing
         #expect(TaskReportState.of(ChatStage.Facts(hold: RunHold(reason: .approval, stepId: "approve", message: "x"), openRequests: [.approval])) == .readyToMerge)
         #expect(TaskReportState.readyToMerge.rawValue == "ready-to-merge")
         #expect(TaskReportState.readyToMerge.phrase == "is ready to merge")
-        #expect(!TaskReportState.readyToMerge.wakesCommander)
-        #expect(!TaskReportState.finished.wakesCommander)
-        #expect(!TaskReportState.needsYou.wakesCommander)
-        #expect(!TaskReportState.gateDecision.wakesCommander)
-        #expect(TaskReportState.failed.wakesCommander)
-        #expect(TaskReportState.needsYou.wakesCommanderForRemoteTask && TaskReportState.gateDecision.wakesCommanderForRemoteTask)
+        #expect(TaskReport.reportWokeCommander(noteTitle: "task-report:5:finished") == true)
+        #expect(TaskReport.reportWokeCommander(noteTitle: "task-report:remote:abc:9:finished") == true)
         #expect(TaskReport.reportWokeCommander(noteTitle: "task-report:5:needs-you") == false)
         #expect(TaskReport.reportWokeCommander(noteTitle: "task-report:5:failed") == true)
         #expect(TaskReport.reportWokeCommander(noteTitle: "task-report:remote:abc:9:needs-you") == true)
         #expect(TaskReport.reportWokeCommander(noteTitle: "Merged") == nil)
         #expect(TaskReportState.of(ChatStage.Facts(hold: RunHold(reason: .stepFailed, stepId: "build", message: "x", handledBy: .pilot))) == nil)
+    }
+
+    @Test func wakeFlagsForEveryState() {
+        let local = Dictionary(uniqueKeysWithValues: TaskReportState.allCases.map { ($0, $0.wakesCommander) })
+        let remote = Dictionary(uniqueKeysWithValues: TaskReportState.allCases.map { ($0, $0.wakesCommanderForRemoteTask) })
+        #expect(local == [.readyToMerge: false, .needsYou: false, .gateDecision: false, .finished: true, .failed: true])
+        #expect(remote == [.readyToMerge: false, .needsYou: true, .gateDecision: true, .finished: true, .failed: true])
+    }
+
+    func wakes(_ setup: Setup, owner: Agent, task: Chat) -> [String] {
+        helper.sent(setup, to: owner).filter { $0.contains("Saturn task update (not written by the user): task \(task.id!) ") }
+    }
+
+    @Test func aFinishedTaskWakesTheCommanderOnceWithAFollowUpPrompt() async throws {
+        let (setup, chat, reviews, _) = try await make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let (main, owner) = try await helper.mainChat(setup, chat)
+        let task = try helper.task(setup, parent: main, title: "Done")
+        let database = setup.harness.database
+
+        try database.setFinished(taskId: task.id!, at: .now)
+        try await waitUntil { wakes(setup, owner: owner, task: task).count == 1 }
+        #expect(wakes(setup, owner: owner, task: task).first == TaskReport.chatOwnerPrompt(task, state: .finished))
+        #expect(try chat.pendingTaskUpdatesNote(taskId: main.id!)?.contains("Done") != true)
+
+        try database.setFinished(taskId: task.id!, at: .now)
+        chat.taskReport.check()
+        let restarted = TaskReport(chat: chat, now: .distantPast)
+        restarted.check()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(reports(setup, in: main).count == 1)
+        #expect(wakes(setup, owner: owner, task: task).count == 1)
+    }
+
+    @Test func pendingUpdatesLeaveOutNotesThatWokeTheCommander() async throws {
+        let (setup, chat, reviews, _) = try await make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let database = setup.harness.database
+        let main = try database.insert(Chat(projectId: setup.project.id!, title: "Quiet", body: "", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now))
+        for (text, title) in [("Task “Done” finished", "task-report:7:finished"), ("Task “Ship” is ready to merge", "task-report:8:ready-to-merge"),
+                              ("Task “Far” finished", "task-report:remote:abc:9:finished")] {
+            try database.insert(ChatMessage(projectId: main.projectId, taskId: main.id!, kind: .note, text: text, title: title, createdAt: .now))
+        }
+        #expect(try chat.pendingTaskUpdatesNote(taskId: main.id!) == "Saturn task updates since your last turn (not written by the user):\n- Task “Ship” is ready to merge")
+    }
+
+    @Test func theFinishedPromptAsksForAFollowUpAndANoteToTheUser() {
+        let task = Chat(id: 5, projectId: 1, title: "Ship", body: "", source: .chat, status: .running, kind: .task, createdAt: .now, updatedAt: .now)
+        let prompt = TaskReport.chatOwnerPrompt(task, state: .finished)
+        #expect(prompt.hasPrefix("Saturn task update (not written by the user): task 5 “Ship” finished. Link: saturn://chat/5"))
+        #expect(prompt.contains("read the task's chat with `mcp__saturn__read_chat`"))
+        #expect(prompt.contains("check the project's merge queue with `mcp__saturn__merge_queue`"))
+        #expect(prompt.contains("ask the user with `mcp__saturn__ask_human`"))
+        #expect(prompt.contains("Always end with a short message to the user saying the task finished and what happens next, or that nothing does."))
+        #expect(TaskReport.chatOwnerPrompt(task, state: .failed).contains("Its Pilot handles the work."))
+
+        let monitor = "wake you as Saturn task updates when they fail or finish. When a task finishes, follow up"
+        let tellUser = "always tell the user briefly that it finished and what happens next"
+        #expect(AgentKind.commanderPrompt.contains(monitor) && AgentKind.commanderPrompt.contains(tellUser))
+        #expect(General.prompt.contains(monitor) && General.prompt.contains(tellUser))
     }
 
     @Test func theCommanderPromptSaysTaskCardsReachTheUserDirectly() {

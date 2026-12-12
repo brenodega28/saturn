@@ -85,6 +85,9 @@ enum FixtureCatalog {
         ViewFixture(view: "ChatSidebar", name: "merge-queue-collapsed", size: CGSize(width: Tokens.Size.sidebar, height: 900)) {
             SidebarFixtures.sidebar(needsYouOnly: false, chats: SidebarFixtures.mergeChats, openProjects: [])
         },
+        ViewFixture(view: "ProjectPane", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 520)) {
+            ProjectPaneFixtures.pane()
+        },
         ViewFixture(view: "SpendLimitsCard", name: "every-mac", size: CGSize(width: 360, height: 440)) {
             SpendLimitsCard(macs: SpendFixtures.macs, limits: SpendFixtures.limits)
         },
@@ -575,6 +578,30 @@ enum SidebarFixtures {
         .padding(EdgeInsets(top: 12, leading: 10, bottom: 10, trailing: 10))
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Tokens.side)
+    }
+}
+
+@MainActor
+enum ProjectPaneFixtures {
+    static let workspace: DaemonWorkspace = {
+        let root = FileManager.default.temporaryDirectory.appending(path: "render-view-project-pane", directoryHint: .isDirectory)
+        let replica = try! ReplicaDatabase(url: root.appending(path: "replica.sqlite"), stateURL: root.appending(path: "state.json"), daemonID: SidebarFixtures.local)
+        let client = DaemonClient(transport: .socket(root.appending(path: "none.sock")), replicasDirectory: root)
+        let paths = AppPaths(root: root)
+        let model = AppModel(connection: DaemonConnection(client: client, replica: replica), clientPaths: paths, daemonPaths: paths)
+        model.local.configs[1] = ProjectConfig(agents: [
+            AgentProfile(id: "reviewer", name: "Reviewer", kind: .checker),
+            AgentProfile(id: "docs", name: "Docs writer", kind: .builder),
+        ])
+        projectModel = model
+        return model.local
+    }()
+    nonisolated(unsafe) private static var projectModel: AppModel?
+
+    static func pane() -> some View {
+        ProjectPane(project: SidebarFixtures.projects[0].project)
+            .environment(workspace)
+            .background(Tokens.side)
     }
 }
 

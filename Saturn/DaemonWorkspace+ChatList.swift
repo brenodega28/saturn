@@ -1,6 +1,7 @@
 import SaturnCore
 import SaturnUI
 import Foundation
+import GRDB
 import SwiftUI
 
 struct ChatSummary: Identifiable, Hashable {
@@ -29,6 +30,11 @@ struct DraftSummary: Identifiable, Hashable {
 
 extension AppModel {
     func chatSummaries() -> (open: [ChatSummary], closed: [ChatSummary]) {
+        let stamp: [AnyHashable] = [chatRevision, workspaces.mapValues(\.connection.revision)]
+        return derived.value(DerivedKey.chatSummaries, stamp: stamp, build: buildChatSummaries)
+    }
+
+    private func buildChatSummaries() -> (open: [ChatSummary], closed: [ChatSummary]) {
         let all = workspaces.values.map { $0.chatSummaries() }
         let open = all.flatMap(\.open).sorted { ($0.lastActivity, $0.id) > ($1.lastActivity, $1.id) }
         let closed = all.flatMap(\.closed).sorted { ($0.chat.closedAt ?? .distantPast, $0.id) > ($1.chat.closedAt ?? .distantPast, $1.id) }
@@ -82,6 +88,10 @@ extension AppModel {
 
 extension DaemonWorkspace {
     func chatSummaries() -> (open: [ChatSummary], closed: [ChatSummary]) {
+        cached(.chatSummaries, build: buildChatSummaries)
+    }
+
+    private func buildChatSummaries() -> (open: [ChatSummary], closed: [ChatSummary]) {
         var open: [ChatSummary] = []
         var closed: [ChatSummary] = []
         _ = connection.usageRevision
@@ -90,7 +100,7 @@ extension DaemonWorkspace {
         for project in openProjects {
             guard let projectID = project.id else { continue }
             let chats = chats(in: project)
-            let activity = (try? database.lastActivity(projectId: projectID)) ?? [:]
+            let activity = lastActivity(in: projectID)
             let proposals = (try? database.openProposalChatIDs(projectId: projectID)) ?? []
             let runs = ((try? database.runs(projectId: projectID)) ?? [])
             let runsByChat = Dictionary(grouping: runs, by: \.taskId)
@@ -135,27 +145,33 @@ extension DaemonWorkspace {
     }
 
     func lastUsed(_ project: Project) -> Date {
-        let activity = project.id.flatMap { try? database.lastActivity(projectId: $0) } ?? [:]
-        return ProjectRecency.lastUsed(project, chats: chats(in: project), activity: activity)
+        ProjectRecency.lastUsed(project, chats: chats(in: project), activity: project.id.map(lastActivity(in:)) ?? [:])
+    }
+
+    func lastActivity(in projectID: Int64) -> [Int64: Date] {
+        cached(.lastActivity(projectID)) { (try? database.lastActivity(projectId: projectID)) ?? [:] }
     }
 
     func summary(of chat: Chat) -> ChatSummary? {
-        let all = chatSummaries()
-        return (all.open + all.closed).first { $0.chat.id == chat.id }
+        guard let id = chat.id else { return nil }
+        return summaryIndex()[id]
+    }
+
+    private func summaryIndex() -> [Int64: ChatSummary] {
+        cached(.summaryIndex) {
+            let all = chatSummaries()
+            return Dictionary((all.open + all.closed).compactMap { summary in summary.chat.id.map { ($0, summary) } }, uniquingKeysWith: { first, _ in first })
+        }
     }
 
     func mainChat(in project: Project) -> Chat? {
         guard let id = project.id else { return nil }
-        _ = connection.revision
-        _ = chatRevision
-        return try? database.mainChat(projectId: id)
+        return cached(.mainChat(id)) { try? database.mainChat(projectId: id) }
     }
 
     func archivedChats(in project: Project) -> [Chat] {
         guard let id = project.id else { return [] }
-        _ = connection.revision
-        _ = chatRevision
-        return (try? database.archivedChats(projectId: id)) ?? []
+        return cached(.archivedChats(id)) { (try? database.archivedChats(projectId: id)) ?? [] }
     }
 
     func parentChat(of chat: Chat) -> Chat? {
@@ -164,10 +180,19 @@ extension DaemonWorkspace {
     }
 
     func commanderBadge(in project: Project) -> CommanderBadge {
-        guard let chat = mainChat(in: project), let chatID = chat.id else { return .none }
-        let since = chat.viewedAt ?? chat.createdAt
-        let unread = ((try? database.chatMessages(taskId: chatID)) ?? []).filter { $0.createdAt > since && $0.kind != .user }
-        return CommanderBadge.of(unreadTitles: unread.map(\.title))
+        guard let id = project.id else { return .none }
+        return cached(.commanderBadge(id)) {
+            guard let chat = mainChat(in: project), let chatID = chat.id else { return .none }
+            return CommanderBadge.of(unreadTitles: unreadTitles(chatID: chatID, since: chat.viewedAt ?? chat.createdAt))
+        }
+    }
+
+    private func unreadTitles(chatID: Int64, since: Date) -> [String?] {
+        let request = ChatMessage
+            .select(Column("title"))
+            .filter(ChatMessage.Columns.taskId == chatID && Column("clearedAt") == nil)
+            .filter(ChatMessage.Columns.createdAt > since && Column("kind") != ChatMessageKind.user.rawValue)
+        return (try? database.writer.read { db in try String?.fetchAll(db, request) }) ?? []
     }
 
     func openMainChat(in project: Project) {

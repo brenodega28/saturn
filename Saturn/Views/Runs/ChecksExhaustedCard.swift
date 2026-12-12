@@ -83,7 +83,7 @@ extension Run {
 extension DaemonWorkspace {
     func exhaustedChecksRun(for session: LiveAgentSession) -> Run? {
         guard let runID = session.agent.runId, !session.agent.readOnly, let hold = connection.holds[runID],
-              let run = (try? database.run(id: runID)) ?? nil,
+              let run = memoRead("run-\(runID)", build: { (try? database.run(id: runID)) ?? nil }),
               hold.isChecksExhausted(in: runPipeline(run)) else { return nil }
         return run
     }

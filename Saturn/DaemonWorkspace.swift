@@ -53,6 +53,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     @ObservationIgnored private var isStarted = false
     @ObservationIgnored private var notificationGate = NotificationGate()
     @ObservationIgnored let readMarks: PendingReadMarks
+    @ObservationIgnored let derived = DerivedCache()
 
     init(connection: DaemonConnection, app: AppModel) {
         self.connection = connection
@@ -117,6 +118,10 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     var chatRevision: Int {
         get { app.chatRevision }
         set { app.chatRevision = newValue }
+    }
+
+    func cached<Value>(_ key: DerivedKey, build: () -> Value) -> Value {
+        derived.value(key, stamp: [connection.revision, chatRevision], build: build)
     }
 
     var composerFocusToken: Int {

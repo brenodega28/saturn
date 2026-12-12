@@ -65,12 +65,14 @@ struct ChatLogEntry: Identifiable, Hashable {
 extension DaemonWorkspace {
     func chatLog(for chat: Chat, in project: Project) -> [ChatLogEntry] {
         guard let chatID = chat.id else { return [] }
-        _ = connection.revision
-        _ = chatRevision
+        return memoRead("chat-log-\(chatID)", extra: app.activityLog.entries.count) { buildChatLog(for: chat, in: project, chatID: chatID) }
+    }
+
+    private func buildChatLog(for chat: Chat, in project: Project, chatID: Int64) -> [ChatLogEntry] {
         let owner = ownerSession(for: chat)?.agent
         let ownerName = ownerName(of: chat, in: project)
         var entries = [ChatLogEntry(id: "chat", date: chat.createdAt, who: ownerName, agent: owner, tag: "Started", tone: .idle, text: "Chat opened in \(project.name)", kind: .owner)]
-        let runs = (try? database.runs(taskId: chatID)) ?? []
+        let runs = chatRuns(chatID)
         var agentsByID: [Int64: Agent] = [:]
         for run in runs {
             guard let runID = run.id else { continue }

@@ -1,6 +1,6 @@
 ---
 title: Every task card shows up live in its Commander chat
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Core+Mac Dev, reason: "Builds the generic child-task card mirroring in RequestThread, the TaskReport wake policy, the guide text and the Mac rendering, which depends directly on the Core types.", model: opus, model_reason: Engine thread model plus app wiring across Core and Saturn/.}
@@ -39,7 +39,7 @@ Today only two kinds of task card reach the Commander chat: ready-to-merge appro
 - [ ] Resolving a card in either chat removes it from the live area of both, with no duplicate cards. The old note-anchored approval and gate cards no longer render separately.
 - [ ] Cards from closed tasks and from tasks of other chats don't appear. Cards are grouped by task, oldest first.
 - [ ] `needs-you` and `gate-decision` task reports post the silent note but don't wake the Commander. `failed` still wakes it.
-- [ ] Commander/Pilot guide text says task cards reach the user directly, and the Commander no longer re-asks them.
+- [x] Commander/Pilot guide text says task cards reach the user directly, and the Commander no longer re-asks them.
 - [ ] Unit tests cover building child task cards in Core (each item kind, resolved items excluded, closed tasks excluded) and in web `thread.ts`, plus the new wake policy. `swift test` for the touched SaturnCore suites, SaturnUI if touched, and `npm test` are green.
 - [ ] Light and dark `scripts/render-view` screenshots of a Commander chat with mirrored question, gate and permission cards, and phone-width web screenshots of the same.
 

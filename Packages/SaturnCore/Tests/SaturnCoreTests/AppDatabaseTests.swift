@@ -91,7 +91,7 @@ import Testing
         #expect(AgentTierMigration.renamed("Lead 7", to: .pilot, taken: ["pilot 7"]) == "Pilot 8")
         #expect(AgentTierMigration.renamed("Lead", to: .commander, taken: []) == "Commander")
         #expect(AgentTierMigration.renamed("Ada", to: .pilot, taken: []) == "Ada")
-        #expect(WorkflowYAMLRewrite.pilotSteps(in: "steps:\n  - id: a\n    agent: lead\n    title: lead the way\n") == "steps:\n  - id: a\n    agent: pilot\n    title: lead the way\n")
+        #expect(SnapshotYAMLRewrite.pilotSteps(in: "steps:\n  - id: a\n    agent: lead\n    title: lead the way\n") == "steps:\n  - id: a\n    agent: pilot\n    title: lead the way\n")
     }
 
     @Test func chatFirstMigrationTurnsGitHubTasksIntoChatsAndDropsGitHubAndDirectMessages() throws {

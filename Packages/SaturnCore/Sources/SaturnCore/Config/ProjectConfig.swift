@@ -299,14 +299,18 @@ public enum ProjectConfigLoader {
         try encodeYAML(value).write(to: file, atomically: true, encoding: .utf8)
     }
 
-    private static func yamlFiles(in directory: URL) -> [URL] {
+    static func yamlFiles(in directory: URL) -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
             .filter { ["yaml", "yml"].contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
+    static func relativePath(of file: URL, in repository: URL) -> String {
+        realPath(of: file).replacingOccurrences(of: realPath(of: repository) + "/", with: "")
+    }
+
     private static func decode<T: Decodable>(_ type: T.Type, file: URL, relativeTo repository: URL, issues: inout [ConfigIssue]) -> T? {
-        let name = realPath(of: file).replacingOccurrences(of: realPath(of: repository) + "/", with: "")
+        let name = relativePath(of: file, in: repository)
         do {
             let text = try String(contentsOf: file, encoding: .utf8)
             return try YAMLDecoder().decode(T.self, from: text)

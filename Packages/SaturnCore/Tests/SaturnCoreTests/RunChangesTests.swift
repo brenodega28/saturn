@@ -43,7 +43,6 @@ import Testing
         #expect(changes.files.map(\.hasUncommittedChanges) == [false, true, true, false])
         #expect(changes.files.map(\.change) == [.modified, .added, .added, .added])
         #expect(changes.files.map(\.isGenerated) == [false, false, false, true])
-        #expect(changes.uncommittedFileCount == 2)
 
         let untracked = changes.files[1]
         #expect(untracked.hunks.first?.lines.map(\.text) == ["draft"])

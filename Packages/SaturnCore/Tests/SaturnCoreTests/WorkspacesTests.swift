@@ -358,13 +358,14 @@ import Testing
         FileManager.default.temporaryDirectory.appending(path: "saturn-template-\(UUID().uuidString)", directoryHint: .isDirectory)
     }
 
-    @Test func bundlesTheThreeTemplatesInOrder() throws {
+    @Test func bundlesTheTemplatesInOrder() throws {
         let templates = CrewTemplates.bundled
-        #expect(templates.map(\.id) == ["django-react", "solo-with-review", "led-squad"])
+        #expect(templates.map(\.id) == ["django-react", "led-squad"])
         let django = try #require(CrewTemplates.template("django-react"))
         #expect(django.recommendedSkills == ["django-developer", "react-developer"])
-        let solo = try #require(CrewTemplates.template("solo-with-review"))
-        #expect(solo.recommendedSkills.isEmpty)
+        let crew = try #require(CrewTemplates.template("led-squad"))
+        #expect(crew.recommendedSkills.isEmpty)
+        #expect(!crew.description.localizedCaseInsensitiveContains("workflow"))
     }
 
     @Test func installedTemplatesLoadWithoutIssues() throws {
@@ -385,7 +386,7 @@ import Testing
         let skill = SkillLibrary.directory(in: folder).appending(path: "django-developer")
         try FileManager.default.createDirectory(at: skill, withIntermediateDirectories: true)
         try "ours".write(to: skill.appending(path: "SKILL.md"), atomically: true, encoding: .utf8)
-        try #require(CrewTemplates.template("solo-with-review")).install(in: folder)
+        try #require(CrewTemplates.template("led-squad")).install(in: folder)
         try #require(CrewTemplates.template("django-react")).install(in: folder)
         #expect(try String(contentsOf: skill.appending(path: "SKILL.md"), encoding: .utf8) == "ours")
         #expect(FileManager.default.fileExists(atPath: SkillLibrary.directory(in: folder).appending(path: "react-developer/SKILL.md").path))

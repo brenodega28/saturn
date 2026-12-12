@@ -62,7 +62,6 @@ public protocol RemoteDirectoryListing: Sendable {
 
 public struct RemoteHost: RemoteDirectoryListing {
     static let missingExitCode: Int32 = 3
-    static let notARepositoryExitCode: Int32 = 128
     static let commandNotFoundExitCode: Int32 = 127
 
     static let expandPath = #"p=$1; case $p in "~") p=$HOME ;; "~/"*) p=$HOME/${p#"~/"} ;; esac; cd -- "$p" 2>/dev/null || exit 3"#

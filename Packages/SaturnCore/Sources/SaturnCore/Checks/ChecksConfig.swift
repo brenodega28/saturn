@@ -108,10 +108,6 @@ public struct ChecksConfig: Sendable, Hashable, Codable {
         checks.filter(\.onEdit)
     }
 
-    public func isProtected(_ relativePath: String) -> Bool {
-        protectedPaths.contains { PathGlob($0).matches(relativePath) }
-    }
-
     public static func file(in repository: URL) -> URL {
         ProjectConfig.directory(in: repository).appending(path: fileName)
     }

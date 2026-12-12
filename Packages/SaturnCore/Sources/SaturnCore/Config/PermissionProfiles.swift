@@ -185,7 +185,6 @@ public struct PermissionsConfig: Sendable, Hashable, Codable {
         )
     }
 
-    public var knownIDs: [String] { [Self.defaultProfileID] + profiles.map(\.id) }
 
     public static func file(in repository: URL) -> URL {
         ProjectConfig.directory(in: repository).appending(path: fileName)
@@ -258,14 +257,6 @@ public struct PermissionPolicy: Sendable, Hashable {
     }
 
     public var hasBash: Bool { level(.runShell) != .never || !commands.isEmpty }
-
-    public var askMatcher: String? {
-        var tools: [String] = []
-        if level(.editFiles) == .ask { tools += AgentPermissions.fileWritingTools }
-        if level(.network) == .ask { tools += AgentPermissions.webTools }
-        if hasBash { tools.append("Bash") }
-        return tools.isEmpty ? nil : tools.joined(separator: "|")
-    }
 
     public func covers(_ command: String) -> Bool {
         commands.contains { Self.matches(command, $0) }

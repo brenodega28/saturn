@@ -280,7 +280,7 @@ public final class SaturnHost {
             while !Task.isCancelled {
                 guard let self else { return }
                 for project in (try? self.database.openProjects()) ?? [] {
-                    _ = try? WeeklySummary.postIfDue(for: project, database: self.database)
+                    FailureLog.attempt("post the weekly summary for \(project.name)") { try WeeklySummary.postIfDue(for: project, database: self.database) }
                 }
                 try? await Task.sleep(for: .seconds(3600))
             }
@@ -353,11 +353,11 @@ public final class SaturnHost {
                 stalled.append(StalledWorker(agent: session.agent, lastOutputAt: last, stallMinutes: WorkerState.defaultStallMinutes))
             }
         }
-        _ = try? stallReporter.report(stalled, now: now)
+        FailureLog.attempt("report stalled workers") { try stallReporter.report(stalled, now: now) }
     }
 
     func postChatSpendWarnings() {
-        _ = try? database.recordChatSpendWarnings()
+        FailureLog.attempt("record chat spend warnings") { try database.recordChatSpendWarnings() }
     }
 
     func updateSettings(_ change: (inout DaemonSettings) -> Void) throws {

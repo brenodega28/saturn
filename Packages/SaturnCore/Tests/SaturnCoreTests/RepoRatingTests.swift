@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 @testable import SaturnCore
 
@@ -149,6 +150,12 @@ import Testing
         ((try? setup.harness.database.chatMessages(taskId: chat.id!)) ?? []).filter { $0.kind == .repoRating }
     }
 
+    func ratings(_ setup: Setup) throws -> [RepoRating] {
+        try setup.harness.database.writer.read { db in
+            try RepoRating.filter(RepoRating.Columns.projectId == setup.project.id!).order(RepoRating.Columns.createdAt, Column("id")).fetchAll(db)
+        }
+    }
+
     func rate(_ setup: Setup, _ owner: ChatSession) async throws -> (Chat, RepoRatingPayload) {
         let chat = try await owner.createRequest("/rate-repo", in: setup.project)
         try await waitUntil(timeout: .seconds(20)) { !cards(setup, chat).isEmpty }
@@ -233,7 +240,7 @@ import Testing
         #expect(second.delta == 14)
         let users = try setup.harness.database.chatMessages(taskId: chat.id!).filter { $0.kind == .user }.map(\.text)
         #expect(users == ["/rate-repo", "/rate-repo"])
-        #expect(try setup.harness.database.repoRatings(projectId: setup.project.id!).map(\.score) == [72, 86])
+        #expect(try ratings(setup).map(\.score) == [72, 86])
     }
 
     @Test func startFixChatsOpensOneChatPerFixWithItsPromptAndMarksThemStarted() async throws {
@@ -282,7 +289,7 @@ import Testing
             #expect(error.localizedDescription.contains("- fix “env”: needs a prompt a fresh Commander chat can act on alone"))
         }
         #expect(cards(setup, chat).isEmpty)
-        #expect(try setup.harness.database.repoRatings(projectId: setup.project.id!).isEmpty)
+        #expect(try ratings(setup).isEmpty)
     }
 
     @Test func onboardingEndsWithARatingCardAfterTheSetupIsApplied() async throws {

@@ -57,4 +57,15 @@ extension AppDatabase {
             try Agent.filter(Agent.Columns.status == AgentStatus.working.rawValue).fetchAll(db)
         }
     }
+
+    public func workerAgents(taskId: Int64) throws -> [Agent] {
+        let ownerId = try chatOwner(taskId: taskId)?.id
+        var seen = Set<Int64>()
+        return try (requestAgents(taskId: taskId) + spawnedAgents(taskId: taskId))
+            .filter { agent in
+                guard let id = agent.id, id != ownerId else { return false }
+                return seen.insert(id).inserted
+            }
+            .sorted { ($0.id ?? 0) < ($1.id ?? 0) }
+    }
 }

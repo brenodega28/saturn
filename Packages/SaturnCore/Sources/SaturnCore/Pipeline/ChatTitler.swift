@@ -115,8 +115,8 @@ public final class ChatTitler {
     ) async -> T? {
         await withCheckedContinuation { continuation in
             let once = ResumeOnce(continuation)
-            Task.detached { once.resume(await first()) }
-            Task.detached { once.resume(await second()) }
+            Task.detached { once.resume(returning: await first()) }
+            Task.detached { once.resume(returning: await second()) }
         }
     }
 
@@ -139,23 +139,6 @@ public final class ChatTitler {
 
     nonisolated private static let noise = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"'“”‘’«»"))
     nonisolated private static let trailingPunctuation = CharacterSet(charactersIn: ".!?:;")
-}
-
-private final class ResumeOnce<T: Sendable>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<T?, Never>?
-
-    init(_ continuation: CheckedContinuation<T?, Never>) {
-        self.continuation = continuation
-    }
-
-    func resume(_ value: T?) {
-        lock.lock()
-        let pending = continuation
-        continuation = nil
-        lock.unlock()
-        pending?.resume(returning: value)
-    }
 }
 
 private extension String {

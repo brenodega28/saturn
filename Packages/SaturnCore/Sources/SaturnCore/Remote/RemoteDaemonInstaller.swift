@@ -105,10 +105,6 @@ public struct RemoteDaemonInstaller: Sendable {
 
     var host: String { SSHDestination.displayName(client.destination) }
 
-    public static func attachCommand(home: String? = nil) -> [String] {
-        ["\(home ?? "~")/\(binDirectory)/saturnd", "attach"]
-    }
-
     public static func transport(destination: String, executable: URL = SSHClient.defaultExecutable) -> DaemonTransport {
         let client = SSHClient(destination: destination, executable: executable, controlDirectory: nil)
         return .process(executable: executable, arguments: client.arguments(for: "~/\(binDirectory)/saturnd attach"))
@@ -326,28 +322,11 @@ enum StdinCommand {
                 try? stdin.fileHandleForWriting.close()
             }
             writer.start()
-            let errors = ErrorCollector(stderr.fileHandleForReading)
+            let errors = PendingRead(stderr.fileHandleForReading)
             let output = stdout.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            return DataResult(exitCode: process.terminationStatus, output: output, error: errors.finish())
+            return DataResult(exitCode: process.terminationStatus, output: output, error: String(decoding: errors.finish(), as: UTF8.self))
         }.value
-    }
-}
-
-private final class ErrorCollector: @unchecked Sendable {
-    private var data = Data()
-    private let done = DispatchSemaphore(value: 0)
-
-    init(_ handle: FileHandle) {
-        DispatchQueue.global().async { [self] in
-            data = handle.readDataToEndOfFile()
-            done.signal()
-        }
-    }
-
-    func finish() -> String {
-        done.wait()
-        return String(decoding: data, as: UTF8.self)
     }
 }
 

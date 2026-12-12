@@ -519,13 +519,12 @@ import Testing
 
     @Test func theHookMatcherAlwaysIncludesBashWhenTheAgentHasIt() {
         let developer = PermissionPolicy(profile: PermissionsConfig().resolve(for: .builder), readOnly: false)
-        #expect(developer.askMatcher?.split(separator: "|").contains("Bash") == true)
         let reviewer = PermissionPolicy(profile: PermissionsConfig().resolve(for: .checker, readOnly: true), readOnly: true)
-        #expect(reviewer.askMatcher?.split(separator: "|").contains("Bash") == true)
+        #expect(reviewer.hasBash)
         let hooks = AgentRuntime.hookSettings(checks: nil, policy: developer, url: URL(string: "http://localhost/hook")!)
         #expect(hooks?["PreToolUse"]?.array?.first?["matcher"]?.string?.split(separator: "|").contains("Bash") == true)
 
         let shellless = PermissionPolicy(profile: PermissionProfileDefinition(id: "p", name: "P", levels: [.editFiles: .allow]), readOnly: false)
-        #expect(!shellless.hasBash && shellless.askMatcher == nil)
+        #expect(!shellless.hasBash)
     }
 }

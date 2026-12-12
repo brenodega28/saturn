@@ -145,49 +145,15 @@ private final class TimedProcess: @unchecked Sendable {
     }
 
     func collect() -> CommandResult {
-        let errorData = DataBox()
-        let group = DispatchGroup()
-        DispatchQueue.global(qos: .utility).async(group: group) { [error] in
-            errorData.data = error.fileHandleForReading.readDataToEndOfFile()
-        }
+        let errorData = PendingRead(error.fileHandleForReading)
         let outputData = output.fileHandleForReading.readDataToEndOfFile()
-        group.wait()
+        let standardError = errorData.finish()
         process.waitUntilExit()
         return CommandResult(
             exitCode: process.terminationStatus,
             standardOutput: String(decoding: outputData, as: UTF8.self),
-            standardError: String(decoding: errorData.data, as: UTF8.self)
+            standardError: String(decoding: standardError, as: UTF8.self)
         )
-    }
-}
-
-private final class DataBox: @unchecked Sendable {
-    var data = Data()
-}
-
-private final class ResumeOnce: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<CommandResult, Error>?
-
-    init(_ continuation: CheckedContinuation<CommandResult, Error>) {
-        self.continuation = continuation
-    }
-
-    @discardableResult
-    func resume(returning result: CommandResult) -> Bool {
-        take()?.resume(returning: result) != nil
-    }
-
-    @discardableResult
-    func resume(throwing error: Error) -> Bool {
-        take()?.resume(throwing: error) != nil
-    }
-
-    private func take() -> CheckedContinuation<CommandResult, Error>? {
-        lock.withLock {
-            defer { continuation = nil }
-            return continuation
-        }
     }
 }
 

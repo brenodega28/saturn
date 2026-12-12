@@ -90,6 +90,10 @@ extension SaturnHost {
             try chatSession.setChatModel(model: command.model, effort: command.effort, for: try requireChat(command.chatID))
             return Done()
         }
+        router.register(ChatCommands.SetPlanOptions.self) { [unowned self] command in
+            try chatSession.setPlanOptions(mode: command.planMode, grill: command.grillLevel, for: try requireChat(command.chatID))
+            return Done()
+        }
         router.register(ChatCommands.StartProposal.self) { [unowned self] command in
             guard let proposal = try database.chatMessage(id: command.messageID) else { throw CommandFailure.notFound("The proposal") }
             guard proposal.status == .open else { throw CommandFailure.alreadyAnswered("This proposal") }

@@ -235,7 +235,7 @@ final class DebugTrace: @unchecked Sendable {
         case .replySpec(let text, let draftId): (HandoffTool.replySpec.rawValue, .object(["text": JSONValue(text), "draftId": JSONValue(draftId)]))
         case .setChatStatus(let status, let reason): (HandoffTool.setChatStatus.rawValue, .object(["status": JSONValue(status.rawValue), "reason": JSONValue(reason)]))
         case .resolveRunHold(let runID, let action, let note): (HandoffTool.resolveRunHold.rawValue, .object(["runId": JSONValue(runID), "action": JSONValue(action.rawValue), "note": JSONValue(note)]))
-        case .createTask(let draftId): (HandoffTool.createTask.rawValue, .object(["draftId": JSONValue(draftId)]))
+        case .createTask(let draftId, let inline): (HandoffTool.createTask.rawValue, .object(["draftId": JSONValue(draftId), "inline": inline.flatMap { JSONValue(encoding: $0) } ?? .null]))
         case .listTasks: (HandoffTool.listTasks.rawValue, .null)
         case .listProjects: (HandoffTool.listProjects.rawValue, .null)
         case .messageTask(let taskID, let message, _): (HandoffTool.messageTask.rawValue, .object(["taskId": JSONValue(taskID), "message": JSONValue(message)]))

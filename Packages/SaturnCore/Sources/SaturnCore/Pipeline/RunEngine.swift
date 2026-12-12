@@ -209,7 +209,7 @@ public final class RunEngine {
         launch(try loaded.id)
     }
 
-    public func resolvePilotHold(_ run: Run, action: HoldAction) throws {
+    public func resolvePilotHold(_ run: Run, action: HoldAction, note: String? = nil) throws {
         let loaded = try load(run)
         guard let hold = loaded.state.hold, hold.isPilotFixing else {
             throw RunEngineError.invalidState("Run \(try loaded.id) has no hold for the Pilot to resolve.")
@@ -219,6 +219,8 @@ public final class RunEngine {
             throw RunEngineError.invalidState("“\(action.rawValue)” doesn’t fit this hold (\(hold.reason.rawValue)). Use \(allowed.map(\.rawValue).joined(separator: " or ")).")
         }
         switch action {
+        case .continue where hold.reason == .gates: try resolveGates(run, proceed: true, note: note)
+        case .retry where hold.reason == .gates: try resolveGates(run, proceed: false, note: note)
         case .retry: try retryStep(run)
         case .continue: try resolveLoopLimit(run, continueOnce: true)
         case .fail where hold.reason == .loopLimit: try resolveLoopLimit(run, continueOnce: false)

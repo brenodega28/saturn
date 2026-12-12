@@ -22,7 +22,8 @@ public enum HoldReason: String, Sendable, Hashable, Codable, CaseIterable {
         switch self {
         case .stepFailed, .timedOut: [.retry, .fail]
         case .loopLimit: [.continue, .fail]
-        case .approval, .gates: []
+        case .gates: [.continue, .retry]
+        case .approval: []
         }
     }
 }

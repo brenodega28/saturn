@@ -1,6 +1,6 @@
 ---
 title: Daemon version and Update daemon button on the machine page
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Daemon Dev, reason: "Adds the engine version identity, protocol fields and installer plan, plus the Mac machine page fact, button, confirmation and updateDaemon", model: opus, model_reason: Protocol and daemon install/restart logic}
@@ -36,14 +36,14 @@ Saturn Remote: MachineScreen shows the daemon version, with Update available whe
 
 ## Acceptance criteria
 
-- [ ] The Mac machine page for the local machine and for an SSH machine shows a Daemon fact with a version like '1.0.0 (a1b2c3d)'
-- [ ] When the machine's daemon binary hash differs from this Mac's bundled saturnd, the fact shows 'Update available'
-- [ ] Clicking 'Update daemon' shows a confirmation naming the machine and the number of running tasks that will be stopped, or 'No tasks are running.'
-- [ ] Confirming on the local machine restarts the local daemon onto the bundled build and the page reconnects. Confirming on an SSH machine uploads and restarts saturnd there, and the version shown afterwards matches the bundled build
-- [ ] A rebuilt saturnd with an unchanged buildVersion now counts as an upgrade for SSH machines (unit test on plan)
-- [ ] Errors during update show inline on the machine page and leave the button usable
-- [ ] Saturn Remote's machine screen shows the daemon version (and Update available when known); web tests and `npm run build` pass
-- [ ] SaturnCore unit tests cover version parsing, display formatting and plan(); the unsigned Mac build succeeds; light/dark render-view screenshots of the machine page (up to date, update available, confirming) and phone-width web screenshots
+- [x] The Mac machine page for the local machine and for an SSH machine shows a Daemon fact with a version like '1.0.0 (a1b2c3d)'
+- [x] When the machine's daemon binary hash differs from this Mac's bundled saturnd, the fact shows 'Update available'
+- [x] Clicking 'Update daemon' shows a confirmation naming the machine and the number of running tasks that will be stopped, or 'No tasks are running.'
+- [x] Confirming on the local machine restarts the local daemon onto the bundled build and the page reconnects. Confirming on an SSH machine uploads and restarts saturnd there, and the version shown afterwards matches the bundled build
+- [x] A rebuilt saturnd with an unchanged buildVersion now counts as an upgrade for SSH machines (unit test on plan)
+- [x] Errors during update show inline on the machine page and leave the button usable
+- [x] Saturn Remote's machine screen shows the daemon version (and Update available when known); web tests and `npm run build` pass
+- [x] SaturnCore unit tests cover version parsing, display formatting and plan(); the unsigned Mac build succeeds; light/dark render-view screenshots of the machine page (up to date, update available, confirming) and phone-width web screenshots
 
 ## Verification
 

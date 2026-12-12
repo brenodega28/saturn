@@ -254,6 +254,10 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .pill { flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; }
 .pill.need { background: var(--stuckBg); color: var(--stuck); }
 .pill.run { background: var(--buildBg); color: var(--build); }
+.pill.merge { display: inline-flex; align-items: center; gap: 3px; background: var(--readyBg); color: var(--ready); }
+.merge-subgroup { list-style: none; }
+.subgroup-head { display: flex; align-items: center; gap: 6px; height: 28px; margin: 0; padding: 0 8px; font-size: 11px; font-weight: 600; color: var(--ready); }
+.subgroup-head .count { font-weight: 400; color: var(--text3); }
 .project-chevron { flex: none; width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 12px; background: transparent; color: var(--text3); }
 .project-chevron .icon { transition: transform .15s; }
 .project-chevron[aria-expanded='false'] .icon { transform: rotate(-90deg); }

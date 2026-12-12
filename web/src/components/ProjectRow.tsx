@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import type { ChatSummary, ProjectEntry } from '../chats'
 import { STAGE_TITLES, needsAttention } from '../chats'
 import { formatCost, plural, shortTime } from '../format'
@@ -24,7 +25,9 @@ interface ProjectRowProps {
 }
 
 export function ProjectRow({ entry, open, current, onToggle, onOpenCommander, onNewChat, onOpenChat }: ProjectRowProps) {
-  const { project, needsYouCount, runningCount } = entry
+  const { project, needsYouCount, runningCount, queuedCount } = entry
+  const empty = entry.chats.length + entry.queued.length + entry.ready.length === 0
+  const openRow = (summary: ChatSummary) => <li key={summary.chat.id}><TaskChatRow summary={summary} current={current === summary.chat.id} onOpen={() => onOpenChat(summary.chat.id)} /></li>
   const host = project.host
   const label = `${project.name}, ${projectSubtitle(host)}${needsYouCount ? `, ${needsYouCount} need you` : ''}${runningCount ? `, ${runningCount} running` : ''}`
   return (
@@ -38,6 +41,7 @@ export function ProjectRow({ entry, open, current, onToggle, onOpenCommander, on
           </span>
           {needsYouCount > 0 && <span className="pill need" aria-hidden="true">{needsYouCount}</span>}
           {runningCount > 0 && <span className="pill run" aria-hidden="true">{runningCount}</span>}
+          {!open && queuedCount > 0 && <MergeBadge count={queuedCount} />}
         </button>
         <button type="button" className="project-chevron hover" aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} ${project.name}`} onClick={onToggle}>
           <Icon name="chevronDown" size={15} stroke={2.2} />
@@ -45,15 +49,44 @@ export function ProjectRow({ entry, open, current, onToggle, onOpenCommander, on
       </div>
       {open && (
         <ul className="task-list" aria-label={`${project.name} chats`}>
-          {entry.chats.map((summary) => (
-            <li key={summary.chat.id}><TaskChatRow summary={summary} current={current === summary.chat.id} onOpen={() => onOpenChat(summary.chat.id)} /></li>
-          ))}
-          {entry.chats.length === 0 && (
+          {entry.queued.length > 0 && <MergeSubGroup title="Merge queue" summaries={entry.queued} project={project.name} renderRow={openRow} />}
+          {entry.ready.length > 0 && <MergeSubGroup title="Ready to merge" summaries={entry.ready} project={project.name} renderRow={openRow} />}
+          {entry.chats.map(openRow)}
+          {empty && (
             <li className="no-active">No active chats · <button type="button" className="link-button" onClick={onNewChat}>New chat</button></li>
           )}
         </ul>
       )}
     </div>
+  )
+}
+
+const MERGE_GLYPH = 'M6 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 8v8M18 12a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 8c0 4 12 0 12 4'
+
+function MergeBadge({ count }: { count: number }) {
+  return (
+    <span className="pill merge" role="img" aria-label={`${plural(count, 'task')} in the merge queue`}>
+      <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={MERGE_GLYPH} /></svg>
+      {count}
+    </span>
+  )
+}
+
+interface MergeSubGroupProps {
+  title: string
+  project: string
+  summaries: ChatSummary[]
+  renderRow: (summary: ChatSummary) => ReactNode
+}
+
+function MergeSubGroup({ title, project, summaries, renderRow }: MergeSubGroupProps) {
+  return (
+    <li className="merge-subgroup">
+      <section aria-label={`${project} ${title}`}>
+        <h4 className="subgroup-head">{title}<span className="count">{summaries.length}</span></h4>
+        <ul className="group-list">{summaries.map(renderRow)}</ul>
+      </section>
+    </li>
   )
 }
 

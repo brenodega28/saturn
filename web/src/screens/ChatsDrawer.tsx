@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { CommanderBadge } from '../chats'
-import { commanderBadge, filterChats, generalChat, groupChats, historyCounts, projectSections, visibleProjects, withoutGlobal } from '../chats'
+import { commanderBadge, filterChats, generalChat, historyCounts, projectSections, visibleProjects, withoutGlobal } from '../chats'
 import { MachinesStrip } from '../components/MachinesStrip'
 import { NeedsYouToggle } from '../components/NeedsYouToggle'
 import { ProjectRow, TaskChatRow } from '../components/ProjectRow'
@@ -30,16 +30,12 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
   const [historyOpen, setHistoryOpen] = useState(false)
   const search = state.search.trim().toLowerCase()
   const allOpen = useMemo(() => filterChats(withoutGlobal(summaries.open), null, state.search), [summaries, state.search])
-  const grouped = useMemo(() => groupChats(allOpen), [allOpen])
-  const openChats = useMemo(() => allOpen.filter((summary) => !grouped.mergeQueue.includes(summary)), [allOpen, grouped])
   const sidebar = useMemo(() => {
-    const result = projectSections(projects, openChats, needsYouOnly)
+    const result = projectSections(projects, allOpen, needsYouOnly)
     if (!search) return result
-    return { ...result, projects: result.projects.filter((entry) => entry.project.name.toLowerCase().includes(search) || entry.chats.length > 0 || entry.commander) }
-  }, [projects, openChats, needsYouOnly, search])
+    return { ...result, projects: result.projects.filter((entry) => entry.project.name.toLowerCase().includes(search) || entry.chats.length > 0 || entry.queued.length > 0 || entry.ready.length > 0 || entry.commander) }
+  }, [projects, allOpen, needsYouOnly, search])
   const needsYouTotal = useMemo(() => projectSections(projects, withoutGlobal(summaries.open), false).needsYouTotal, [projects, summaries])
-  const queued = grouped.mergeQueue
-  const ready = grouped.readyToMerge
   const history = useMemo(() => [...withoutGlobal(summaries.open).filter((summary) => summary.stage === 'finished'), ...withoutGlobal(summaries.closed)], [summaries])
   const counts = historyCounts(history)
   const daemonID = state.daemonID || 'daemon'
@@ -82,26 +78,6 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
       </div>
       <div className="drawer-body">
         <GeneralRow badge={global ? commanderBadge(records, global) : 'none'} current={current !== null && current.chat.id === global?.id} />
-        {queued.length > 0 && (
-          <section aria-label="Merge Queue">
-            <h3 className="section-head ready">Merge Queue<span className="count">{queued.length}</span></h3>
-            <ul className="group-list">
-              {queued.map((summary) => (
-                <li key={summary.chat.id}><TaskChatRow summary={summary} current={current?.chat.id === summary.chat.id} onOpen={() => state.openChat(summary.chat.id)} /></li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {ready.length > 0 && (
-          <section aria-label="Ready to merge">
-            <h3 className="section-head ready">Ready to merge<span className="count">{ready.length}</span></h3>
-            <ul className="group-list">
-              {ready.map((summary) => (
-                <li key={summary.chat.id}><TaskChatRow summary={summary} current={current?.chat.id === summary.chat.id} onOpen={() => state.openChat(summary.chat.id)} /></li>
-              ))}
-            </ul>
-          </section>
-        )}
         <section aria-label="Projects">
           <h3 className="section-head">
             {needsYouOnly ? 'Needs you' : 'Projects'}<span className="count">{sidebar.projects.length}</span>

@@ -335,6 +335,7 @@ export interface SidebarItem {
   chat: Chat
   stage: ChatStage
   lastActivity: Date
+  queueEntry?: MergeQueueEntry | null
 }
 
 export interface ProjectEntry<T extends SidebarItem = ChatSummary> {
@@ -343,9 +344,26 @@ export interface ProjectEntry<T extends SidebarItem = ChatSummary> {
   commander: T | null
   needsYouCount: number
   runningCount: number
+  queuedCount: number
   rank: 0 | 1 | 2
   lastActivity: Date
+  queued: T[]
+  ready: T[]
   chats: T[]
+}
+
+export function projectMergeGroups<T extends SidebarItem>(items: T[]): { queued: T[]; ready: T[]; rest: T[] } {
+  const tasks = items.map((item, offset) => ({ item, offset })).filter(({ item }) => item.chat.kind === 'task')
+  const queued = tasks
+    .filter(({ item }) => isInMergeQueue(item.queueEntry))
+    .sort((left, right) => left.item.queueEntry!.position - right.item.queueEntry!.position || left.offset - right.offset)
+    .map(({ item }) => item)
+  const ready = tasks
+    .filter(({ item }) => !isInMergeQueue(item.queueEntry) && item.stage === 'readyToMerge')
+    .sort((left, right) => right.item.lastActivity.getTime() - left.item.lastActivity.getTime() || left.offset - right.offset)
+    .map(({ item }) => item)
+  const taken = new Set<T>([...queued, ...ready])
+  return { queued, ready, rest: items.filter((item) => !taken.has(item)) }
 }
 
 export interface ProjectSidebar<T extends SidebarItem = ChatSummary> {
@@ -365,19 +383,20 @@ export function projectSections<T extends SidebarItem>(projects: Project[], chat
   })
   const needsYouTotal = entries.reduce((total, entry) => total + entry.needsYouCount, 0)
   if (!needsYouOnly) return { projects: entries, needsYouTotal }
-  const shown = entries.filter((entry) => entry.needsYouCount > 0).map((entry) => ({ ...entry, chats: entry.chats.filter((item) => needsAttention(item.stage)) }))
+  const shown = entries.filter((entry) => entry.needsYouCount > 0).map((entry) => ({ ...entry, queued: [], ready: [], chats: entry.chats.filter((item) => needsAttention(item.stage)) }))
   return { projects: shown, needsYouTotal }
 }
 
 function projectEntry<T extends SidebarItem>(project: Project, items: T[]): ProjectEntry<T> {
+  const { queued, ready, rest } = projectMergeGroups(items)
   const commander = items.filter((item) => item.chat.kind === 'chat' && !item.chat.closedAt).reduce<T | null>((best, item) => (!best || item.chat.id > best.chat.id ? item : best), null)
-  const active = items.filter((item) => item.chat.kind === 'task' && TASK_STAGE_ORDER.includes(item.stage))
+  const active = rest.filter((item) => item.chat.kind === 'task' && TASK_STAGE_ORDER.includes(item.stage))
   active.sort((left, right) => TASK_STAGE_ORDER.indexOf(left.stage) - TASK_STAGE_ORDER.indexOf(right.stage) || right.lastActivity.getTime() - left.lastActivity.getTime())
   const needsYouCount = active.filter((item) => needsAttention(item.stage)).length + (commander && needsAttention(commander.stage) ? 1 : 0)
   const runningCount = active.filter((item) => item.stage === 'building' || item.stage === 'inReview').length + (commander?.stage === 'building' ? 1 : 0)
   const lastActivity = items.reduce((latest, item) => (item.lastActivity > latest ? item.lastActivity : latest), new Date(0))
-  const rank = needsYouCount > 0 ? 0 : runningCount > 0 ? 1 : 2
-  return { project, projectId: project.id, commander, needsYouCount, runningCount, rank, lastActivity, chats: active }
+  const rank = needsYouCount > 0 ? 0 : runningCount > 0 || queued.length > 0 ? 1 : 2
+  return { project, projectId: project.id, commander, needsYouCount, runningCount, queuedCount: queued.length, rank, lastActivity, queued, ready, chats: active }
 }
 
 export function historyCounts(summaries: Pick<ChatSummary, 'stage' | 'project'>[]): { finished: number; closed: number } {

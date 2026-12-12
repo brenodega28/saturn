@@ -33,12 +33,14 @@ public final class RemoteAccessServer {
 
     let gateway: RemoteAccessGateway
     private let addressSource: @Sendable () -> [String]
-    private var listeners: [RemoteAccessListener] = []
+    private let rescanInterval: Duration
+    private var bound: [BoundAddress] = []
+    private var rescanTask: Task<Void, Never>?
     private var generation = 0
-    public private(set) var addresses: [String] = []
     public private(set) var port: Int?
 
-    public var isListening: Bool { !listeners.isEmpty }
+    public var addresses: [String] { bound.map(\.address) }
+    public var isListening: Bool { !bound.isEmpty }
     public var devices: [RemoteDevice] { gateway.devices.all }
 
     init(
@@ -47,8 +49,10 @@ public final class RemoteAccessServer {
         now: @escaping @Sendable () -> Date = Date.init,
         addresses: @escaping @Sendable () -> [String] = RemoteAccessAddresses.current,
         shutdownGracePeriod: Duration = .seconds(2),
+        rescanInterval: Duration = .seconds(15),
         accept: @escaping @MainActor @Sendable (LineChannel, UUID) -> Void
     ) {
+        self.rescanInterval = rescanInterval
         gateway = RemoteAccessGateway(
             devices: RemoteAccessDevices(url: devicesFile, now: now),
             pairing: RemoteAccessPairing(now: now),
@@ -66,56 +70,88 @@ public final class RemoteAccessServer {
     public func start(port requested: Int) async throws {
         await stop()
         let current = generation
-        let candidates = addressSource().filter(RemoteAccessAddresses.isAllowed)
-        let others = candidates.filter { $0 != RemoteAccessAddresses.loopback }
-        let (loopback, bound) = try await gateway.listen(on: RemoteAccessAddresses.loopback, port: requested)
+        let (loopback, port) = try await gateway.listen(on: RemoteAccessAddresses.loopback, port: requested)
         guard generation == current else {
             loopback.stop()
             await loopback.finished()
             return
         }
-        var boundListeners = [loopback]
-        var boundAddresses = [RemoteAccessAddresses.loopback]
-        for address in others {
-            guard generation == current else { break }
-            guard let (listener, _) = try? await gateway.listen(on: address, port: bound) else { continue }
-            guard generation == current else {
-                listener.stop()
-                await listener.finished()
-                break
-            }
-            boundListeners.append(listener)
-            boundAddresses.append(address)
-        }
-        guard generation == current else {
-            boundListeners.forEach { $0.stop() }
-            for listener in boundListeners { await listener.finished() }
-            return
-        }
-        listeners = boundListeners
-        addresses = boundAddresses
-        port = bound
+        bound = [BoundAddress(address: RemoteAccessAddresses.loopback, listener: loopback)]
+        self.port = port
+        await bindNewAddresses(generation: current)
+        guard generation == current else { return }
+        startRescanning(generation: current)
     }
 
     public func stop() async {
-        let running = listeners
+        let running = bound.map(\.listener)
         shutdown()
         for listener in running { await listener.finished() }
     }
 
     func shutdown() {
         generation += 1
+        rescanTask?.cancel()
+        rescanTask = nil
         gateway.bridges.closeAll()
-        listeners.forEach { $0.stop() }
-        listeners = []
-        addresses = []
+        bound.forEach { $0.listener.stop() }
+        bound = []
         port = nil
+    }
+
+    func rescan() async {
+        let current = generation
+        await unbindVanishedAddresses(generation: current)
+        await bindNewAddresses(generation: current)
+    }
+
+    private func startRescanning(generation current: Int) {
+        let interval = rescanInterval
+        rescanTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled, let self, self.generation == current else { return }
+                await self.rescan()
+            }
+        }
+    }
+
+    private func allowedAddresses() -> [String] {
+        addressSource().filter(RemoteAccessAddresses.isAllowed)
+    }
+
+    private func bindNewAddresses(generation current: Int) async {
+        guard let port else { return }
+        for address in allowedAddresses() where !addresses.contains(address) {
+            guard generation == current else { return }
+            guard let (listener, _) = try? await gateway.listen(on: address, port: port) else { continue }
+            guard generation == current else {
+                listener.stop()
+                await listener.finished()
+                return
+            }
+            bound.append(BoundAddress(address: address, listener: listener))
+        }
+    }
+
+    private func unbindVanishedAddresses(generation current: Int) async {
+        let wanted = Set(allowedAddresses()).union([RemoteAccessAddresses.loopback])
+        let vanished = bound.filter { !wanted.contains($0.address) }
+        guard generation == current, !vanished.isEmpty else { return }
+        bound.removeAll { !wanted.contains($0.address) }
+        vanished.forEach { $0.listener.stop() }
+        for entry in vanished { await entry.listener.finished() }
     }
 
     func beginPairing() -> RemotePairing {
         let (code, expiresAt) = gateway.pairing.begin()
-        let host = addresses.first(where: RemoteAccessAddresses.isLocalNetwork) ?? RemoteAccessAddresses.loopback
-        return RemotePairing(code: code, url: "http://\(host):\(port ?? Self.defaultPort)/#pair=\(code)", expiresAt: expiresAt)
+        return RemotePairing(code: code, url: "http://\(Self.pairingHost(addresses)):\(port ?? Self.defaultPort)/#pair=\(code)", expiresAt: expiresAt)
+    }
+
+    nonisolated static func pairingHost(_ addresses: [String]) -> String {
+        addresses.first(where: RemoteAccessAddresses.isLocalNetwork)
+            ?? addresses.first(where: RemoteAccessAddresses.isTailnet)
+            ?? RemoteAccessAddresses.loopback
     }
 
     func relayFleet(_ resolve: @escaping FleetRelayResolver) {
@@ -303,6 +339,11 @@ final class RemoteAccessGateway: Sendable {
         """
         return Response(status: .ok, headers: [.contentType: "text/html; charset=utf-8"], body: .init(byteBuffer: ByteBuffer(string: html)))
     }
+}
+
+struct BoundAddress {
+    let address: String
+    let listener: RemoteAccessListener
 }
 
 struct RemoteAccessListener: Sendable {

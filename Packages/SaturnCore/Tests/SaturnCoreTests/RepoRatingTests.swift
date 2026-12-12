@@ -326,6 +326,24 @@ import Testing
         #expect(!SaturnSkills.isRateRepo("/rate-repos"))
     }
 
+    @Test func everyBundledSkillCommandIsQualified() {
+        #expect(SaturnSkills.bundledCommands == ["rate-repo", "setup-tailscale"])
+        #expect(SaturnSkills.qualifyingCommand("/setup-tailscale") == "/saturn:setup-tailscale")
+        #expect(SaturnSkills.qualifyingCommand(" /setup-tailscale on the build box\n") == "/saturn:setup-tailscale on the build box")
+        #expect(SaturnSkills.qualifyingCommand("/saturn:setup-tailscale") == "/saturn:setup-tailscale")
+        #expect(SaturnSkills.qualifyingCommand("/setup-tailscalex") == "/setup-tailscalex")
+        #expect(SaturnSkills.qualifyingCommand("set up /setup-tailscale") == "set up /setup-tailscale")
+        #expect(SaturnSkills.qualifyingCommand("/rate-repo tests") == "/saturn:rate-repo tests")
+        #expect(SaturnSkills.qualifyingCommand("/status") == "/status")
+        #expect(!SaturnSkills.isRateRepo("/setup-tailscale"))
+    }
+
+    @MainActor @Test func chatGuidesPointSetupTailscaleAtTheBundledSkill() {
+        let line = "When the user types `/setup-tailscale`, follow the bundled `saturn:setup-tailscale` skill"
+        #expect(AgentRuntime.chatGuide([]).contains(line))
+        #expect(AgentKind.commanderPrompt.contains(line))
+    }
+
     @Test func thePluginIsWrittenToSaturnsDataFolderFromTheBundledSkills() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "saturn-skills-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -338,6 +356,8 @@ import Testing
         let bundled = try #require(SaturnSkills.bundledSkills).appending(path: "rate-repo/SKILL.md")
         #expect(try Data(contentsOf: plugin.appending(path: "skills/rate-repo/SKILL.md")) == Data(contentsOf: bundled))
         #expect(SaturnSkills.launchArguments(paths: paths) == ["--plugin-dir", plugin.path])
+        let tailscale = try #require(SaturnSkills.bundledSkills).appending(path: "setup-tailscale/SKILL.md")
+        #expect(try Data(contentsOf: plugin.appending(path: "skills/setup-tailscale/SKILL.md")) == Data(contentsOf: tailscale))
 
         try "stale".write(to: plugin.appending(path: "skills/rate-repo/SKILL.md"), atomically: true, encoding: .utf8)
         try SaturnSkills.installPlugin(paths: paths)

@@ -10,6 +10,11 @@ enum FixtureCatalog {
         ViewFixture(view: "NotificationSettings", name: "default", size: CGSize(width: 560, height: 620)) {
             NotificationSettings()
         },
+        ViewFixture(view: "RemoteAccessSettingsView", name: "tailnet", size: CGSize(width: 760, height: 560)) {
+            RemoteAccessSettingsView(previewStatus: try? JSONDecoder().decode(RemoteAccessStatus.self, from: Data("""
+            {"enabled": true, "port": 7878, "addresses": ["127.0.0.1", "192.168.1.24", "100.101.102.103"], "pairedDevices": []}
+            """.utf8)))
+        },
         ViewFixture(view: "EmptyState", name: "default", size: CGSize(width: 520, height: 360)) {
             EmptyState("No tasks yet", message: "Describe what you want built and the Commander plans it.")
         },

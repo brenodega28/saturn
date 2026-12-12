@@ -29,6 +29,7 @@ extension AgentRuntime {
         if tools.contains(.postRepoRating) {
             lines.append("When the user types `\(SaturnSkills.rateRepoCommand)`, Saturn runs its bundled `\(SaturnSkills.qualifiedRateRepo)` skill: follow it to rate this repo for agent readiness and finish by calling `\(HandoffTool.postRepoRating.qualifiedName)`. To rate the repo on your own, invoke that skill with the Skill tool. It never writes files.")
         }
+        lines.append(SaturnSkills.setupTailscaleGuide)
         if tools.contains(.messageAgent) {
             lines.append("While a run is going, the user's messages come with its status. Answer from that status, and use `\(HandoffTool.messageAgent.qualifiedName)` to pass instructions on to the run's agents.")
             if tools.contains(.askHuman) { lines.append(runQuestionsGuide(tools)) }

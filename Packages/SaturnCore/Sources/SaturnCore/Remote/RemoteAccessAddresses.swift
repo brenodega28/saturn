@@ -14,8 +14,14 @@ public enum RemoteAccessAddresses {
         }
     }
 
+    public static func isTailnet(_ address: String) -> Bool {
+        let parts = address.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+        guard parts.count == 4 else { return false }
+        return parts[0] == 100 && (64...127).contains(parts[1])
+    }
+
     public static func isAllowed(_ address: String) -> Bool {
-        address == loopback || isLocalNetwork(address)
+        address == loopback || isLocalNetwork(address) || isTailnet(address)
     }
 
     struct InterfaceAddress: Equatable {
@@ -24,8 +30,24 @@ public enum RemoteAccessAddresses {
     }
 
     static func localNetwork(in interfaces: [InterfaceAddress]) -> [String] {
+        unique(interfaces, prefix: "en", matching: isLocalNetwork)
+    }
+
+    static func tailnet(in interfaces: [InterfaceAddress]) -> [String] {
+        unique(interfaces, prefix: "utun", matching: isTailnet)
+    }
+
+    static func current(in interfaces: [InterfaceAddress]) -> [String] {
+        var found = [loopback]
+        for address in localNetwork(in: interfaces) + tailnet(in: interfaces) where !found.contains(address) {
+            found.append(address)
+        }
+        return found
+    }
+
+    private static func unique(_ interfaces: [InterfaceAddress], prefix: String, matching allowed: (String) -> Bool) -> [String] {
         var found: [String] = []
-        for entry in interfaces where entry.interface.hasPrefix("en") && isLocalNetwork(entry.address) && !found.contains(entry.address) {
+        for entry in interfaces where entry.interface.hasPrefix(prefix) && allowed(entry.address) && !found.contains(entry.address) {
             found.append(entry.address)
         }
         return found
@@ -51,6 +73,6 @@ public enum RemoteAccessAddresses {
     }
 
     public static func current() -> [String] {
-        [loopback] + localNetwork()
+        current(in: ipv4Interfaces())
     }
 }

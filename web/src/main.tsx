@@ -11,6 +11,6 @@ registerSW({ immediate: true })
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App socketURL={(token) => socketURL(window.location, token)} readSnapshot={sqliteSnapshotReader({ locateFile: () => wasmURL })} />
+    <App socketURL={(token, daemonID) => socketURL(window.location, token, daemonID)} readSnapshot={sqliteSnapshotReader({ locateFile: () => wasmURL })} />
   </StrictMode>,
 )

@@ -143,6 +143,8 @@ export interface ChatSummary {
   latestRun: Run | null
   hold: RunHold | null
   queueEntry: MergeQueueEntry | null
+  daemonID?: string
+  machine?: string
 }
 
 function later(left: Date | undefined, right: Date): Date {
@@ -353,16 +355,18 @@ export interface ProjectSidebar<T extends SidebarItem = ChatSummary> {
   needsYouTotal: number
 }
 
+export function compareProjectEntries(left: ProjectEntry<SidebarItem>, right: ProjectEntry<SidebarItem>): number {
+  if (left.rank !== right.rank) return left.rank - right.rank
+  const activity = right.lastActivity.getTime() - left.lastActivity.getTime()
+  if (activity !== 0) return activity
+  return left.project.name.toLowerCase().localeCompare(right.project.name.toLowerCase())
+}
+
 const TASK_STAGE_ORDER: ChatStage[] = ['needsYou', 'stuck', 'building', 'inReview', 'queuedToMerge', 'idle']
 
 export function projectSections<T extends SidebarItem>(projects: Project[], chats: T[], needsYouOnly: boolean): ProjectSidebar<T> {
   const entries = projects.filter((project) => !isGlobalProject(project)).map((project) => projectEntry(project, chats.filter((item) => item.chat.projectId === project.id)))
-  entries.sort((left, right) => {
-    if (left.rank !== right.rank) return left.rank - right.rank
-    const activity = right.lastActivity.getTime() - left.lastActivity.getTime()
-    if (activity !== 0) return activity
-    return left.project.name.toLowerCase().localeCompare(right.project.name.toLowerCase())
-  })
+  entries.sort(compareProjectEntries)
   const needsYouTotal = entries.reduce((total, entry) => total + entry.needsYouCount, 0)
   if (!needsYouOnly) return { projects: entries, needsYouTotal }
   const shown = entries.filter((entry) => entry.needsYouCount > 0).map((entry) => ({ ...entry, chats: entry.chats.filter((item) => needsAttention(item.stage)) }))

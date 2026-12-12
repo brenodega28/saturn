@@ -1,40 +1,39 @@
 import { useState } from 'react'
-import type { ChatSummary, ProjectEntry } from '../chats'
+import type { ChatSummary } from '../chats'
 import { STAGE_TITLES, needsAttention } from '../chats'
+import type { MachineProjectEntry } from '../fleet'
+import { chatKey, projectSubtitle } from '../fleet'
 import { formatCost, plural, shortTime } from '../format'
 import { MERGE_QUEUE_STATE_TITLES, MERGE_QUEUE_STATE_TONE } from '../protocol'
 import { agentKind } from '../records'
 import type { Agent } from '../records'
-import { useApp } from '../store'
+import { isSameChat, selectSession, useApp } from '../store'
 import { Avatar, Icon } from '../ui'
 import { StageGlyph } from './StageGlyph'
 
-function projectSubtitle(host: string | null): string {
-  return host ? `Commander · SSH · ${host}` : 'Commander · Local'
-}
-
 interface ProjectRowProps {
-  entry: ProjectEntry<ChatSummary>
+  entry: MachineProjectEntry
   open: boolean
-  current: number | null
+  current: ChatSummary | null
   onToggle: () => void
   onOpenCommander: () => void
   onNewChat: () => void
-  onOpenChat: (chatID: number) => void
+  onOpenChat: (summary: ChatSummary) => void
 }
 
 export function ProjectRow({ entry, open, current, onToggle, onOpenCommander, onNewChat, onOpenChat }: ProjectRowProps) {
   const { project, needsYouCount, runningCount } = entry
-  const host = project.host
-  const label = `${project.name}, ${projectSubtitle(host)}${needsYouCount ? `, ${needsYouCount} need you` : ''}${runningCount ? `, ${runningCount} running` : ''}`
+  const subtitle = projectSubtitle(entry)
+  const remote = !entry.primary || !!project.host
+  const label = `${project.name}, ${subtitle}${needsYouCount ? `, ${needsYouCount} need you` : ''}${runningCount ? `, ${runningCount} running` : ''}`
   return (
-    <div className="project">
-      <div className={`project-row ${current !== null && current === entry.commander?.chat.id ? 'current' : ''}`}>
+    <div className={`project ${entry.offline ? 'offline' : ''}`}>
+      <div className={`project-row ${entry.commander && isSameChat(current, entry.commander) ? 'current' : ''}`}>
         <button type="button" className="project-open hover" aria-label={label} onClick={onOpenCommander}>
           <span className="global-glyph" aria-hidden="true"><Icon name="sparkles" size={14} /></span>
           <span className="project-text" aria-hidden="true">
             <span className="project-name">{project.name}</span>
-            <span className="project-sub"><Icon name={host ? 'server' : 'laptop'} size={11} /><span>{projectSubtitle(host)}</span></span>
+            <span className="project-sub"><Icon name={remote ? 'server' : 'laptop'} size={11} /><span>{subtitle}</span></span>
           </span>
           {needsYouCount > 0 && <span className="pill need" aria-hidden="true">{needsYouCount}</span>}
           {runningCount > 0 && <span className="pill run" aria-hidden="true">{runningCount}</span>}
@@ -46,10 +45,10 @@ export function ProjectRow({ entry, open, current, onToggle, onOpenCommander, on
       {open && (
         <ul className="task-list" aria-label={`${project.name} chats`}>
           {entry.chats.map((summary) => (
-            <li key={summary.chat.id}><TaskChatRow summary={summary} current={current === summary.chat.id} onOpen={() => onOpenChat(summary.chat.id)} /></li>
+            <li key={chatKey(summary)}><TaskChatRow summary={summary} current={isSameChat(current, summary)} onOpen={() => onOpenChat(summary)} /></li>
           ))}
           {entry.chats.length === 0 && (
-            <li className="no-active">No active chats · <button type="button" className="link-button" onClick={onNewChat}>New chat</button></li>
+            <li className="no-active">No active chats · <button type="button" className="link-button" disabled={entry.offline} onClick={onNewChat}>New chat</button></li>
           )}
         </ul>
       )}
@@ -77,7 +76,7 @@ export function TaskChatRow({ summary, current, onOpen }: { summary: ChatSummary
             {queueState && <span className="dim">·</span>}
             {summary.costUSD > 0 && <span className="mono">{formatCost(summary.costUSD)}</span>}
             {summary.costUSD > 0 && <span className="dim">·</span>}
-            <span className="host">{summary.project.host ?? 'This Mac'}</span>
+            <span className="host">{summary.machine ?? summary.project.host ?? 'This Mac'}</span>
             {crew.length > 0 && (
               <span className="crew">
                 {crew.map((agent) => <span key={agent.id}><Avatar kind={agentKind(agent)} name={agent.name} size={18} busy={busy} /></span>)}
@@ -86,7 +85,7 @@ export function TaskChatRow({ summary, current, onOpen }: { summary: ChatSummary
           </span>
         </span>
       </button>
-      {summary.workers.length > 0 && <SubtaskDisclosure workers={summary.workers} />}
+      {summary.workers.length > 0 && <SubtaskDisclosure workers={summary.workers} daemonID={summary.daemonID} />}
     </div>
   )
 }
@@ -98,9 +97,12 @@ function workerStatus(agent: Agent, running: boolean, queued: boolean): { label:
   return { label: 'Done', done: true }
 }
 
-function SubtaskDisclosure({ workers }: { workers: Agent[] }) {
+function SubtaskDisclosure({ workers, daemonID }: { workers: Agent[]; daemonID?: string }) {
   const [open, setOpen] = useState(false)
-  const live = useApp((state) => state.live.agents)
+  const live = useApp((state) => {
+    const session = selectSession(state, daemonID)
+    return session && !session.primary ? session.live.agents : state.live.agents
+  })
   const statuses = workers.map((agent) => workerStatus(agent, live.get(agent.id)?.isRunning ?? false, live.get(agent.id)?.isQueued ?? false))
   const done = statuses.filter((status) => status.done).length
   return (

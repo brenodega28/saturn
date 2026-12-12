@@ -1,0 +1,51 @@
+import type { ChatSummary, ProjectEntry } from './chats'
+import { compareProjectEntries, projectSections, visibleProjects } from './chats'
+import type { Records } from './records'
+
+export interface MachineSlice {
+  daemonID: string
+  machine: string
+  primary: boolean
+  offline: boolean
+  records: Records
+  open: ChatSummary[]
+}
+
+export interface MachineProjectEntry extends ProjectEntry<ChatSummary> {
+  daemonID: string
+  machine: string
+  primary: boolean
+  offline: boolean
+}
+
+export interface FleetSidebar {
+  projects: MachineProjectEntry[]
+  needsYouTotal: number
+  offlineMachines: string[]
+}
+
+export function chatKey(summary: Pick<ChatSummary, 'daemonID' | 'chat'>): string {
+  return `${summary.daemonID ?? ''}:${summary.chat.id}`
+}
+
+export function projectSubtitle(entry: Pick<MachineProjectEntry, 'primary' | 'machine' | 'offline' | 'project'>): string {
+  if (entry.offline) return `${entry.machine} offline`
+  if (!entry.primary) return `Commander · SSH · ${entry.machine}`
+  return entry.project.host ? `Commander · SSH · ${entry.project.host}` : 'Commander · Local'
+}
+
+export function mergeProjectSections(slices: MachineSlice[], chats: ChatSummary[], needsYouOnly: boolean): FleetSidebar {
+  let needsYouTotal = 0
+  const projects: MachineProjectEntry[] = []
+  const offlineMachines: string[] = []
+  for (const slice of slices) {
+    const own = chats.filter((summary) => (summary.daemonID ?? '') === slice.daemonID)
+    const visible = visibleProjects(slice.records)
+    const section = projectSections(visible, own, needsYouOnly)
+    needsYouTotal += section.needsYouTotal
+    projects.push(...section.projects.map((entry) => ({ ...entry, daemonID: slice.daemonID, machine: slice.machine, primary: slice.primary, offline: slice.offline })))
+    if (slice.offline && !slice.primary && visible.length === 0) offlineMachines.push(slice.machine)
+  }
+  projects.sort(compareProjectEntries)
+  return { projects, needsYouTotal, offlineMachines }
+}

@@ -22,7 +22,7 @@ struct MarkdownDocumentView: View {
 
     var body: some View {
         let document = MarkdownFrontMatter.split(text)
-        let blocks = MarkdownParser.blocks(document.body)
+        let blocks = MarkdownMemo.shared.blocks(document.body)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if !document.fields.isEmpty {

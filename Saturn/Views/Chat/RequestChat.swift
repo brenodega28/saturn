@@ -12,6 +12,7 @@ struct RequestChat: View {
     @State private var spec: SpecFile?
     @State private var sendCount = 0
     @State private var revealCount = 0
+    @State private var loadGeneration = 0
 
     var body: some View {
         let session = workspace.ownerSession(for: task)
@@ -58,7 +59,7 @@ struct RequestChat: View {
                             .id(Self.thinkingID)
                     }
                 }
-                .animation(.snappy(duration: 0.25), value: data?.thread.items.map(\.id))
+                .animation(.snappy(duration: 0.25), value: ItemsKey(data?.thread.items))
                 .frame(maxWidth: Tokens.Size.transcript)
                 .frame(maxWidth: .infinity)
                 .padding(EdgeInsets(top: 22, leading: 28, bottom: 16, trailing: 28))
@@ -68,7 +69,7 @@ struct RequestChat: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { mergeQueue }
             .followsBottom(
                 of: FollowSignature(
-                    items: data?.thread.items.map(\.id) ?? [],
+                    items: ItemsKey(data?.thread.items),
                     delivering: delivering.map(\.id),
                     isThinking: isThinking,
                     entries: [isThinking ? session.flatMap(Self.latestEntry) : nil] + working.map(Self.latestEntry)
@@ -85,12 +86,7 @@ struct RequestChat: View {
             }
             .onChange(of: model.chatHighlight) { revealHighlight(proxy) }
         }
-        .task(id: task.id) {
-            while !Task.isCancelled {
-                reload()
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
+        .task(id: task.id) { reload() }
         .onChange(of: model.chatRevision) { reload() }
         .onChange(of: workspace.connection.revision) { reload() }
         .onChange(of: task.id.flatMap { workspace.connection.taskActivity[$0] }) { reload() }
@@ -111,8 +107,18 @@ struct RequestChat: View {
     private static let thinkingID = "thinking"
     private static let workingID = "working-agents"
 
+    private struct ItemsKey: Equatable {
+        let count: Int
+        let lastID: String?
+
+        init(_ items: [RequestThread.Item]?) {
+            count = items?.count ?? 0
+            lastID = items?.last?.id
+        }
+    }
+
     private struct FollowSignature: Equatable {
-        let items: [String]
+        let items: ItemsKey
         let delivering: [UUID]
         let isThinking: Bool
         let entries: [TranscriptEntry?]
@@ -151,8 +157,14 @@ struct RequestChat: View {
     private func reload() {
         let latestSpec = workspace.specDraft(for: task)
         if latestSpec != spec { spec = latestSpec }
-        guard let latest = workspace.requestThread(for: task, in: project) else { return }
-        if latest.thread != data?.thread { data = latest }
+        loadGeneration += 1
+        let generation = loadGeneration
+        let taskID = task.id
+        Task {
+            let latest = await workspace.loadThreadShim(for: task, in: project)
+            guard generation == loadGeneration, taskID == task.id, let latest else { return }
+            if latest.thread != data?.thread { data = latest }
+        }
     }
 
     @ViewBuilder
@@ -282,6 +294,13 @@ struct RequestChat: View {
         case .stepFailed, .timedOut: return "“\(step)” didn’t finish. Retry it, or stop the run."
         case .gates: return "The gates found things you need to decide on: continue, or send the work back."
         }
+    }
+}
+
+// Temporary: replace with `workspace.loadRequestThread(for:in:)` once the data branch lands.
+fileprivate extension DaemonWorkspace {
+    func loadThreadShim(for task: Chat, in project: Project) async -> RequestThreadData? {
+        await MainActor.run { requestThread(for: task, in: project) }
     }
 }
 

@@ -1,6 +1,6 @@
 ---
 title: Bundled /setup-tailscale skill and tailnet access for Saturn Remote
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Core Dev, reason: "Writes the skill, generalizes SaturnSkills and ChatCommand, adds the guide lines, and adds tailnet support and the re-scan to RemoteAccessAddresses and RemoteAccessServer, with tests. Owns Packages/SaturnCore only", model: opus, model_reason: Server listener lifecycle and skill plumbing in the engine}

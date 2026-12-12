@@ -259,13 +259,11 @@ public enum TaskActivity {
     private static let kindRank = Dictionary(uniqueKeysWithValues: ActivityKind.allCases.enumerated().map { ($1, $0) })
 
     public static func lines(chat: Chat, messages: [ChatMessage], transcripts: [AgentTranscript]) -> [TaskActivityLine] {
-        guard chat.isTask else { return [] }
         let cuts = messages.filter { $0.kind != .permission }.map(\.createdAt).sorted()
         return lines(chat: chat, cuts: cuts, transcripts: transcripts)
     }
 
     static func lines(chat: Chat, cuts: [Date], transcripts: [AgentTranscript]) -> [TaskActivityLine] {
-        guard chat.isTask else { return [] }
         return transcripts.flatMap { lines(for: $0, cuts: cuts) }.sorted { ($0.startedAt, $0.agentId) < ($1.startedAt, $1.agentId) }
     }
 
@@ -292,6 +290,7 @@ public enum TaskActivity {
         let classified = tools.map { ($0, ActivityClassifier.actions(for: $0)) }
         let started = tools.compactMap(\.startedAt).min() ?? .distantPast
         let updated = tools.compactMap { $0.finishedAt ?? $0.startedAt }.max() ?? started
+        let runningKeys = isRunning ? Set(classified.filter { !$0.0.isFinished }.flatMap { $0.1.map(\.key) }) : []
         return TaskActivityLine(
             id: "activity-\(transcript.agentId)-\(stretch)",
             agentId: transcript.agentId,
@@ -301,12 +300,12 @@ public enum TaskActivity {
             updatedAt: updated,
             isRunning: isRunning,
             failureCount: tools.filter(\.isError).count,
-            actions: merged(classified.flatMap(\.1)),
+            actions: merged(classified.flatMap(\.1), running: runningKeys),
             tools: classified.map { ActivityToolCall($0.0, root: transcript.root, actions: $0.1) }
         )
     }
 
-    public static func merged(_ actions: [ActivityAction]) -> [ActivityAction] {
+    public static func merged(_ actions: [ActivityAction], running: Set<String> = []) -> [ActivityAction] {
         var order: [String] = []
         var groups: [String: [ActivityAction]] = [:]
         for action in actions {
@@ -315,8 +314,12 @@ public enum TaskActivity {
         }
         return order.compactMap { groups[$0].flatMap(merge) }
             .enumerated()
-            .sorted { (kindRank[$0.element.kind] ?? 0, $0.offset) < (kindRank[$1.element.kind] ?? 0, $1.offset) }
+            .sorted { sortKey($0.element, $0.offset, running) < sortKey($1.element, $1.offset, running) }
             .map(\.element)
+    }
+
+    private static func sortKey(_ action: ActivityAction, _ offset: Int, _ running: Set<String>) -> (Int, Int, Int) {
+        (running.contains(action.key) ? 1 : 0, kindRank[action.kind] ?? 0, offset)
     }
 
     static func merge(_ group: [ActivityAction]) -> ActivityAction? {

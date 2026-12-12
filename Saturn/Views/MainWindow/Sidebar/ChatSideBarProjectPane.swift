@@ -12,7 +12,6 @@ struct ProjectPane: View {
             VStack(alignment: .leading, spacing: 20) {
                 ProjectIdentity(project: project)
                 SideBarProjectStats(project: project)
-                ProjectAgents(project: project)
                 if !facts.isEmpty { RepositoryCard(project: project, facts: facts) }
             }
             .padding(EdgeInsets(top: 18, leading: 16, bottom: 20, trailing: 16))
@@ -107,60 +106,6 @@ struct SideBarProjectStats: View {
         .sideCard()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title): \(value)")
-    }
-}
-
-struct ProjectAgents: View {
-    @Environment(DaemonWorkspace.self) private var workspace
-    let project: Project
-
-    var body: some View {
-        let agents = workspace.definedAgents(in: project)
-        VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(title: "Agents") {
-                Text("\(agents.count)").fontWeight(.regular).foregroundStyle(Tokens.text3)
-                Spacer(minLength: 4)
-                LinkButton(title: "Manage", label: "Manage agents", action: manage)
-            }
-            VStack(spacing: 0) {
-                ForEach(agents) { agent in
-                    DefinedAgentRow(agent: agent, action: manage)
-                }
-            }
-            .padding(.horizontal, -6)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Agents in this project")
-    }
-
-    private func manage() {
-        workspace.open(.agents, in: project)
-    }
-}
-
-struct DefinedAgentRow: View {
-    let agent: DefinedAgent
-    let action: () -> Void
-
-    var body: some View {
-        HoverRow(radius: 10, action: action) {
-            HStack(spacing: 11) {
-                AgentAvatar(size: 38, appearance: agent.appearance, isFailing: false)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(agent.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tokens.text).lineLimit(1)
-                        Text(agent.model).font(Tokens.mono(10.5)).foregroundStyle(Tokens.text3).lineLimit(1)
-                    }
-                    Text(agent.summary).font(.system(size: 11.5)).foregroundStyle(Tokens.text2).lineLimit(1)
-                }
-                Spacer(minLength: 6)
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .frame(minHeight: 48)
-        }
-        .help("Open the Agents page")
-        .accessibilityLabel("\(agent.name), \(agent.model), \(agent.summary)")
     }
 }
 

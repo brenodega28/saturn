@@ -38,14 +38,12 @@ public final class TaskActivityFeed {
     }
 
     public func lines(taskId: Int64, working: Set<Int64>) throws -> [TaskActivityLine] {
-        guard let chat = try database.task(id: taskId), chat.isTask else {
+        guard let chat = try database.task(id: taskId) else {
             published.removeValue(forKey: taskId)
             fingerprints.removeValue(forKey: taskId)
             return []
         }
-        var seen: Set<Int64> = []
-        let agents = try (database.requestAgents(taskId: taskId) + database.spawnedAgents(taskId: taskId))
-            .filter { $0.id.map { seen.insert($0).inserted } ?? false }
+        let agents = try agents(of: chat, taskId: taskId)
         let agentFingerprints = agents.map { agent -> AgentFingerprint in
             let (generation, revision) = advanceCursor(of: agent)
             return AgentFingerprint(
@@ -75,6 +73,15 @@ public final class TaskActivityFeed {
         published[taskId] = lines
         fingerprints[taskId] = fingerprint
         return lines
+    }
+
+    private func agents(of chat: Chat, taskId: Int64) throws -> [Agent] {
+        guard chat.isTask else {
+            return try database.requestAgents(taskId: taskId).filter { $0.taskId == taskId && $0.ownsChat }
+        }
+        var seen: Set<Int64> = []
+        return try (database.requestAgents(taskId: taskId) + database.spawnedAgents(taskId: taskId))
+            .filter { $0.id.map { seen.insert($0).inserted } ?? false }
     }
 
     public func changes(working: Set<Int64>) -> [(taskId: Int64, lines: [TaskActivityLine])] {

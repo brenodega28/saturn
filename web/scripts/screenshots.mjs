@@ -257,6 +257,16 @@ for (const scheme of ['dark', 'light']) {
   await page.getByRole('region', { name: 'Approval' }).scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${out}/task-cards-gate-${scheme}.png` })
   try {
+    const commander = page.getByRole('region', { name: 'Commander activity' }).last()
+    await commander.waitFor({ timeout: 5000 })
+    await commander.scrollIntoViewIfNeeded()
+    await page.waitForTimeout(200)
+    await audit(page, `${scheme} commander activity`)
+    await page.screenshot({ path: `${out}/commander-activity-${scheme}.png` })
+  } catch (error) {
+    problems.push(`${scheme} commander activity: ${error.message.split('\n')[0]}`)
+  }
+  try {
     await page.getByRole('button', { name: 'Open chats' }).click()
     await page.getByRole('button', { name: /^ensemble, (Local|SSH)/ }).click()
     await page.waitForTimeout(400)

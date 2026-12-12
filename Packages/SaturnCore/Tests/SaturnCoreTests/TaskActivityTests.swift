@@ -210,9 +210,34 @@ struct TaskActivityTests {
         #expect(TaskActivity.lines(chat: chat(), messages: [], transcripts: [developer]).isEmpty)
     }
 
-    @Test func mainCommanderChatsHaveNoLines() {
-        let owner = transcript(1, "Pilot", [read("/a", at: 1)])
-        #expect(TaskActivity.lines(chat: chat(.chat), messages: [], transcripts: [owner]).isEmpty)
+    @Test func commanderChatsCutLinesAtTheirMessages() {
+        let commander = transcript(1, "Commander", working: true, [read("/a", at: 1), bash("git status", at: 2), read("/b", at: 12)])
+        let messages = [message(1, .user, 0), message(2, .agent, 10)]
+        let lines = TaskActivity.lines(chat: chat(.chat), messages: messages, transcripts: [commander])
+        #expect(lines.map(\.agentName) == ["Commander", "Commander"])
+        #expect(lines.map(\.summary) == ["Ran 1 command · Read 1 file", "Read 1 file"])
+        #expect(lines.map(\.isRunning) == [false, true])
+    }
+
+    func running(_ command: String, at seconds: Double) -> ToolActivity {
+        ToolActivity(id: "r\(seconds)", name: "Bash", input: .object(["command": .string(command)]), isError: false, startedAt: at(seconds))
+    }
+
+    @Test func aRunningCommandComesAfterEveryFinishedAction() {
+        let tools = [bash("swift test", at: 1), read("/a", at: 2), running("git log", at: 3)]
+        let working = transcript(2, "Developer", working: true, tools)
+        let line = TaskActivity.lines(chat: chat(), messages: [], transcripts: [working])[0]
+        #expect(line.actions == [.ranTests, .read(files: ["/a"]), .ranCommands(count: 1)])
+
+        let runningTests = transcript(2, "Developer", working: true, [bash("git status", at: 1), read("/a", at: 2), running("swift test", at: 3)])
+        let testsLine = TaskActivity.lines(chat: chat(), messages: [], transcripts: [runningTests])[0]
+        #expect(testsLine.actions == [.ranCommands(count: 1), .read(files: ["/a"]), .ranTests])
+    }
+
+    @Test func finishedLinesKeepKindOrderEvenWithUnfinishedTools() {
+        let stopped = transcript(2, "Developer", working: false, [bash("git status", at: 1), running("swift test", at: 2)])
+        let line = TaskActivity.lines(chat: chat(), messages: [], transcripts: [stopped])[0]
+        #expect(line.actions == [.ranTests, .ranCommands(count: 1)])
     }
 
     @Test func linesEncodeLabelsAndRoundTrip() throws {
@@ -258,8 +283,17 @@ struct RequestThreadActivityTests {
         #expect(thread(kind: .task).items.map(\.id) == ["message-1", "activity-2-2", "message-2", "activity-3-12"])
     }
 
-    @Test func otherChatsShowNoActivity() {
-        #expect(thread(kind: .chat).items.map(\.id) == ["message-1", "message-2"])
+    @Test func mainChatsPlaceActivityByStretchStart() {
+        #expect(thread(kind: .chat).items.map(\.id) == ["message-1", "activity-2-2", "message-2", "activity-3-12"])
+    }
+
+    @Test func clearedMainChatsHideOlderActivity() {
+        var chat = Chat(id: 1, projectId: 1, title: "T", body: "", source: .chat, status: .running, kind: .chat, createdAt: at(0), updatedAt: at(0))
+        chat.lastClearedAt = at(5)
+        let thread = RequestThread(
+            task: chat, messages: [], runs: [], timelines: [:], requests: [], heldRunIDs: [], activity: [line(3, at: 12), line(2, at: 2)]
+        )
+        #expect(thread.items.map(\.id) == ["activity-3-12"])
     }
 }
 
@@ -360,6 +394,50 @@ struct ToolLogTests {
         #expect(pushed.count == settled)
 
         client.stop()
+        await h.cleanUp()
+    }
+
+    @Test func theFeedServesACommanderChatFromItsOwnTranscript() async throws {
+        let h = try await DaemonHarness.make()
+        let start = ISO8601DateFormatter().date(from: "2026-12-10T10:00:00Z")!
+        let project = try h.host.database.openProject(at: h.repo.root)
+        let (chat, commander, helper) = try await h.host.database.writer.write { db in
+            var chat = Chat(projectId: project.id!, title: "Main", body: "", source: .chat, status: .running, kind: .chat, createdAt: start, updatedAt: start)
+            try chat.insert(db)
+            var commander = Agent(projectId: project.id!, role: "commander", name: "Commander", status: .working, taskId: chat.id, createdAt: start, updatedAt: start)
+            try commander.insert(db)
+            var helper = Agent(projectId: project.id!, role: "developer", name: "Helper", status: .working, spawnedById: commander.id, createdAt: start, updatedAt: start)
+            try helper.insert(db)
+            var message = ChatMessage(projectId: project.id!, taskId: chat.id!, kind: .user, text: "go", createdAt: start)
+            try message.insert(db)
+            message = ChatMessage(projectId: project.id!, taskId: chat.id!, kind: .agent, text: "on it", createdAt: start.addingTimeInterval(10))
+            message.id = nil
+            try message.insert(db)
+            return (chat, commander, helper)
+        }
+        #expect(try h.host.database.task(id: chat.id!)?.isMainChat == true)
+        try append([
+            toolLine("a", "Read", #"{"file_path":"/w/spec.md"}"#, at: "2026-12-10T10:00:02Z"), resultLine("a", at: "2026-12-10T10:00:03Z"),
+            toolLine("b", "Read", #"{"file_path":"/w/plan.md"}"#, at: "2026-12-10T10:00:12Z"), resultLine("b", at: "2026-12-10T10:00:14Z"),
+            toolLine("c", "Bash", #"{"command":"git log"}"#, at: "2026-12-10T10:00:15Z"),
+        ], to: h.paths.transcript(commander.id!))
+        try append([toolLine("h", "Edit", #"{"file_path":"/w/a.swift"}"#, at: "2026-12-10T10:00:04Z")], to: h.paths.transcript(helper.id!))
+
+        let feed = h.host.activityFeed
+        let live = feed.changes(working: [commander.id!])
+        #expect(live.map(\.taskId) == [chat.id!])
+        let lines = try #require(live.first?.lines)
+        #expect(lines.map(\.agentName) == ["Commander", "Commander"])
+        #expect(lines.map(\.summary) == ["Read 1 file", "Read 1 file · Ran 1 command"])
+        #expect(lines.last?.isRunning == true)
+        #expect(lines.last?.actions.last == .ranCommands(count: 1))
+
+        let stopped = feed.changes(working: [])
+        #expect(stopped.first?.taskId == chat.id!)
+        #expect(stopped.first?.lines.last?.isRunning == false)
+        #expect(stopped.first?.lines.last?.summary == "Ran 1 command · Read 1 file")
+        #expect(feed.changes(working: []).isEmpty)
+
         await h.cleanUp()
     }
 

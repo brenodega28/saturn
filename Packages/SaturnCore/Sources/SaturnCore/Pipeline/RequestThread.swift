@@ -103,8 +103,8 @@ public struct RequestThread: Sendable, Hashable {
             addUncleared(notice.createdAt, .notice(notice))
         }
 
-        if task.isTask {
-            for line in activity { add(line.startedAt, .activity(line)) }
+        for line in activity {
+            if line.isRunning { add(line.startedAt, .activity(line)) } else { addUncleared(line.startedAt, .activity(line)) }
         }
 
         var items = dated.sorted { ($0.date, $0.order) < ($1.date, $1.order) }.map(\.item)

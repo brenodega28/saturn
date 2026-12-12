@@ -172,3 +172,46 @@ describe('Task chat activity', () => {
     expect(within(qa).getAllByRole('button').map((item) => item.getAttribute('aria-label'))).toEqual(['Ran e2e tests, done', 'Took screenshots, done', 'Checked 3 screenshots, done'])
   })
 })
+
+const COMMANDER_LINE: TaskActivityLineWire = {
+  id: 'activity-1-2', agentId: 1, agentName: 'Commander', role: 'commander',
+  startedAt: '2026-11-25T13:40:30Z', updatedAt: '2026-11-25T13:41:00Z', isRunning: true, failureCount: 0,
+  actions: [
+    { kind: 'ranTests', key: 'ranTests', label: 'Ran tests', count: 1 },
+    { kind: 'read', key: 'read', label: 'Read 1 file', count: 1, files: ['src/api.ts'] },
+    { kind: 'ranCommands', key: 'ranCommands', label: 'Ran 1 command', count: 1 },
+  ],
+  tools: [
+    { id: 'c1', name: 'Bash', target: 'npm test', isError: false, isFinished: true, actionKeys: ['ranTests'] },
+    { id: 'c2', name: 'Read', target: 'src/api.ts', isError: false, isFinished: true, actionKeys: ['read'] },
+    { id: 'c3', name: 'Bash', target: 'git log --oneline', isError: false, isFinished: false, actionKeys: ['ranCommands'] },
+  ],
+}
+
+describe('Running-last ordering', () => {
+  it('renders the running action below every finished one, then the live row', () => {
+    render(<ActivityLine line={decodeActivityLine(COMMANDER_LINE)} />)
+    const region = screen.getByRole('region', { name: 'Commander activity' })
+    const labels = within(region).getAllByRole('button').map((item) => item.getAttribute('aria-label'))
+    expect(labels).toEqual(['Ran tests, done', 'Read 1 file, done', 'Ran 1 command, working'])
+    const live = region.lastElementChild as HTMLElement
+    expect(live).toHaveClass('activity-live')
+    expect(within(live).getByText('git log --oneline')).toBeInTheDocument()
+    expect(live.previousElementSibling).toContainElement(screen.getByRole('button', { name: 'Ran 1 command, working' }))
+  })
+})
+
+describe('Commander chat activity', () => {
+  it('loads the Commander’s own lines and keeps them live', async () => {
+    server = await startFixture({ 'chat.activity': (args) => ((args as { chatID: number }).chatID === 1 ? [{ ...COMMANDER_LINE, isRunning: false, tools: COMMANDER_LINE.tools.map((tool) => ({ ...tool, isFinished: true })) }] : []) })
+    await renderApp(server, 1)
+    const log = screen.getByRole('log', { name: 'Chat with the Commander' })
+    const line = await within(log).findByRole('region', { name: 'Commander activity' })
+    expect(within(line).getByRole('button', { name: 'Ran 1 command, done' })).toBeInTheDocument()
+    expect(server.commands.find((command) => command.name === 'chat.activity')?.args).toEqual({ chatID: 1 })
+
+    server.pushEvent({ taskActivity: { taskId: 1, lines: [COMMANDER_LINE] } })
+    await waitFor(() => expect(within(line).getByRole('button', { name: 'Ran 1 command, working' })).toBeInTheDocument())
+    expect(within(line).getByText('git log --oneline')).toBeInTheDocument()
+  })
+})

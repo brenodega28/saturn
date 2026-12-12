@@ -42,7 +42,7 @@ export function failPending(state: PendingByChat, chatID: number, field: Setting
 export function reconcilePending(state: PendingByChat, chatID: number, field: SettingField, record: Value): PendingByChat {
   const entry = state[chatID]?.[field]
   if (!entry) return state
-  return record === entry.value ? withField(state, chatID, field, undefined) : state
+  return entry.settled && record === entry.value ? withField(state, chatID, field, undefined) : state
 }
 
 export function shownValue(state: PendingByChat, chatID: number, field: SettingField, record: Value): Value {

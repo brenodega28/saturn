@@ -20,9 +20,9 @@ describe('pending settings', () => {
     expect(reconcilePending(state, 1, 'planMode', 'vibe')).toEqual({})
   })
 
-  it('clears when the record shows the target while in flight', () => {
+  it('keeps an in-flight override even when the record shows the target', () => {
     const state = applyPending(none, 1, 'model', 'sonnet', 1)
-    expect(reconcilePending(state, 1, 'model', 'sonnet')).toEqual({})
+    expect(reconcilePending(state, 1, 'model', 'sonnet')).toEqual(state)
   })
 
   it('rapid reselect replaces the target and ignores older outcomes and record updates', () => {
@@ -43,5 +43,16 @@ describe('pending settings', () => {
     const state = failPending(applyPending(none, 1, 'effort', 'high', 3), 1, 'effort', 3)
     expect(shownValue(state, 1, 'effort', 'medium')).toBe('medium')
     expect(isPending(state, 1, 'effort')).toBe(false)
+  })
+
+  it('does not flicker on A then B then A while commands are in flight', () => {
+    let state = applyPending(none, 1, 'grillLevel', 'low', 1)
+    state = applyPending(state, 1, 'grillLevel', 'high', 2)
+    state = applyPending(state, 1, 'grillLevel', 'low', 3)
+    state = reconcilePending(state, 1, 'grillLevel', 'low')
+    state = reconcilePending(state, 1, 'grillLevel', 'high')
+    expect(shownValue(state, 1, 'grillLevel', 'high')).toBe('low')
+    state = confirmPending(state, 1, 'grillLevel', 3)
+    expect(reconcilePending(state, 1, 'grillLevel', 'low')).toEqual({})
   })
 })

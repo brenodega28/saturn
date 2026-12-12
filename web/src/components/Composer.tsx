@@ -225,7 +225,7 @@ function ModelPickers({ chat }: { chat: Chat }) {
     <>
       <span className="picker-wrap">
         <select className="plan-picker" aria-label="Model" value={model.shown}
-          onChange={(event) => { const value = event.target.value; void model.change(value, (commands) => commands.setModel({ chatID: chat.id, model: value, effort: null }), 'Couldn’t change the model') }}>
+          onChange={(event) => { const value = event.target.value; void model.change(value, (commands) => commands.setModel({ chatID: chat.id, model: value, effort: effort.shown }), 'Couldn’t change the model') }}>
           {options.map((option) => <option key={option.id} value={option.id}>{option.title}</option>)}
         </select>
         <PickerSpinner pending={model.pending} />
@@ -233,7 +233,7 @@ function ModelPickers({ chat }: { chat: Chat }) {
       {modelSupportsEffort(model.shown) && (
         <span className="picker-wrap">
           <select className="plan-picker" aria-label="Effort" value={effort.shown}
-            onChange={(event) => { const value = event.target.value; void effort.change(value, (commands) => commands.setModel({ chatID: chat.id, model: null, effort: value }), 'Couldn’t change the effort') }}>
+            onChange={(event) => { const value = event.target.value; void effort.change(value, (commands) => commands.setModel({ chatID: chat.id, model: model.shown, effort: value }), 'Couldn’t change the effort') }}>
             {EFFORTS.map((value) => <option key={value} value={value}>{effortTitle(value)}</option>)}
           </select>
           <PickerSpinner pending={effort.pending} />

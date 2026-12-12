@@ -78,6 +78,16 @@ describe('Optimistic composer pickers', () => {
     await user.selectOptions(model, 'Sonnet')
     await waitFor(() => expect(useApp.getState().notice).toContain('Couldn’t change the model'))
     expect(model).toHaveDisplayValue('Opus')
-    expect(lastCommand('chat.setModel')?.args).toEqual({ chatID: 1, model: 'sonnet', effort: null })
+    expect(lastCommand('chat.setModel')?.args).toEqual({ chatID: 1, model: 'sonnet', effort: 'medium' })
+  })
+
+  it('sends both model and effort so neither is wiped', async () => {
+    server = await startFixture({ 'chat.setModel': () => ({}) })
+    await renderApp(server, 1)
+    const user = userEvent.setup()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Effort' }), 'High')
+    await waitFor(() => expect(lastCommand('chat.setModel')?.args).toEqual({ chatID: 1, model: 'opus', effort: 'high' }))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'Sonnet')
+    await waitFor(() => expect(lastCommand('chat.setModel')?.args).toEqual({ chatID: 1, model: 'sonnet', effort: 'high' }))
   })
 })

@@ -371,7 +371,7 @@ public final class AgentRuntime {
                     prompt += "\n\n" + Self.chatGuide(tools)
                     if ownsChat, request?.isTask == true { prompt += "\n\n" + AgentKind.pilotPrompt }
                 }
-                if ownsChat, request?.isOnboarding == true {
+                if ownsChat, request?.isOnboarding == true, !global {
                     prompt += "\n\n" + OnboardingDefinition.bundled.instructions
                 }
             } else if agent.runId != nil {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatStage, SidebarItem } from '../src/chats'
-import { historyCounts, projectMergeGroups, projectSections } from '../src/chats'
+import { historyCounts, opensByDefault, projectMergeGroups, projectSections } from '../src/chats'
 import type { MergeQueueState } from '../src/protocol'
 import type { Chat, Project } from '../src/records'
 
@@ -23,11 +23,23 @@ describe('projectSections', () => {
     expect(ids(projectSections(projects, chats, false).projects)).toEqual([1, 2, 3])
   })
 
-  it('puts a running project ahead of an idle one', () => {
+  it('does not promote a running project over a more recent idle one', () => {
     const chats = [item(1, 'task', 'idle', 50), item(2, 'task', 'inReview', 1)]
     const result = projectSections(projects, chats, false).projects
-    expect(ids(result).slice(0, 2)).toEqual([2, 1])
-    expect(result.map((entry) => entry.rank)).toEqual([1, 2, 2])
+    expect(ids(result)).toEqual([1, 2, 3])
+    expect(result.map((entry) => entry.rank)).toEqual([1, 1, 1])
+  })
+
+  it('puts a ready-to-merge project ahead of newer projects', () => {
+    const chats = [item(1, 'task', 'readyToMerge', 1), item(2, 'task', 'idle', 50)]
+    const result = projectSections(projects, chats, false).projects
+    expect(ids(result)).toEqual([1, 2, 3])
+    expect(result.map((entry) => entry.rank)).toEqual([0, 1, 1])
+  })
+
+  it('orders the attention tier by recency', () => {
+    const chats = [item(1, 'task', 'needsYou', 1), item(3, 'task', 'stuck', 9), item(2, 'task', 'readyToMerge', 5)]
+    expect(ids(projectSections(projects, chats, false).projects)).toEqual([3, 2, 1])
   })
 
   it('breaks ties by latest activity, then by name ignoring case', () => {
@@ -60,7 +72,9 @@ describe('projectSections', () => {
     const result = projectSections(projects, [item(2, 'task', 'building', 1)], false)
     const idle = result.projects.find((entry) => entry.projectId === 3)!
     expect(idle.chats).toEqual([])
-    expect(idle.rank).toBe(2)
+    expect(idle.rank).toBe(1)
+    expect(opensByDefault(idle)).toBe(false)
+    expect(opensByDefault(result.projects.find((entry) => entry.projectId === 2)!)).toBe(true)
   })
 
   it('orders chats by stage, then newest first', () => {
@@ -101,12 +115,13 @@ describe('per-project merge groups', () => {
     expect(result.projects.find((entry) => entry.projectId === 2)!.queuedCount).toBe(0)
   })
 
-  it('ranks a project with a queued task as running, but needs-you still wins, ready keeps its rank', () => {
+  it('does not rank a queued project up, needs-you and ready-to-merge are attention', () => {
     const queued = projectSections(projects, [queuedItem(2, 'queued', 1), item(1, 'task', 'idle', 50)], false).projects
-    expect(queued.map((entry) => [entry.projectId, entry.rank])).toEqual([[2, 1], [1, 2], [3, 2]])
+    expect(queued.map((entry) => [entry.projectId, entry.rank])).toEqual([[1, 1], [2, 1], [3, 1]])
+    expect(opensByDefault(queued[1])).toBe(true)
     const needsYou = projectSections(projects, [queuedItem(1, 'queued', 1), item(1, 'task', 'needsYou', 2)], false).projects[0]
     expect(needsYou.rank).toBe(0)
-    expect(projectSections(projects, [item(1, 'task', 'readyToMerge', 1)], false).projects[0].rank).toBe(2)
+    expect(projectSections(projects, [item(1, 'task', 'readyToMerge', 1)], false).projects[0].rank).toBe(0)
     expect(projectMergeGroups([item(1, 'chat', 'idle', 1)]).rest).toHaveLength(1)
   })
 })

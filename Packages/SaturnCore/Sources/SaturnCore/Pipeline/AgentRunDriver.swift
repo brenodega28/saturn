@@ -189,10 +189,11 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
             if try runtime.database.runs(taskId: taskId).contains(where: \.isActive) {
                 throw HandoffError.notAllowed("A run for this request is still going. Use message_agent to change it, or wait until it ends.")
             }
-            try runtime.database.insert(ChatMessage(
+            let posted = try runtime.database.insert(ChatMessage(
                 projectId: agent.projectId, taskId: taskId, kind: .proposal, text: proposal.brief,
                 title: proposal.title, status: .open, createdAt: .now
             ))
+            if vibeTaskChat(of: agent) != nil { return try await autoStart(posted) }
             let attached = (try? specStore.draft(projectId: agent.projectId, taskId: taskId)).flatMap { $0 }.flatMap { $0.status == .done ? nil : $0 }
             let note = attached.map { " The spec draft “\($0.title)” is attached; starting the run commits it and makes its acceptance criteria the run’s." } ?? ""
             let previous = try runtime.database.previousRunAgents(taskId: taskId)
@@ -288,7 +289,9 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
             if mainChat(of: agent)?.effectivePlanMode == .vibe { throw HandoffError.notAllowed(Self.draftInVibeMode) }
             if mainChat(of: agent) == nil { request.draftId = nil }
             let target = try specTarget(request.project, for: agent)
-            return try await postSpecDraft(try draftSpec(request, from: agent), draftId: request.draftId, target: target, from: agent)
+            let reply = try await postSpecDraft(try draftSpec(request, from: agent), draftId: request.draftId, target: target, from: agent)
+            if let chat = vibeTaskChat(of: agent) { return try await autoApproveSpec(in: chat) }
+            return reply
         case .setupProposal(let proposal):
             return try postSetupProposal(proposal, from: agent)
         case .repoRating(let draft):

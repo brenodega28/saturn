@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/App'
 import { socketURL } from '../src/connection'
+import type { ChatSummary } from '../src/chats'
 import { mergeProjectSections, projectSubtitle } from '../src/fleet'
+import type { Records } from '../src/records'
 import { FLEET_LIST, REMOTE_DEVICE_DENIED_COMMANDS, UNREACHABLE_CLOSE } from '../src/protocol'
 import { selectSlices, useApp } from '../src/store'
 import { FixtureServer, readFixture, upsert } from './fixtureServer'
@@ -119,7 +121,6 @@ describe('fleet sessions', () => {
     await renderMachines()
     const drawer = await openDrawer()
     const user = userEvent.setup()
-    await user.click(drawer.getByRole('button', { name: 'Expand orbit' }))
     await user.click(drawer.getByRole('button', { name: 'Hamburger menu for mobile, Ready to merge, orbit' }))
     expect(useApp.getState().chatDaemonID).toBe(FLEET_ID)
     expect(await screen.findByText(/orbit · macserver/)).toBeInTheDocument()
@@ -130,7 +131,6 @@ describe('fleet sessions', () => {
     expect(fleet!.commands.some((command) => command.name === 'chat.markViewed')).toBe(true)
 
     await user.click(screen.getByRole('button', { name: 'Open chats' }))
-    await user.click(screen.getByRole('button', { name: 'Expand monorepo' }))
     await user.click(screen.getByRole('button', { name: 'Hamburger menu for mobile, Ready to merge, monorepo' }))
     expect(useApp.getState().chatDaemonID).toBeNull()
     await user.type(screen.getByRole('textbox', { name: /message/i }), 'Local one')
@@ -211,6 +211,21 @@ describe('mergeProjectSections', () => {
     expect(projectSubtitle({ primary: true, machine: 'studio', offline: false, project: { ...project, host: '' } })).toBe('SSH')
     expect(projectSubtitle({ primary: true, machine: 'studio', offline: false, project: { ...project, host: '  ' } })).toBe('SSH')
     expect(projectSubtitle({ primary: false, machine: ' ', offline: false, project })).toBe('SSH')
+  })
+
+  it('interleaves machines by activity, with attention first', () => {
+    const minutes = (value: number) => new Date(Date.UTC(2026, 11, 10, 9, value))
+    const project = (id: number, name: string) => ({ id, name, path: `/code/${name}`, host: null, isOpen: true, runCommand: '', kind: 'project' as const })
+    const summary = (daemonID: string, projectId: number, stage: string, value: number) => ({
+      chat: { id: projectId, projectId, kind: 'task', closedAt: null }, project: project(projectId, ''), stage, lastActivity: minutes(value), daemonID,
+    }) as unknown as ChatSummary
+    const slice = (daemonID: string, primary: boolean, projects: ReturnType<typeof project>[]) => (
+      { daemonID, machine: daemonID, primary, offline: false, records: { projects } as unknown as Records, open: [] }
+    )
+    const slices = [slice('local', true, [project(1, 'alpha'), project(2, 'gamma')]), slice('ssh', false, [project(1, 'beta'), project(2, 'delta')])]
+    const chats = [summary('local', 1, 'idle', 10), summary('local', 2, 'building', 30), summary('ssh', 1, 'idle', 20), summary('ssh', 2, 'readyToMerge', 1)]
+    const { projects } = mergeProjectSections(slices, chats, false)
+    expect(projects.map((entry) => `${entry.daemonID}:${entry.project.name}`)).toEqual(['ssh:delta', 'local:gamma', 'ssh:beta', 'local:alpha'])
   })
 
   it('returns nothing extra for a primary with no fleet', () => {

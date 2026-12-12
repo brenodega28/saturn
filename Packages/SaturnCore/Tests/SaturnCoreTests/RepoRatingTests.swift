@@ -255,6 +255,9 @@ import Testing
         let first = try setup.harness.database.chatMessages(taskId: one[0])
         #expect(first.first?.kind == .user)
         #expect(first.first?.text == "FIX-TESTS Add a make test target that runs every suite.")
+        let fix = try #require(try setup.harness.database.task(id: one[0]))
+        #expect(fix.planMode == .vibe && fix.autoMerge && fix.grillLevel == .standard)
+        #expect(fix.parentChatId == (chat.isMainChat ? chat.id : try setup.harness.database.ensureMainChat(projectId: setup.project.id!).id))
 
         let again = try await owner.startFixChats(ratingId: card.ratingId, fixIds: ["tests"])
         #expect(again == one)

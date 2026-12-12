@@ -74,7 +74,8 @@ extension DaemonWorkspace {
 
     func hasOpenProposal(_ chat: Chat) -> Bool {
         guard let id = chat.id else { return false }
-        return ((try? database.openProposalChatIDs(projectId: chat.projectId)) ?? []).contains(id)
+        let ids = memoRead("open-proposals-\(chat.projectId)") { (try? database.openProposalChatIDs(projectId: chat.projectId)) ?? [] }
+        return ids.contains(id)
     }
 
     func subtitle(of summary: ChatSummary) -> String {

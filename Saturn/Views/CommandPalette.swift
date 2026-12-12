@@ -293,7 +293,7 @@ struct CommandPalette: View {
         model.allOpenProjects.flatMap { workspace, project -> [PaletteCommand] in
             guard let projectID = project.id else { return [] }
             let active = workspace.connection.activeRuns(projectID: projectID)
-            let recent = ((try? workspace.database.runs(projectId: projectID)) ?? []).sorted { $0.startedAt > $1.startedAt }.prefix(5)
+            let recent = workspace.projectRuns(projectID).sorted { $0.startedAt > $1.startedAt }.prefix(5)
             var seen = Set<Int64>()
             return (active + recent).compactMap { run in
                 guard let id = run.id, seen.insert(id).inserted else { return PaletteCommand?.none }

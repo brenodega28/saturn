@@ -184,7 +184,7 @@ extension DaemonWorkspace {
 
     func sideBarChat(for kind: MainPageKind) -> Chat? {
         switch kind {
-        case .chat(let chatID?, _): try? database.task(id: chatID)
+        case .chat(let chatID?, _): chat(withID: chatID)
         case .terminal, .code: project(of: kind).flatMap(selectedRequest(in:))
         default: nil
         }
@@ -289,7 +289,7 @@ extension DaemonWorkspace {
         case .chat(let chatID, let project):
             guard self.project(withID: project.id) != nil else { return false }
             guard let chatID else { return true }
-            return (try? database.task(id: chatID))?.projectId == project.id
+            return chat(withID: chatID)?.projectId == project.id
         case .newChat(let draftID, let project):
             return self.project(withID: project.id) != nil && draftStore.newDraft(id: draftID) != nil
         case .tool(_, let project):
@@ -309,7 +309,7 @@ extension DaemonWorkspace {
 
     func title(of kind: MainPageKind) -> String {
         switch kind {
-        case .chat(let chatID?, _): (try? database.task(id: chatID))?.title ?? "Chat"
+        case .chat(let chatID?, _): chat(withID: chatID)?.title ?? "Chat"
         case .chat(nil, _): "New chat"
         case .newChat(let draftID, _): draftStore.newDraft(id: draftID)?.title ?? "New chat"
         case .terminal(let project, let directory):

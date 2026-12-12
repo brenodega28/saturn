@@ -177,7 +177,7 @@ private struct ProjectStats: View {
     private var mergedThisWeek: Int {
         guard let id = project.id, let start = UsagePeriod.week.start(at: .now) else { return 0 }
         _ = workspace.connection.revision
-        return ((try? workspace.database.runs(projectId: id)) ?? []).count { ($0.mergedAt ?? .distantPast) >= start }
+        return workspace.projectRuns(id).count { ($0.mergedAt ?? .distantPast) >= start }
     }
 
     private func stat(_ value: String, _ title: String, _ color: Color) -> some View {
@@ -233,7 +233,7 @@ private struct WeekSpendCard: View {
     private var spendByDay: [Double] {
         _ = workspace.connection.usageRevision
         guard let id = project.id, let start = UsagePeriod.week.start(at: .now) else { return [] }
-        let costs = (try? workspace.database.usageCosts(projectId: id, since: start)) ?? []
+        let costs = workspace.memoRead("usage-\(id)", extra: workspace.connection.usageRevision) { (try? workspace.database.usageCosts(projectId: id, since: start)) ?? [] }
         return WeekSpend.byDay(costs, weekOf: .now)
     }
 

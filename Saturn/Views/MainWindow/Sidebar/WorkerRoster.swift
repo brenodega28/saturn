@@ -128,7 +128,7 @@ enum WorkerRow {
 extension DaemonWorkspace {
     func chatWorkers(_ chat: Chat, in project: Project, now: Date = .now) -> [ChatWorker] {
         guard let chatID = chat.id else { return [] }
-        let runs = (try? database.runs(taskId: chatID)) ?? []
+        let runs = chatRuns(chatID)
         let runIDs = Set(runs.compactMap(\.id))
         let finished = Set(runs.filter { !$0.isActive }.compactMap(\.id))
         let needsYou = Set(needsYouItems.compactMap(\.agentId))

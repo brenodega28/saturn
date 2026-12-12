@@ -9,7 +9,7 @@ struct MarkdownText: View {
     var isStreaming = false
 
     var body: some View {
-        let blocks = MarkdownParser.blocks(text)
+        let blocks = MarkdownMemo.shared.blocks(text)
         VStack(alignment: .leading, spacing: 10) {
             MarkdownBlocksView(blocks: blocks, fontSize: fontSize, caret: isStreaming)
             if isStreaming, blocks.last.map(Self.hostsCaret) != true {
@@ -268,7 +268,18 @@ struct CodeBlockView: View {
 
     static let highlightLineLimit = 2000
 
+    private struct HighlightKey: Hashable {
+        let code: String
+        let language: CodeLanguage
+    }
+
+    private static let highlightMemo = MemoCache<HighlightKey, AttributedString>(capacity: 500)
+
     static func highlighted(_ code: String, language: CodeLanguage) -> AttributedString {
+        highlightMemo.value(for: HighlightKey(code: code, language: language)) { buildHighlight(code, language: language) }
+    }
+
+    private static func buildHighlight(_ code: String, language: CodeLanguage) -> AttributedString {
         let lines = code.components(separatedBy: "\n")
         guard language != .plain, lines.count <= highlightLineLimit else {
             var plain = AttributedString(code)

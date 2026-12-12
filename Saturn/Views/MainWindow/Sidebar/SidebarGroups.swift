@@ -18,14 +18,6 @@ struct ProjectMerge: Equatable {
         let taken = Set((queued + ready).map(\.id))
         return (byProject, open.filter { !taken.contains($0.id) })
     }
-
-    static func rank(_ base: Int, queuedCount: Int) -> Int {
-        queuedCount > 0 ? min(base, 1) : base
-    }
-
-    static func sortedByRank<Item>(_ items: [Item], rank: (Item) -> Int) -> [Item] {
-        items.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
-    }
 }
 
 extension ChatGroup {

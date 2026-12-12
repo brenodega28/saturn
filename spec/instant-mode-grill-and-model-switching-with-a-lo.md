@@ -1,6 +1,6 @@
 ---
 title: "Instant mode, grill and model switching with a loading indicator"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: "Mac & Core Dev", reason: "Optimistic picker state and spinner in the Mac composer, plus profiling and cutting the daemon and replica confirmation latency", model: opus, model_reason: Latency investigation across daemon command handling and replica sync}
@@ -23,14 +23,14 @@ Picking a Grill level, Spec/Vibe mode, or a model/effort in the composer takes s
 
 ## Acceptance criteria
 
-- [ ] In the macOS composer, choosing a Grill level, Mode or Model/effort updates the picker label in the same frame, whether or not the Commander is working.
-- [ ] While the change is in flight, the changed picker shows a small spinner in its trigger, and the spinner goes away once the daemon confirms.
-- [ ] If the daemon command fails, the picker reverts to the stored value and the user sees the existing failure alert.
-- [ ] Picking several values quickly ends on the last one chosen, with no flicker back to an older value when replica updates arrive.
-- [ ] Saturn Remote's composer pickers behave the same way: an optimistic label, a pending spinner, and a revert on error.
-- [ ] The builder measures and reports the time from selection to daemon confirmation before and after the change, locally and with the Commander busy, and removes the biggest measured cost on the confirmation path.
-- [ ] Daemon protocol unchanged: `chat.setPlanOptions` and `chat.setModel` keep their names and params.
-- [ ] Unit tests cover the pending-override logic (apply, confirm, rapid reselect, failure revert) in the app or Core and in web, and existing suites stay green.
-- [ ] Light and dark screenshots of the pending state for the Mac composer via `scripts/render-view`, and phone-width screenshots for web.
+- [x] In the macOS composer, choosing a Grill level, Mode or Model/effort updates the picker label in the same frame, whether or not the Commander is working.
+- [x] While the change is in flight, the changed picker shows a small spinner in its trigger, and the spinner goes away once the daemon confirms.
+- [x] If the daemon command fails, the picker reverts to the stored value and the user sees the existing failure alert.
+- [x] Picking several values quickly ends on the last one chosen, with no flicker back to an older value when replica updates arrive.
+- [x] Saturn Remote's composer pickers behave the same way: an optimistic label, a pending spinner, and a revert on error.
+- [x] The builder measures and reports the time from selection to daemon confirmation before and after the change, locally and with the Commander busy, and removes the biggest measured cost on the confirmation path.
+- [x] Daemon protocol unchanged: `chat.setPlanOptions` and `chat.setModel` keep their names and params.
+- [x] Unit tests cover the pending-override logic (apply, confirm, rapid reselect, failure revert) in the app or Core and in web, and existing suites stay green.
+- [x] Light and dark screenshots of the pending state for the Mac composer via `scripts/render-view`, and phone-width screenshots for web.
 
 ## Verification

@@ -62,6 +62,12 @@ enum FixtureCatalog {
         ViewFixture(view: "ChatSidebar", name: "needs-you", size: CGSize(width: Tokens.Size.sidebar, height: 900)) {
             SidebarFixtures.sidebar(needsYouOnly: true)
         },
+        ViewFixture(view: "ChatSidebar", name: "merge-queue-expanded", size: CGSize(width: Tokens.Size.sidebar, height: 900)) {
+            SidebarFixtures.sidebar(needsYouOnly: false, chats: SidebarFixtures.mergeChats, openProjects: ["saturn", "perigee"])
+        },
+        ViewFixture(view: "ChatSidebar", name: "merge-queue-collapsed", size: CGSize(width: Tokens.Size.sidebar, height: 900)) {
+            SidebarFixtures.sidebar(needsYouOnly: false, chats: SidebarFixtures.mergeChats, openProjects: [])
+        },
         ViewFixture(view: "SpendLimitsCard", name: "every-mac", size: CGSize(width: 360, height: 440)) {
             SpendLimitsCard(macs: SpendFixtures.macs, limits: SpendFixtures.limits)
         },
@@ -456,9 +462,25 @@ enum SidebarFixtures {
         ProjectFilterKey.make(daemon: daemon, projectID: project.id)
     }
 
-    static func rows(needsYouOnly: Bool) -> (projects: [SidebarProject], total: Int) {
+    static let mergeChats = [
+        queued(41, projects[0], "Hidden merge agent per project", .merging, 1, minutes: 3),
+        queued(42, projects[0], "Machine health list in the sidebar", .queued, 2, minutes: 9),
+        summary(43, projects[0], "Spend notices only in task chats", .readyToMerge, minutes: 20, cost: 1.9),
+        summary(44, projects[0], "Left bar v6", .building, minutes: 2, cost: 3.42, workers: [builder]),
+        queued(51, projects[1], "Pool SSH sessions", .conflict, 1, minutes: 12),
+        summary(52, projects[1], "Healthz endpoint", .idle, minutes: 60),
+    ]
+
+    static func queued(_ id: Int64, _ fixture: Fixture, _ title: String, _ state: MergeQueueState, _ position: Int, minutes: Double) -> ChatSummary {
+        var item = summary(id, fixture, title, .queuedToMerge, minutes: minutes, cost: 1.4)
+        item.queueEntry = MergeQueueEntry(id: id, projectId: fixture.project.id ?? 0, taskId: id, runId: id, ownerChatId: nil, title: title, state: state, position: position)
+        return item
+    }
+
+    static func rows(needsYouOnly: Bool, chats: [ChatSummary] = chats) -> (projects: [SidebarProject], total: Int) {
+        let split = ProjectMerge.split(chats) { key($0.daemon, $0.project) }
         let result = ProjectSidebar.sections(
-            projects: projects, chats: chats, needsYouOnly: needsYouOnly,
+            projects: projects, chats: split.rest, needsYouOnly: needsYouOnly,
             projectId: { key($0.daemon, $0.project) }, name: \.project.name, chatProject: { key($0.daemon, $0.project) },
             chat: \.chat, stage: \.stage, lastActivity: \.lastActivity
         )
@@ -466,15 +488,18 @@ enum SidebarFixtures {
             projects.first { key($0.daemon, $0.project) == entry.projectId }.map { fixture in
                 SidebarProject(
                     daemon: fixture.daemon, project: fixture.project, remoteHost: fixture.daemon == server ? "macserver" : nil,
-                    badge: .none, isSelected: false, entry: entry
+                    badge: .none, isSelected: false, entry: entry, merge: split.byProject[entry.projectId] ?? ProjectMerge()
                 )
             }
         }
-        return (rows, result.needsYouTotal)
+        return (ProjectMerge.sortedByRank(rows, rank: \.rank), result.needsYouTotal)
     }
 
-    static func sidebar(needsYouOnly: Bool) -> some View {
-        let (rows, total) = rows(needsYouOnly: needsYouOnly)
+    static func sidebar(needsYouOnly: Bool, chats: [ChatSummary] = chats, openProjects: Set<String> = ["monorepo"]) -> some View {
+        let (rows, total) = rows(needsYouOnly: needsYouOnly, chats: chats)
+        if chats != SidebarFixtures.chats {
+            for row in rows { AppDefaults.store.set(openProjects.contains(row.project.name), forKey: row.openKey) }
+        }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 2) {
                 Spacer()
@@ -492,7 +517,12 @@ enum SidebarFixtures {
             ProjectsHead(needsYouOnly: needsYouOnly, count: rows.count)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(rows) { project in
-                    ProjectSectionView(project: project, forceOpen: needsYouOnly || project.project.name == "monorepo", openCommander: {}, newChat: {}) {
+                    ProjectSectionView(project: project, forceOpen: needsYouOnly || openProjects.contains(project.project.name), openCommander: {}, newChat: {}) {
+                        ProjectMergeGroups(merge: project.merge) { chat in
+                            TaskChatRowLabel(
+                                summary: chat, host: chat.daemon == server ? "bgomes@macserver" : "This Mac", isRemote: chat.daemon == server, crew: nil
+                            )
+                        }
                         ForEach(project.entry.chats) { chat in
                             TaskChatRowLabel(
                                 summary: chat, host: chat.daemon == server ? "bgomes@macserver" : "This Mac", isRemote: chat.daemon == server,

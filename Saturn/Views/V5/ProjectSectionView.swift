@@ -12,11 +12,13 @@ struct SidebarProject: Identifiable {
     let isSelected: Bool
     let entry: Entry
     var drafts: [DraftSummary] = []
+    var merge = ProjectMerge()
 
     var id: String { entry.projectId }
+    var rank: Int { ProjectMerge.rank(entry.rank, queuedCount: merge.queued.count) }
     var openKey: String { ProjectSidebar.openKey(daemonId: daemon.uuidString, projectId: project.id ?? -1) }
     var subtitle: String { "\(AgentKind.commander.name) · \(CommanderRow.location(remoteHost: remoteHost))" }
-    var hasRows: Bool { !entry.chats.isEmpty || !drafts.isEmpty }
+    var hasRows: Bool { !entry.chats.isEmpty || !drafts.isEmpty || !merge.isEmpty }
 }
 
 struct ProjectsHead: View {
@@ -82,7 +84,7 @@ struct ProjectSectionView<Rows: View>: View {
     }
 
     private var isOpen: Bool {
-        forceOpen || (stored ?? ProjectSidebar.opensByDefault(rank: project.entry.rank))
+        forceOpen || (stored ?? ProjectSidebar.opensByDefault(rank: project.rank))
     }
 
     var body: some View {
@@ -135,6 +137,7 @@ struct ProjectRow: View {
                         .foregroundStyle(Tokens.text3)
                     }
                     Spacer(minLength: 4)
+                    if !isOpen { MergeBadge(count: project.merge.queued.count) }
                     CountPill(count: project.entry.needsYouCount, color: Tokens.stuck)
                     CountPill(count: project.entry.runningCount, color: Tokens.build)
                 }
@@ -165,6 +168,7 @@ struct ProjectRow: View {
         var parts = [project.project.name, project.subtitle]
         if project.entry.needsYouCount > 0 { parts.append("\(project.entry.needsYouCount) need you") }
         if project.entry.runningCount > 0 { parts.append("\(project.entry.runningCount) running") }
+        if !isOpen, !project.merge.queued.isEmpty { parts.append("\(project.merge.queued.count) in the merge queue") }
         return parts.joined(separator: ", ")
     }
 }

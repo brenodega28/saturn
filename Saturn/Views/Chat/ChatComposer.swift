@@ -248,22 +248,26 @@ private struct ChatPlanPickers: View {
 
     var body: some View {
         let current = workspace.planOptions(for: chat, in: project)
-        PlanPickers(options: current) { workspace.setPlanOptions($0, for: chat, in: project) }
+        PlanPickers(
+            options: current,
+            busy: Set(ChatSetting.allCases.filter { workspace.isChangingSetting($0, of: chat) })
+        ) { workspace.setPlanOptions($0, for: chat, in: project) }
     }
 }
 
 struct PlanPickers: View {
     let options: PlanOptions
+    var busy: Set<ChatSetting> = []
     let onChange: (PlanOptions) -> Void
 
     var body: some View {
         HStack(spacing: 2) {
-            GrillLevelPicker(selection: options.grill) { grill in
+            GrillLevelPicker(selection: options.grill, isBusy: busy.contains(.grill)) { grill in
                 var next = options
                 next.grill = grill
                 onChange(next)
             }
-            PlanModePicker(selection: options.mode) { mode in
+            PlanModePicker(selection: options.mode, isBusy: busy.contains(.mode)) { mode in
                 var next = options
                 next.mode = mode
                 onChange(next)
@@ -287,7 +291,8 @@ private struct ChatModelPicker: View {
                 get: { effort },
                 set: { workspace.setChatModel(model: current, effort: $0, for: chat, in: project) }
             ),
-            popoverEdge: .top
+            popoverEdge: .top,
+            isBusy: workspace.isChangingSetting(.model, of: chat)
         )
         .help("The model and effort for this chat")
     }

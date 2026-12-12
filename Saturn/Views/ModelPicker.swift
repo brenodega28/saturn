@@ -10,6 +10,7 @@ struct ModelPicker: View {
     var customProviders: [ModelProvider]?
     var defaultOptionTitle: String?
     var popoverEdge: Edge
+    var isBusy: Bool
 
     @State private var isOpen = false
     @State private var isHovered = false
@@ -20,7 +21,8 @@ struct ModelPicker: View {
         effort: Binding<ChatEffort>? = nil,
         providers: [ModelProvider]? = nil,
         defaultOptionTitle: String? = nil,
-        popoverEdge: Edge = .bottom
+        popoverEdge: Edge = .bottom,
+        isBusy: Bool = false
     ) {
         self.selection = selection
         self.onSelect = onSelect
@@ -28,6 +30,7 @@ struct ModelPicker: View {
         self.customProviders = providers
         self.defaultOptionTitle = defaultOptionTitle
         self.popoverEdge = popoverEdge
+        self.isBusy = isBusy
     }
 
     private var providers: [ModelProvider] {
@@ -68,10 +71,7 @@ struct ModelPicker: View {
                         .foregroundStyle(Tokens.text2)
                         .lineLimit(1)
                 }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(Tokens.text3)
-                    .padding(.leading, 1)
+                PickerIndicator(isBusy: isBusy)
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 3)

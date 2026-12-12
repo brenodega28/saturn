@@ -4,10 +4,11 @@ import SwiftUI
 
 struct PlanModePicker: View {
     let selection: PlanMode
+    var isBusy = false
     let onSelect: (PlanMode) -> Void
 
     var body: some View {
-        ComposerMenu(title: selection.title, accessibilityTitle: "Mode: \(selection.title)", identifier: "plan-mode-picker-trigger") {
+        ComposerMenu(title: selection.title, accessibilityTitle: "Mode: \(selection.title)", identifier: "plan-mode-picker-trigger", isBusy: isBusy) {
             ForEach(PlanMode.allCases, id: \.self) { option in
                 Button { onSelect(option) } label: {
                     if option == selection { Label(option.title, systemImage: "checkmark") } else { Text(option.title) }
@@ -22,6 +23,7 @@ struct ComposerMenu<Items: View>: View {
     let title: String
     let accessibilityTitle: String
     let identifier: String
+    var isBusy = false
     @ViewBuilder let items: () -> Items
     @State private var isHovered = false
 
@@ -31,10 +33,7 @@ struct ComposerMenu<Items: View>: View {
                 Text(title)
                     .foregroundStyle(Tokens.text)
                     .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(Tokens.text3)
-                    .padding(.leading, 1)
+                PickerIndicator(isBusy: isBusy)
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
@@ -48,5 +47,26 @@ struct ComposerMenu<Items: View>: View {
         .onHover { isHovered = $0 }
         .accessibilityLabel(accessibilityTitle)
         .accessibilityIdentifier(identifier)
+    }
+}
+
+struct PickerIndicator: View {
+    let isBusy: Bool
+
+    var body: some View {
+        ZStack {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(Tokens.text3)
+                .opacity(isBusy ? 0 : 1)
+            if isBusy {
+                ProgressView()
+                    .controlSize(.mini)
+                    .scaleEffect(0.7)
+                    .frame(width: 10, height: 10)
+                    .accessibilityLabel("Saving")
+            }
+        }
+        .padding(.leading, 1)
     }
 }

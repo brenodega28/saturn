@@ -1,5 +1,5 @@
-import type { ApproveSpecArgs, DiagnosticsReport, MachineDetail, MachineFixArgs, MachineFixID, MachineFixResult, MachineReport, ChatActivityArgs, ChatReply, ClearChatArgs, ClearedHistoryArgs, ClearedHistoryReply, FleetHostStatus, RemoveFromMergeQueueArgs, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, SetPlanOptionsArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
-import { CHAT_ACTIVITY, CLEAR_CHAT, CLEARED_HISTORY, FLEET_LIST, GENERAL_CHAT, MACHINE_DETAIL, MACHINE_FIX, MACHINE_REPORT, MACHINE_RUN_DIAGNOSTICS, MAIN_CHAT, NEW_GENERAL_CHAT, REMOVE_FROM_MERGE_QUEUE, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, SET_PLAN_OPTIONS, START_FIX_CHATS } from './protocol'
+import type { ApproveSpecArgs, DiagnosticsReport, MachineDetail, MachineFixArgs, MachineFixID, MachineFixResult, MachineReport, ChatActivityArgs, ChatReply, ClearChatArgs, ClearedHistoryArgs, ClearedHistoryReply, FleetHostStatus, RemoveFromMergeQueueArgs, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, SetModelArgs, SetPlanOptionsArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
+import { CHAT_ACTIVITY, CLEAR_CHAT, CLEARED_HISTORY, FLEET_LIST, GENERAL_CHAT, MACHINE_DETAIL, MACHINE_FIX, MACHINE_REPORT, MACHINE_RUN_DIAGNOSTICS, MAIN_CHAT, NEW_GENERAL_CHAT, REMOVE_FROM_MERGE_QUEUE, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, SET_MODEL, SET_PLAN_OPTIONS, START_FIX_CHATS } from './protocol'
 
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
 export type PermissionDecision = 'allow' | 'deny'
@@ -48,6 +48,7 @@ export function commands(sender: Sender) {
     rerunOnboarding: (chatID: number) => sender.send<ChatReply>(RERUN_ONBOARDING, { chatID }),
     clearChat: (chatID: number) => sender.send<ChatReply>(CLEAR_CHAT, { chatID } satisfies ClearChatArgs),
     setPlanOptions: (args: SetPlanOptionsArgs) => sender.send<Record<string, never>>(SET_PLAN_OPTIONS, args),
+    setModel: (args: SetModelArgs) => sender.send<Record<string, never>>(SET_MODEL, args),
     clearedHistory: (chatID: number) => sender.send<ClearedHistoryReply>(CLEARED_HISTORY, { chatID } satisfies ClearedHistoryArgs),
     approveSpec: (chatID: number, draftID?: string) =>
       sender.send<number>('chat.approveSpec', { chatID, ...(draftID ? { draftID } : {}) } satisfies ApproveSpecArgs),

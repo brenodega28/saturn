@@ -1,8 +1,8 @@
 import type { FinishProgress, LiveState, SpecDraftInfo, SpecWorkerArgs, TaskActivityLine } from './protocol'
 import type { ChatStage, ChatSummary } from './chats'
 import { chatOfAgent, chatOwner, needsAttention, ownerKind, ownerTitle } from './chats'
-import type { Agent, ChatRequest, ChatMessage, Pipeline, Records, Run, RunHold, RunStep } from './records'
-import { agentKind, isActiveRun, ownsChat, PIPELINE_MAX_ROUNDS, runHold, runPipeline } from './records'
+import type { Agent, Chat, ChatRequest, ChatMessage, Pipeline, Records, Run, RunHold, RunStep } from './records'
+import { agentKind, isActiveRun, ownsChat, PIPELINE_MAX_ROUNDS, runPipeline } from './records'
 
 export type Tone = 'need' | 'stuck' | 'build' | 'review' | 'done' | 'idle'
 
@@ -21,67 +21,7 @@ export type ThreadItem =
   | { type: 'problem'; id: string; at: Date; request: ChatRequest }
   | { type: 'events'; id: string; at: Date; run: Run; events: RunEvent[] }
   | { type: 'activity'; id: string; at: Date; line: TaskActivityLine }
-  | { type: 'taskApproval'; id: string; at: Date; approval: TaskApprovalRef }
-  | { type: 'taskGate'; id: string; at: Date; gate: TaskGateRef }
-
-export interface TaskApprovalRef {
-  taskId: number
-  runId: number
-  stepId: number
-}
-
-export type TaskApprovalState =
-  | { kind: 'waiting' }
-  | { kind: 'approved'; merged: boolean; error: string | null }
-  | { kind: 'changesRequested' }
-
-export function taskReportApproval(title: string | null): TaskApprovalRef | null {
-  const parts = (title ?? '').split(':')
-  if (parts.length !== 5 || parts[0] !== 'task-report' || parts[2] !== 'ready-to-merge') return null
-  const [taskId, runId, stepId] = [parts[1], parts[3], parts[4]].map(Number)
-  if (![taskId, runId, stepId].every(Number.isInteger)) return null
-  return { taskId, runId, stepId }
-}
-
-export function taskApprovalState(run: Run, steps: RunStep[], stepId: number): TaskApprovalState {
-  const step = steps.find((candidate) => candidate.id === stepId)
-  if (!step || (step.status === 'waitingOnYou' && isActiveRun(run))) return { kind: 'waiting' }
-  if (step.outcome !== 'approved' || isSentBackAfterApproval(run, step)) return { kind: 'changesRequested' }
-  if (run.status === 'succeeded') return { kind: 'approved', merged: true, error: null }
-  const finish = steps.filter((candidate) => candidate.runId === run.id && candidate.id > stepId && candidate.stepId === 'end').at(-1)
-  if (finish?.status === 'failed' || !isActiveRun(run)) {
-    return { kind: 'approved', merged: false, error: (finish && stepSummary(finish)) ?? run.lastError ?? 'The run stopped before merging.' }
-  }
-  return { kind: 'approved', merged: false, error: null }
-}
-
-export interface TaskGateRef {
-  taskId: number
-  runId: number
-  stepId: number
-}
-
-export type TaskGateState = 'waiting' | 'accepted' | 'sentBack'
-
-export function taskReportGate(title: string | null): TaskGateRef | null {
-  const parts = (title ?? '').split(':')
-  if (parts.length !== 5 || parts[0] !== 'task-report' || parts[2] !== 'gate-decision') return null
-  const [taskId, runId, stepId] = [parts[1], parts[3], parts[4]].map(Number)
-  if (![taskId, runId, stepId].every(Number.isInteger)) return null
-  return { taskId, runId, stepId }
-}
-
-export function taskGateState(run: Run, steps: RunStep[], stepId: number): TaskGateState {
-  const step = steps.find((candidate) => candidate.id === stepId)
-  const hold = runHold(run)
-  const holdsGate = hold?.reason === 'gates' && hold.runStepId === stepId
-  if (isActiveRun(run) && (holdsGate || !step || step.status === 'waitingOnYou')) return 'waiting'
-  return step?.outcome === 'changes_requested' ? 'sentBack' : 'accepted'
-}
-
-function isSentBackAfterApproval(run: Run, step: RunStep): boolean {
-  return isActiveRun(run) && run.status !== 'queuedToMerge' && run.currentStep !== null && run.currentStep !== 'end' && run.currentStep !== step.stepId
-}
+  | { type: 'taskCard'; id: string; at: Date; task: Chat; item: ThreadItem }
 
 function isFailedFinish(hold: RunHold | null): boolean {
   return hold?.stepId === 'end' && (hold.reason === 'step_failed' || hold.reason === 'timed_out')
@@ -216,6 +156,11 @@ function byTimeThenID(a: ChatMessage, b: ChatMessage): number {
 }
 
 export function chatThread(records: Records, chatID: number, activity: TaskActivityLine[] = []): ThreadItem[] {
+  const items = ownThread(records, chatID, activity)
+  return [...items, ...childTaskCards(records, chatID)]
+}
+
+function ownThread(records: Records, chatID: number, activity: TaskActivityLine[]): ThreadItem[] {
   const clearedAt = records.chats.find((chat) => chat.id === chatID)?.lastClearedAt
   const beforeClear = (at: Date) => clearedAt != null && at.getTime() <= clearedAt.getTime()
   const items: ThreadItem[] = []
@@ -243,10 +188,6 @@ export function chatThread(records: Records, chatID: number, activity: TaskActiv
       case 'note':
       case 'specFeedback': {
         items.push({ type: 'note', id: base.id, at: base.at, text: message.text })
-        const approval = message.kind === 'note' ? taskReportApproval(message.title) : null
-        if (approval) items.push({ type: 'taskApproval', id: `task-approval-${approval.runId}-${approval.stepId}`, at: base.at, approval })
-        const gate = message.kind === 'note' ? taskReportGate(message.title) : null
-        if (gate) items.push({ type: 'taskGate', id: `task-gate-${gate.runId}-${gate.stepId}`, at: base.at, gate })
         break
       }
       default: break
@@ -271,6 +212,32 @@ export function chatThread(records: Records, chatID: number, activity: TaskActiv
   for (const line of activity) items.push({ type: 'activity', id: line.id, at: line.startedAt, line })
   const order = new Map(items.map((item, index) => [item, index]))
   return items.sort((a, b) => a.at.getTime() - b.at.getTime() || order.get(a)! - order.get(b)!)
+}
+
+function liveItems(records: Records, taskID: number): ThreadItem[] {
+  const items: ThreadItem[] = []
+  for (const request of records.requests) {
+    if (request.taskId !== taskID || request.status !== 'open') continue
+    const base = { id: `r-${request.id}`, at: request.createdAt, request }
+    if (request.kind === 'question') items.push({ type: 'question', ...base })
+    else if (request.kind === 'approval' || request.kind === 'gate') items.push({ type: 'approval', ...base })
+    else if (request.kind === 'failure' || request.kind === 'loop_limit') items.push({ type: 'problem', ...base })
+    else if (request.kind === 'notice') items.push({ type: 'note', id: base.id, at: base.at, text: request.title })
+  }
+  for (const message of records.messages) {
+    if (message.taskId !== taskID || message.kind !== 'permission' || (message.permissionStatus ?? 'pending') !== 'pending') continue
+    items.push({ type: 'permission', id: `m-${message.id}`, at: message.createdAt, message })
+  }
+  return items.sort((a, b) => a.at.getTime() - b.at.getTime())
+}
+
+function childTaskCards(records: Records, chatID: number): ThreadItem[] {
+  const groups = records.chats
+    .filter((chat) => chat.kind === 'task' && chat.parentChatId === chatID && !chat.closedAt && !chat.closeReason)
+    .map((task) => ({ task, items: liveItems(records, task.id) }))
+    .filter((group) => group.items.length > 0)
+    .sort((a, b) => a.items[0].at.getTime() - b.items[0].at.getTime() || a.task.id - b.task.id)
+  return groups.flatMap(({ task, items }) => items.map((item): ThreadItem => ({ type: 'taskCard', id: `task-${task.id}-${item.id}`, at: item.at, task, item })))
 }
 
 interface CheckRow {

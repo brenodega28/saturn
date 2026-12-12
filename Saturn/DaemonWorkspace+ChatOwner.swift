@@ -6,7 +6,7 @@ enum ChatSelection: Hashable {
     case request(Int64)
 }
 
-struct RequestThreadData {
+struct RequestThreadData: Sendable {
     var thread: RequestThread
     var timelines: [Int64: RunTimeline]
     var ownerRole: RoleDefinition?
@@ -33,10 +33,7 @@ extension DaemonWorkspace {
 
     func chats(in project: Project) -> [Chat] {
         guard let id = project.id else { return [] }
-        _ = connection.revision
-        _ = connection.revision
-        _ = chatRevision
-        return (try? database.chats(projectId: id)) ?? []
+        return cached(.chats(id)) { (try? database.chats(projectId: id)) ?? [] }
     }
 
     func selectedRequest(in project: Project) -> Chat? {
@@ -288,29 +285,54 @@ extension DaemonWorkspace {
     }
 
     func requestThread(for task: Chat, in project: Project) -> RequestThreadData? {
+        threadInput(for: task, in: project).flatMap { Self.buildRequestThread($0, database: database) }
+    }
+
+    func loadRequestThread(for task: Chat, in project: Project) async -> RequestThreadData? {
+        guard let input = threadInput(for: task, in: project) else { return nil }
+        let database = database
+        return await Task.detached(priority: .userInitiated) { Self.buildRequestThread(input, database: database) }.value
+    }
+
+    private func threadInput(for task: Chat, in project: Project) -> RequestThreadInput? {
         guard let taskID = task.id else { return nil }
-        let runs = ((try? database.runs(taskId: taskID)) ?? [])
+        return RequestThreadInput(
+            task: task, taskID: taskID, config: config(for: project), fallbackRole: ownerRole(of: task, in: project),
+            activity: task.isTask ? connection.activity(taskId: taskID) : []
+        )
+    }
+
+    nonisolated private static func buildRequestThread(_ input: RequestThreadInput, database: AppDatabase) -> RequestThreadData {
+        let runs = (try? database.runs(taskId: input.taskID)) ?? []
         var timelines: [Int64: RunTimeline] = [:]
         for run in runs {
-            if let id = run.id, let timeline = timeline(for: run) { timelines[id] = timeline }
+            if let id = run.id, let timeline = try? database.timeline(for: run, pipeline: database.pipeline(for: run)) { timelines[id] = timeline }
         }
-        let owner = try? database.chatOwner(taskId: taskID)
-        let role = owner.flatMap { config(for: project).role($0.role) } ?? ownerRole(of: task, in: project)
-        let messages = (try? database.chatMessages(taskId: taskID)) ?? []
+        let owner = try? database.chatOwner(taskId: input.taskID)
+        let role = owner.flatMap { input.config.role($0.role) } ?? input.fallbackRole
+        let messages = (try? database.chatMessages(taskId: input.taskID)) ?? []
         var thread = RequestThread(
-            task: task,
+            task: input.task,
             messages: messages,
             runs: runs,
             timelines: timelines,
-            requests: (try? database.chatRequests(taskId: taskID)) ?? [],
-            heldRunIDs: Set(runs.compactMap(\.id).filter { connection.holds[$0] != nil }),
-            activity: task.isTask ? connection.activity(taskId: taskID) : []
+            requests: (try? database.chatRequests(taskId: input.taskID)) ?? [],
+            heldRunIDs: heldRunIDs(runs, database: database),
+            activity: input.activity
         )
-        thread.items = Self.placingPermissions(messages.filter { $0.kind == .permission }, in: thread.items)
+        thread.items = placingPermissions(messages.filter { $0.kind == .permission }, in: thread.items)
         return RequestThreadData(thread: thread, timelines: timelines, ownerRole: role, ownerName: owner.map { AgentNaming.displayName(of: $0) } ?? role.name)
     }
 
-    static func placingPermissions(_ cards: [ChatMessage], in items: [RequestThread.Item]) -> [RequestThread.Item] {
+    nonisolated private static func heldRunIDs(_ runs: [Run], database: AppDatabase) -> Set<Int64> {
+        let holding: Set<RunStatus> = [.waitingOnYou, .running, .paused, .pending, .interrupted]
+        return Set(runs.filter { holding.contains($0.status) }.compactMap { run in
+            guard let id = run.id, let hold = (try? database.engineState(runId: id))?.hold, !hold.isPilotFixing else { return nil }
+            return id
+        })
+    }
+
+    nonisolated static func placingPermissions(_ cards: [ChatMessage], in items: [RequestThread.Item]) -> [RequestThread.Item] {
         guard !cards.isEmpty else { return items }
         let liveStart = items.firstIndex(where: \.isLive) ?? items.endIndex
         var settled = Array(items[..<liveStart])
@@ -323,7 +345,7 @@ extension DaemonWorkspace {
         return settled + pending + items[liveStart...]
     }
 
-    private static func date(of item: RequestThread.Item) -> Date? {
+    nonisolated private static func date(of item: RequestThread.Item) -> Date? {
         switch item {
         case .request(let task): task.createdAt
         case .message(let message): message.createdAt
@@ -381,4 +403,12 @@ extension DaemonWorkspace {
             alert = AppAlert(title: failureTitle, message: error.localizedDescription)
         }
     }
+}
+
+private struct RequestThreadInput: Sendable {
+    var task: Chat
+    var taskID: Int64
+    var config: ProjectConfig
+    var fallbackRole: RoleDefinition
+    var activity: [TaskActivityLine]
 }

@@ -1,6 +1,6 @@
 ---
 title: Gate decisions in the Commander chat
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Core Dev, reason: "TaskReport gate-decision state, RequestThread.taskGate, TaskGateState and Core tests in Packages/SaturnCore", model: opus, model_reason: Engine/report protocol work with run-state edge cases}
@@ -38,15 +38,15 @@ Today a gate hold (a run at the Gates step with blocking findings) only posts a 
 
 ## Acceptance criteria
 
-- [ ] When a task's run holds at Gates, its parent Commander chat gets one note titled `task-report:<taskId>:gate-decision:<runId>:<runStepId>`, and the Commander is woken with a task update saying it needs a gate decision.
-- [ ] RequestThread for a main chat emits `.taskGate` right after that note. Non-main chats never emit it.
-- [ ] In the macOS Commander chat the card shows the findings and both buttons. Clicking Allow and continue resumes the run past Gates. Clicking Ask for an alternative sends the run back to the builders with the findings, exactly as the task chat's HoldCard does.
-- [ ] After the hold is resolved anywhere, the card in the Commander chat turns into an outcome row (Accepted or Sent back) with Open task, and its buttons are gone.
-- [ ] A second gate hold later in the same run posts a new note and a new live card. The earlier card stays as an outcome row.
-- [ ] Saturn Remote renders the same live card and outcome row at phone width, and its buttons send `run.resolveGates` with the right `proceed`.
-- [ ] Ready-to-merge cards and every other task report behave exactly as before; existing TaskReport and TaskApproval tests stay green.
-- [ ] The card uses the user-input tint, not the danger/red tint, in light and dark.
-- [ ] New unit tests cover: title parse/format round-trip, report state for a gates hold, `.taskGate` emission, TaskGateState for waiting, accepted, sent back and run stopped, plus web thread parsing and the card's command dispatch.
+- [x] When a task's run holds at Gates, its parent Commander chat gets one note titled `task-report:<taskId>:gate-decision:<runId>:<runStepId>`, and the Commander is woken with a task update saying it needs a gate decision.
+- [x] RequestThread for a main chat emits `.taskGate` right after that note. Non-main chats never emit it.
+- [x] In the macOS Commander chat the card shows the findings and both buttons. Clicking Allow and continue resumes the run past Gates. Clicking Ask for an alternative sends the run back to the builders with the findings, exactly as the task chat's HoldCard does.
+- [x] After the hold is resolved anywhere, the card in the Commander chat turns into an outcome row (Accepted or Sent back) with Open task, and its buttons are gone.
+- [x] A second gate hold later in the same run posts a new note and a new live card. The earlier card stays as an outcome row.
+- [x] Saturn Remote renders the same live card and outcome row at phone width, and its buttons send `run.resolveGates` with the right `proceed`.
+- [x] Ready-to-merge cards and every other task report behave exactly as before; existing TaskReport and TaskApproval tests stay green.
+- [x] The card uses the user-input tint, not the danger/red tint, in light and dark.
+- [x] New unit tests cover: title parse/format round-trip, report state for a gates hold, `.taskGate` emission, TaskGateState for waiting, accepted, sent back and run stopped, plus web thread parsing and the card's command dispatch.
 
 ## Verification
 

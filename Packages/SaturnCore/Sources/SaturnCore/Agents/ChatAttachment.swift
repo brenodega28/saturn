@@ -221,11 +221,6 @@ public enum StoredChatAttachment: Codable, Sendable, Hashable, Identifiable {
         }
     }
 
-    public var imageURL: URL? {
-        if case .image(_, _, _, let path) = self { return URL(fileURLWithPath: path) }
-        return nil
-    }
-
     public var label: String {
         switch self {
         case .image(_, _, let fileName, _): fileName

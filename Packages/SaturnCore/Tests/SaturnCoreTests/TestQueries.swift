@@ -27,6 +27,13 @@ extension ChatMessage {
     var chatAttachments: [ChatAttachment] { storedAttachments.attachments }
 }
 
+extension StoredChatAttachment {
+    var imageURL: URL? {
+        if case .image(_, _, _, let path) = self { return URL(fileURLWithPath: path) }
+        return nil
+    }
+}
+
 extension Transcript {
     var activeTool: ToolActivity? {
         for entry in entries.reversed() {

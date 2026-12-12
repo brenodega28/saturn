@@ -1,6 +1,6 @@
 ---
 title: "Rating fixes start running immediately, with no spec approval"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Core Dev, reason: "Make fix tasks Vibe and have their Pilot start the run without spec approval, plus tests", model: opus, model_reason: Touches task creation and the Pilot run pipeline in the engine}

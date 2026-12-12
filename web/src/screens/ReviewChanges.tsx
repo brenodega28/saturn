@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { plural } from '../format'
-import { selectCurrent, selectRecords, useApp } from '../store'
+import { selectCurrent, selectRecords, useApp, selectDiff } from '../store'
 import { chatChecks, checksLabel, reviewReady } from '../thread'
 import { IconButton, usePendingAction } from '../ui'
 import { DiffCounts } from './Chat'
@@ -18,7 +18,7 @@ export function ReviewChanges() {
     if (run) state.loadDiff(run.id, true)
   }, [run?.id])
   if (!summary || !run) return null
-  const diff = state.diffs[run.id]
+  const diff = selectDiff(state, run.id)
   const checks = chatChecks(run, records.steps, summary.hold, summary.workers.length > 0)
   const merged = run.mergedAt !== null
   const close = () => state.setReviewing(false)

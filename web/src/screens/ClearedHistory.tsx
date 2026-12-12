@@ -4,7 +4,7 @@ import { clockTime } from '../format'
 import type { ClearedMessageWire, ClearedSectionWire } from '../protocol'
 import type { AgentKind } from '../records'
 import { KIND_NAMES } from '../records'
-import { useApp } from '../store'
+import { selectFocus, useApp } from '../store'
 import { Avatar, IconButton } from '../ui'
 
 export function ClearedHistoryEntry({ chatID, kind }: { chatID: number; kind: AgentKind }) {
@@ -28,7 +28,7 @@ function ClearedHistoryDrawer({ chatID, kind, onClose }: { chatID: number; kind:
 
   useEffect(() => {
     let live = true
-    const commands = useApp.getState().session?.commands
+    const commands = selectFocus(useApp.getState())?.commands
     if (!commands) return
     commands.clearedHistory(chatID).then(
       (reply) => { if (live) setSections(reply.sections ?? []) },

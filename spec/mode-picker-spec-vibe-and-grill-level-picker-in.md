@@ -1,6 +1,6 @@
 ---
 title: Mode picker (Spec / Vibe) and Grill level picker in the composer
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Core Dev, reason: "PlanMode, GrillLevel, Chat fields and migration, chat.setPlanOptions, new-chat inheritance, guide text, vibe create_task and draft_spec refusal, and the autoMerge engine behavior. Owns Packages/SaturnCore", model: opus, model_reason: "Engine, protocol, migration and tool-contract work"}
@@ -59,18 +59,18 @@ Pilot task chats show neither picker. Three builders own disjoint areas against 
 
 ## Acceptance criteria
 
-- [ ] Commander and General composers show the Grill level picker, then the Mode picker, then the model picker, in the Mac app and in the web client. Pilot task chats show neither.
-- [ ] Picking a value persists it on the chat (it survives a reload or app restart), and a new main or General chat starts with the previous chat's values
-- [ ] Changing either value mid-chat queues the Saturn note for the owner, and a fresh owner session's guide contains the paragraphs for the current level and mode (unit tests on the guide text)
-- [ ] In a vibe chat, `draft_spec` is refused with the Vibe mode error, and `create_task` with inline fields creates a task with a rendered spec file, `autoMerge = true` and the listed workers, with no spec card or Lavish page
-- [ ] In a spec chat, `create_task` with inline fields is refused, and the current draft-then-approve flow is unchanged (existing tests still pass)
-- [ ] An autoMerge task runs plan, build, checks and checkers without waiting on the user. Its gate holds go to the Pilot, its approve step auto-completes with "Auto-approved (Vibe mode)", and it joins the merge queue. This is covered by an engine test with fake agents.
-- [ ] When an autoMerge task exhausts its checker rounds, it still stops and waits for the user
-- [ ] Switching a chat from Vibe back to Spec doesn't change the autoMerge of tasks it already created
-- [ ] `chat.setPlanOptions` on a task chat returns the stated error
-- [ ] `web/src/protocol.ts` and `records.ts` match the frozen shapes, npm test and npm run build pass, and web screenshots at phone width show the pickers
-- [ ] Light and dark render-view screenshots of the Mac composer show both pickers in a Commander chat and none in a Pilot chat
-- [ ] Targeted SaturnCore suites (Handoff, ChatSession, pipeline or engine, migrations) pass under timeout, and the unsigned agent build succeeds
+- [x] Commander and General composers show the Grill level picker, then the Mode picker, then the model picker, in the Mac app and in the web client. Pilot task chats show neither.
+- [x] Picking a value persists it on the chat (it survives a reload or app restart), and a new main or General chat starts with the previous chat's values
+- [x] Changing either value mid-chat queues the Saturn note for the owner, and a fresh owner session's guide contains the paragraphs for the current level and mode (unit tests on the guide text)
+- [x] In a vibe chat, `draft_spec` is refused with the Vibe mode error, and `create_task` with inline fields creates a task with a rendered spec file, `autoMerge = true` and the listed workers, with no spec card or Lavish page
+- [x] In a spec chat, `create_task` with inline fields is refused, and the current draft-then-approve flow is unchanged (existing tests still pass)
+- [x] An autoMerge task runs plan, build, checks and checkers without waiting on the user. Its gate holds go to the Pilot, its approve step auto-completes with "Auto-approved (Vibe mode)", and it joins the merge queue. This is covered by an engine test with fake agents.
+- [x] When an autoMerge task exhausts its checker rounds, it still stops and waits for the user
+- [x] Switching a chat from Vibe back to Spec doesn't change the autoMerge of tasks it already created
+- [x] `chat.setPlanOptions` on a task chat returns the stated error
+- [x] `web/src/protocol.ts` and `records.ts` match the frozen shapes, npm test and npm run build pass, and web screenshots at phone width show the pickers
+- [x] Light and dark render-view screenshots of the Mac composer show both pickers in a Commander chat and none in a Pilot chat
+- [x] Targeted SaturnCore suites (Handoff, ChatSession, pipeline or engine, migrations) pass under timeout, and the unsigned agent build succeeds
 
 ## Verification
 

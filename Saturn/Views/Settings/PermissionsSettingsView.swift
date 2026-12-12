@@ -176,7 +176,7 @@ private struct CommandAllowList: View {
                 }
             }
             if isIgnored {
-                SettingsNote("This profile can’t run shell commands, so these are ignored.", color: Tokens.need)
+                SettingsNote("This profile can’t run shell commands, so these are ignored.", color: Tokens.caution)
             }
         }
         .padding(.horizontal, 16)

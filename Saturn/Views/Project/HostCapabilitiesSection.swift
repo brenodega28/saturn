@@ -79,12 +79,12 @@ private struct CapabilityRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: isFound ? "checkmark.circle.fill" : "xmark.circle")
                 .font(.system(size: 12))
-                .foregroundStyle(isFound ? Tokens.done : Tokens.need)
+                .foregroundStyle(isFound ? Tokens.done : Tokens.caution)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(capability.title).foregroundStyle(Tokens.text)
-                    Text(isFound ? "Found" : "Missing").foregroundStyle(isFound ? Tokens.done : Tokens.need)
+                    Text(isFound ? "Found" : "Missing").foregroundStyle(isFound ? Tokens.done : Tokens.caution)
                 }
                 .font(.system(size: 12.5, weight: .medium))
                 if let detail {

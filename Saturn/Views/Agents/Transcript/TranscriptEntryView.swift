@@ -35,7 +35,7 @@ struct TranscriptEntryView: View {
         case .tool(let tool):
             TranscriptToolRow(tool: tool, root: root)
         case .interrupted:
-            TranscriptNotice(text: "Interrupted", color: Theme.warning)
+            TranscriptNotice(text: "Interrupted", color: Tokens.caution)
         case .notice(let notice, let detail):
             TranscriptNotice(text: Self.text(for: notice, detail: detail), color: Self.color(for: notice))
         case .turnFinished(let result):
@@ -66,7 +66,7 @@ struct TranscriptEntryView: View {
     static func color(for notice: SaturnNotice) -> Color {
         switch notice {
         case .failed: Theme.danger
-        case .retrying, .providerSwitched, .restoringWorktree, .permissionModeLowered: Theme.warning
+        case .retrying, .providerSwitched, .restoringWorktree, .permissionModeLowered: Tokens.caution
         default: Theme.secondaryText
         }
     }

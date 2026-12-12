@@ -51,15 +51,15 @@ struct TokensTests {
             ("primaryForeground", Tokens.primaryForeground, rgba(0x0A0A0C), rgba(0xFFFFFF)),
             ("link", Tokens.link, rgba(0x8EC5FF), rgba(0x0066CC)),
             ("accent", Tokens.accent, rgba(0x8EC5FF), rgba(0x0A84FF)),
-            ("need", Tokens.need, rgba(0xFF7EB3), rgba(0xE7005F)),
+            ("need", Tokens.need, rgba(0xE3F1FF), rgba(0x2F6FB0)),
             ("caution", Tokens.caution, rgba(0xFFB547), rgba(0x9A5200)),
             ("stuck", Tokens.stuck, rgba(0xFF5C8A), rgba(0xE80042)),
             ("build", Tokens.build, rgba(0xA99BFF), rgba(0x7059FF)),
             ("review", Tokens.review, rgba(0xC9A7FF), rgba(0x8F49FF)),
             ("done", Tokens.done, rgba(0x4FD1C5), rgba(0x228178)),
             ("idle", Tokens.idle, rgba(0x8C9BB8), rgba(0x60759C)),
-            ("needBackground", Tokens.needBackground, rgba(0xFF7EB3, 0.08), rgba(0xE7005F, 0.07)),
-            ("needLine", Tokens.needLine, rgba(0xFF7EB3, 0.4), rgba(0xE7005F, 0.38)),
+            ("needBackground", Tokens.needBackground, rgba(0xE3F1FF, 0.1), rgba(0x2F6FB0, 0.08)),
+            ("needLine", Tokens.needLine, rgba(0xE3F1FF, 0.4), rgba(0x2F6FB0, 0.35)),
             ("cautionBackground", Tokens.cautionBackground, rgba(0xFFB547, 0.09), rgba(0x9A5200, 0.07)),
             ("cautionLine", Tokens.cautionLine, rgba(0xFFB547, 0.4), rgba(0x9A5200, 0.38)),
             ("stuckBackground", Tokens.stuckBackground, rgba(0xFF5C8A, 0.09), rgba(0xE80042, 0.06)),
@@ -127,8 +127,8 @@ struct TokensTests {
     }
 
     @Test func cautionIsNotNeedsYou() {
-        #expect(!matches(Tokens.caution, dark: rgba(0xFF7EB3), light: rgba(0xE7005F)))
-        #expect(matches(Theme.warning, dark: rgba(0xFF7EB3), light: rgba(0xE7005F)))
+        #expect(!matches(Tokens.caution, dark: rgba(0xE3F1FF), light: rgba(0x2F6FB0)))
+        #expect(matches(Theme.warning, dark: rgba(0xE3F1FF), light: rgba(0x2F6FB0)))
     }
 
     @Test func monoIsSFMono() {

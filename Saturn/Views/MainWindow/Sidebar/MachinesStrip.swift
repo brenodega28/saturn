@@ -145,7 +145,7 @@ struct MeterBar: View {
     static func color(_ level: MeterLevel, normal: Color) -> Color {
         switch level {
         case .hot: Tokens.stuck
-        case .warm: Tokens.need
+        case .warm: Tokens.caution
         case .normal: normal
         }
     }

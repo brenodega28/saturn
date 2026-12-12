@@ -250,7 +250,7 @@ struct SettingsWarning: View {
     var body: some View {
         Label(text, systemImage: "exclamationmark.triangle.fill")
             .font(.system(size: 12))
-            .foregroundStyle(Tokens.need)
+            .foregroundStyle(Tokens.caution)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -265,7 +265,7 @@ struct IssueList: View {
                 ForEach(issues) { issue in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(Tokens.need)
+                            .foregroundStyle(Tokens.caution)
                             .accessibilityLabel("Problem")
                         Text(showsFile ? "\(issue.file): \(issue.message)" : issue.message)
                             .font(.system(size: 12))
@@ -275,8 +275,8 @@ struct IssueList: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Tokens.needBackground, in: .rect(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tokens.needLine))
+            .background(Tokens.cautionBackground, in: .rect(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tokens.cautionLine))
         }
     }
 }
@@ -475,9 +475,9 @@ private struct ToolSummary: View {
                     let suffix = detail.map { " · \($0)" } ?? ""
                     Text("\(version)\(suffix) · \(path.path.abbreviatingHome)").font(Tokens.mono(12)).foregroundStyle(Tokens.text2).textSelection(.enabled)
                 case .missing:
-                    Text("Not found").foregroundStyle(Tokens.need)
+                    Text("Not found").foregroundStyle(Tokens.caution)
                 case .broken(_, let message):
-                    Text(message).foregroundStyle(Tokens.need)
+                    Text(message).foregroundStyle(Tokens.caution)
                 }
                 if let limitUntil, limitUntil > .now {
                     Text("Limit reached until \(limitUntil.formatted(date: .omitted, time: .shortened))")
@@ -485,7 +485,7 @@ private struct ToolSummary: View {
                         .foregroundStyle(Tokens.caution)
                 }
                 if let problem {
-                    Text(problem).font(.system(size: 12)).foregroundStyle(Tokens.need)
+                    Text(problem).font(.system(size: 12)).foregroundStyle(Tokens.caution)
                 }
             }
             Spacer()

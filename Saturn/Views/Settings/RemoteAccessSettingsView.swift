@@ -50,7 +50,7 @@ struct RemoteAccessSettingsView: View {
                                 }
                             }
                             if !status.addresses.contains(where: { RemoteAccessAddresses.isLocalNetwork($0) || RemoteAccessAddresses.isTailnet($0) }) {
-                                SettingsNote("This Mac isn’t on a local network or a Tailscale tailnet, so only this Mac can reach Saturn.", color: Tokens.need)
+                                SettingsNote("This Mac isn’t on a local network or a Tailscale tailnet, so only this Mac can reach Saturn.", color: Tokens.caution)
                             }
                         }
                         .frame(width: 320, alignment: .leading)
@@ -103,7 +103,7 @@ struct RemoteAccessSettingsView: View {
                     .disabled(!isValid || parsed == status?.port || isBusy)
             }
             if !portDraft.isEmpty, !isValid {
-                SettingsNote("Use a number from 1024 to 65535.", color: Tokens.need)
+                SettingsNote("Use a number from 1024 to 65535.", color: Tokens.caution)
             }
         }
     }
@@ -200,7 +200,7 @@ private struct RemotePairingPanel: View {
                         .accessibilityLabel("Pairing code \(pairing.code.map(String.init).joined(separator: " "))")
                     Text(remaining == 0 ? "This code expired." : "Expires in \(remaining / 60):\(String(format: "%02d", remaining % 60))")
                         .font(.system(size: 12))
-                        .foregroundStyle(remaining == 0 ? Tokens.need : Tokens.text2)
+                        .foregroundStyle(remaining == 0 ? Tokens.caution : Tokens.text2)
                         .monospacedDigit()
                     HStack(spacing: 8) {
                         Button("New code", action: newCode).buttonStyle(SectionButtonStyle())

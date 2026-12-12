@@ -65,6 +65,9 @@ enum FixtureCatalog {
         ViewFixture(view: "ActivityLineRow", name: "running-thinking", size: CGSize(width: 420, height: 90)) {
             ActivityFixtures.thinking
         },
+        ViewFixture(view: "CommanderActivity", name: "running-command-last", size: CGSize(width: 640, height: 520)) {
+            ActivityFixtures.commanderChat()
+        },
         ViewFixture(view: "TodoChecklist", name: "all-done", size: CGSize(width: 460, height: 160)) {
             TodoChecklist(todos: [
                 TodoItem(content: "Plan", status: .completed),
@@ -377,9 +380,9 @@ enum ActivityFixtures {
         ActivityToolCall(id: id, name: name, target: target, isError: error, isFinished: finished, actionKeys: actions.map(\.key))
     }
 
-    static func line(_ id: String, running: Bool, actions: [ActivityAction], tools: [ActivityToolCall]) -> TaskActivityLine {
+    static func line(_ id: String, agent: String = "Builder 79", running: Bool, actions: [ActivityAction], tools: [ActivityToolCall]) -> TaskActivityLine {
         TaskActivityLine(
-            id: id, agentId: 1, agentName: "Builder 79", role: "builder", startedAt: .now, updatedAt: .now,
+            id: id, agentId: 1, agentName: agent, role: "builder", startedAt: .now, updatedAt: .now,
             isRunning: running, failureCount: tools.filter(\.isError).count, actions: actions, tools: tools
         )
     }
@@ -406,6 +409,33 @@ enum ActivityFixtures {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @MainActor static func commanderChat() -> some View {
+        let read = ActivityAction.read(files: ["spec/activity.md", "AGENTS.md"])
+        let commands = ActivityAction.ranCommands(count: 1)
+        let tests = ActivityAction.ranTests
+        let earlier = line("d", agent: "Commander", running: false, actions: [read], tools: [
+            tool("1", "Read", "spec/activity.md", [read]),
+            tool("2", "Read", "AGENTS.md", [read]),
+        ])
+        let running = line("e", agent: "Commander", running: true, actions: TaskActivity.merged([commands, tests], running: [commands.key]), tools: [
+            tool("3", "Bash", "swift test --package-path Packages/SaturnCore --filter TaskActivity", [tests]),
+            tool("4", "Bash", "git log --oneline -5", finished: false, [commands]),
+        ])
+        return ProjectPaneFixtures.injected(
+            VStack(alignment: .leading, spacing: 18) {
+                RequestBubble(text: "Check the activity work landed on main.", date: .now, attachments: [])
+                ActivityLineRow(line: earlier)
+                AgentBubble(role: nil, name: "Commander", date: .now) {
+                    ChatText("The spec is merged. I’ll run the tests and look at the log.")
+                }
+                ActivityLineRow(line: running, initiallyExpanded: [tests.key])
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Tokens.window)
+        )
     }
 
     @MainActor static var thinking: some View {

@@ -170,6 +170,20 @@ const ACTIVITY = [
       { ...tool('r6', 'Bash', 'npx playwright test --project=mobile-chromium --grep "mobile menu opens and closes" --reporter=line --retries=2', []), isFinished: false },
     ] },
 ]
+const COMMANDER_ACTIVITY = [
+  { id: 'activity-1-1', agentId: 1, agentName: 'Commander', role: 'commander', startedAt: '2026-11-25T14:30:10Z', updatedAt: '2026-11-25T14:30:50Z', isRunning: false, failureCount: 0,
+    actions: [{ kind: 'read', key: 'read', label: 'Read 2 files', count: 2, files: ['AGENTS.md', 'src/api/router.ts'] }, { kind: 'searched', key: 'searched', label: 'Searched once', count: 1 }],
+    tools: [tool('c1', 'Read', 'AGENTS.md', ['read']), tool('c2', 'Read', 'src/api/router.ts', ['read']), tool('c3', 'Grep', 'rateLimit', ['searched'])] },
+  { id: 'activity-1-2', agentId: 1, agentName: 'Commander', role: 'commander', startedAt: '2026-11-25T14:31:05Z', updatedAt: '2026-11-25T14:31:40Z', isRunning: true, failureCount: 0,
+    actions: [
+      { kind: 'ranTests', key: 'ranTests', label: 'Ran tests', count: 1 }, { kind: 'read', key: 'read', label: 'Read 1 file', count: 1, files: ['src/api/limits.ts'] },
+      { kind: 'ranCommands', key: 'ranCommands', label: 'Ran 1 command', count: 1 },
+    ],
+    tools: [
+      tool('c4', 'Bash', 'npm test -- api', ['ranTests']), tool('c5', 'Read', 'src/api/limits.ts', ['read']),
+      { ...tool('c6', 'Bash', 'git log --oneline -10 -- src/api', ['ranCommands']), isFinished: false },
+    ] },
+]
 const HOST_HEALTH = {
   cpuPercent: 77, load1: 14, load5: 13.2, cores: 10, memoryPercent: 60, memoryPressure: 'warn',
   diskPercent: 54, diskFreeBytes: 420_000_000_000, level: 'amber', problems: ['Memory pressure: warning', 'Load 14 on 10 cores'],
@@ -293,7 +307,7 @@ sockets.on('connection', (socket, request) => {
         : name === 'machine.fix' ? (parsed.fixID === 'showTopApps' ? { topApps: DEMO_TOP_APPS } : {})
           : name === 'machine.report' ? { text: DEMO_REPORT_TEXT }
             : name === 'chat.startFixChats' ? parsed.fixIDs.map((_, index) => 100 + index)
-        : name === 'chat.activity' ? (parsed.chatID === 3 ? ACTIVITY : [])
+        : name === 'chat.activity' ? (parsed.chatID === 3 ? ACTIVITY : parsed.chatID === 11 ? COMMANDER_ACTIVITY : [])
         : name === 'chat.mainChat' && MERGE_QUEUE_CHATS[parsed.projectID] ? { id: MERGE_QUEUE_CHATS[parsed.projectID], projectId: parsed.projectID, kind: 'chat' }
           : ANSWERS[name] ?? {}
       const ok = Buffer.from(JSON.stringify(answer)).toString('base64')

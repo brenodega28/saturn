@@ -301,7 +301,7 @@ extension DaemonWorkspace {
         guard let taskID = task.id else { return nil }
         return RequestThreadInput(
             task: task, taskID: taskID, config: config(for: project), fallbackRole: ownerRole(of: task, in: project),
-            activity: task.isTask ? connection.activity(taskId: taskID) : []
+            activity: connection.activity(taskId: taskID)
         )
     }
 

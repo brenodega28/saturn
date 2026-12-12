@@ -342,7 +342,7 @@ export interface ProjectEntry<T extends SidebarItem = ChatSummary> {
   needsYouCount: number
   runningCount: number
   queuedCount: number
-  rank: 0 | 1 | 2
+  rank: 0 | 1
   lastActivity: Date
   queued: T[]
   ready: T[]
@@ -372,7 +372,11 @@ export function compareProjectEntries(left: ProjectEntry<SidebarItem>, right: Pr
   if (left.rank !== right.rank) return left.rank - right.rank
   const activity = right.lastActivity.getTime() - left.lastActivity.getTime()
   if (activity !== 0) return activity
-  return left.project.name.toLowerCase().localeCompare(right.project.name.toLowerCase())
+  return left.project.name.localeCompare(right.project.name, undefined, { sensitivity: 'base' })
+}
+
+export function opensByDefault(entry: Pick<ProjectEntry<SidebarItem>, 'rank' | 'runningCount' | 'queuedCount'>): boolean {
+  return entry.rank === 0 || entry.runningCount > 0 || entry.queuedCount > 0
 }
 
 const TASK_STAGE_ORDER: ChatStage[] = ['needsYou', 'stuck', 'building', 'inReview', 'queuedToMerge', 'idle']
@@ -394,7 +398,7 @@ function projectEntry<T extends SidebarItem>(project: Project, items: T[]): Proj
   const needsYouCount = active.filter((item) => needsAttention(item.stage)).length + (commander && needsAttention(commander.stage) ? 1 : 0)
   const runningCount = active.filter((item) => item.stage === 'building' || item.stage === 'inReview').length + (commander?.stage === 'building' ? 1 : 0)
   const lastActivity = items.reduce((latest, item) => (item.lastActivity > latest ? item.lastActivity : latest), new Date(0))
-  const rank = needsYouCount > 0 ? 0 : runningCount > 0 || queued.length > 0 ? 1 : 2
+  const rank = needsYouCount > 0 || ready.length > 0 ? 0 : 1
   return { project, projectId: project.id, commander, needsYouCount, runningCount, queuedCount: queued.length, rank, lastActivity, queued, ready, chats: active }
 }
 

@@ -35,7 +35,7 @@ struct QuestionCardContent<Accessory: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("\(Text("Question").fontWeight(.semibold).foregroundStyle(Tokens.need)) · \(item.title)")
+            Text("\(Text("Question").fontWeight(.semibold).foregroundStyle(Tokens.ready)) · \(item.title)")
                 .font(.system(size: 12))
                 .foregroundStyle(Tokens.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -46,8 +46,8 @@ struct QuestionCardContent<Accessory: View>: View {
         }
         .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tokens.needBackground, in: .rect(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Tokens.needLine))
+        .background(Tokens.readyBackground, in: .rect(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Tokens.readyLine))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Question: \(item.title)")
     }

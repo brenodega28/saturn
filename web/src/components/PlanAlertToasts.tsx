@@ -1,49 +1,56 @@
 import { useEffect, useRef, useState } from 'react'
-import { machineName } from '../health'
 import {
   alertBody, alertTitle, askForNotifications, declineNotifications, notifyInBrowser, shouldOfferNotifications, takeUnseenStored,
 } from '../planAlerts'
 import type { PlanLimitAlert } from '../protocol'
-import { useApp } from '../store'
+import { selectMachines, useApp, viewName } from '../store'
 import { IconButton } from '../ui'
 
 export const TOAST_LIFETIME_MS = 12000
 
+interface Toast {
+  key: string
+  alert: PlanLimitAlert
+  machine: string
+}
+
 export function PlanAlertToasts() {
-  const alerts = useApp((state) => state.live.planAlerts)
-  const daemonID = useApp((state) => state.daemonID)
-  const machine = useApp((state) => machineName(state.live.hostName, state.daemonName))
-  const [toasts, setToasts] = useState<PlanLimitAlert[]>([])
+  const machines = useApp(selectMachines)
+  const [toasts, setToasts] = useState<Toast[]>([])
   const [offering, setOffering] = useState(false)
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
 
-  function dismiss(id: string) {
-    clearTimeout(timers.current.get(id))
-    timers.current.delete(id)
-    setToasts((current) => current.filter((toast) => toast.id !== id))
+  function dismiss(key: string) {
+    clearTimeout(timers.current.get(key))
+    timers.current.delete(key)
+    setToasts((current) => current.filter((toast) => toast.key !== key))
   }
 
   useEffect(() => {
-    if (!daemonID || alerts.length === 0) return
-    const fallback = takeUnseenStored(alerts, daemonID).filter((alert) => !notifyInBrowser(alert, machine, daemonID))
+    const fallback = machines.filter((view) => view.daemonID && view.live.planAlerts.length > 0).flatMap((view) => {
+      const machine = viewName(view)
+      return takeUnseenStored(view.live.planAlerts, view.daemonID)
+        .filter((alert) => !notifyInBrowser(alert, machine, view.daemonID))
+        .map((alert): Toast => ({ key: `${view.daemonID}:${alert.id}`, alert, machine }))
+    })
     if (fallback.length === 0) return
-    setToasts((current) => [...current, ...fallback.filter((alert) => !current.some((toast) => toast.id === alert.id))])
-    for (const alert of fallback) timers.current.set(alert.id, setTimeout(() => dismiss(alert.id), TOAST_LIFETIME_MS))
+    setToasts((current) => [...current, ...fallback.filter((toast) => !current.some((shown) => shown.key === toast.key))])
+    for (const toast of fallback) timers.current.set(toast.key, setTimeout(() => dismiss(toast.key), TOAST_LIFETIME_MS))
     if (shouldOfferNotifications()) setOffering(true)
-  }, [alerts, daemonID])
+  }, [machines])
 
   useEffect(() => () => timers.current.forEach(clearTimeout), [])
 
   if (toasts.length === 0 && !offering) return null
   return (
     <section className="plan-toasts" aria-label="Plan limit alerts">
-      {toasts.map((alert) => (
-        <div key={alert.id} className="plan-toast" role="status">
+      {toasts.map(({ key, alert, machine }) => (
+        <div key={key} className="plan-toast" role="status">
           <div className="plan-toast-text">
             <strong>{alertTitle(alert)}</strong>
             <span>{machine} · {alertBody(alert)}</span>
           </div>
-          <IconButton label={`Dismiss ${alertTitle(alert)}`} icon="close" className="muted" onClick={() => dismiss(alert.id)} />
+          <IconButton label={`Dismiss ${alertTitle(alert)}`} icon="close" className="muted" onClick={() => dismiss(key)} />
         </div>
       ))}
       {offering && (

@@ -8,11 +8,11 @@ import { DetailsDrawer } from './screens/DetailsDrawer'
 import { MachineScreen } from './screens/MachineScreen'
 import { Pairing } from './screens/Pairing'
 import { ReviewChanges } from './screens/ReviewChanges'
-import { selectSummaries, useApp } from './store'
+import { selectAllSummaries, useApp } from './store'
 import { AvatarDefs, Dots } from './ui'
 
 export interface AppProps {
-  socketURL: (token: string) => string
+  socketURL: (token: string, daemonID?: string) => string
   readSnapshot: SnapshotReader
   socket?: (url: string) => WebSocket
   delays?: number[]
@@ -39,8 +39,8 @@ export function App({ socketURL, readSnapshot, socket, delays }: AppProps) {
 
   useEffect(() => {
     if (!token) return
-    useApp.getState().connect({ url: socketURL(token), token, readSnapshot, socket, delays })
-    const online = () => useApp.getState().session?.connection.reconnectNow()
+    useApp.getState().connect({ url: socketURL(token), fleetURL: (daemonID) => socketURL(token, daemonID), token, readSnapshot, socket, delays })
+    const online = () => Object.values(useApp.getState().sessions).forEach((session) => session.connection.reconnectNow())
     window.addEventListener('online', online)
     return () => {
       window.removeEventListener('online', online)
@@ -67,7 +67,7 @@ function Workspace() {
   const ready = state.session?.replica.isReady || state.version > 0
   const dockLeft = useMedia('(min-width: 900px)')
   const dockRight = useMedia('(min-width: 1280px)')
-  const summaries = selectSummaries(state)
+  const summaries = selectAllSummaries(state)
   const empty = withoutGlobal(summaries.open).length === 0 && withoutGlobal(summaries.closed).length === 0
 
   useEffect(() => {

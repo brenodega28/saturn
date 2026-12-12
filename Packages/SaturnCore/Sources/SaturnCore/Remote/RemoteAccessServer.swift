@@ -28,6 +28,8 @@ public struct RemoteAccessStatus: Codable, Sendable, Hashable {
 public final class RemoteAccessServer {
     public nonisolated static let defaultPort = 7878
     public nonisolated static let unauthorizedCloseCode: UInt16 = 4401
+    public nonisolated static let unknownMachineCloseCode: UInt16 = 4404
+    public nonisolated static let unreachableCloseCode: UInt16 = 4502
 
     let gateway: RemoteAccessGateway
     private let addressSource: @Sendable () -> [String]
@@ -116,6 +118,10 @@ public final class RemoteAccessServer {
         return RemotePairing(code: code, url: "http://\(host):\(port ?? Self.defaultPort)/#pair=\(code)", expiresAt: expiresAt)
     }
 
+    func relayFleet(_ resolve: @escaping FleetRelayResolver) {
+        gateway.fleetResolver.withLock { $0 = resolve }
+    }
+
     func revoke(_ deviceID: UUID) throws -> Bool {
         let removed = try gateway.devices.remove(deviceID)
         gateway.bridges.revoke(deviceID)
@@ -137,6 +143,7 @@ final class RemoteAccessGateway: Sendable {
     let devices: RemoteAccessDevices
     let pairing: RemoteAccessPairing
     let bridges = RemoteAccessBridges()
+    let fleetResolver = Mutex<FleetRelayResolver?>(nil)
     private let webRoot: URL?
     private let shutdownGracePeriod: Duration
     private let accept: @MainActor @Sendable (LineChannel, UUID) -> Void
@@ -213,6 +220,10 @@ final class RemoteAccessGateway: Sendable {
         router.ws("ws") { [self] inbound, outbound, context in
             await serve(inbound: inbound, outbound: outbound, request: context.request)
         }
+        router.ws("ws/fleet/{daemonID}") { [self] inbound, outbound, context in
+            let daemonID = context.requestContext.parameters.get("daemonID") ?? ""
+            await relay(daemonID: daemonID, inbound: inbound, outbound: outbound, request: context.request)
+        }
         return router
     }
 
@@ -239,7 +250,7 @@ final class RemoteAccessGateway: Sendable {
                 }
             }
             bridge.close()
-            if link.isRevoked {
+            if link.ending == .revoked {
                 try? await outbound.close(.unknown(RemoteAccessServer.unauthorizedCloseCode), reason: "Revoked")
             } else {
                 try? await outbound.close(.normalClosure, reason: nil)
@@ -248,13 +259,22 @@ final class RemoteAccessGateway: Sendable {
         do {
             for try await message in inbound.messages(maxSize: Self.maximumMessageSize) {
                 guard case .text(let text) = message else { continue }
-                var line = Data(text.utf8).map { $0 == 0x0A || $0 == 0x0D ? 0x20 : $0 }
-                line.append(0x0A)
-                try bridge.sendRaw(Data(line))
+                try bridge.sendRaw(Self.line(text))
             }
         } catch {}
         bridge.close()
         await pump.value
+    }
+
+    func fleetTarget(_ daemonID: String) async -> FleetRelayTarget? {
+        guard let resolve = fleetResolver.withLock({ $0 }) else { return nil }
+        return await resolve(daemonID)
+    }
+
+    static func line(_ text: String) -> Data {
+        var line = Data(text.utf8).map { $0 == 0x0A || $0 == 0x0D ? 0x20 : $0 }
+        line.append(0x0A)
+        return Data(line)
     }
 
     static func token(in request: Request) -> String? {
@@ -309,17 +329,23 @@ final class RemoteAccessLink: Sendable {
     let id = UUID()
     let device: UUID
     let channel: LineChannel
-    private let revoked = Mutex(false)
+    private let endingState = Mutex<Ending?>(nil)
+
+    enum Ending: Sendable {
+        case revoked
+        case shutdown
+        case browserLeft
+    }
 
     init(device: UUID, channel: LineChannel) {
         self.device = device
         self.channel = channel
     }
 
-    var isRevoked: Bool { revoked.withLock { $0 } }
+    var ending: Ending? { endingState.withLock { $0 } }
 
-    func revoke() {
-        revoked.withLock { $0 = true }
+    func end(_ reason: Ending) {
+        endingState.withLock { if $0 == nil { $0 = reason } }
         channel.close()
     }
 }
@@ -339,14 +365,15 @@ final class RemoteAccessBridges: Sendable {
 
     var count: Int { links.withLock { $0.count } }
 
+    var all: [RemoteAccessLink] { links.withLock { Array($0.values) } }
+
     func revoke(_ device: UUID) {
         let matching = links.withLock { $0.values.filter { $0.device == device } }
-        matching.forEach { $0.revoke() }
+        matching.forEach { $0.end(.revoked) }
     }
 
     func closeAll() {
-        let all = links.withLock { Array($0.values) }
-        all.forEach { $0.channel.close() }
+        all.forEach { $0.end(.shutdown) }
     }
 }
 

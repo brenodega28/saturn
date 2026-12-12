@@ -32,6 +32,7 @@ export function demoDetail(overrides = {}) {
   return {
     name: 'Studio', kind: 'laptop', status: { level: 'amber', text: 'Online · RAM high' }, connection: { kind: 'local', text: 'This Mac' },
     model: 'MacBook Pro · M3 Max · 36 GB', os: 'macOS 26.1', uptimeSeconds: 3 * 86400 + 4 * 3600, saturnVersion: '2.4.0',
+    daemonVersion: '1.0.0 (a1b2c3d)', daemonUpdateAvailable: true,
     health: {
       cpuPercent: 77, load1: 14, load5: 13.2, cores: 10, memoryPercent: 60, memoryPressure: 'warn', diskPercent: 54,
       diskFreeBytes: 420_000_000_000, level: 'amber', problems: ['Memory pressure: warning'], sampledAt: '2026-12-10T12:00:00Z',

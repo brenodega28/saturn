@@ -174,9 +174,12 @@ import Testing
         process.standardOutput = output
         try process.run()
         process.waitUntilExit()
-        let info = try JSONDecoder().decode([String: String].self, from: output.fileHandleForReading.readDataToEndOfFile())
-        #expect(info["protocolVersion"] == "\(SaturnProtocol.version)")
-        #expect(info["buildVersion"] == SaturnProtocol.buildVersion)
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let version = try #require(DaemonVersion.parse(text))
+        #expect(version.protocolVersion == SaturnProtocol.version)
+        #expect(version.buildVersion == SaturnProtocol.buildVersion)
+        #expect(version.binaryHash == DaemonBuild(executable: DaemonTestPaths.saturndExecutable)?.binaryHash)
+        #expect(text.contains(#""protocolVersion":\#(SaturnProtocol.version)"#))
     }
 
     @Test func theReplicaSeesMessagesStepsAndPermissionsWithinASecond() async throws {
@@ -185,6 +188,7 @@ import Testing
         let client = try await h.connectedClient()
         defer { client.stop() }
         #expect(client.snapshotsReceived == 1)
+        #expect(client.daemonVersion == SaturnProtocol.displayVersion(build: .own))
         #expect(client.database?.isReplica == true)
         #expect(try client.database?.openProjects().map(\.path) == [project.path])
         #expect(throws: (any Error).self) { try client.database?.renameProject(id: project.id!, to: "Nope") }

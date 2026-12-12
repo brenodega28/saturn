@@ -47,6 +47,12 @@ function Header({ detail, offline, onBack, onRun, running, diagnostics }: {
           <span className={`status-pill ${level}`}><span className="pill-dot" />{offline ? 'Offline' : detail.status.text}</span>
         </div>
         <p className="machine-facts">{facts.join(' · ')}</p>
+        {detail.daemonVersion && (
+          <p className="machine-daemon">
+            <span>Daemon</span><b>{detail.daemonVersion}</b>
+            {detail.daemonUpdateAvailable === true && <span className="update-tag">Update available</span>}
+          </p>
+        )}
         <button type="button" className="button primary" disabled={offline || running} onClick={onRun}>
           {running ? <><span className="spinner" aria-hidden="true" />Running diagnostics…</> : diagnostics ? 'Run again' : 'Run diagnostics'}
         </button>

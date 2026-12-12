@@ -36,12 +36,14 @@ public enum MachineDetailBuilder {
         public var tools: [MachineTool]
         public var diagnostics: DiagnosticsReport?
         public var saturnVersion: String
+        public var daemonVersion: String
         public var now: Date
 
         public init(
             name: String, facts: MachineFacts, health: HostHealth, network: MachineNetwork, memoryTopApp: MachineApp? = nil,
             history: [HealthPoint] = [], projects: [MachineProject] = [], agents: [RunningAgent] = [], processes: [Int32: ProcessStats] = [:],
-            tools: [MachineTool] = [], diagnostics: DiagnosticsReport? = nil, saturnVersion: String = SaturnProtocol.buildVersion, now: Date = .now
+            tools: [MachineTool] = [], diagnostics: DiagnosticsReport? = nil, saturnVersion: String = SaturnProtocol.buildVersion,
+            daemonVersion: String = SaturnProtocol.displayVersion(build: .own), now: Date = .now
         ) {
             self.name = name
             self.facts = facts
@@ -55,6 +57,7 @@ public enum MachineDetailBuilder {
             self.tools = tools
             self.diagnostics = diagnostics
             self.saturnVersion = saturnVersion
+            self.daemonVersion = daemonVersion
             self.now = now
         }
     }
@@ -65,7 +68,7 @@ public enum MachineDetailBuilder {
         return MachineDetail(
             name: parts.name, kind: parts.facts.kind, status: status(of: parts.health), model: parts.facts.model, os: parts.facts.os,
             uptimeSeconds: parts.facts.bootedAt.map { max(0, parts.now.timeIntervalSince($0)) } ?? 0,
-            saturnVersion: parts.saturnVersion, health: parts.health, network: network, memoryTopApp: parts.memoryTopApp,
+            saturnVersion: parts.saturnVersion, daemonVersion: parts.daemonVersion, health: parts.health, network: network, memoryTopApp: parts.memoryTopApp,
             history: Array(HealthHistory(points: parts.history, now: parts.now).points),
             projects: parts.projects, agents: parts.agents.map { agent(for: $0, processes: parts.processes, now: parts.now) },
             tools: parts.tools, diagnostics: parts.diagnostics
@@ -122,7 +125,7 @@ public enum MachineReport {
     public static func text(detail: MachineDetail, now: Date = .now) -> String {
         var lines = [
             "Saturn machine report · \(detail.name)",
-            "\(detail.status.text) · \(detail.connection.text) · \(detail.model) · \(detail.os) · Saturn \(detail.saturnVersion)",
+            "\(detail.status.text) · \(detail.connection.text) · \(detail.model) · \(detail.os) · Saturn \(detail.saturnVersion) · daemon \(detail.daemonVersion)",
             "",
         ]
         guard let report = detail.diagnostics else {

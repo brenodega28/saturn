@@ -61,6 +61,31 @@ describe('machine protocol', () => {
   })
 })
 
+describe('Machine screen daemon version', () => {
+  it('shows the version and the Update available tag when true', async () => {
+    const { dialog } = await openMachine(detail({ daemonVersion: '1.0.0 (a1b2c3d)', daemonUpdateAvailable: true }))
+    expect(within(dialog).getByText('1.0.0 (a1b2c3d)')).toBeInTheDocument()
+    expect(within(dialog).getByText('Update available')).toBeInTheDocument()
+  })
+
+  it('hides the tag when false', async () => {
+    const { dialog } = await openMachine(detail({ daemonVersion: '1.0.0 (a1b2c3d)', daemonUpdateAvailable: false }))
+    expect(within(dialog).getByText('1.0.0 (a1b2c3d)')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Update available')).toBeNull()
+  })
+
+  it('hides the tag when absent or null', async () => {
+    const { dialog } = await openMachine(detail({ daemonVersion: '1.0.0 (a1b2c3d)', daemonUpdateAvailable: null }))
+    expect(within(dialog).queryByText('Update available')).toBeNull()
+  })
+
+  it('does not crash when an older daemon sends no version', async () => {
+    const { dialog } = await openMachine(detail({ daemonVersion: undefined, daemonUpdateAvailable: undefined }))
+    expect(within(dialog).queryByText('Daemon')).toBeNull()
+    expect(within(dialog).queryByText('Update available')).toBeNull()
+  })
+})
+
 describe('Machine screen', () => {
   it('shows the idle machine in one column with every section', async () => {
     const { dialog } = await openMachine()

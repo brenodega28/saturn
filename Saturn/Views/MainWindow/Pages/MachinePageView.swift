@@ -11,6 +11,7 @@ struct MachinePageState {
     var diagnosticsButtonTitle: String
     var isConnected: Bool
     var problem: String?
+    var daemonUpdate = DaemonUpdateState()
     var now: Date = .now
 }
 
@@ -24,10 +25,15 @@ struct MachinePageActions {
     var copyReport: () -> Void = {}
     var openProject: (Int64) -> Void = { _ in }
     var addProject: () -> Void = {}
+    var askDaemonUpdate: () -> Void = {}
+    var confirmDaemonUpdate: () -> Void = {}
+    var cancelDaemonUpdate: () -> Void = {}
 }
 
 struct MachinePage: View {
+    @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
+    @State private var isConfirmingUpdate = false
     let close: () -> Void
 
     var body: some View {
@@ -52,7 +58,12 @@ struct MachinePage: View {
     private func state(_ machine: MachinePageModel, detail: MachineDetail, now: Date) -> MachinePageState {
         MachinePageState(
             detail: detail, topApps: machine.topApps, fixing: machine.isFixing, canRunDiagnostics: machine.canRunDiagnostics,
-            diagnosticsButtonTitle: machine.diagnosticsButtonTitle, isConnected: machine.isConnected, problem: machine.problem, now: now
+            diagnosticsButtonTitle: machine.diagnosticsButtonTitle, isConnected: machine.isConnected, problem: machine.problem,
+            daemonUpdate: DaemonUpdateState(
+                isUpdating: model.isUpdatingDaemon(workspace), isConfirming: isConfirmingUpdate,
+                runningTasks: workspace.live.activeRunCount, problem: model.daemonUpdateProblems[workspace.id]
+            ),
+            now: now
         )
     }
 
@@ -72,7 +83,13 @@ struct MachinePage: View {
                 }
             },
             openProject: { workspace.openProjectPage($0) },
-            addProject: { workspace.addProjectHere() }
+            addProject: { workspace.addProjectHere() },
+            askDaemonUpdate: { isConfirmingUpdate = true },
+            confirmDaemonUpdate: {
+                isConfirmingUpdate = false
+                Task { await model.updateDaemon(workspace) }
+            },
+            cancelDaemonUpdate: { isConfirmingUpdate = false }
         )
     }
 }
@@ -86,6 +103,9 @@ struct MachinePageView: View {
     var body: some View {
         VStack(spacing: 0) {
             MachineHeader(state: state, actions: actions)
+            if let problem = state.daemonUpdate.problem {
+                DaemonUpdateProblem(message: problem)
+            }
             ScrollView {
                 HStack(alignment: .top, spacing: 28) {
                     VStack(alignment: .leading, spacing: 26) {
@@ -104,6 +124,14 @@ struct MachinePageView: View {
             }
         }
         .background(Tokens.window)
+        .overlay {
+            if state.daemonUpdate.isConfirming {
+                DaemonUpdateConfirmation(
+                    machine: detail.name, runningTasks: state.daemonUpdate.runningTasks,
+                    confirm: actions.confirmDaemonUpdate, cancel: actions.cancelDaemonUpdate
+                )
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Machine \(detail.name)")
     }
@@ -170,6 +198,7 @@ private struct MachineHeader: View {
             HStack(spacing: 8) {
                 CircleIconButton(symbol: "terminal", label: "Open a terminal on \(detail.name)", action: actions.terminal)
                     .disabled(!state.isConnected)
+                UpdateDaemonButton(state: state.daemonUpdate, machine: detail.name, action: actions.askDaemonUpdate)
                 moreMenu
                 runButton
             }
@@ -251,7 +280,7 @@ private struct FactsRow: View {
     let facts: [MachineFact]
 
     var body: some View {
-        HStack(spacing: 14) {
+        FlowLayout(spacing: 14) {
             ForEach(facts) { fact in
                 HStack(spacing: 6) {
                     Text(fact.label).foregroundStyle(Tokens.text3)
@@ -259,7 +288,9 @@ private struct FactsRow: View {
                         .font(fact.isMono ? Tokens.mono(12) : .system(size: 12.5))
                         .foregroundStyle(Tokens.text)
                         .lineLimit(1)
+                    if let tag = fact.tag { FactTag(text: tag) }
                 }
+                .fixedSize()
                 .accessibilityElement(children: .combine)
             }
         }

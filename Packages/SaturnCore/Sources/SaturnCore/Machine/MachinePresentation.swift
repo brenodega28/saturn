@@ -15,6 +15,14 @@ public struct MachineFact: Sendable, Hashable, Identifiable {
     public var label: String
     public var value: String
     public var isMono: Bool
+    public var tag: String?
+
+    public init(label: String, value: String, isMono: Bool, tag: String? = nil) {
+        self.label = label
+        self.value = value
+        self.isMono = isMono
+        self.tag = tag
+    }
 
     public var id: String { label }
 }
@@ -52,13 +60,19 @@ extension MachineDetail {
             MachineFact(label: "Model", value: model, isMono: false),
             MachineFact(label: "OS", value: os, isMono: false),
             MachineFact(label: "Up", value: MachineFormat.duration(uptimeSeconds), isMono: false),
+            daemonFact,
         ]
-        if connection.kind == .ssh {
-            if let latencyMs { facts.append(MachineFact(label: "Latency", value: "\(Int(latencyMs.rounded())) ms", isMono: true)) }
-        } else {
-            facts.append(MachineFact(label: "Saturn", value: saturnVersion, isMono: true))
+        if connection.kind == .ssh, let latencyMs {
+            facts.append(MachineFact(label: "Latency", value: "\(Int(latencyMs.rounded())) ms", isMono: true))
         }
         return facts
+    }
+
+    public var daemonFact: MachineFact {
+        MachineFact(
+            label: "Daemon", value: daemonVersion.isEmpty ? saturnVersion : daemonVersion, isMono: true,
+            tag: daemonUpdateAvailable == true ? "Update available" : nil
+        )
     }
 
     public var resources: [ResourceCard] {

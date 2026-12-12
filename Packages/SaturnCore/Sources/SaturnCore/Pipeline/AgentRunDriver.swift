@@ -105,7 +105,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
         if ownsChat, agent.readOnly, agent.worktreePath == nil { chatOwnerTools.insert(.openWorktree) }
         var chatTools: Set<HandoffTool> = agent.taskId == nil ? [] : [.proposeRun, .draftSpec, .messageAgent, .askHuman]
         if ownsChat, agent.taskId != nil { chatTools.formUnion([.setChatStatus, .replySpec, .resolveRunHold, .postRepoRating]) }
-        if ownsChat, let taskId = agent.taskId, (try? runtime.database.task(id: taskId))??.isOnboarding == true { chatTools.insert(.proposeSetup) }
+        if ownsChat, let taskId = agent.taskId, let chat = (try? runtime.database.task(id: taskId)) ?? nil, chat.isOnboarding, !isGlobal(chat) { chatTools.insert(.proposeSetup) }
         let spawnedTools: Set<HandoffTool> = agent.spawnedById == nil ? [] : [.messageAgent, .askHuman, .submitResult]
         let requestTools = chatTools.union(chatOwnerTools).union(spawnedTools).union([.readChat])
         guard agent.runId != nil else { return requestTools }

@@ -224,7 +224,7 @@ extension DaemonWorkspace {
 
     func rerunOnboarding(in request: Chat?, fromDraft draftID: UUID?, in project: Project) async -> Bool {
         let title = "Couldn’t restart onboarding"
-        guard let projectID = project.id else { return false }
+        guard let projectID = project.id, !project.isGlobal else { return false }
         guard !project.isRemote else {
             alert = AppAlert(title: title, message: ChatSessionError.remoteOnboarding.localizedDescription)
             return false

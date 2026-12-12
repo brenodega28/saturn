@@ -11,7 +11,7 @@ extension AppModel {
 
 extension DaemonWorkspace {
     func needsSetup(_ project: Project) -> Bool {
-        !project.isRemote && !hasConfig(project)
+        !project.isGlobal && !project.isRemote && !hasConfig(project)
     }
 
     func isPendingSetup(_ project: Project) -> Bool {
@@ -47,14 +47,14 @@ extension DaemonWorkspace {
     }
 
     func openOnboardingIfNeeded(_ project: Project) async {
-        guard let id = project.id, !project.isRemote, hasConfig(project), !onboardingChecks.contains(id) else { return }
+        guard let id = project.id, !project.isGlobal, !project.isRemote, hasConfig(project), !onboardingChecks.contains(id) else { return }
         onboardingChecks.insert(id)
         guard OnboardingDefinition.bundled.needsOnboarding(repository: project.filesRoot) else { return }
         await openOnboarding(project)
     }
 
     func openOnboarding(_ project: Project) async {
-        guard let id = project.id, !project.isRemote, !onboardingsInFlight.contains(id) else { return }
+        guard let id = project.id, !project.isGlobal, !project.isRemote, !onboardingsInFlight.contains(id) else { return }
         onboardingsInFlight.insert(id)
         defer { onboardingsInFlight.remove(id) }
         guard let chat = await command("Couldn’t start onboarding with the Commander", ChatCommands.OpenOnboarding(projectID: id)) else { return }

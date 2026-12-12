@@ -110,6 +110,61 @@ import Testing
         }
     }
 
+    @Test func theGlobalProjectRefusesOnboardingAndRerunWithoutCreatingChats() async throws {
+        try await withHarness { h in
+            let global = try h.host.database.globalProject()
+            let general = try h.host.database.generalChat()
+            let chatsBefore = try await h.host.database.writer.read { try Chat.fetchCount($0) }
+
+            for call in [
+                { _ = try await h.host.perform(ChatCommands.OpenOnboarding(projectID: global.id!)) },
+                { _ = try await h.host.perform(ChatCommands.RerunOnboarding(chatID: general.id!)) },
+            ] {
+                do {
+                    try await call()
+                    Issue.record("Onboarding the global project should fail")
+                } catch {
+                    #expect(error.localizedDescription.contains(ChatSessionError.globalOnboarding.errorDescription!))
+                }
+            }
+
+            let chatsAfter = try await h.host.database.writer.read { try Chat.fetchCount($0) }
+            #expect(chatsAfter == chatsBefore)
+            #expect(try h.host.database.task(id: general.id!)?.isOnboarding == false)
+            #expect(try h.host.database.chatMessages(taskId: general.id!).isEmpty)
+        }
+    }
+
+    @Test func aFlaggedGlobalChatGetsNoOnboardingInstructionsOrProposeSetup() async throws {
+        try await withHarness { h in
+            let general = try h.host.database.generalChat()
+            try await h.host.database.writer.write { db in
+                try db.execute(sql: "UPDATE task SET isOnboarding = 1 WHERE id = ?", arguments: [general.id!])
+            }
+            try await h.host.perform(ChatCommands.Send(chatID: general.id!, text: "hello"))
+            let owner = try #require(try h.host.database.chatOwner(taskId: general.id!))
+
+            #expect(try h.host.database.task(id: general.id!)?.isOnboarding == true)
+            #expect(!h.host.chatSession.driver.tools(for: owner).contains(.proposeSetup))
+            #expect(try !onboardingPrompt(h, owner: owner))
+        }
+    }
+
+    @Test func startingUpClearsAStaleOnboardingFlagOnTheGlobalChat() throws {
+        let database = try AppDatabase.inMemory()
+        let general = try database.generalChat()
+        let global = try database.globalProject()
+        try database.writer.write { db in
+            try db.execute(sql: "UPDATE task SET isOnboarding = 1, title = ? WHERE id = ?", arguments: ["Set up \(global.name)", general.id!])
+        }
+
+        try database.globalProject()
+
+        let cleared = try #require(try database.task(id: general.id!))
+        #expect(!cleared.isOnboarding)
+        #expect(cleared.title == AgentKind.general.name)
+    }
+
     @Test func aChatWithAnActiveRunIsRefusedWithoutChanges() async throws {
         try await withHarness { h in
             let (project, chat) = try makeChat(h)

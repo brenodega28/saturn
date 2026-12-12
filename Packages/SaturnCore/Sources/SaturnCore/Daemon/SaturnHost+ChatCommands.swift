@@ -149,6 +149,7 @@ extension SaturnHost {
         }
         router.register(ChatCommands.OpenOnboarding.self) { [unowned self] command in
             let project = try requireProject(command.projectID)
+            guard !project.isGlobal else { throw CommandFailure(code: .failed, message: ChatSessionError.globalOnboarding.localizedDescription) }
             guard !project.isRemote else { throw CommandFailure(code: .failed, message: "Remote projects aren’t onboarded with the Commander.") }
             let scan = ProjectScanner.scanFiles(repository: project.filesRoot)
             return try await chatSession.openOnboarding(in: project, scan: scan)

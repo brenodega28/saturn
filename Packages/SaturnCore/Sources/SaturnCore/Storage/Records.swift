@@ -308,8 +308,6 @@ public enum AgentStatus: String, Codable, Sendable, CaseIterable {
     case takenOver
     case failed
 
-    public var hasLiveProcess: Bool { self == .working }
-
     public var isActive: Bool { busyness <= AgentStatus.waiting.busyness }
 
     public var busyness: Int {

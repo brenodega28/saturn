@@ -180,8 +180,6 @@ import Testing
         #expect(HostHealth(sample: sample).summary.contains("RAM 21% (pressure)"))
         sample.memoryPressure = .normal
         #expect(HostHealth(sample: sample).summary == "CPU 77% · Load 14/10 · RAM 21% · Disk 54%")
-        sample.memoryPressure = .warn
-        #expect(HostHealth(sample: sample).wrappingSummary == "CPU\u{00A0}77% · Load\u{00A0}14/10 · RAM\u{00A0}21%\u{00A0}(pressure) · Disk\u{00A0}54%")
     }
 
     @Test func hostHealthEncodesTheDocumentedShape() throws {

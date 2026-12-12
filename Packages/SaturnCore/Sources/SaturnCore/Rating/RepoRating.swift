@@ -357,21 +357,6 @@ extension AppDatabase {
         try writer.read { db in try Self.previousRating(before: rating, db) }
     }
 
-    public func repoRatings(projectId: Int64) throws -> [RepoRating] {
-        try writer.read { db in
-            try RepoRating.filter(RepoRating.Columns.projectId == projectId).order(RepoRating.Columns.createdAt, Column("id")).fetchAll(db)
-        }
-    }
-
-    public func repoRatingMessage(ratingId: Int64) throws -> ChatMessage? {
-        try writer.read { db in
-            try ChatMessage
-                .filter(Column("kind") == ChatMessageKind.repoRating.rawValue)
-                .filter(sql: "json_extract(text, '$.ratingId') = ?", arguments: [ratingId])
-                .fetchOne(db)
-        }
-    }
-
     @discardableResult
     public func recordStartedChats(_ started: [String: Int64], ratingId: Int64) throws -> RepoRating? {
         try writer.write { db in

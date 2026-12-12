@@ -59,11 +59,11 @@ public enum RoleMigration {
 
     static func loadRoles(in repository: URL, notices: inout [MigrationNotice]) -> [String: RoleDefinition] {
         var roles: [String: RoleDefinition] = [:]
-        for file in yamlFiles(in: rolesDirectory(in: repository)) {
+        for file in ProjectConfigLoader.yamlFiles(in: rolesDirectory(in: repository)) {
             let id = file.deletingPathExtension().lastPathComponent
             guard let text = try? String(contentsOf: file, encoding: .utf8),
                   var role = try? YAMLDecoder().decode(RoleDefinition.self, from: text) else {
-                notices.append(MigrationNotice(file: relative(file, to: repository), message: "couldn’t read this role; it was kept in \(ProjectConfig.directoryName)/\(legacyFolderName) without migrating it"))
+                notices.append(MigrationNotice(file: ProjectConfigLoader.relativePath(of: file, in: repository), message: "couldn’t read this role; it was kept in \(ProjectConfig.directoryName)/\(legacyFolderName) without migrating it"))
                 continue
             }
             role.id = id
@@ -84,7 +84,7 @@ public enum RoleMigration {
             guard readers != index.docs[position].readers else { continue }
             index.docs[position].readers = readers
             changed = true
-            notices.append(MigrationNotice(file: relative(file, to: repository), message: "“\(index.docs[position].title)” is now read by \(AgentKind.projectKinds.filter(kinds.contains).map(\.name).joined(separator: ", "))"))
+            notices.append(MigrationNotice(file: ProjectConfigLoader.relativePath(of: file, in: repository), message: "“\(index.docs[position].title)” is now read by \(AgentKind.projectKinds.filter(kinds.contains).map(\.name).joined(separator: ", "))"))
         }
         if changed { try ProjectConfigLoader.write(index, repository: repository) }
     }
@@ -268,15 +268,5 @@ public enum RoleMigration {
             .split(whereSeparator: \.isNewline)
             .joined(separator: " ")
         return "\"\(escaped)\""
-    }
-
-    private static func yamlFiles(in directory: URL) -> [URL] {
-        ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
-            .filter { ["yaml", "yml"].contains($0.pathExtension.lowercased()) }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-    }
-
-    private static func relative(_ file: URL, to repository: URL) -> String {
-        realPath(of: file).replacingOccurrences(of: realPath(of: repository) + "/", with: "")
     }
 }

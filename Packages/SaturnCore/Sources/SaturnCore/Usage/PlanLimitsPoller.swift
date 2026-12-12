@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 @MainActor
 public final class PlanLimitsPoller {
@@ -102,13 +101,13 @@ public final class PlanLimitsPoller {
             let once = ResumeOnce(continuation)
             let timer = Task {
                 try await Task.sleep(for: deadline)
-                once.resume(.failure(PlanLimitsTimeoutError()))
+                once.resume(returning: .failure(PlanLimitsTimeoutError()))
             }
             Task { @MainActor in
                 do {
-                    once.resume(.success(try await fetch()))
+                    once.resume(returning: .success(try await fetch()))
                 } catch {
-                    once.resume(.failure(error))
+                    once.resume(returning: .failure(error))
                 }
                 timer.cancel()
             }
@@ -117,15 +116,3 @@ public final class PlanLimitsPoller {
 }
 
 public struct PlanLimitsTimeoutError: Error, Sendable {}
-
-private final class ResumeOnce<Value: Sendable>: Sendable {
-    private let continuation: Mutex<CheckedContinuation<Value, Never>?>
-
-    init(_ continuation: CheckedContinuation<Value, Never>) {
-        self.continuation = Mutex(continuation)
-    }
-
-    func resume(_ value: Value) {
-        continuation.withLock { $0.take() }?.resume(returning: value)
-    }
-}

@@ -89,7 +89,6 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
 
     public static let projectKinds: [AgentKind] = [.commander, .pilot, .builder, .checker]
 
-    public static let stepKinds: [AgentKind] = [.pilot, .builder, .checker]
 
     public static let spawnable: [AgentKind] = [.builder, .checker]
 
@@ -302,5 +301,4 @@ public struct RoleDefinition: Sendable, Hashable, Identifiable, Codable {
 
     public var activeVerb: String { verb ?? "working" }
 
-    public var isReviewer: Bool { !editsCode && !canSpawn }
 }

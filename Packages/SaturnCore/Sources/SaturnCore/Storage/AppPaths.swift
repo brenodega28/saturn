@@ -48,10 +48,6 @@ public struct AppPaths: Sendable {
         replicasDirectory.appending(path: "\(daemonID.uuidString.lowercased()).sqlite")
     }
 
-    public func replicaState(_ daemonID: DaemonID) -> URL {
-        replicasDirectory.appending(path: "\(daemonID.uuidString.lowercased()).json")
-    }
-
     public func replicaFiles(_ daemonID: DaemonID) -> URL {
         replicasDirectory.appending(path: "\(daemonID.uuidString.lowercased())-files", directoryHint: .isDirectory)
     }

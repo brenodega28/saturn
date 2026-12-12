@@ -3,7 +3,6 @@ import GRDB
 
 enum AgentTierMigration {
     static let identifier = "v37-agent-tiers"
-    static let legacyRoles = ["lead", "global-lead"]
 
     static func migrate(_ db: Database) throws {
         try renameMessageTable(db)

@@ -54,8 +54,6 @@ public struct TestingExpectations: Sendable, Hashable, Codable {
 
     public var isYolo: Bool { expectations.isEmpty }
 
-    public func expects(_ expectation: Expectation) -> Bool { expectations.contains(expectation) }
-
     public var problems: [String] {
         let allowed = Expectation.allCases.map(\.rawValue).joined(separator: ", ")
         return unknownValues.map { "expectation “\($0)” isn’t one of \(allowed)" }

@@ -227,17 +227,8 @@ public final class DaemonConnection: Identifiable {
 
     public func workingSessions(for chat: Chat) -> [LiveAgentSession] {
         _ = revision
-        guard let taskId = chat.id,
-              let requestAgents = try? database.requestAgents(taskId: taskId),
-              let spawned = try? database.spawnedAgents(taskId: taskId) else { return [] }
-        let ownerId = (try? database.chatOwner(taskId: taskId))??.id
-        var seen = Set<Int64>()
-        return (requestAgents + spawned)
-            .filter { agent in
-                guard let id = agent.id, id != ownerId else { return false }
-                return seen.insert(id).inserted
-            }
-            .sorted { ($0.id ?? 0) < ($1.id ?? 0) }
+        guard let taskId = chat.id, let agents = try? database.workerAgents(taskId: taskId) else { return [] }
+        return agents
             .compactMap { session(for: $0) }
             .filter { $0.isRunning || $0.isQueued }
     }

@@ -1,6 +1,6 @@
 ---
 title: Saturn Remote shows and runs projects from every fleet machine
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -38,16 +38,16 @@ Saturn Remote opens one WebSocket (`/ws`) to the daemon that serves it. `RemoteA
 
 ## Acceptance criteria
 
-- [ ] With the Mac app closed, Saturn Remote on the serving daemon lists projects from itself and from every connected fleet host, each labelled with its machine name
-- [ ] Opening a chat on a fleet machine shows its full thread and live activity, updating live
-- [ ] From the web, on a fleet machine's project: sending a message, answering a question, approving a spec and approving a merge all take effect on that machine's daemon
-- [ ] Needs-you badges, notifications and plan-limit alerts include fleet machines and are labelled with the machine name
-- [ ] An invalid or revoked token on /ws/fleet/<id> closes with 4401; an unknown id with 4404; an unreachable host with 4502, and the web shows that machine as offline and keeps the others working
-- [ ] When a fleet host drops and comes back, the web session reconnects on its own without a reload
-- [ ] The engine tests cover auth, routing by daemon id, verbatim piping (hello/welcome/command round trip through a fake transport), the close codes and revocation
-- [ ] Web tests cover multi-session merging in the sidebar, command routing to the owning session, and offline-machine rendering; `npm test` and `npm run build` pass and the bundled dist is rebuilt
-- [ ] Targeted SaturnCore suites (RemoteAccess*, Fleet*, DaemonTests) pass under timeout; unsigned app build succeeds
-- [ ] Screenshots at phone width: the sidebar with projects from two machines, and a chat on the fleet machine
+- [x] With the Mac app closed, Saturn Remote on the serving daemon lists projects from itself and from every connected fleet host, each labelled with its machine name
+- [x] Opening a chat on a fleet machine shows its full thread and live activity, updating live
+- [x] From the web, on a fleet machine's project: sending a message, answering a question, approving a spec and approving a merge all take effect on that machine's daemon
+- [x] Needs-you badges, notifications and plan-limit alerts include fleet machines and are labelled with the machine name
+- [x] An invalid or revoked token on /ws/fleet/<id> closes with 4401; an unknown id with 4404; an unreachable host with 4502, and the web shows that machine as offline and keeps the others working
+- [x] When a fleet host drops and comes back, the web session reconnects on its own without a reload
+- [x] The engine tests cover auth, routing by daemon id, verbatim piping (hello/welcome/command round trip through a fake transport), the close codes and revocation
+- [x] Web tests cover multi-session merging in the sidebar, command routing to the owning session, and offline-machine rendering; `npm test` and `npm run build` pass and the bundled dist is rebuilt
+- [x] Targeted SaturnCore suites (RemoteAccess*, Fleet*, DaemonTests) pass under timeout; unsigned app build succeeds
+- [x] Screenshots at phone width: the sidebar with projects from two machines, and a chat on the fleet machine
 
 ## Verification
 

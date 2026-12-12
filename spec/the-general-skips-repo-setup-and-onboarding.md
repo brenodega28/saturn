@@ -1,6 +1,6 @@
 ---
 title: The General skips repo setup and onboarding
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Developer, reason: "Guard the global project in app setup/onboarding and in Core onboarding paths, plus tests", model: sonnet, model_reason: "Small, well-scoped guards across about 6 files"}

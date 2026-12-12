@@ -32,8 +32,8 @@ struct TokenEditor: View {
                         .foregroundStyle(isMissing ? Color(hex: 0xFFC36B) : Theme.primaryText)
                         .padding(.horizontal, 8)
                         .frame(height: 24)
-                        .background(isMissing ? Theme.warning.opacity(0.1) : Color.black.opacity(0.25), in: .rect(cornerRadius: 7, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(isMissing ? Theme.warning.opacity(0.4) : Tokens.hair2))
+                        .background(isMissing ? Tokens.caution.opacity(0.1) : Color.black.opacity(0.25), in: .rect(cornerRadius: 7, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(isMissing ? Tokens.caution.opacity(0.4) : Tokens.hair2))
                     }
                 }
             }

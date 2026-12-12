@@ -162,7 +162,7 @@ struct WorkspacePanel: View {
         switch change {
         case .added, .untracked: Theme.successText
         case .deleted: Theme.danger
-        case .modified, .renamed: Theme.warning
+        case .modified, .renamed: Tokens.caution
         }
     }
 }

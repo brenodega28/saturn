@@ -52,14 +52,14 @@ private struct LoopLegendRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "arrow.uturn.backward")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(edge.timesTaken > 0 ? Theme.warning : Theme.tertiaryText)
+                .foregroundStyle(edge.timesTaken > 0 ? Tokens.caution : Theme.tertiaryText)
                 .accessibilityHidden(true)
             Text("\(from) → \(to)\(edge.label.map { " on \($0.lowercased())" } ?? "")")
                 .lineLimit(2)
             Spacer(minLength: 4)
             Text(edge.timesTaken > 0 ? "×\(edge.timesTaken)\(limit)" : "not taken")
                 .monospacedDigit()
-                .foregroundStyle(edge.timesTaken > 0 ? Theme.warning : Theme.tertiaryText)
+                .foregroundStyle(edge.timesTaken > 0 ? Tokens.caution : Theme.tertiaryText)
         }
         .font(.system(size: 11.5))
         .foregroundStyle(Theme.secondaryText)
@@ -186,7 +186,7 @@ struct RunGraphView: View {
     }
 
     private func edgeColor(_ edge: RunGraph.Edge) -> Color {
-        if edge.isLoopBack { return edge.timesTaken > 0 ? Theme.warning : Theme.warning.opacity(0.35) }
+        if edge.isLoopBack { return edge.timesTaken > 0 ? Tokens.caution : Tokens.caution.opacity(0.35) }
         return edge.timesTaken > 0 ? Theme.success.opacity(0.85) : Tokens.fill2
     }
 }
@@ -209,10 +209,10 @@ private struct RunGraphNode: View {
             if node.visits > 1 {
                 Text("×\(node.visits)")
                     .font(.system(size: 10.5, weight: .bold).monospacedDigit())
-                    .foregroundStyle(Theme.warning)
+                    .foregroundStyle(Tokens.caution)
                     .padding(.horizontal, 5)
                     .frame(height: 16)
-                    .background(Theme.warning.opacity(0.15), in: Capsule())
+                    .background(Tokens.caution.opacity(0.15), in: Capsule())
             } else if node.state == .visited {
                 Image(systemName: "checkmark")
                     .font(.system(size: 10, weight: .bold))

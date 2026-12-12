@@ -324,7 +324,7 @@ private struct DocRow: View {
                     .truncationMode(.middle)
                 Text(detail)
                     .font(.system(size: 12.5))
-                    .foregroundStyle(isMissing ? Tokens.need : Tokens.text2)
+                    .foregroundStyle(isMissing ? Tokens.caution : Tokens.text2)
                     .lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

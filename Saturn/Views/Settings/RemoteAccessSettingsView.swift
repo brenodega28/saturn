@@ -5,16 +5,24 @@ import SaturnUI
 import SwiftUI
 
 struct RemoteAccessSettingsView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(AppModel.self) private var model: AppModel?
     @State private var status: RemoteAccessStatus?
     @State private var portDraft = ""
     @State private var pairing: RemotePairing?
     @State private var isBusy = false
 
-    private var workspace: DaemonWorkspace { model.local }
+    private let isPreview: Bool
+
+    init(previewStatus: RemoteAccessStatus? = nil) {
+        isPreview = previewStatus != nil
+        _status = State(initialValue: previewStatus)
+        _portDraft = State(initialValue: previewStatus.map { String($0.port) } ?? "")
+    }
+
+    private var workspace: DaemonWorkspace? { model?.local }
 
     var body: some View {
-        SettingsPage("Remote access", subtitle: "Use Saturn from a phone or another computer on your local network. Traffic isn’t encrypted, so turn this on only on a network you trust. Paired devices can chat, answer questions, approve and run work, but can’t run code, write files or change keys.") {
+        SettingsPage("Remote access", subtitle: "Use Saturn from a phone or another computer on your local network or your Tailscale tailnet. Local network traffic isn’t encrypted, so turn this on only on a network you trust; Tailscale traffic is encrypted end to end. Paired devices can chat, answer questions, approve and run work, but can’t run code, write files or change keys.") {
             SettingsRows {
                 HStack(spacing: 14) {
                     SettingsRowLabel(title: "Remote access", detail: summary)
@@ -28,16 +36,21 @@ struct RemoteAccessSettingsView: View {
                 portRow
                 if let status, status.enabled {
                     HStack(alignment: .top, spacing: 14) {
-                        SettingsRowLabel(title: "Listening on", detail: "This Mac and its local network addresses only")
+                        SettingsRowLabel(title: "Listening on", detail: "This Mac, its local network and Tailscale addresses only")
                         VStack(alignment: .leading, spacing: 4) {
                             ForEach(status.addresses, id: \.self) { address in
-                                Text("http://\(address):\(String(status.port))")
-                                    .font(Tokens.mono(12.5))
-                                    .foregroundStyle(Tokens.text)
-                                    .textSelection(.enabled)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("http://\(address):\(String(status.port))")
+                                        .font(Tokens.mono(12.5))
+                                        .foregroundStyle(Tokens.text)
+                                        .textSelection(.enabled)
+                                    Text(Self.label(for: address))
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(Tokens.text3)
+                                }
                             }
-                            if !status.addresses.contains(where: RemoteAccessAddresses.isLocalNetwork) {
-                                SettingsNote("This Mac isn’t on a local network, so only this Mac can reach Saturn.", color: Tokens.need)
+                            if !status.addresses.contains(where: { RemoteAccessAddresses.isLocalNetwork($0) || RemoteAccessAddresses.isTailnet($0) }) {
+                                SettingsNote("This Mac isn’t on a local network or a Tailscale tailnet, so only this Mac can reach Saturn.", color: Tokens.caution)
                             }
                         }
                         .frame(width: 320, alignment: .leading)
@@ -54,7 +67,7 @@ struct RemoteAccessSettingsView: View {
                 ForEach(devices) { device in
                     RemoteDeviceRow(device: device) {
                         Task {
-                            await workspace.revokeRemoteDevice(device.id)
+                            await workspace?.revokeRemoteDevice(device.id)
                             await reload()
                         }
                     }
@@ -62,6 +75,12 @@ struct RemoteAccessSettingsView: View {
             }
         }
         .task { await reload() }
+    }
+
+    static func label(for address: String) -> String {
+        if RemoteAccessAddresses.isTailnet(address) { return "Tailscale" }
+        if RemoteAccessAddresses.isLocalNetwork(address) { return "Local network" }
+        return "This Mac"
     }
 
     private var summary: String {
@@ -84,7 +103,7 @@ struct RemoteAccessSettingsView: View {
                     .disabled(!isValid || parsed == status?.port || isBusy)
             }
             if !portDraft.isEmpty, !isValid {
-                SettingsNote("Use a number from 1024 to 65535.", color: Tokens.need)
+                SettingsNote("Use a number from 1024 to 65535.", color: Tokens.caution)
             }
         }
     }
@@ -112,6 +131,7 @@ struct RemoteAccessSettingsView: View {
     }
 
     private func reload() async {
+        guard !isPreview, let workspace else { return }
         status = await workspace.remoteAccessStatus()
         if let status { portDraft = String(status.port) }
     }
@@ -120,7 +140,7 @@ struct RemoteAccessSettingsView: View {
         isBusy = true
         defer { isBusy = false }
         let port = Int(portDraft.trimmingCharacters(in: .whitespaces))
-        if let updated = await workspace.setRemoteAccess(enabled: enabled, port: port) { status = updated }
+        if let updated = await workspace?.setRemoteAccess(enabled: enabled, port: port) { status = updated }
         if !enabled { pairing = nil }
     }
 
@@ -128,12 +148,12 @@ struct RemoteAccessSettingsView: View {
         guard let port, (1024...65535).contains(port), port != status?.port else { return }
         isBusy = true
         defer { isBusy = false }
-        if let updated = await workspace.setRemoteAccess(enabled: status?.enabled ?? false, port: port) { status = updated }
+        if let updated = await workspace?.setRemoteAccess(enabled: status?.enabled ?? false, port: port) { status = updated }
         pairing = nil
     }
 
     private func beginPairing() async {
-        pairing = await workspace.beginRemotePairing()
+        pairing = await workspace?.beginRemotePairing()
     }
 
     private func watchForNewDevice() async {
@@ -141,7 +161,7 @@ struct RemoteAccessSettingsView: View {
         let known = Set(status?.pairedDevices.map(\.id) ?? [])
         while !Task.isCancelled, self.pairing?.code == pairing.code {
             try? await Task.sleep(for: .seconds(2))
-            guard let fresh = await workspace.remoteAccessStatus() else { continue }
+            guard let fresh = await workspace?.remoteAccessStatus() else { continue }
             status = fresh
             if fresh.pairedDevices.contains(where: { !known.contains($0.id) }) {
                 self.pairing = nil
@@ -180,7 +200,7 @@ private struct RemotePairingPanel: View {
                         .accessibilityLabel("Pairing code \(pairing.code.map(String.init).joined(separator: " "))")
                     Text(remaining == 0 ? "This code expired." : "Expires in \(remaining / 60):\(String(format: "%02d", remaining % 60))")
                         .font(.system(size: 12))
-                        .foregroundStyle(remaining == 0 ? Tokens.need : Tokens.text2)
+                        .foregroundStyle(remaining == 0 ? Tokens.caution : Tokens.text2)
                         .monospacedDigit()
                     HStack(spacing: 8) {
                         Button("New code", action: newCode).buttonStyle(SectionButtonStyle())

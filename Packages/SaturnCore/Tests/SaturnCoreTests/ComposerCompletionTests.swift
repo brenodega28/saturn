@@ -10,6 +10,14 @@ struct ComposerCompletionTests {
         #expect(ComposerCompletion.completing("/st", with: "/stop") == "/stop ")
     }
 
+    @Test func setupTailscaleIsListedAndSentToTheAgent() {
+        let listed = ComposerCompletion.commands(matching: "setup")
+        #expect(listed.map(\.name) == ["/setup-tailscale"])
+        #expect(listed.first?.summary == "Install and sign in Tailscale on this chat's machine")
+        #expect(ChatCommand.parse("/setup-tailscale") == .setupTailscale)
+        #expect(!ChatCommand.setupTailscale.runsLocally)
+    }
+
     @Test func aTrailingAtCompletesFiles() {
         #expect(ComposerCompletion.token(in: "look at @exp") == .file("exp"))
         #expect(ComposerCompletion.token(in: "look at @exp ") == nil)

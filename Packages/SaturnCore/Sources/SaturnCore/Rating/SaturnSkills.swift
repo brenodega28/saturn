@@ -5,6 +5,10 @@ public enum SaturnSkills {
     public static let rateRepo = "rate-repo"
     public static let rateRepoCommand = "/\(rateRepo)"
     public static let qualifiedRateRepo = "\(pluginName):\(rateRepo)"
+    public static let setupTailscale = "setup-tailscale"
+    public static let bundledCommands = [rateRepo, setupTailscale]
+
+    static let setupTailscaleGuide = "When the user types `/\(setupTailscale)`, follow the bundled `\(pluginName):\(setupTailscale)` skill to install and sign in Tailscale on the machine you run on."
 
     public static var bundledSkills: URL? {
         Bundle.module.url(forResource: "Skills", withExtension: nil)
@@ -42,8 +46,9 @@ public enum SaturnSkills {
 
     public static func qualifyingCommand(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix(rateRepoCommand), isRateRepo(trimmed) else { return text }
-        return "/" + qualifiedRateRepo + trimmed.dropFirst(rateRepoCommand.count)
+        let first = trimmed.prefix { !$0.isWhitespace }
+        guard first.hasPrefix("/"), bundledCommands.contains(String(first.dropFirst())) else { return text }
+        return "/\(pluginName):" + trimmed.dropFirst()
     }
 
     static let manifest = #"{"name":"saturn","version":"1.0.0","description":"Skills that ship with Saturn."}"# + "\n"

@@ -47,7 +47,7 @@ struct RemoteHostCard: View {
                 SettingsNote("Project files (.saturn/, specs, AGENTS.md, skills) synced \(pulled.formatted(.relative(presentation: .named))). Changes made in Saturn reach the host within seconds; changes on the host show up when you reconnect or come back to Saturn.")
             }
             if let recovery = workspace.state(for: project).recovery, !recovery.isClean {
-                SettingsNote(recoverySummary(recovery), color: Tokens.need)
+                SettingsNote(recoverySummary(recovery), color: Tokens.caution)
             }
             ForEach([status.syncError, status.error].compactMap(\.self), id: \.self) { message in
                 Text(message)
@@ -84,7 +84,7 @@ struct RemoteHostCard: View {
         Label {
             Text(LocalizedStringKey(text)).fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tokens.need)
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tokens.caution)
         }
         .font(.system(size: 12))
     }

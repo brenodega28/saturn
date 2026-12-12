@@ -19,7 +19,7 @@ struct ChecksExhaustedCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Checks still failing after \(rounds) round\(rounds == 1 ? "" : "s")", systemImage: "tray.full")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.danger)
+                .foregroundStyle(Theme.warning)
             Text("\(names.isEmpty ? "The builders are" : ListFormatter.localizedString(byJoining: names) + (names.count == 1 ? " is" : " are")) stopped and the failing output is in this chat. Nothing unverified reached Changes.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.secondaryText)
@@ -58,8 +58,8 @@ struct ChecksExhaustedCard: View {
         }
         .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.danger.opacity(0.09), in: .rect(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.danger.opacity(0.28)))
+        .background(Tokens.needBackground, in: .rect(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Tokens.needLine))
         .accessibilityElement(children: .contain)
     }
 

@@ -71,10 +71,10 @@ struct LearnedRulesView: View {
                     if repeated.contains(correction.id ?? -1) {
                         Text("Repeated")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Tokens.need)
+                            .foregroundStyle(Tokens.caution)
                             .padding(.horizontal, 8)
                             .frame(height: 20)
-                            .background(Tokens.needBackground, in: Capsule())
+                            .background(Tokens.cautionBackground, in: Capsule())
                     }
                     Button("Encode…") { encoding = correction }
                         .buttonStyle(SectionButtonStyle(height: 28))

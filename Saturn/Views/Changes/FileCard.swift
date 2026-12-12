@@ -103,7 +103,7 @@ struct FileCard: View {
         if changes.contains(.deleted) { Badge(text: "Deleted", color: DiffPalette.removedSign) }
         if path.isGenerated { Badge(text: "Generated", color: Theme.neutral) }
         if path.hasUncommittedChanges {
-            Badge(text: "Uncommitted", color: Theme.warning)
+            Badge(text: "Uncommitted", color: Tokens.caution)
                 .help("Part of this change is still uncommitted in the agent’s worktree")
         }
         if path.isConflicted { Badge(text: "CONFLICT", color: DiffPalette.conflict) }

@@ -10,6 +10,11 @@ enum FixtureCatalog {
         ViewFixture(view: "NotificationSettings", name: "default", size: CGSize(width: 560, height: 620)) {
             NotificationSettings()
         },
+        ViewFixture(view: "RemoteAccessSettingsView", name: "tailnet", size: CGSize(width: 760, height: 560)) {
+            RemoteAccessSettingsView(previewStatus: try? JSONDecoder().decode(RemoteAccessStatus.self, from: Data("""
+            {"enabled": true, "port": 7878, "addresses": ["127.0.0.1", "192.168.1.24", "100.101.102.103"], "pairedDevices": []}
+            """.utf8)))
+        },
         ViewFixture(view: "EmptyState", name: "default", size: CGSize(width: 520, height: 360)) {
             EmptyState("No tasks yet", message: "Describe what you want built and the Commander plans it.")
         },
@@ -194,6 +199,15 @@ enum FixtureCatalog {
             QuestionCardContent(item: PendingFixtures.question, recipient: "Builder 2", send: { _ in }) { EmptyView() }
                 .padding(16)
                 .actionTracker(FixedActionTracker(pending: ["answer:3:Postgres"]))
+        },
+        ViewFixture(view: "ChatRequestCard", name: "gate", size: CGSize(width: 640, height: 150)) {
+            ProjectPaneFixtures.requestCard(.gate, "Gate: deploy to production", "Builder 2 wants to run the deploy script.")
+        },
+        ViewFixture(view: "ChatRequestCard", name: "budget", size: CGSize(width: 640, height: 150)) {
+            ProjectPaneFixtures.requestCard(.budget, "Budget reached: $20.00", "This run hit its spend limit and is on hold.")
+        },
+        ViewFixture(view: "ChatRequestCard", name: "failure", size: CGSize(width: 640, height: 150)) {
+            ProjectPaneFixtures.requestCard(.failure, "Run failed", "The build step exited with code 1.")
         },
         ViewFixture(view: "ProposalActions", name: "pending", size: CGSize(width: 640, height: 150)) {
             PendingFixtures.proposalCard
@@ -597,6 +611,14 @@ enum ProjectPaneFixtures {
         return model.local
     }()
     nonisolated(unsafe) private static var projectModel: AppModel?
+
+    static func requestCard(_ kind: ChatRequestKind, _ title: String, _ body: String) -> some View {
+        let item = ChatRequest(id: 20, projectId: 1, kind: kind, title: title, body: body, createdAt: .now)
+        return ChatRequestCard(item: item)
+            .padding(16)
+            .environment(workspace)
+            .environment(projectModel!)
+    }
 
     static func pane() -> some View {
         ProjectPane(project: SidebarFixtures.projects[0].project)

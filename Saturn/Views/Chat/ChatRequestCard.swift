@@ -82,9 +82,9 @@ extension ChatRequestKind {
 
     var tint: Color {
         switch self {
-        case .question, .approval, .permission: Theme.warning
+        case .question, .approval, .permission, .gate, .budget, .loopLimit: Theme.warning
         case .pinReview: Theme.info
-        case .failure, .budget, .loopLimit, .gate: Theme.danger
+        case .failure: Theme.danger
         case .notice: Theme.neutral
         }
     }

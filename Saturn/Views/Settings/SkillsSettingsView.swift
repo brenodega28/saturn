@@ -80,7 +80,7 @@ struct SkillsSettingsView: View {
             if hasUncommittedSettings {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(Tokens.need)
+                        .foregroundStyle(Tokens.caution)
                         .accessibilityLabel("Not committed")
                     Text("Commit \(SkillPluginInstaller.settingsPath). Coding agents work in worktrees made from commits, so they only get plugins once it’s committed.")
                         .font(.system(size: 12))
@@ -186,11 +186,11 @@ private struct SkillChip: View {
             }
             Text(name).font(Tokens.mono(12))
         }
-        .foregroundStyle(isMissing ? Tokens.need : Tokens.text)
+        .foregroundStyle(isMissing ? Tokens.caution : Tokens.text)
         .padding(.horizontal, 9)
         .frame(height: 26)
-        .background(isMissing ? Tokens.needBackground : Tokens.code, in: .rect(cornerRadius: 7, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(isMissing ? Tokens.needLine : Tokens.hair))
+        .background(isMissing ? Tokens.cautionBackground : Tokens.code, in: .rect(cornerRadius: 7, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(isMissing ? Tokens.cautionLine : Tokens.hair))
         .help(isMissing ? "\(name) isn’t in .claude/skills or an installed plugin" : name)
     }
 }

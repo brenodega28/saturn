@@ -23,7 +23,7 @@ import Testing
         return result
     }
 
-    @Test func aTaskThatNeedsTheUserPostsOneLinkedUpdateAndWakesTheCommander() async throws {
+    @Test func aTaskThatNeedsTheUserPostsOneSilentLinkedUpdate() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let (main, owner) = try await helper.mainChat(setup, chat)
@@ -37,9 +37,13 @@ import Testing
 
         let posted = reports(setup, in: main)
         #expect(posted.map(\.text) == ["Task “Colours” needs you — saturn://chat/\(task.id!)"])
-        try await waitUntil { helper.sent(setup, to: owner).contains { $0.contains("Saturn task update") && $0.contains("needs you") } }
         let unread = try #require(try setup.harness.database.lastActivity(projectId: main.projectId)[main.id!])
         #expect(ChatActivity.isUnread(viewedAt: .now.addingTimeInterval(-60), createdAt: main.createdAt, lastActivity: unread))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!helper.sent(setup, to: owner).contains { $0.contains("Saturn task update (") })
+
+        try await chat.send("Any updates?", to: main, in: setup.project)
+        try await waitUntil { helper.sent(setup, to: owner).contains { $0.contains("Saturn task updates since your last turn") && $0.contains("Colours") } }
     }
 
     @Test func aPendingPermissionPromptReportsNeedsYou() async throws {
@@ -128,14 +132,14 @@ import Testing
             "task-report:\(task.id!):ready-to-merge:\(runId):30", "task-report:\(task.id!):ready-to-merge:\(runId):44",
         ])
         let thread = RequestThread(task: main, messages: helper.messages(setup, main), runs: [], timelines: [:], requests: [], heldRunIDs: [])
-        #expect(thread.items.filter { if case .taskApproval = $0 { true } else { false } }.map(\.id) == ["task-approval-\(runId)-30", "task-approval-\(runId)-44"])
+        #expect(thread.items.allSatisfy { if case .message = $0 { true } else { false } })
 
         chat.taskReport.check()
         try await Task.sleep(for: .milliseconds(40))
         #expect(reports(setup, in: main).count == 2)
     }
 
-    @Test func eachGatesHoldPostsAGateDecisionNoteAndWakesTheCommander() async throws {
+    @Test func eachGatesHoldPostsAGateDecisionNoteWithoutWakingTheCommander() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let (main, owner) = try await helper.mainChat(setup, chat)
@@ -151,12 +155,13 @@ import Testing
         try await waitUntil { reports(setup, in: main).count == 1 }
         #expect(reports(setup, in: main).map(\.text) == ["Task “Padder” needs your decision on gate findings — saturn://chat/\(task.id!)"])
         #expect(reports(setup, in: main).first?.title == "task-report:\(task.id!):gate-decision:\(runId):30")
-        try await waitUntil { helper.sent(setup, to: owner).contains { $0.contains("Saturn task update") && $0.contains("needs a gate decision") } }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!helper.sent(setup, to: owner).contains { $0.contains("Saturn task update (") })
 
         try database.save(RunEngineState(hold: RunHold(reason: .gates, stepId: DeliveryPipeline.gatesID, runStepId: 44, message: "Gates")), runId: runId)
         try await waitUntil { reports(setup, in: main).count == 2 }
         let thread = RequestThread(task: main, messages: helper.messages(setup, main), runs: [], timelines: [:], requests: [], heldRunIDs: [])
-        #expect(thread.items.filter { if case .taskGate = $0 { true } else { false } }.map(\.id) == ["task-gate-\(runId)-30", "task-gate-\(runId)-44"])
+        #expect(thread.items.allSatisfy { if case .message = $0 { true } else { false } })
 
         chat.taskReport.check()
         try await Task.sleep(for: .milliseconds(40))
@@ -224,8 +229,23 @@ import Testing
         #expect(TaskReportState.readyToMerge.phrase == "is ready to merge")
         #expect(!TaskReportState.readyToMerge.wakesCommander)
         #expect(!TaskReportState.finished.wakesCommander)
-        #expect(TaskReportState.needsYou.wakesCommander)
+        #expect(!TaskReportState.needsYou.wakesCommander)
+        #expect(!TaskReportState.gateDecision.wakesCommander)
         #expect(TaskReportState.failed.wakesCommander)
+        #expect(TaskReportState.needsYou.wakesCommanderForRemoteTask && TaskReportState.gateDecision.wakesCommanderForRemoteTask)
+        #expect(TaskReport.reportWokeCommander(noteTitle: "task-report:5:needs-you") == false)
+        #expect(TaskReport.reportWokeCommander(noteTitle: "task-report:5:failed") == true)
+        #expect(TaskReport.reportWokeCommander(noteTitle: "task-report:remote:abc:9:needs-you") == true)
+        #expect(TaskReport.reportWokeCommander(noteTitle: "Merged") == nil)
         #expect(TaskReportState.of(ChatStage.Facts(hold: RunHold(reason: .stepFailed, stepId: "build", message: "x", handledBy: .pilot))) == nil)
+    }
+
+    @Test func theCommanderPromptSaysTaskCardsReachTheUserDirectly() {
+        let task = Chat(id: 5, projectId: 1, title: "Ship", body: "", source: .chat, status: .running, kind: .task, createdAt: .now, updatedAt: .now)
+        let prompt = TaskReport.chatOwnerPrompt(task, state: .failed)
+        #expect(prompt.contains("already show in this chat, and the user answers them there directly"))
+        #expect(prompt.contains("don't re-ask them with `mcp__saturn__ask_human`"))
+        #expect(AgentKind.commanderPrompt.contains("the user answers it here directly"))
+        #expect(AgentRuntime.taskCardsGuide.contains("either answer resolves it in both"))
     }
 }

@@ -12,8 +12,7 @@ public struct RequestThread: Sendable, Hashable {
         case hold(Run)
         case notice(ChatRequest)
         case activity(TaskActivityLine)
-        case taskApproval(taskId: Int64, runId: Int64, stepId: Int64)
-        case taskGate(taskId: Int64, runId: Int64, stepId: Int64)
+        indirect case taskCard(task: Chat, item: Item)
 
         public var id: String {
             switch self {
@@ -27,14 +26,13 @@ public struct RequestThread: Sendable, Hashable {
             case .hold(let run): "hold-\(run.id ?? 0)"
             case .notice(let request): "notice-\(request.id ?? 0)"
             case .activity(let line): line.id
-            case .taskApproval(_, let runId, let stepId): "task-approval-\(runId)-\(stepId)"
-            case .taskGate(_, let runId, let stepId): "task-gate-\(runId)-\(stepId)"
+            case .taskCard(let task, let item): "task-\(task.id ?? 0)-\(item.id)"
             }
         }
 
         public var isLive: Bool {
             switch self {
-            case .openQuestion, .hold: true
+            case .openQuestion, .hold, .taskCard: true
             case .notice(let request): request.status == .open
             default: false
             }
@@ -50,7 +48,8 @@ public struct RequestThread: Sendable, Hashable {
         timelines: [Int64: RunTimeline],
         requests: [ChatRequest],
         heldRunIDs: Set<Int64>,
-        activity: [TaskActivityLine] = []
+        activity: [TaskActivityLine] = [],
+        childTasks: [ChildTaskCards] = []
     ) {
         let questions = requests.filter { $0.kind == .question }
         let holdRequestIDs = Set(timelines.values.compactMap { $0.holdItem?.id })
@@ -84,7 +83,6 @@ public struct RequestThread: Sendable, Hashable {
             default:
                 addCardsAwaitingReply()
                 add(message.createdAt, .message(message))
-                if task.isMainChat, let card = Self.taskCard(after: message) { add(message.createdAt, card) }
             }
         }
         addCardsAwaitingReply()
@@ -116,18 +114,12 @@ public struct RequestThread: Sendable, Hashable {
             return heldRunIDs.contains(id) || Self.isDeliveringApproval(run, timeline: timelines[id])
         }.map(Item.hold)
         items += notices.filter { $0.status == .open }.sorted { $0.createdAt < $1.createdAt }.map(Item.notice)
+        items += ChildTaskCards.ordered(childTasks).flatMap { group in group.items.map { Item.taskCard(task: group.task, item: $0) } }
         self.items = items
     }
 
     public static func isDeliveringApproval(_ run: Run, timeline: RunTimeline?) -> Bool {
         let finishing = run.status == .queuedToMerge || (run.status == .running && DeliveryPipeline.isMerge(run.currentStep))
         return finishing && timeline?.approvedEntry != nil
-    }
-
-    static func taskCard(after message: ChatMessage) -> Item? {
-        guard message.kind == .note, let title = message.title.flatMap(TaskReport.Title.parse) else { return nil }
-        if let approval = title.approval { return .taskApproval(taskId: title.taskId, runId: approval.runId, stepId: approval.stepId) }
-        if let gate = title.gate { return .taskGate(taskId: title.taskId, runId: gate.runId, stepId: gate.stepId) }
-        return nil
     }
 }

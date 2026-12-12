@@ -307,10 +307,8 @@ extension DaemonWorkspace {
 
     nonisolated private static func buildRequestThread(_ input: RequestThreadInput, database: AppDatabase) -> RequestThreadData {
         let runs = (try? database.runs(taskId: input.taskID)) ?? []
-        var timelines: [Int64: RunTimeline] = [:]
-        for run in runs {
-            if let id = run.id, let timeline = try? database.timeline(for: run, pipeline: database.pipeline(for: run)) { timelines[id] = timeline }
-        }
+        let childTasks = input.task.isTask ? [] : database.childTaskCards(ownerChatId: input.taskID)
+        let timelines = database.runTimelines(runs).merging(childTimelines(childTasks, database: database)) { own, _ in own }
         let owner = try? database.chatOwner(taskId: input.taskID)
         let role = owner.flatMap { input.config.role($0.role) } ?? input.fallbackRole
         let messages = (try? database.chatMessages(taskId: input.taskID)) ?? []
@@ -320,19 +318,20 @@ extension DaemonWorkspace {
             runs: runs,
             timelines: timelines,
             requests: (try? database.chatRequests(taskId: input.taskID)) ?? [],
-            heldRunIDs: heldRunIDs(runs, database: database),
-            activity: input.activity
+            heldRunIDs: database.heldRunIDs(runs),
+            activity: input.activity,
+            childTasks: childTasks
         )
         thread.items = placingPermissions(messages.filter { $0.kind == .permission }, in: thread.items)
         return RequestThreadData(thread: thread, timelines: timelines, ownerRole: role, ownerName: owner.map { AgentNaming.displayName(of: $0) } ?? role.name)
     }
 
-    nonisolated private static func heldRunIDs(_ runs: [Run], database: AppDatabase) -> Set<Int64> {
-        let holding: Set<RunStatus> = [.waitingOnYou, .running, .paused, .pending, .interrupted]
-        return Set(runs.filter { holding.contains($0.status) }.compactMap { run in
-            guard let id = run.id, let hold = (try? database.engineState(runId: id))?.hold, !hold.isPilotFixing else { return nil }
-            return id
-        })
+    nonisolated private static func childTimelines(_ groups: [ChildTaskCards], database: AppDatabase) -> [Int64: RunTimeline] {
+        let heldRuns = groups.flatMap(\.items).compactMap { item -> Run? in
+            if case .hold(let run) = item { return run }
+            return nil
+        }
+        return database.runTimelines(heldRuns)
     }
 
     nonisolated static func placingPermissions(_ cards: [ChatMessage], in items: [RequestThread.Item]) -> [RequestThread.Item] {
@@ -356,7 +355,7 @@ extension DaemonWorkspace {
         case .step(_, let entry): entry.endedAt ?? entry.startedAt
         case .answeredQuestion(let question): question.resolvedAt ?? question.createdAt
         case .runEnded(let run): run.endedAt
-        case .openQuestion, .hold, .taskApproval, .taskGate: nil
+        case .openQuestion, .hold, .taskCard: nil
         case .notice(let request): request.status == .open ? nil : request.createdAt
         case .activity(let line): line.startedAt
         }

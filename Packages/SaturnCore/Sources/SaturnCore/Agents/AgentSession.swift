@@ -1,27 +1,6 @@
 import Foundation
 import Observation
 
-public struct AgentTurn: Sendable, Hashable {
-    public var text: String
-    public var images: [ChatAttachment]
-    public var messageId: Int64?
-    public var isReplay: Bool
-
-    public init(_ text: String, images: [ChatAttachment] = [], messageId: Int64? = nil, isReplay: Bool = false) {
-        self.text = text
-        self.images = images
-        self.messageId = messageId
-        self.isReplay = isReplay
-    }
-
-    static func joining(_ turns: [AgentTurn]) -> AgentTurn {
-        AgentTurn(
-            turns.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n"),
-            images: turns.flatMap(\.images)
-        )
-    }
-}
-
 @MainActor
 @Observable
 public final class AgentSession: Identifiable {
@@ -324,7 +303,7 @@ public final class AgentSession: Identifiable {
         guard let handle else {
             if agent.status != target {
                 agent.status = target
-                record(notice: notice(for: target))
+                record(notice: SaturnNotice(stopping: target))
                 persist()
             }
             return
@@ -616,7 +595,7 @@ public final class AgentSession: Identifiable {
         if let target = stopTarget {
             stopTarget = nil
             agent.status = target
-            record(notice: notice(for: target))
+            record(notice: SaturnNotice(stopping: target))
             persist()
             if restartAfterStop { performRestart() }
             return
@@ -789,15 +768,6 @@ public final class AgentSession: Identifiable {
         runtime.turnEnded(self)
     }
 
-    private func notice(for status: AgentStatus) -> SaturnNotice {
-        switch status {
-        case .paused: .paused
-        case .takenOver: .takenOver
-        case .interrupted: .interrupted
-        default: .stopped
-        }
-    }
-
     private func record(notice: SaturnNotice, detail: String? = nil) {
         #if DEBUG
         runtime.debugTrace?.lifecycle(notice.rawValue, detail: detail, agent: agent)
@@ -819,26 +789,5 @@ public final class AgentSession: Identifiable {
         } catch {
             agent.lastError = "Couldn’t save agent state: \(error.localizedDescription)"
         }
-    }
-}
-
-struct TranscriptLog {
-    let url: URL
-
-    func append(_ line: String) {
-        let data = Data((line + "\n").utf8)
-        if let handle = try? FileHandle(forWritingTo: url) {
-            defer { try? handle.close() }
-            _ = try? handle.seekToEnd()
-            try? handle.write(contentsOf: data)
-        } else {
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: url)
-        }
-    }
-
-    func readLines() -> [String] {
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
-        return text.split(separator: "\n").map(String.init)
     }
 }

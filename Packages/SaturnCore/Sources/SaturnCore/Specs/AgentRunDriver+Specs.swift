@@ -165,7 +165,7 @@ extension AgentRunDriver {
         let manager = WorktreeManager(project: project, git: git)
         let worktree = try manager.path(forAgent: "spec-run-\(runId)")
         if (try? await git.fileSystem.fileExists(worktree)) == true {
-            _ = try? await git.run(["worktree", "remove", "--force", worktree.path], in: project.url)
+            await logged("removing a worktree") { try await git.run(["worktree", "remove", "--force", worktree.path], in: project.url) }
         }
         let base = try await git.baseBranch(of: project.url) ?? "HEAD"
         try await manager.ensureExcluded()
@@ -174,8 +174,8 @@ extension AgentRunDriver {
         do {
             try await writeAndCommit(document, at: path, in: worktree, message: "Add spec: \(document.title)", git: git)
         } catch {
-            _ = try? await git.run(["worktree", "remove", "--force", worktree.path], in: project.url)
-            _ = try? await git.run(["branch", "-D", branch], in: project.url)
+            await logged("removing a worktree") { try await git.run(["worktree", "remove", "--force", worktree.path], in: project.url) }
+            await logged("deleting a branch") { try await git.run(["branch", "-D", branch], in: project.url) }
             throw error
         }
         try await git.run(["worktree", "remove", "--force", worktree.path], in: project.url)

@@ -119,7 +119,7 @@ public struct SpecStore: Sendable {
     public func ensurePage(projectId: Int64, taskId: Int64, draftId: String? = nil) -> URL? {
         let page = pageURL(projectId: projectId, taskId: taskId, draftId: draftId)
         if let document = try? draft(projectId: projectId, taskId: taskId, draftId: draftId) {
-            try? writePage(document, for: draftURL(projectId: projectId, taskId: taskId, draftId: draftId))
+            logged("writing the spec page") { try writePage(document, for: draftURL(projectId: projectId, taskId: taskId, draftId: draftId)) }
         }
         return FileManager.default.fileExists(atPath: page.path) ? page : nil
     }
@@ -212,7 +212,7 @@ extension SpecStore {
                 guard let runId = run.id, var link = link(runId: runId), link.taskId == parentId else { continue }
                 adoptSpec(of: link, runId: runId, into: taskId, isLatest: latestLinked[parentId] == runId)
                 link.taskId = taskId
-                try? save(link, runId: runId)
+                logged("saving a spec link") { try save(link, runId: runId) }
             }
         }
     }
@@ -224,6 +224,6 @@ extension SpecStore {
         let committed = project.flatMap { try? String(contentsOf: $0.filesRoot.appending(path: link.path), encoding: .utf8) }
         let parentDraft = isLatest ? try? String(contentsOf: draftURL(projectId: link.projectId, taskId: link.taskId), encoding: .utf8) : nil
         guard let text = parentDraft ?? committed, let document = try? SpecDocument(markdown: text) else { return }
-        try? write(document, to: target)
+        logged("writing a spec") { try write(document, to: target) }
     }
 }

@@ -1,0 +1,104 @@
+import Foundation
+
+extension AgentRuntime {
+    static func handoffGuide(_ tools: Set<HandoffTool>) -> String {
+        let lines = HandoffTool.allCases.filter(tools.contains).map { "- `\($0.qualifiedName)`: \($0.description)" }
+        return "Saturn gives you these tools to hand back your work and coordinate with other agents:\n" + lines.joined(separator: "\n")
+    }
+
+    static var webToolsGuide: String {
+        "You can use \(codeList(AgentPermissions.webTools)) to look things up on the web. "
+            + "To open a claude.ai artifact link the user shares, call `Artifact` with `action: \"read\"` and the link as `url`; "
+            + "never fetch artifact links with `WebFetch`, because their pages are drawn by JavaScript and come back empty. "
+            + "Use \(codeList(AgentPermissions.artifactDataTools)) for an artifact's data and comments."
+    }
+
+    static func codeList(_ names: [String]) -> String {
+        let quoted = names.map { "`\($0)`" }
+        guard let last = quoted.last, quoted.count > 1 else { return quoted.joined() }
+        return quoted.dropLast().joined(separator: ", ") + " and " + last
+    }
+
+    static func chatGuide(_ tools: Set<HandoffTool>) -> String {
+        var lines = [
+            "# Chatting with the user",
+            "You own one chat in Saturn. The user talks to you in a chat; each of their messages arrives as your next turn, and your final text in a turn is shown to them as your reply. Keep replies short and direct.",
+            "Answer questions by reading the code. \(webToolsGuide)" + workGuide(tools),
+        ]
+        if tools.contains(.draftSpec) { lines.append(specGuide) }
+        if tools.contains(.postRepoRating) {
+            lines.append("When the user types `\(SaturnSkills.rateRepoCommand)`, Saturn runs its bundled `\(SaturnSkills.qualifiedRateRepo)` skill: follow it to rate this repo for agent readiness and finish by calling `\(HandoffTool.postRepoRating.qualifiedName)`. To rate the repo on your own, invoke that skill with the Skill tool. It never writes files.")
+        }
+        if tools.contains(.messageAgent) {
+            lines.append("While a run is going, the user's messages come with its status. Answer from that status, and use `\(HandoffTool.messageAgent.qualifiedName)` to pass instructions on to the run's agents.")
+            if tools.contains(.askHuman) { lines.append(runQuestionsGuide(tools)) }
+        }
+        if tools.contains(.resolveRunHold) {
+            lines.append("When a run step fails, times out, loops too often or can't merge, Saturn sends it to you before the user. Fix it with your tools, then call `\(HandoffTool.resolveRunHold.qualifiedName)`; if you can't, ask the user with `\(HandoffTool.askHuman.qualifiedName)`.")
+        }
+        lines.append(DeliveryPipeline.guide)
+        return lines.joined(separator: "\n")
+    }
+
+    static func workGuide(_ tools: Set<HandoffTool>) -> String {
+        var guide = ""
+        if tools.contains(.proposeRun) {
+            guide += " When more work should be done after this task's run, propose another run with `\(HandoffTool.proposeRun.qualifiedName)`. The user starts it; then you plan it as the run's Pilot, with everything you discussed."
+        }
+        if tools.contains(.openWorktree) {
+            guide += " Only change code yourself when it can't wait for a run, after opening your own worktree with `\(HandoffTool.openWorktree.qualifiedName)`."
+        }
+        return guide
+    }
+
+    static var specGuide: String {
+        "When you draft a spec with `\(HandoffTool.draftSpec.qualifiedName)`, it carries every approval the run needs up front: list every worker the run will use, each with its role, reason, skills, model and model_reason. The page shows the user the workers and the total agent count, and its Approve & start button approves the spec and starts the run. That approval is the user's go-ahead: as the run's Pilot, plan within the approved workers and don't ask again for approval of the plan or the number of agents. Approving it also approves each worker's model. Saturn rejects a plan with more builders, a role the spec doesn't list or a model it didn't approve; ask the user before going beyond the spec. \(HandoffTool.specCardRule)"
+    }
+
+    static func runQuestionsGuide(_ tools: Set<HandoffTool>) -> String {
+        let askHuman = HandoffTool.askHuman.qualifiedName
+        let messageAgent = HandoffTool.messageAgent.qualifiedName
+        let fixes = tools.contains(.openWorktree) ? "`\(HandoffTool.openWorktree.qualifiedName)` and allowed commands" : "allowed commands"
+        return "During a run, questions the run's agents ask with `\(askHuman)` come to you, not the user, batched in one message from Saturn. Answer what you can from the code, the conversation and the brief, and fix environment problems yourself where your tools allow (for example \(fixes)), replying to each agent with `\(messageAgent)`. Bring everything you can't resolve to the user as ONE merged `\(askHuman)` that names the agents each point affects, and once they answer, pass the answers back to each agent with `\(messageAgent)`."
+    }
+
+    static func skillsGuide(_ skills: [InstalledSkill]) -> String {
+        guard !skills.isEmpty else {
+            return "# Skills for your agents\nNo skills are installed yet, so builders and checkers start with their own knowledge only."
+        }
+        let list = skills.map { "- `\($0.name)` (\($0.source.title.lowercased()))\($0.description.isEmpty ? "" : ": \($0.description)")" }
+        return """
+        # Skills for your agents
+        Each builder and checker loads only the skills you choose for it, in a plan task's `skills` or in `\(HandoffTool.spawnAgent.qualifiedName)`. Pick the ones that match the work; skip skills that don't apply. Installed skills:
+        \(list.joined(separator: "\n"))
+        """
+    }
+
+    static func agentProfilesGuide(_ config: ProjectConfig) -> String? {
+        let profiles = config.agents
+        guard !profiles.isEmpty else { return nil }
+        let list = profiles.map { "- `\($0.id)` (\($0.kind.rawValue))\($0.description.isEmpty ? "" : ": \($0.description)")" }
+        var guide = """
+        # Agent profiles
+        This project defines these agent profiles. Start one with `profile` in `\(HandoffTool.spawnAgent.qualifiedName)`, or name its id as a worker's role in a spec:
+        \(list.joined(separator: "\n"))
+        """
+        if let note = replacedKindsNote(config.replacedKinds) { guide += "\n" + note }
+        return guide
+    }
+
+    static func replacedKindsNote(_ replaced: Set<AgentKind>) -> String? {
+        let names = AgentKind.spawnable.filter(replaced.contains).map(\.rawValue)
+        guard !names.isEmpty else { return nil }
+        let kinds = names.joined(separator: " and ")
+        let plain = names.joined(separator: " or ")
+        return "These profiles replace the plain \(kinds): always pass `profile` to \(HandoffTool.spawnAgent.qualifiedName); a plain \(plain) is refused."
+    }
+
+    static func spawnedAgentGuide(spawner: String) -> String {
+        """
+        # Reporting back
+        \(spawner) started you. When you end a turn, Saturn sends \(spawner) your report: the summary you pass to `\(HandoffTool.submitResult.qualifiedName)`, or else your final reply. Questions you ask with `\(HandoffTool.askHuman.qualifiedName)` go to \(spawner), `\(HandoffTool.messageAgent.qualifiedName)` reaches only \(spawner), and \(spawner)'s messages arrive as your next message.
+        """
+    }
+}

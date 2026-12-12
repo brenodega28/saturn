@@ -75,7 +75,7 @@ public final class ChatSession {
 
     private func tellOwner(_ brief: String, note: String, runId: Int64?, taskId: Int64) {
         guard let task = try? database.task(id: taskId), let project = try? database.project(id: task.projectId) else { return }
-        _ = try? database.insert(ChatMessage(projectId: task.projectId, taskId: taskId, kind: .note, text: note, runId: runId, createdAt: .now))
+        logged("posting a note") { try database.insert(ChatMessage(projectId: task.projectId, taskId: taskId, kind: .note, text: note, runId: runId, createdAt: .now)) }
         Task { [weak self] in
             guard let self else { return }
             try? await driver.ensureServer()
@@ -282,7 +282,7 @@ public final class ChatSession {
         guard (try? database.task(id: taskId))??.isClosed == true, (try? hasActiveRun(taskId: taskId)) == false else { return }
         for agent in (try? database.requestAgents(taskId: taskId)) ?? [] {
             guard let session = runtime.session(for: agent) else { continue }
-            try? await runtime.delete(session, in: project, git: git, deleteBranch: true)
+            await logged("deleting an agent") { try await runtime.delete(session, in: project, git: git, deleteBranch: true) }
         }
     }
 
@@ -354,7 +354,7 @@ public final class ChatSession {
         do {
             return try await start()
         } catch {
-            try? setSpecStatus(document.status, of: document, in: task)
+            logged("restoring the spec status") { try setSpecStatus(document.status, of: document, in: task) }
             throw error
         }
     }
@@ -409,9 +409,9 @@ public final class ChatSession {
 
     func record(_ expectations: EffectiveExpectations?, problem: String?, on run: Run) {
         guard let runId = run.id else { return }
-        try? database.setEffectiveExpectations(expectations, runId: runId)
+        logged("saving effective expectations") { try database.setEffectiveExpectations(expectations, runId: runId) }
         guard let problem else { return }
-        _ = try? database.insert(ChatMessage(projectId: run.projectId, taskId: run.taskId, kind: .note, text: problem, runId: runId, createdAt: .now))
+        logged("posting a note") { try database.insert(ChatMessage(projectId: run.projectId, taskId: run.taskId, kind: .note, text: problem, runId: runId, createdAt: .now)) }
     }
 
     func setSpecStatus(_ status: SpecStatus, of document: SpecDocument, in task: Chat) throws {
@@ -462,7 +462,7 @@ public final class ChatSession {
 
     func record(reply: String, from agent: Agent) {
         guard let taskId = agent.taskId else { return }
-        _ = try? database.insert(ChatMessage(projectId: agent.projectId, taskId: taskId, kind: .agent, text: reply, createdAt: .now))
+        logged("posting a reply") { try database.insert(ChatMessage(projectId: agent.projectId, taskId: taskId, kind: .agent, text: reply, createdAt: .now)) }
         #if DEBUG
         runtime.debugTrace?.chatMessage(reply, direction: "agent_to_user", chat: "owner", agent: agent)
         #endif

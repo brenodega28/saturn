@@ -15,6 +15,9 @@ public final class DaemonConnection: Identifiable {
     public private(set) var pendingActions: Set<String> = []
     @ObservationIgnored public var settleTimeout: Duration = .seconds(1.5)
     @ObservationIgnored var settleWait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    @ObservationIgnored public var revisionWindow: Duration = .milliseconds(100)
+    @ObservationIgnored private var lastRevisionBump: ContinuousClock.Instant?
+    @ObservationIgnored private var trailingBump: Task<Void, Never>?
     @ObservationIgnored var commandSender: (@MainActor (any DaemonCommand) async throws -> Void)?
     @ObservationIgnored private var settlingActions: [String: UUID] = [:]
     @ObservationIgnored private var loadingActivity: Set<Int64> = []
@@ -87,7 +90,7 @@ public final class DaemonConnection: Identifiable {
                 if connected, !self.wasConnected {
                     self.sessions.values.forEach { $0.connectionResumed() }
                     self.taskActivity = [:]
-                    self.revision += 1
+                    self.bumpRevision()
                 }
                 self.wasConnected = connected
                 self.observeConnection()
@@ -95,8 +98,8 @@ public final class DaemonConnection: Identifiable {
         }
     }
 
-    private func replicaChanged() {
-        revision += 1
+    func replicaChanged() {
+        if settlingActions.isEmpty { coalesceRevisionBump() } else { bumpRevision() }
         settleAll()
         guard !sessions.isEmpty else { return }
         let ids = Array(sessions.keys)
@@ -110,6 +113,28 @@ public final class DaemonConnection: Identifiable {
                 sessions[id] = nil
             }
         }
+    }
+
+    /// Bumps at most once per `revisionWindow`: the first change bumps at once, later ones share one trailing bump so the last change is never dropped.
+    private func coalesceRevisionBump() {
+        guard trailingBump == nil else { return }
+        let now = ContinuousClock.now
+        guard let last = lastRevisionBump, now - last < revisionWindow else {
+            bumpRevision()
+            return
+        }
+        trailingBump = Task { @MainActor [weak self, revisionWindow] in
+            try? await Task.sleep(until: last + revisionWindow, clock: .continuous)
+            guard !Task.isCancelled else { return }
+            self?.bumpRevision()
+        }
+    }
+
+    private func bumpRevision() {
+        trailingBump?.cancel()
+        trailingBump = nil
+        lastRevisionBump = .now
+        revision += 1
     }
 
     public func send<C: DaemonCommand>(_ command: C) async throws -> C.Response {

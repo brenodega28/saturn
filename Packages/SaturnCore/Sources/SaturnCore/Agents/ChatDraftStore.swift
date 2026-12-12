@@ -16,6 +16,7 @@ public final class ChatDraftStore {
 
     public let directory: URL
     private var drafts: [UUID: ChatDraft] = [:]
+    @ObservationIgnored private var editing: [UUID: EditingDraft] = [:]
     private var chatDrafts: [Int64: PendingMessage] = [:]
     @ObservationIgnored private var unsaved: Set<Key> = []
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
@@ -32,25 +33,34 @@ public final class ChatDraftStore {
     }
 
     public func newDraft(id: UUID) -> ChatDraft? {
-        drafts[id]
+        guard drafts[id] != nil else { return nil }
+        return editing[id]?.draft
     }
 
     @discardableResult
     public func createNewDraft(projectID: Int64) -> ChatDraft {
         let draft = ChatDraft(projectID: projectID, number: ChatDraft.lowestUnusedNumber(among: Array(drafts.values)))
-        drafts[draft.id] = draft
+        insert(draft)
         write(.newDraft(draft.id))
         return draft
     }
 
+    /// Text edits reach `newDrafts()` observers only when the debounced save publishes them, so typing never re-renders the sidebar per keystroke.
     public func save(_ draft: ChatDraft) {
-        guard drafts[draft.id] != draft else { return }
-        drafts[draft.id] = draft
+        guard let box = editing[draft.id] else {
+            insert(draft)
+            markUnsaved(.newDraft(draft.id))
+            return
+        }
+        guard box.draft != draft else { return }
+        let renamed = box.draft.number != draft.number || box.draft.projectID != draft.projectID
+        box.draft = draft
+        if renamed { drafts[draft.id] = draft }
         markUnsaved(.newDraft(draft.id))
     }
 
     public func updateNewDraft(id: UUID, with message: PendingMessage) {
-        guard var draft = drafts[id], draft.message != message else { return }
+        guard var draft = editing[id]?.draft, draft.message != message else { return }
         draft.text = message.text
         draft.attachments = message.attachments
         draft.updatedAt = .now
@@ -59,6 +69,7 @@ public final class ChatDraftStore {
 
     public func deleteNewDraft(id: UUID) {
         drafts[id] = nil
+        editing[id] = nil
         unsaved.remove(.newDraft(id))
         try? FileManager.default.removeItem(at: url(for: .newDraft(id)))
     }
@@ -87,7 +98,18 @@ public final class ChatDraftStore {
         pendingSave = nil
         let keys = unsaved
         unsaved = []
+        keys.forEach(publish)
         keys.forEach(write)
+    }
+
+    private func insert(_ draft: ChatDraft) {
+        drafts[draft.id] = draft
+        editing[draft.id] = EditingDraft(draft)
+    }
+
+    private func publish(_ key: Key) {
+        guard case .newDraft(let id) = key, let latest = editing[id]?.draft, drafts[id] != nil, drafts[id] != latest else { return }
+        drafts[id] = latest
     }
 
     private func markUnsaved(_ key: Key) {
@@ -105,7 +127,7 @@ public final class ChatDraftStore {
         let url = url(for: key)
         let data: Data?
         switch key {
-        case .newDraft(let id): data = drafts[id].flatMap { try? Self.encoder.encode($0) }
+        case .newDraft(let id): data = (editing[id]?.draft).flatMap { try? Self.encoder.encode($0) }
         case .chat(let chatID): data = chatDrafts[chatID].flatMap { try? Self.encoder.encode(StoredMessage(text: $0.text, attachments: $0.attachments)) }
         }
         guard let data else {
@@ -118,7 +140,7 @@ public final class ChatDraftStore {
 
     private func load() {
         for url in files(in: newDraftsDirectory) {
-            if let draft = try? Self.decoder.decode(ChatDraft.self, from: Data(contentsOf: url)) { drafts[draft.id] = draft }
+            if let draft = try? Self.decoder.decode(ChatDraft.self, from: Data(contentsOf: url)) { insert(draft) }
         }
         for url in files(in: chatDraftsDirectory) {
             guard let chatID = Int64(url.deletingPathExtension().lastPathComponent),
@@ -146,4 +168,14 @@ public final class ChatDraftStore {
     private static let encoder = JSONEncoder()
 
     private static let decoder = JSONDecoder()
+}
+
+@MainActor
+@Observable
+private final class EditingDraft {
+    var draft: ChatDraft
+
+    init(_ draft: ChatDraft) {
+        self.draft = draft
+    }
 }

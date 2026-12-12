@@ -98,6 +98,7 @@ final class AppModel {
     var isPageFinderShown = false
     @ObservationIgnored weak var mainWindowRef: NSWindow?
     @ObservationIgnored var connectivity: ConnectivityMonitor?
+    @ObservationIgnored let derived = DerivedCache()
 
     var selection: SidebarItem? {
         didSet {

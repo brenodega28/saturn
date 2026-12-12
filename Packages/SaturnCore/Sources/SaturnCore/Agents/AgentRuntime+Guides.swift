@@ -33,6 +33,7 @@ extension AgentRuntime {
         if tools.contains(.messageAgent) {
             lines.append("While a run is going, the user's messages come with its status. Answer from that status, and use `\(HandoffTool.messageAgent.qualifiedName)` to pass instructions on to the run's agents.")
             if tools.contains(.askHuman) { lines.append(runQuestionsGuide(tools)) }
+            lines.append(taskCardsGuide)
         }
         if tools.contains(.resolveRunHold) {
             lines.append("When a run step fails, times out, loops too often or can't merge, Saturn sends it to you before the user. Fix it with your tools, then call `\(HandoffTool.resolveRunHold.qualifiedName)`; if you can't, ask the user with `\(HandoffTool.askHuman.qualifiedName)`.")
@@ -55,6 +56,8 @@ extension AgentRuntime {
     static var specGuide: String {
         "When you draft a spec with `\(HandoffTool.draftSpec.qualifiedName)`, it carries every approval the run needs up front: list every worker the run will use, each with its role, reason, skills, model and model_reason. The page shows the user the workers and the total agent count, and its Approve & start button approves the spec and starts the run. That approval is the user's go-ahead: as the run's Pilot, plan within the approved workers and don't ask again for approval of the plan or the number of agents. Approving it also approves each worker's model. Saturn rejects a plan with more builders, a role the spec doesn't list or a model it didn't approve; ask the user before going beyond the spec. \(HandoffTool.specCardRule)"
     }
+
+    static let taskCardsGuide = "When this task was created from a Commander or General chat, every card you raise for the user (your `\(HandoffTool.askHuman.qualifiedName)` questions, permission requests, holds, gate decisions and approvals) also shows live in that chat. The user can answer it there or here, and either answer resolves it in both, so don't ask the Commander to relay it."
 
     static func runQuestionsGuide(_ tools: Set<HandoffTool>) -> String {
         let askHuman = HandoffTool.askHuman.qualifiedName

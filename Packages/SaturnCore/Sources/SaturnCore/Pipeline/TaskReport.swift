@@ -28,7 +28,9 @@ public enum TaskReportState: String, Sendable, Hashable, CaseIterable {
         }
     }
 
-    public var wakesCommander: Bool {
+    public var wakesCommander: Bool { self == .failed }
+
+    public var wakesCommanderForRemoteTask: Bool {
         switch self {
         case .needsYou, .gateDecision, .failed: true
         case .readyToMerge, .finished: false
@@ -174,11 +176,19 @@ public final class TaskReport {
     nonisolated static func reportState(fromNoteTitle title: String?) -> TaskReportState? {
         guard let title else { return nil }
         if let local = Title.parse(title) { return local.state }
+        return remoteState(fromNoteTitle: title)
+    }
+
+    nonisolated static func reportWokeCommander(noteTitle title: String?) -> Bool? {
+        guard let title else { return nil }
+        if let local = Title.parse(title) { return local.state.wakesCommander }
+        return remoteState(fromNoteTitle: title)?.wakesCommanderForRemoteTask
+    }
+
+    nonisolated private static func remoteState(fromNoteTitle title: String) -> TaskReportState? {
         let parts = title.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
-        if parts.count == 5, parts[0] == marker, parts[1] == "remote" {
-            return TaskReportState(rawValue: parts[4])
-        }
-        return nil
+        guard parts.count == 5, parts[0] == marker, parts[1] == "remote" else { return nil }
+        return TaskReportState(rawValue: parts[4])
     }
 
     static func link(_ taskId: Int64) -> String { "saturn://chat/\(taskId)" }
@@ -194,9 +204,11 @@ public final class TaskReport {
     static func chatOwnerPrompt(_ task: Chat, state: TaskReportState) -> String {
         """
         Saturn task update (not written by the user): task \(task.id ?? 0) “\(task.title)” \(state.phrase). Link: \(link(task.id ?? 0))
-        \(state == .gateDecision ? "It needs a gate decision: blocking gate findings hold its run, and the user decides in the card in this chat whether to continue or send the work back.\n" : "")Its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)`, pass instructions with `\(HandoffTool.messageTask.qualifiedName)`, and tell the user briefly when it matters to them.
+        Its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)`, pass instructions with `\(HandoffTool.messageTask.qualifiedName)`, and tell the user briefly when it matters to them. \(taskCardsReachTheUser)
         """
     }
+
+    static let taskCardsReachTheUser = "Task cards (questions, permission requests, holds, gate decisions and approvals) already show in this chat, and the user answers them there directly: don't re-ask them with `\(HandoffTool.askHuman.qualifiedName)` or relay them with `\(HandoffTool.messageTask.qualifiedName)`."
 }
 
 extension ChatSession {

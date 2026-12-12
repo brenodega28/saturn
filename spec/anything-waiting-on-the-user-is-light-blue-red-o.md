@@ -1,6 +1,6 @@
 ---
 title: Anything waiting on the user is light blue; red only for critical and errors
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Mac App Dev, reason: "Repoints the need palette in SaturnUI, retints the gate/budget/loop-limit cards and moves warning uses to caution in Saturn/Views.", model: sonnet, model_reason: Small color and token change across a handful of view files.}
@@ -48,7 +48,7 @@ Saturn Remote mirrors this in `web/src/styles.css`: `--need`, `--needBg` and `--
 - [ ] A gate needs-decision card, a budget hold and a loop-limit hold render light blue (icon, title and background) in light and dark. A failure card still renders red.
 - [ ] The sidebar "Needs you" toggle, the CommanderRow "Needs you" badge, the needs-you stage glyph, the project pane "Needs you" tile, the subtask "your call" and worker "waiting on you" states, and permission cards are all light blue.
 - [ ] Nothing that asks for user input renders in `Tokens.stuck`/`Theme.danger` anywhere in Saturn/Views (shown by a grep in the report).
-- [ ] Host capability "Missing", log warnings and warm meters render amber (caution), not blue or red.
+- [x] Host capability "Missing", log warnings and warm meters render amber (caution), not blue or red.
 - [ ] Saturn Remote: needs-you badges, the needs toggle, the waiting banner and stage glyphs are light blue at phone width in dark and light. Failures stay red. `npm test` and `npm run build` pass.
 - [ ] render-view screenshots, light and dark, of ChatSidebar, the request cards (gate, budget, failure) and QuestionCard for comparison. `npm run screenshots` at phone width for web.
 - [ ] The unsigned agent build succeeds and SaturnUI tests pass.

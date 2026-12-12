@@ -14,7 +14,7 @@ import Testing
             #expect(policy.level(.installPackages) == .ask && policy.level(.riskyCommands) == .ask)
         }
         #expect(commander.profile.id == "commander")
-        #expect(commander.level(.gitPush) == .never)
+        #expect(commander.level(.gitPush) == .ask)
         #expect(general.level(.gitPush) == .ask)
     }
 
@@ -47,8 +47,9 @@ import Testing
         let index = config.profiles.firstIndex { $0.id == "commander" }!
         config.profiles[index].levels = PermissionsConfig.chatOwnerLevels
         #expect(config.resolve(for: .commander).level(.editFiles) == .never)
-        #expect(config.launchesReadOnly(.commander, readOnly: true))
+        #expect(!config.launchesReadOnly(.commander, readOnly: true))
         #expect(config.policy(for: .commander, readOnly: true, repository: "/r").writeGuard == .sourceFiles(repo: "/r"))
+        #expect(config.policy(for: .commander, readOnly: true, repository: "/r").level(.editFiles) == .never)
 
         config.profiles[index].levels = [.editFiles: .allow, .runShell: .allow, .network: .ask, .installPackages: .never, .gitPush: .never, .riskyCommands: .ask]
         let policy = config.policy(for: .commander, readOnly: false, repository: "/r")
@@ -64,7 +65,7 @@ import Testing
         #expect(config.generalPolicy().level(.gitPush) == .never)
     }
 
-    @Test func theCommanderGuardLetsRepoChangesThroughButNotPush() {
+    @Test func theCommanderGuardLetsRepoChangesThroughAndAsksToPush() {
         let policy = PermissionsConfig().policy(for: .commander, readOnly: false, repository: "/r")
         func asks(_ command: String) -> [PermissionCapability] {
             policy.shellNeeds(command, directory: "/r").filter { policy.level($0.capability) != .allow }.map(\.capability)
@@ -74,7 +75,7 @@ import Testing
         #expect(asks("echo more >> README.md").isEmpty)
         #expect(asks("git commit -am wip").isEmpty)
         #expect(asks("git push origin main") == [.gitPush])
-        #expect(policy.level(.gitPush) == .never)
+        #expect(policy.level(.gitPush) == .ask)
         #expect(asks("npm install left-pad") == [.installPackages])
         #expect(asks("git reset --hard HEAD~1") == [.riskyCommands])
     }
@@ -86,7 +87,7 @@ import Testing
         for prompt in [commander, general] {
             #expect(!prompt.lowercased().contains("read-only"))
             #expect(prompt.contains(ClaudeLaunch.delegateRule))
-            #expect(prompt.contains("You can run commands and edit files yourself, but you delegate."))
+            #expect(prompt.contains("You can run commands, edit files and commit yourself, and push with the user's OK."))
             #expect(prompt.contains("create_task in Vibe mode, draft_spec otherwise"))
         }
         #expect(commander.contains(HandoffTool.openWorktree.qualifiedName) && commander.contains("optional"))
@@ -108,7 +109,7 @@ import Testing
         let role = AgentKind.commander.builtInRole
         #expect(role.prompt == AgentKind.commanderRolePrompt)
         #expect(!role.prompt.contains("never edit code yourself"))
-        #expect(role.prompt.contains("you delegate code work to tasks"))
+        #expect(role.prompt.contains("prefer delegating larger code work to tasks"))
         #expect(!AgentKind.commander.summary.contains("Read-only"))
         #expect(!AgentKind.general.summary.contains("Read-only"))
         #expect(!RoleMigration.needsSkill(role))
@@ -146,7 +147,7 @@ import Testing
         ])
         #expect(PermissionRoutingTests.decision(await harness.runtime.handleHook(edit, agentID: commander.id)) != "deny")
         #expect(PermissionRoutingTests.decision(await harness.runtime.handleHook(PermissionRoutingTests.bash("git checkout -b fix-docs"), agentID: commander.id)) == "allow")
-        #expect(PermissionRoutingTests.decision(await harness.runtime.handleHook(PermissionRoutingTests.bash("git push origin main"), agentID: commander.id)) == "deny")
+        #expect(PermissionRoutingTests.reason(await harness.runtime.handleHook(PermissionRoutingTests.bash("git push origin main"), agentID: commander.id)) != AgentRuntime.neverPushReason)
         #expect(PermissionRoutingTests.decision(await harness.runtime.handleHook(PermissionRoutingTests.bash("npm install left-pad"), agentID: commander.id)) != "allow")
 
         let pilotTurn = try harness.runtime.turnSetup(for: pilot.agent)

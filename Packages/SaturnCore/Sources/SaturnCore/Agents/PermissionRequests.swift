@@ -199,10 +199,22 @@ extension AgentRuntime {
 
     nonisolated static let neverPushReason = "Saturn never lets agents run `git push`, so it blocked this command. Never push: commit to your branch, and the user merges it after review. Don’t retry it in any form."
 
-    nonisolated static func gitPushDenial(_ input: JSONValue) -> JSONValue? {
-        guard input["tool_name"]?.string == "Bash", let command = input["tool_input"]?["command"]?.string,
-              ShellRisk.pushesToGit(command) else { return nil }
+    nonisolated static func gitPushDenial(_ input: JSONValue, kind: AgentKind?) -> JSONValue? {
+        guard pushesToGit(input), !mayAskToPush(kind) else { return nil }
         return decision("deny", reason: neverPushReason)
+    }
+
+    nonisolated static func asksToPush(_ input: JSONValue, kind: AgentKind?) -> Bool {
+        mayAskToPush(kind) && pushesToGit(input)
+    }
+
+    nonisolated static func mayAskToPush(_ kind: AgentKind?) -> Bool {
+        kind?.editsInPlace == true
+    }
+
+    nonisolated static func pushesToGit(_ input: JSONValue) -> Bool {
+        guard input["tool_name"]?.string == "Bash", let command = input["tool_input"]?["command"]?.string else { return false }
+        return ShellRisk.pushesToGit(command)
     }
 
     nonisolated static func policyBlocksPush(_ input: JSONValue, policy: PermissionPolicy, directory: String?) -> Bool {

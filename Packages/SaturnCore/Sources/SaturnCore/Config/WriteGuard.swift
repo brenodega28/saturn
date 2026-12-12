@@ -6,7 +6,7 @@ public enum WriteGuard: Sendable, Hashable {
     case worktree
 
     public static func `for`(_ kind: AgentKind?, readOnly: Bool, repository: String?) -> WriteGuard {
-        guard readOnly else { return .worktree }
+        guard readOnly, kind?.editsInPlace != true else { return .worktree }
         guard kind?.ownsChat == true, let repository else { return .allFiles }
         return .sourceFiles(repo: repository)
     }

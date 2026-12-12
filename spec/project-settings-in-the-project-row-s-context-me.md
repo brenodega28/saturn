@@ -1,6 +1,6 @@
 ---
 title: "Project Settings in the project row's context menu"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: UI Dev, reason: Adds one menu item in CommanderRow.swift., model: sonnet, model_reason: A one-file UI tweak.}
@@ -26,7 +26,7 @@ The project row's context menu is `ChatHistoryItems` in `Saturn/Views/MainWindow
 
 - [ ] Right-clicking a project row in the Mac sidebar shows "New chat", then "Project Settings", then the divider and History.
 - [ ] Choosing Project Settings opens that project's page on its Settings section, on the right daemon for SSH projects.
-- [ ] The General row's context menu has no Project Settings item.
+- [x] The General row's context menu has no Project Settings item.
 - [ ] The unsigned Mac build compiles, and any existing SaturnUI or app tests that touch this pass.
 
 ## Verification

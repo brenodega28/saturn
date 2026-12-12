@@ -122,7 +122,7 @@ enum FixtureCatalog {
             MergeQueueCard(entries: MergeQueueFixtures.card, remove: { _ in })
                 .padding(16)
         },
-        ViewFixture(view: "TaskChatRowLabel", name: "merge-queue", size: CGSize(width: Tokens.Size.sidebar, height: 470)) {
+        ViewFixture(view: "TaskChatRowLabel", name: "merge-queue", size: CGSize(width: Tokens.Size.sidebar, height: 540)) {
             MergeQueueFixtures.groups
         },
         ViewFixture(view: "TaskHeading", name: "pilot", size: CGSize(width: 420, height: 150)) {
@@ -387,7 +387,11 @@ enum MergeQueueFixtures {
     static let api = Project(id: 2, name: "api", path: "/srv/api", host: "build-box", isOpen: true, createdAt: now, lastOpenedAt: now)
 
     static func summary(_ id: Int64, _ title: String, project: Project = saturn, stage: ChatStage, minutesAgo: Double, cost: Double = 0, queue: (MergeQueueState, Int)? = nil) -> ChatSummary {
-        let chat = Chat(id: id, projectId: project.id!, title: title, body: "", source: .chat, status: .running, kind: .task, parentChatId: 1, createdAt: now, updatedAt: now)
+        var chat = Chat(id: id, projectId: project.id!, title: title, body: "", source: .chat, status: .running, kind: .task, parentChatId: 1, createdAt: now.addingTimeInterval(-4320), updatedAt: now)
+        if stage == .finished {
+            chat.createdAt = now.addingTimeInterval(-183_600 - 7200)
+            chat.finishedAt = now.addingTimeInterval(-7200)
+        }
         let entry = queue.map { state, position in
             MergeQueueEntry(id: id, projectId: project.id!, taskId: id, runId: id, ownerChatId: 1, title: title, state: state, position: position)
         }
@@ -413,6 +417,7 @@ enum MergeQueueFixtures {
         summary(15, "Spend notices only in task chats", stage: .readyToMerge, minutesAgo: 20, cost: 1.9),
         summary(16, "Rename the agent tiers", stage: .needsYou, minutesAgo: 31, cost: 0.8),
         summary(17, "Provider-aware model picker", stage: .building, minutesAgo: 3, cost: 0.6),
+        summary(18, "Usage page copy", stage: .finished, minutesAgo: 120, cost: 2.2),
     ]
 
     static var groups: some View {
@@ -423,7 +428,7 @@ enum MergeQueueFixtures {
                     VStack(alignment: .leading, spacing: 1) {
                         GroupHeader(title: group.title, color: group.titleColor, count: items.count, isOpen: true) {}
                         ForEach(items) { summary in
-                            TaskChatRowLabel(summary: summary, host: summary.project.host ?? "Local", isRemote: summary.project.host != nil, crew: nil)
+                            TaskChatRowLabel(summary: summary, crew: nil)
                         }
                     }
                 }
@@ -486,7 +491,7 @@ enum SidebarFixtures {
     static let chats = [
         summary(11, projects[0], "Left bar v6", .building, minutes: 2, cost: 3.42, workers: [builder]),
         summary(12, projects[0], "Fix flaky merge queue test", .needsYou, minutes: 14, cost: 0.81),
-        summary(13, projects[0], "Usage page copy", .idle, minutes: 300),
+        summary(13, projects[0], "Usage page copy", .finished, minutes: 300),
         summary(21, projects[1], "Healthz endpoint", .stuck, minutes: 6, cost: 1.95),
         summary(22, projects[1], "Pool SSH sessions", .inReview, minutes: 40, cost: 7.10),
         summary(30, projects[2], "Commander", .idle, minutes: 900, kind: .chat),
@@ -494,7 +499,11 @@ enum SidebarFixtures {
 
     static func summary(_ id: Int64, _ fixture: Fixture, _ title: String, _ stage: ChatStage, minutes: Double, cost: Double = 0, workers: [Agent] = [], kind: RequestKind = .task) -> ChatSummary {
         let date = now.addingTimeInterval(-minutes * 60)
-        let chat = Chat(id: id, projectId: fixture.project.id ?? 0, title: title, body: "", source: .chat, status: .running, kind: kind, createdAt: date, updatedAt: date)
+        var chat = Chat(id: id, projectId: fixture.project.id ?? 0, title: title, body: "", source: .chat, status: .running, kind: kind, createdAt: date.addingTimeInterval(-4320), updatedAt: date)
+        if stage == .finished || stage == .done {
+            chat.createdAt = date.addingTimeInterval(-183_600)
+            chat.finishedAt = date
+        }
         return ChatSummary(daemon: fixture.daemon, chat: chat, project: fixture.project, stage: stage, lastActivity: date, workers: workers, isUnread: false, costUSD: cost)
     }
 
@@ -559,15 +568,10 @@ enum SidebarFixtures {
                 ForEach(rows) { project in
                     ProjectSectionView(project: project, forceOpen: needsYouOnly || openProjects.contains(project.project.name), openCommander: {}, newChat: {}) {
                         ProjectMergeGroups(merge: project.merge) { chat in
-                            TaskChatRowLabel(
-                                summary: chat, host: chat.daemon == server ? "bgomes@macserver" : "This Mac", isRemote: chat.daemon == server, crew: nil
-                            )
+                            TaskChatRowLabel(summary: chat, crew: nil)
                         }
                         ForEach(project.entry.chats) { chat in
-                            TaskChatRowLabel(
-                                summary: chat, host: chat.daemon == server ? "bgomes@macserver" : "This Mac", isRemote: chat.daemon == server,
-                                crew: chat.workers.isEmpty ? nil : .claude
-                            )
+                            TaskChatRowLabel(summary: chat, crew: chat.workers.isEmpty ? nil : .claude)
                             if !chat.workers.isEmpty {
                                 SubtaskToggle(subtasks: chat.workers.map { Subtask(agent: $0, status: .running) }, isOpen: .constant(false))
                             }

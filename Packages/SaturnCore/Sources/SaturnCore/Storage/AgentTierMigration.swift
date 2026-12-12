@@ -114,7 +114,7 @@ enum AgentTierMigration {
         let snapshots = try Row.fetchAll(db, sql: "SELECT id, workflowSnapshot FROM run WHERE workflowSnapshot LIKE '%agent: lead%'")
         for row in snapshots {
             let yaml: String = row["workflowSnapshot"]
-            let rewritten = WorkflowYAMLRewrite.pilotSteps(in: yaml)
+            let rewritten = SnapshotYAMLRewrite.pilotSteps(in: yaml)
             try db.execute(sql: "UPDATE run SET workflowSnapshot = ? WHERE id = ?", arguments: [rewritten, row["id"] as Int64])
         }
         try db.execute(sql: """
@@ -124,7 +124,7 @@ enum AgentTierMigration {
     }
 }
 
-enum WorkflowYAMLRewrite {
+enum SnapshotYAMLRewrite {
     static func pilotSteps(in yaml: String) -> String {
         yaml.replacing(/(?m)^(\s*-?\s*agent:\s*)["']?lead["']?\s*$/) { "\($0.output.1)pilot" }
     }

@@ -410,7 +410,7 @@ enum MergeQueueFixtures {
     static var groups: some View {
         let grouped = ChatGroup.groupedTasks(rows, chat: \.chat, stage: \.stage, lastActivity: \.lastActivity, queueEntry: \.queueEntry)
         return VStack(alignment: .leading, spacing: 8) {
-            ForEach(ChatGroup.sidebarGroups, id: \.self) { group in
+            ForEach(ChatGroup.allCases, id: \.self) { group in
                 if let items = grouped[group] {
                     VStack(alignment: .leading, spacing: 1) {
                         GroupHeader(title: group.title, color: group.titleColor, count: items.count, isOpen: true) {}

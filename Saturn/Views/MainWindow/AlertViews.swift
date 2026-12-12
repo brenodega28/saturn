@@ -2,21 +2,33 @@ import SaturnCore
 import SaturnUI
 import SwiftUI
 
+private struct AlertStyle {
+    let tint: Color
+    let background: Color
+    let line: Color
+    let icon: String
+
+    init(_ alert: SystemAlert) {
+        let caution = alert.isCaution
+        tint = caution ? Tokens.caution : Tokens.stuck
+        background = caution ? Tokens.cautionBackground : Tokens.stuckBackground
+        line = caution ? Tokens.cautionLine : Tokens.stuckLine
+        icon = caution ? "arrow.triangle.2.circlepath" : "exclamationmark.triangle.fill"
+    }
+}
+
 struct SidebarAlertCard: View {
     @Environment(AppModel.self) private var model
     let alert: SystemAlert
 
     var body: some View {
-        let tint = alert.isCaution ? Tokens.caution : Tokens.stuck
-        let background = alert.isCaution ? Tokens.cautionBackground : Tokens.stuckBackground
-        let line = alert.isCaution ? Tokens.cautionLine : Tokens.stuckLine
-        let icon = alert.isCaution ? "arrow.triangle.2.circlepath" : "exclamationmark.triangle.fill"
+        let style = AlertStyle(alert)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 11))
+                Image(systemName: style.icon).font(.system(size: 11))
                 Text(alert.title).font(.system(size: 13, weight: .semibold))
             }
-            .foregroundStyle(tint)
+            .foregroundStyle(style.tint)
             Text(alert.message).font(.system(size: 12.5)).foregroundStyle(Tokens.text2).fixedSize(horizontal: false, vertical: true)
             ActionButton(AlertCopy.action(alert), key: AlertCopy.actionKey(alert)) { model.resolve(alert) }
                 .buttonStyle(SecondaryPillStyle())
@@ -25,8 +37,8 @@ struct SidebarAlertCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(background, in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(line))
+        .background(style.background, in: .rect(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(style.line))
         .accessibilityElement(children: .contain)
     }
 }
@@ -36,12 +48,9 @@ struct ChatAlertBanner: View {
     let alert: SystemAlert
 
     var body: some View {
-        let tint = alert.isCaution ? Tokens.caution : Tokens.stuck
-        let background = alert.isCaution ? Tokens.cautionBackground : Tokens.stuckBackground
-        let line = alert.isCaution ? Tokens.cautionLine : Tokens.stuckLine
-        let icon = alert.isCaution ? "arrow.triangle.2.circlepath" : "exclamationmark.triangle.fill"
+        let style = AlertStyle(alert)
         HStack(spacing: 10) {
-            Image(systemName: icon).foregroundStyle(tint)
+            Image(systemName: style.icon).foregroundStyle(style.tint)
             Text(AlertCopy.banner(alert)).foregroundStyle(Tokens.text).fixedSize(horizontal: false, vertical: true)
             Spacer()
             ActionButton(AlertCopy.action(alert), key: AlertCopy.actionKey(alert)) { model.resolve(alert) }
@@ -52,8 +61,8 @@ struct ChatAlertBanner: View {
         .font(.system(size: 13))
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(background, in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(line))
+        .background(style.background, in: .rect(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(style.line))
     }
 }
 
@@ -80,41 +89,5 @@ enum AlertCopy {
         case .failoverActive: alert.message
         case .hostDisconnected(_, let host, _, _): "\(host) is disconnected. This chat is paused until it reconnects."
         }
-    }
-}
-
-struct MenuBarStatus: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        let waiting = model.chatSummaries().open.filter(\.stage.needsAttention)
-        if waiting.isEmpty {
-            Text("Nothing needs you")
-        } else {
-            Section("\(waiting.count) chat\(waiting.count == 1 ? "" : "s") need\(waiting.count == 1 ? "s" : "") you") {
-                ForEach(waiting) { summary in
-                    Button("\(summary.chat.title) · \(summary.stage.title)") {
-                        NSApp.activate()
-                        model.openChat(summary)
-                    }
-                }
-            }
-        }
-        Divider()
-        Button("Open Saturn") { NSApp.activate() }
-    }
-}
-
-struct MenuBarLabel: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let count = model.attentionCount(model.chatSummaries().open)
-        HStack(spacing: 3) {
-            Image(systemName: "person.2.wave.2")
-            if count > 0 { Text("\(count)") }
-        }
-        .accessibilityLabel(count > 0 ? "\(count) chats need you" : "Saturn")
     }
 }

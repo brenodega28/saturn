@@ -182,10 +182,6 @@ extension DaemonWorkspace {
         }
     }
 
-    var selectedRequestID: Int64? {
-        app.currentProject.flatMap(selectedRequest(in:))?.id
-    }
-
     func sideBarChat(for kind: MainPageKind) -> Chat? {
         switch kind {
         case .chat(let chatID?, _): try? database.task(id: chatID)

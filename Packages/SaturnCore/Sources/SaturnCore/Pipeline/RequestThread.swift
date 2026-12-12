@@ -13,6 +13,7 @@ public struct RequestThread: Sendable, Hashable {
         case notice(ChatRequest)
         case activity(TaskActivityLine)
         case taskApproval(taskId: Int64, runId: Int64, stepId: Int64)
+        case taskGate(taskId: Int64, runId: Int64, stepId: Int64)
 
         public var id: String {
             switch self {
@@ -27,6 +28,7 @@ public struct RequestThread: Sendable, Hashable {
             case .notice(let request): "notice-\(request.id ?? 0)"
             case .activity(let line): line.id
             case .taskApproval(_, let runId, let stepId): "task-approval-\(runId)-\(stepId)"
+            case .taskGate(_, let runId, let stepId): "task-gate-\(runId)-\(stepId)"
             }
         }
 
@@ -82,7 +84,7 @@ public struct RequestThread: Sendable, Hashable {
             default:
                 addCardsAwaitingReply()
                 add(message.createdAt, .message(message))
-                if task.isMainChat, let approval = Self.taskApproval(after: message) { add(message.createdAt, approval) }
+                if task.isMainChat, let card = Self.taskCard(after: message) { add(message.createdAt, card) }
             }
         }
         addCardsAwaitingReply()
@@ -122,8 +124,10 @@ public struct RequestThread: Sendable, Hashable {
         return finishing && timeline?.approvedEntry != nil
     }
 
-    static func taskApproval(after message: ChatMessage) -> Item? {
-        guard message.kind == .note, let title = message.title.flatMap(TaskReport.Title.parse), let approval = title.approval else { return nil }
-        return .taskApproval(taskId: title.taskId, runId: approval.runId, stepId: approval.stepId)
+    static func taskCard(after message: ChatMessage) -> Item? {
+        guard message.kind == .note, let title = message.title.flatMap(TaskReport.Title.parse) else { return nil }
+        if let approval = title.approval { return .taskApproval(taskId: title.taskId, runId: approval.runId, stepId: approval.stepId) }
+        if let gate = title.gate { return .taskGate(taskId: title.taskId, runId: gate.runId, stepId: gate.stepId) }
+        return nil
     }
 }

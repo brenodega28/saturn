@@ -135,6 +135,34 @@ import Testing
         #expect(reports(setup, in: main).count == 2)
     }
 
+    @Test func eachGatesHoldPostsAGateDecisionNoteAndWakesTheCommander() async throws {
+        let (setup, chat, reviews, _) = try await make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let (main, owner) = try await helper.mainChat(setup, chat)
+        let task = try helper.task(setup, parent: main, title: "Padder")
+        let database = setup.harness.database
+
+        let runId = try await database.writer.write { db in
+            var run = Run(projectId: main.projectId, taskId: task.id!, workflow: "small-task", status: .waitingOnYou, startedAt: .now)
+            try run.insert(db)
+            return run.id!
+        }
+        try database.save(RunEngineState(hold: RunHold(reason: .gates, stepId: DeliveryPipeline.gatesID, runStepId: 30, message: "Gates")), runId: runId)
+        try await waitUntil { reports(setup, in: main).count == 1 }
+        #expect(reports(setup, in: main).map(\.text) == ["Task “Padder” needs your decision on gate findings — saturn://chat/\(task.id!)"])
+        #expect(reports(setup, in: main).first?.title == "task-report:\(task.id!):gate-decision:\(runId):30")
+        try await waitUntil { helper.sent(setup, to: owner).contains { $0.contains("Saturn task update") && $0.contains("needs a gate decision") } }
+
+        try database.save(RunEngineState(hold: RunHold(reason: .gates, stepId: DeliveryPipeline.gatesID, runStepId: 44, message: "Gates")), runId: runId)
+        try await waitUntil { reports(setup, in: main).count == 2 }
+        let thread = RequestThread(task: main, messages: helper.messages(setup, main), runs: [], timelines: [:], requests: [], heldRunIDs: [])
+        #expect(thread.items.filter { if case .taskGate = $0 { true } else { false } }.map(\.id) == ["task-gate-\(runId)-30", "task-gate-\(runId)-44"])
+
+        chat.taskReport.check()
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(reports(setup, in: main).count == 2)
+    }
+
     @Test func anArchivedParentStillGetsTheUpdateAndItsExistingPilotWakesOnFailure() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }

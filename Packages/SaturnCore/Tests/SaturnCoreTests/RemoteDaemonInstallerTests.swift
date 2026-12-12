@@ -31,7 +31,7 @@ struct RemoteDaemonInstallerTests {
         #expect(RemoteDaemonState.parse("uid=501\nhome=/Users/me\narch=arm64\ngui=0\n")?.hasGUISession == false)
     }
 
-    @Test func plansInstallUpgradeAndRefusesToDowngrade() throws {
+    @Test func plansInstallUpgradeAndRefusesANewerProtocol() throws {
         let hash = try #require(installer.localHash)
         let current = DaemonVersion.current
         #expect(installer.plan(for: state(nil)) == .install)
@@ -39,9 +39,7 @@ struct RemoteDaemonInstallerTests {
         #expect(installer.plan(for: state(current, hash: hash, loaded: false)) == .install)
         #expect(installer.plan(for: state(current, hash: "different")) == .upgrade)
         #expect(installer.plan(for: state(DaemonVersion(protocolVersion: current.protocolVersion - 1, buildVersion: "0.9"))) == .upgrade)
-        #expect(installer.plan(for: state(DaemonVersion(protocolVersion: current.protocolVersion, buildVersion: "0.0.9"), hash: hash)) == .upgrade)
         #expect(installer.plan(for: state(DaemonVersion(protocolVersion: current.protocolVersion + 1, buildVersion: "9.0"))) == .daemonIsNewer)
-        #expect(installer.plan(for: state(DaemonVersion(protocolVersion: current.protocolVersion, buildVersion: "99.0.0"))) == .daemonIsNewer)
     }
 
     @Test func aRebuiltBinaryWithTheSameBuildVersionIsAnUpgrade() throws {
@@ -59,12 +57,16 @@ struct RemoteDaemonInstallerTests {
         #expect(installer.plan(for: state(newer, hash: "other")) == .daemonIsNewer)
     }
 
-    @Test func aLegacyOneDotZeroDaemonIsUpgradedNotRefused() {
-        let legacy = DaemonVersion(protocolVersion: SaturnProtocol.version, buildVersion: "1.0.0", binaryHash: "old")
-        #expect(installer.plan(for: state(legacy, hash: "old")) == .upgrade)
-        #expect(installer.plan(for: state(legacy)) == .upgrade)
-        let newerProtocol = DaemonVersion(protocolVersion: SaturnProtocol.version + 1, buildVersion: "1.0.0")
-        #expect(installer.plan(for: state(newerProtocol)) == .daemonIsNewer)
+    @Test func buildVersionNeverBlocksAnUpgrade() throws {
+        let hash = try #require(installer.localHash)
+        let local = DaemonVersion(protocolVersion: SaturnProtocol.version, buildVersion: "0.1.1")
+        let deployed = DaemonVersion(protocolVersion: SaturnProtocol.version, buildVersion: "1.0.0", binaryHash: "old")
+        #expect(installer.plan(for: state(deployed, hash: "old"), local: local) == .upgrade)
+        #expect(installer.plan(for: state(deployed), local: local) == .upgrade)
+        let sameBinary = DaemonVersion(protocolVersion: SaturnProtocol.version, buildVersion: "1.0.0", binaryHash: hash)
+        #expect(installer.plan(for: state(sameBinary, hash: hash), local: local) == .upToDate)
+        let newerProtocol = DaemonVersion(protocolVersion: SaturnProtocol.version + 1, buildVersion: "1.0.0", binaryHash: "old")
+        #expect(installer.plan(for: state(newerProtocol, hash: "old"), local: local) == .daemonIsNewer)
     }
 
     @Test func anOldDaemonWithoutAHashIsUpgraded() {

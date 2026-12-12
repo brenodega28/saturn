@@ -37,14 +37,6 @@ public struct DaemonVersion: Codable, Sendable, Hashable {
         if let text = value as? String { return Int(text) }
         return (value as? NSNumber)?.intValue
     }
-
-    public static func isOlder(_ lhs: String, than rhs: String) -> Bool {
-        lhs.compare(rhs, options: .numeric) == .orderedAscending
-    }
-
-    static let legacyBuildVersions: Set<String> = ["1.0.0"]
-
-    var isLegacyBuild: Bool { Self.legacyBuildVersions.contains(buildVersion) }
 }
 
 public struct RemoteDaemonState: Sendable, Hashable {
@@ -166,9 +158,6 @@ public struct RemoteDaemonInstaller: Sendable {
         guard let installed = state.installed else { return .install }
         if installed.protocolVersion > local.protocolVersion { return .daemonIsNewer }
         if installed.protocolVersion < local.protocolVersion { return .upgrade }
-        if installed.isLegacyBuild && !local.isLegacyBuild { return .upgrade }
-        if DaemonVersion.isOlder(local.buildVersion, than: installed.buildVersion) { return .daemonIsNewer }
-        if DaemonVersion.isOlder(installed.buildVersion, than: local.buildVersion) { return .upgrade }
         if let localHash, (state.binaryHash ?? installed.binaryHash) != localHash { return .upgrade }
         return state.isLoaded ? .upToDate : .install
     }

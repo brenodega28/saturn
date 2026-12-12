@@ -410,7 +410,7 @@ public enum HandoffMessage: Sendable, Hashable {
     case replySpec(String, draftId: String? = nil)
     case setChatStatus(ChatStatusTarget, reason: String?)
     case resolveRunHold(runID: Int64, action: HoldAction, note: String?)
-    case createTask(draftId: String?)
+    case createTask(draftId: String?, inline: SpecDraftRequest? = nil)
     case listTasks
     case messageTask(taskID: Int64, message: String, daemon: DaemonID? = nil)
     case listProjects
@@ -622,7 +622,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .postRepoRating:
             "Post this repo's agent-readiness rating as a card in the chat, at the end of the rate-repo skill. Give points for all six rubric categories (\(RepoRubric.categories.map { "\($0.id) 0–\($0.max)" }.joined(separator: ", "))), the fixes that would raise the score (each with a prompt a fresh Commander chat can act on alone, and points no higher than its category is missing), a markdown report and a one-line summary. Saturn checks it, fills in the branch, commit and duration, stores it and returns any problems for you to fix. Then end your turn."
         case .createTask:
-            "Create a task from an approved spec draft in this Commander chat. Pass the draft_id you gave draft_spec (leave it out for the draft without one). Saturn refuses drafts the user hasn't approved. The task gets its own Pilot chat seeded with the spec and brief, and its run starts on the fixed pipeline (plan, build, the spec's checkers, approve, merge queue) without another approval. The task reports back here when it finishes, needs the user or fails. Then end your turn."
+            "Create a task in this chat. Spec mode: create it from an approved spec draft by passing the draft_id you gave draft_spec (leave it out for the draft without one); Saturn refuses drafts the user hasn't approved and inline spec fields. Vibe mode: pass the work inline instead (title, brief, summary, acceptance_criteria and workers are required; interfaces, out_of_scope and verification are optional; in the General also project); Saturn writes the spec file, approves the workers and the task merges without the user's approval. The task gets its own Pilot chat seeded with the spec and brief, and its run starts on the fixed pipeline (plan, build, the spec's checkers, approve, merge queue) without another approval. The task reports back here when it finishes, needs the user or fails. Then end your turn."
         case .listTasks:
             "List the tasks this Commander chat created, with each task's id, title, status, stage, current run step and cost. Tasks on SSH hosts show their host and daemon id."
         case .listProjects:
@@ -646,7 +646,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .removeFromMergeQueue:
             "Remove a task from the merge queue when the user rules it out. Saturn cancels its run, cleans up its worktrees and keeps its delivery branch, releases tasks held until it, and starts the next merge. A task that is merging right now can't be removed."
         case .resolveRunHold:
-            "Resolve a run hold Saturn sent you: a failed, timed-out or looping step of this chat’s run. Fix the problem first, then pick retry (run the failed step again), continue (allow one more loop round) or fail (stop the run). These do exactly what the user’s Retry, Continue once and Fail buttons do."
+            "Resolve a run hold Saturn sent you: a failed, timed-out or looping step of this chat’s run, or gate findings in a Vibe task. Fix the problem first, then pick retry (run the failed step again), continue (allow one more loop round) or fail (stop the run). These do exactly what the user’s Retry, Continue once and Fail buttons do. For gate findings, continue accepts them and retry sends the work back to the builders with them."
         }
     }
 }

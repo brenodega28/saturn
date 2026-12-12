@@ -193,6 +193,18 @@ public enum ChatCommands {
         }
     }
 
+    public struct SetPlanOptions: DaemonCommand {
+        public static let name = "chat.setPlanOptions"
+        public var chatID: Int64
+        public var planMode: PlanMode?
+        public var grillLevel: GrillLevel?
+        public init(chatID: Int64, planMode: PlanMode? = nil, grillLevel: GrillLevel? = nil) {
+            self.chatID = chatID
+            self.planMode = planMode
+            self.grillLevel = grillLevel
+        }
+    }
+
     public struct StartProposal: DaemonCommand {
         public static let name = "chat.startProposal"
         public typealias Response = Run

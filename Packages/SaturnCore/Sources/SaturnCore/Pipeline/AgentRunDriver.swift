@@ -285,6 +285,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
         case .readChat(let request):
             return try await readChat(request)
         case .draftSpec(var request):
+            if mainChat(of: agent)?.effectivePlanMode == .vibe { throw HandoffError.notAllowed(Self.draftInVibeMode) }
             if mainChat(of: agent) == nil { request.draftId = nil }
             let target = try specTarget(request.project, for: agent)
             return try await postSpecDraft(try draftSpec(request, from: agent), draftId: request.draftId, target: target, from: agent)
@@ -300,8 +301,8 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
             return reply
         case .resolveRunHold(let runID, let action, let note):
             return try resolveRunHold(runID, action: action, note: note, from: agent)
-        case .createTask(let draftId):
-            return try await createTask(fromDraft: draftId, from: agent)
+        case .createTask(let draftId, let inline):
+            return try await createTask(fromDraft: draftId, inline: inline, from: agent)
         case .listTasks:
             return try await listTasks(from: agent)
         case .messageTask(let taskID, let message, let daemon):
@@ -322,13 +323,18 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
         }
         let hold = try runtime.database.engineState(runId: runID).hold
         do {
-            try engine.resolvePilotHold(run, action: action)
+            try engine.resolvePilotHold(run, action: action, note: note)
         } catch let error as RunEngineError {
             throw HandoffError.notAllowed(error.localizedDescription)
         }
         let step = hold.map { " on \($0.message)" } ?? ""
         let text = "\(AgentNaming.displayName(of: agent)) chose \(action.rawValue)\(step)" + (note.map { " — \($0)" } ?? "")
         try runtime.database.insert(ChatMessage(projectId: agent.projectId, taskId: taskId, kind: .note, text: text, runId: runID, createdAt: .now))
+        if hold?.reason == .gates {
+            return action == .continue
+                ? "Saturn accepted the gate findings and the run continues. End your turn now."
+                : "Saturn sent the work back to the builders with the gate findings. End your turn now."
+        }
         switch action {
         case .retry: return "Saturn is running the step again. End your turn now; Saturn tells you if it fails again."
         case .continue: return "Saturn allowed one more round. End your turn now; Saturn tells you if it stops again."

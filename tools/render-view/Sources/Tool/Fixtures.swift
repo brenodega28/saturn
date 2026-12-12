@@ -90,6 +90,9 @@ enum FixtureCatalog {
         ViewFixture(view: "ChatSidebar", name: "merge-queue-collapsed", size: CGSize(width: Tokens.Size.sidebar, height: 900)) {
             SidebarFixtures.sidebar(needsYouOnly: false, chats: SidebarFixtures.mergeChats, openProjects: [])
         },
+        ViewFixture(view: "ChatSidebar", name: "empty-project-expanded", size: CGSize(width: Tokens.Size.sidebar, height: 420)) {
+            SidebarFixtures.sidebar(needsYouOnly: false, chats: [], openProjects: ["monorepo"])
+        },
         ViewFixture(view: "ProjectPane", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 520)) {
             ProjectPaneFixtures.pane()
         },
@@ -618,7 +621,7 @@ enum SidebarFixtures {
             ProjectsHead(needsYouOnly: needsYouOnly, count: rows.count)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(rows) { project in
-                    ProjectSectionView(project: project, forceOpen: needsYouOnly || openProjects.contains(project.project.name), openCommander: {}, openProject: CommanderRow.opensProjectPage(project.project) ? {} : nil, newChat: {}) {
+                    ProjectSectionView(project: project, forceOpen: needsYouOnly || openProjects.contains(project.project.name), openCommander: {}, openProject: CommanderRow.opensProjectPage(project.project) ? {} : nil) {
                         ProjectMergeGroups(merge: project.merge) { chat in
                             TaskChatRowLabel(summary: chat, crew: nil)
                         }

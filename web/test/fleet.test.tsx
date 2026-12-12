@@ -148,7 +148,7 @@ describe('fleet sessions', () => {
     const offline = drawer.getByRole('button', { name: /^apogee, macserver offline/ })
     expect(offline.closest('.project')).toHaveClass('offline')
     await userEvent.setup().click(drawer.getByRole('button', { name: 'Expand zenith' }))
-    expect(within(drawer.getByRole('list', { name: 'zenith chats' })).getByRole('button', { name: 'New chat' })).toBeDisabled()
+    expect(within(drawer.getByRole('list', { name: 'zenith chats' })).getByRole('button', { name: 'Chat with Commander' })).toBeDisabled()
     expect(drawer.getByRole('group', { name: 'macserver, Offline, unhealthy, macserver is unreachable' })).toBeInTheDocument()
     expect(drawer.getByRole('button', { name: 'perigee, Local, 2 need you' })).toBeEnabled()
     expect(useApp.getState().status).toBe('online')

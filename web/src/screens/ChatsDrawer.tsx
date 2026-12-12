@@ -92,8 +92,7 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
           )}
           {sidebar.projects.map((entry) => (
             <ProjectRow key={`${entry.daemonID}:${entry.projectId}`} entry={entry} open={isOpen(entry)} current={current}
-              onToggle={() => toggleOpen(entry)} onOpenCommander={() => openCommander(entry)}
-              onNewChat={() => state.setComposing(true, entry.projectId, entry.daemonID)} onOpenChat={openSummary} />
+              onToggle={() => toggleOpen(entry)} onOpenCommander={() => openCommander(entry)} onOpenChat={openSummary} />
           ))}
           {sidebar.offlineMachines.map((machine) => (
             <p key={machine} className="machine-offline" role="status">{machine} offline</p>

@@ -267,6 +267,24 @@ public struct ClaudeLaunch: Sendable, Equatable {
         """
     }
 
+    public static let delegateRule = "You can run commands and edit files yourself, but you delegate. Anything that changes code, builds the app, runs long suites or takes long goes to a task (create_task in Vibe mode, draft_spec otherwise). Do quick work yourself: reading, inspecting git and history, short queries and commands, small config, docs or environment fixes, and checking on tasks."
+
+    public static func delegatingSystemPrompt(
+        agentName: String, directory: URL, canOpenWorktree: Bool = false, shellRules rules: String, selfService: String = ownerSelfService
+    ) -> String {
+        let branch = canOpenWorktree
+            ? " When you want a reviewable branch of your own, you can call `\(HandoffTool.openWorktree.qualifiedName)`; your next turn then runs in that worktree. It's optional."
+            : ""
+        return """
+        You are \(agentName), run by Saturn. You work from \(directory.path) and can read every file \
+        and worktree you are given, run commands and inspect history. \(delegateRule)\(branch)
+
+        \(selfService)
+
+        \(rules)
+        """
+    }
+
     public static let selfServiceRule = "Do everything you can yourself: run the commands, read the files, fix the environment."
 
     public static let handOffRule = "Hand a step to the user only as a last resort, when your tools or permissions can't do it. Whenever you need the user to do something, give the exact commands to run, each in its own code block, with the directory to run it from."
@@ -275,8 +293,10 @@ public struct ClaudeLaunch: Sendable, Equatable {
 
     public static let standardSelfService = selfServiceRule + " " + handOffRule
 
+    public static let ownerSelfService = selfServiceRule + " " + ownerHandOffRule
+
     public static func selfService(for policy: PermissionPolicy) -> String {
-        policy.writeGuard.guardsSourceOnly ? selfServiceRule + " " + ownerHandOffRule : standardSelfService
+        policy.writeGuard.guardsSourceOnly ? ownerSelfService : standardSelfService
     }
 
     static let readOnlyWritesRule = "Because you are read-only, commands that change files (mv, cp, mkdir, touch, sed -i, tee, > redirects, formatters that write, and git commands that change the repo) need the user’s OK too, except file changes inside temp folders (/tmp, /private/tmp, the scratchpad), which don’t need asking."

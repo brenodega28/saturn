@@ -1,6 +1,6 @@
 ---
 title: Commander and General get full Claude Code permissions
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Permissions Dev, reason: "Changes the permission profiles, push denial, write guard, launch rules and role prompts in SaturnCore", model: opus, model_reason: Engine and security-sensitive permission logic}
@@ -32,12 +32,12 @@ The user wants the Commander and the General to have the same permissions as a n
 
 ## Acceptance criteria
 
-- [ ] A Commander or General running `git push` gets a Saturn permission card instead of a hard deny. After the user allows it, the push runs
-- [ ] A Pilot, builder, checker or merge agent running `git push` is still denied with neverPushReason
-- [ ] A Commander can Edit/Write files in the project's main checkout without calling open_worktree and without a write-guard prompt for source files
-- [ ] The Commander's and General's launch prompts contain no 'never allowed', 'Saturn blocks it', 'read-only' or 'never edit' text; Pilot/builder prompts still contain the never-push rule
-- [ ] No PermissionCapability resolves to .never for commander or general under the built-in config
-- [ ] Unit tests cover push handling for each agent kind, the launch read-only flag, the write guard and the prompt text. The PermissionProfiles, PermissionRequests, ClaudeLaunch and Roles suites pass under timeout
+- [x] A Commander or General running `git push` gets a Saturn permission card instead of a hard deny. After the user allows it, the push runs
+- [x] A Pilot, builder, checker or merge agent running `git push` is still denied with neverPushReason
+- [x] A Commander can Edit/Write files in the project's main checkout without calling open_worktree and without a write-guard prompt for source files
+- [x] The Commander's and General's launch prompts contain no 'never allowed', 'Saturn blocks it', 'read-only' or 'never edit' text; Pilot/builder prompts still contain the never-push rule
+- [x] No PermissionCapability resolves to .never for commander or general under the built-in config
+- [x] Unit tests cover push handling for each agent kind, the launch read-only flag, the write guard and the prompt text. The PermissionProfiles, PermissionRequests, ClaudeLaunch and Roles suites pass under timeout
 
 ## Verification
 

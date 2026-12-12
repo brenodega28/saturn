@@ -126,7 +126,7 @@ async function audit(page, label) {
 async function fleetShots(page, scheme) {
   try {
     await page.getByRole('button', { name: 'Open chats' }).click()
-    const project = page.getByRole('button', { name: /^render-farm, Commander · SSH · macserver/ })
+    const project = page.getByRole('button', { name: /^render-farm, SSH · macserver/ })
     await project.scrollIntoViewIfNeeded()
     await page.waitForTimeout(200)
     await audit(page, `${scheme} fleet sidebar`)
@@ -213,7 +213,7 @@ for (const scheme of ['dark', 'light']) {
   }
   await page.getByRole('button', { name: 'Close details' }).click()
   await page.getByRole('button', { name: 'Open chats' }).click()
-  await page.getByRole('button', { name: /^monorepo, Commander/ }).click()
+  await page.getByRole('button', { name: /^monorepo, (Local|SSH)/ }).click()
   const card = page.getByRole('article', { name: /^Repo rating for/ })
   await card.waitFor()
   await page.waitForTimeout(300)
@@ -243,7 +243,7 @@ for (const scheme of ['dark', 'light']) {
   await spec.screenshot({ path: `${out}/spec-card-${scheme}.png` })
   await page.getByRole('button', { name: 'Open chats' }).click()
   await search.fill('')
-  await page.getByRole('button', { name: /^monorepo, Commander/ }).click()
+  await page.getByRole('button', { name: /^monorepo, (Local|SSH)/ }).click()
   const merge = page.getByRole('region', { name: 'Approval for Hamburger menu for mobile' })
   await merge.waitFor()
   await page.waitForTimeout(300)
@@ -260,7 +260,7 @@ for (const scheme of ['dark', 'light']) {
   await page.screenshot({ path: `${out}/task-gate-outcome-${scheme}.png` })
   try {
     await page.getByRole('button', { name: 'Open chats' }).click()
-    await page.getByRole('button', { name: /^ensemble, Commander/ }).click()
+    await page.getByRole('button', { name: /^ensemble, (Local|SSH)/ }).click()
     await page.waitForTimeout(400)
     const queue = page.getByRole('region', { name: 'Merge queue' })
     await queue.waitFor({ timeout: 5000 })
@@ -275,7 +275,7 @@ for (const scheme of ['dark', 'light']) {
     problems.push(`${scheme} merge queue: ${error.message.split('\n')[0]}`)
   }
   await page.getByRole('button', { name: 'Open chats' }).click()
-  await page.getByRole('button', { name: /^atlas, Commander/ }).click()
+  await page.getByRole('button', { name: /^atlas, (Local|SSH)/ }).click()
   const clearedEntry = page.getByRole('button', { name: 'Cleared history' })
   await clearedEntry.waitFor()
   await page.waitForTimeout(300)

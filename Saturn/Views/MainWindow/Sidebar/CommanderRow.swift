@@ -12,7 +12,7 @@ struct CommanderRow: View {
 
     var body: some View {
         let title = title ?? project.name
-        let subtitle = subtitle ?? "\(AgentKind.commander.name) · \(Self.location(of: workspace))"
+        let subtitle = subtitle ?? Self.location(of: workspace)
         let main = workspace.mainChat(in: project)
         let badge = workspace.commanderBadge(in: project)
         let isSelected = main?.id.map { model.activePage?.kind.shows(chat: $0, on: workspace.id) == true } ?? false
@@ -40,7 +40,9 @@ struct CommanderRow: View {
     }
 
     static func location(remoteHost: String?) -> String {
-        remoteHost.map { "SSH · \($0)" } ?? "Local"
+        guard let remoteHost else { return "Local" }
+        let host = remoteHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        return host.isEmpty ? "SSH" : "SSH · \(host)"
     }
 }
 

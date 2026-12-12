@@ -118,6 +118,16 @@ enum FixtureCatalog {
             }
             .padding(12)
         },
+        ViewFixture(view: "ProjectRow", name: "counts", size: CGSize(width: Tokens.Size.sidebar, height: 250)) {
+            VStack(alignment: .leading, spacing: 4) {
+                ProjectRow(project: ProjectRowFixtures.row("saturn", needsYou: 3, running: 2, badge: .needsYou), isOpen: true, open: {}, openProject: {}, toggle: {})
+                ProjectRow(project: ProjectRowFixtures.row("monorepo", needsYou: 12, running: 1, badge: .needsYou), isOpen: true, open: {}, openProject: {}, toggle: {})
+                ProjectRow(project: ProjectRowFixtures.row("perigee", running: 4, host: "build-box"), isOpen: false, open: {}, openProject: {}, toggle: {})
+                ProjectRow(project: ProjectRowFixtures.row("docs", badge: .readyToMerge), isOpen: false, open: {}, openProject: {}, toggle: {})
+                ProjectRow(project: ProjectRowFixtures.row("notes"), isOpen: false, open: {}, openProject: {}, toggle: {})
+            }
+            .padding(12)
+        },
         ViewFixture(view: "MergeQueueCard", name: "default", size: CGSize(width: 560, height: 230)) {
             MergeQueueCard(entries: MergeQueueFixtures.card, remove: { _ in })
                 .padding(16)
@@ -262,6 +272,17 @@ enum FixtureCatalog {
 }
 
 @MainActor
+enum ProjectRowFixtures {
+    static func row(_ name: String, needsYou: Int = 0, running: Int = 0, badge: CommanderBadge = .none, host: String? = nil) -> SidebarProject {
+        let now = Date()
+        let project = Project(id: Int64(abs(name.hashValue % 1000)), name: name, path: "/Users/me/code/\(name)", host: host, isOpen: true, createdAt: now, lastOpenedAt: now)
+        let entry = ProjectSidebar.ProjectEntry<String, ChatSummary>(
+            projectId: name, needsYouCount: needsYou, runningCount: running, rank: needsYou > 0 ? 0 : 1, lastActivity: now, chats: []
+        )
+        return SidebarProject(daemon: UUID(), project: project, remoteHost: host, badge: badge, isSelected: false, entry: entry)
+    }
+}
+
 enum ComposerToolbarFixtures {
     static let size = CGSize(width: 560, height: 96)
 
@@ -597,7 +618,7 @@ enum SidebarFixtures {
             ProjectsHead(needsYouOnly: needsYouOnly, count: rows.count)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(rows) { project in
-                    ProjectSectionView(project: project, forceOpen: needsYouOnly || openProjects.contains(project.project.name), openCommander: {}, newChat: {}) {
+                    ProjectSectionView(project: project, forceOpen: needsYouOnly || openProjects.contains(project.project.name), openCommander: {}, openProject: CommanderRow.opensProjectPage(project.project) ? {} : nil, newChat: {}) {
                         ProjectMergeGroups(merge: project.merge) { chat in
                             TaskChatRowLabel(summary: chat, crew: nil)
                         }

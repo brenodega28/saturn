@@ -72,14 +72,16 @@ struct ProjectSectionView<Rows: View>: View {
     let project: SidebarProject
     let forceOpen: Bool
     let openCommander: () -> Void
+    let openProject: (() -> Void)?
     let newChat: () -> Void
     let rows: Rows
     @AppStorage private var stored: Bool?
 
-    init(project: SidebarProject, forceOpen: Bool, openCommander: @escaping () -> Void, newChat: @escaping () -> Void, @ViewBuilder rows: () -> Rows) {
+    init(project: SidebarProject, forceOpen: Bool, openCommander: @escaping () -> Void, openProject: (() -> Void)?, newChat: @escaping () -> Void, @ViewBuilder rows: () -> Rows) {
         self.project = project
         self.forceOpen = forceOpen
         self.openCommander = openCommander
+        self.openProject = openProject
         self.newChat = newChat
         self.rows = rows()
         _stored = AppStorage(project.openKey, store: AppDefaults.store)
@@ -91,7 +93,7 @@ struct ProjectSectionView<Rows: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ProjectRow(project: project, isOpen: isOpen, open: openCommander) {
+            ProjectRow(project: project, isOpen: isOpen, open: openCommander, openProject: openProject) {
                 withAnimation(.snappy(duration: 0.2)) { stored = !isOpen }
             }
             if isOpen {
@@ -117,6 +119,7 @@ struct ProjectRow: View {
     let project: SidebarProject
     let isOpen: Bool
     let open: () -> Void
+    var openProject: (() -> Void)? = nil
     let toggle: () -> Void
     @State private var isHovered = false
 
@@ -124,7 +127,7 @@ struct ProjectRow: View {
         HStack(spacing: 0) {
             Button(action: open) {
                 HStack(spacing: 9) {
-                    CommanderGlyph(badge: project.badge)
+                    CommanderGlyph(badge: project.badge, needsYou: project.entry.needsYouCount, running: project.entry.runningCount)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(project.project.name)
                             .font(.system(size: 13.5, weight: .semibold))
@@ -140,8 +143,6 @@ struct ProjectRow: View {
                     }
                     Spacer(minLength: 4)
                     if !isOpen { MergeBadge(count: project.merge.queued.count) }
-                    CountPill(count: project.entry.needsYouCount, color: Tokens.need)
-                    CountPill(count: project.entry.runningCount, color: Tokens.build)
                 }
                 .padding(EdgeInsets(top: 7, leading: 8, bottom: 7, trailing: 4))
                 .contentShape(.rect)
@@ -160,6 +161,19 @@ struct ProjectRow: View {
             .padding(.trailing, 2)
             .help(isOpen ? "Collapse" : "Expand")
             .accessibilityLabel(isOpen ? "Collapse \(project.project.name)" : "Expand \(project.project.name)")
+            if let openProject {
+                Button(action: openProject) {
+                    Image(systemName: "arrow.up.forward.square")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Tokens.text3)
+                        .frame(width: 24, height: 30)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 2)
+                .help("Open \(project.project.name) project page")
+                .accessibilityLabel("Open \(project.project.name) project page")
+            }
         }
         .background(project.isSelected ? Tokens.selection : isHovered ? Tokens.hover : .clear, in: .rect(cornerRadius: 9, style: .continuous))
         .onHover { isHovered = $0 }
@@ -172,25 +186,6 @@ struct ProjectRow: View {
         if project.entry.runningCount > 0 { parts.append("\(project.entry.runningCount) running") }
         if !isOpen, !project.merge.queued.isEmpty { parts.append("\(project.merge.queued.count) in the merge queue") }
         return parts.joined(separator: ", ")
-    }
-}
-
-struct CountPill: View {
-    let count: Int
-    let color: Color
-
-    var body: some View {
-        if count > 0 {
-            Text("\(count)")
-                .font(.system(size: 11, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(color)
-                .padding(.horizontal, 5)
-                .frame(minWidth: 18, minHeight: 18)
-                .background(color.opacity(0.16), in: Capsule())
-                .padding(.leading, 4)
-                .accessibilityHidden(true)
-        }
     }
 }
 

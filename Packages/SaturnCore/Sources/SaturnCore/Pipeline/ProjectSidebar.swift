@@ -33,6 +33,15 @@ public enum ProjectSidebar {
         public let rank: Int
         public let lastActivity: Date
         public let chats: [Item]
+
+        public init(projectId: ProjectID, needsYouCount: Int, runningCount: Int, rank: Int, lastActivity: Date, chats: [Item]) {
+            self.projectId = projectId
+            self.needsYouCount = needsYouCount
+            self.runningCount = runningCount
+            self.rank = rank
+            self.lastActivity = lastActivity
+            self.chats = chats
+        }
     }
 
     public struct Result<ProjectID: Hashable, Item> {

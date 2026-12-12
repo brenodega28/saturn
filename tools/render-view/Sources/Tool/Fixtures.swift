@@ -164,42 +164,8 @@ enum FixtureCatalog {
         ViewFixture(view: "ApprovalCardContent", name: "waiting", size: CGSize(width: 640, height: 130)) {
             approvalCard(nil)
         },
-        ViewFixture(view: "TaskApprovalCard", name: "waiting", size: CGSize(width: 640, height: 160)) {
-            TaskApprovalFrame(taskTitle: "Refunds via Stripe", openTask: {}) {
-                ApprovalCardContent(
-                    title: "Approve “Refunds via Stripe”", detail: "All checks passed. Ready to merge into main.", baseBranch: "main", progress: nil,
-                    keyGroup: "approval:7:", resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}
-                )
-            }
-            .padding(16)
-        },
-        ViewFixture(view: "TaskGateCard", name: "live", size: CGSize(width: 640, height: 200)) {
-            TaskApprovalFrame(taskTitle: "Refunds via Stripe", openTask: {}) {
-                TaskGateCardContent(
-                    title: "Gate findings need your decision",
-                    detail: "New dependency: stripe@14.2.0 (npm). Not on the allowlist.",
-                    run: Run(id: 7, projectId: 1, taskId: 5, workflow: "delivery", status: .waitingOnYou, startedAt: .now, title: "Refunds via Stripe", baseBranch: "main"),
-                    resolve: { _ in }
-                )
-            }
-            .padding(16)
-        },
-        ViewFixture(view: "TaskGateCard", name: "outcome", size: CGSize(width: 640, height: 130)) {
-            VStack(spacing: 10) {
-                TaskGateOutcomeRow(title: "Refunds via Stripe", state: .accepted, openTask: {})
-                TaskGateOutcomeRow(title: "Refunds via Stripe", state: .sentBack, openTask: {})
-            }
-            .padding(16)
-        },
-        ViewFixture(view: "TaskApprovalCard", name: "failed",size: CGSize(width: 640, height: 200)) {
-            TaskApprovalFrame(taskTitle: "Refunds via Stripe", openTask: {}) {
-                ApprovalCardContent(
-                    title: "Approve “Refunds via Stripe”", detail: nil, baseBranch: "main",
-                    progress: FinishProgress(runId: 7, phase: .failed, error: "Merge conflict in refunds.py"),
-                    keyGroup: "approval:7:", resolve: { _, _ in }, openChanges: {}, openMergeQueue: {}
-                )
-            }
-            .padding(16)
+        ViewFixture(view: "MirroredTaskCards", name: "commander", size: CGSize(width: 720, height: 860)) {
+            MirroredTaskCardsFixtures.chat()
         },
         ViewFixture(view: "ApprovalCardContent", name: "preparing", size: CGSize(width: 640, height: 150)) {
             approvalCard(FinishProgress(runId: 7, phase: .preparingDelivery))
@@ -680,6 +646,10 @@ enum ProjectPaneFixtures {
             .environment(projectModel!)
     }
 
+    static func injected(_ view: some View) -> some View {
+        view.environment(workspace).environment(projectModel!)
+    }
+
     static func pane() -> some View {
         ProjectPane(project: SidebarFixtures.projects[0].project)
             .environment(workspace)
@@ -876,5 +846,51 @@ enum PipelineFixtures {
         let pipeline = DeliveryPipeline.legacy(snapshot: legacySnapshot) ?? DeliveryPipeline()
         let steps = ["plan", "build", "review", "qa", "approve", "end"].enumerated().map { step(Int64($0.offset + 1), $0.element, StepOutcome.done) }
         return RunGraph(pipeline: pipeline, run: run, steps: steps, hold: nil)
+    }
+}
+
+@MainActor
+enum MirroredTaskCardsFixtures {
+    static let project = SidebarFixtures.projects[0].project
+
+    static func task(_ id: Int64, _ title: String) -> Chat {
+        Chat(id: id, projectId: 1, title: title, body: "", source: .chat, status: .running, kind: .task, parentChatId: 1, createdAt: .now, updatedAt: .now)
+    }
+
+    static let gateRun = Run(id: 7, projectId: 1, taskId: 5, workflow: "delivery", status: .waitingOnYou, startedAt: .now, title: "Refunds via Stripe", baseBranch: "main")
+    static let gateHold = RunHold(reason: .gates, stepId: "gates", requestId: 30, message: "Gate findings need your decision")
+    static let gateRequest = ChatRequest(
+        id: 30, projectId: 1, taskId: 5, runId: 7, kind: .gate, title: "Gate findings need your decision",
+        body: "New dependency: stripe@14.2.0 (npm). Not on the allowlist.", createdAt: .now
+    )
+    static let permission = ChatMessage(
+        id: 12, projectId: 1, taskId: 6, kind: .permission, text: "npm install --save-dev vitest", title: "Builder 3", createdAt: .now,
+        permissionStatus: .pending
+    )
+
+    static func chat() -> some View {
+        let timeline = RunTimeline(run: gateRun, pipeline: DeliveryPipeline(), steps: [], hold: gateHold, inbox: [gateRequest])
+        return ProjectPaneFixtures.injected(
+            VStack(alignment: .leading, spacing: 18) {
+                RequestBubble(text: "Ship refunds and add a test runner.", date: .now, attachments: [])
+                AgentBubble(role: nil, name: "Commander", date: .now) {
+                    ChatText("I started two tasks: **Refunds via Stripe** and **Add Vitest**. Their cards show up here as they need you.")
+                }
+                ChatNote(text: "Task “Refunds via Stripe” needs your decision on gate findings — saturn://chat/5")
+                TaskCardRow(task: task(4, "Queue backend"), openTask: {}) {
+                    QuestionCardContent(item: PendingFixtures.question, recipient: "Pilot", send: { _ in }) { EmptyView() }
+                }
+                TaskCardRow(task: task(5, "Refunds via Stripe"), openTask: {}) {
+                    Text("The gates found things you need to decide on: continue, or send the work back.").font(.system(size: 14))
+                    HoldCard(run: gateRun, project: project, hold: gateHold, timeline: timeline, reload: {})
+                }
+                TaskCardRow(task: task(6, "Add Vitest"), openTask: {}) {
+                    PermissionCard(card: permission, project: project)
+                }
+            }
+            .padding(24)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(Tokens.window)
+        )
     }
 }

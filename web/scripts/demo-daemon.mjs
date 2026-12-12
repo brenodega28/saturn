@@ -137,6 +137,9 @@ function gateRows() {
     runRow(61, 61, 'Fix the login redirect', 'running', '{}'),
     gateStep(83, 61, 'succeeded', 'passed'),
     note(311, 61, 61, 83, 'Fix the login redirect', '2026-11-25 14:05:01.000'),
+    row('chatRequest', 84, { projectId: 1, taskId: 61, runId: 61, kind: 'question', title: 'Which redirect target?', body: '', status: 'open', createdAt: '2026-11-25 14:06:00.000',
+      questions: JSON.stringify([{ question: 'Where should the login redirect go after sign-in?', options: ['The dashboard', 'The last page'] }]) }),
+    row('chatMessage', 312, { projectId: 1, taskId: 61, kind: 'permission', text: 'Run npm test -- login', permissionRequestId: 85, permissionStatus: 'pending', capability: 'shell', createdAt: '2026-11-25 14:07:00.000' }),
   ]
 }
 

@@ -483,8 +483,7 @@ public final class ChatSession {
         for message in messages.reversed() {
             if message.kind == .user || message.kind == .agent { break }
             guard message.kind == .note,
-                  let state = TaskReport.reportState(fromNoteTitle: message.title),
-                  !state.wakesCommander else { continue }
+                  TaskReport.reportWokeCommander(noteTitle: message.title) == false else { continue }
             updates.append("- \(message.text)")
         }
         guard !updates.isEmpty else { return nil }

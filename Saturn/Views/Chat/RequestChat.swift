@@ -221,11 +221,38 @@ struct RequestChat: View {
             ChatRequestCard(item: request)
         case .activity(let line):
             ActivityLineRow(line: line, appearance: activityAppearance(line))
-        case .taskApproval(let taskId, let runId, let stepId):
-            TaskApprovalCard(taskId: taskId, runId: runId, stepId: stepId)
-        case .taskGate(let taskId, let runId, let stepId):
-            TaskGateCard(taskId: taskId, runId: runId, stepId: stepId)
+        case .taskCard(let child, let inner):
+            TaskCardRow(task: child) { workspace.openChat(id: child.id ?? 0) } content: {
+                taskCard(inner, project: childProject(child), data: data)
+            }
         }
+    }
+
+    @ViewBuilder
+    private func taskCard(_ item: RequestThread.Item, project: Project, data: RequestThreadData) -> some View {
+        switch item {
+        case .openQuestion(let question):
+            QuestionCard(item: question, project: project, reload: reload)
+        case .hold(let run):
+            if let timeline = run.id.flatMap({ data.timelines[$0] }) {
+                if let hold = run.id.flatMap({ workspace.connection.holds[$0] }) {
+                    Text(holdSentence(hold, run: run, timeline: timeline)).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                    HoldCard(run: run, project: project, hold: hold, timeline: timeline, reload: reload)
+                } else if let approval = timeline.approvedEntry {
+                    ApprovalCard(run: run, title: approval.title, detail: nil, reload: reload)
+                }
+            }
+        case .notice(let request):
+            ChatRequestCard(item: request)
+        case .message(let message) where message.kind == .permission:
+            PermissionCard(card: message, project: project)
+        default:
+            EmptyView()
+        }
+    }
+
+    private func childProject(_ child: Chat) -> Project {
+        child.projectId == project.id ? project : (try? workspace.database.project(id: child.projectId)) ?? project
     }
 
     private func activityAppearance(_ line: TaskActivityLine) -> RoleAppearance {

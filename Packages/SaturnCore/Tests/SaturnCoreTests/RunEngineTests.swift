@@ -21,7 +21,7 @@ import Testing
         let id = try await h.start()
 
         let run = try h.run(id)
-        #expect(run.workflow == Pipeline.workflowID)
+        #expect(run.workflow == Pipeline.id)
         #expect(run.workflowSnapshot.isEmpty)
         #expect(run.endAction == nil)
         #expect(run.status == .waitingOnYou)
@@ -268,7 +268,7 @@ import Testing
         #expect(try h.run(building).status == .running)
         #expect(try h.run(waiting).status == .waitingOnYou)
 
-        let driver = ScriptedWorkflowDriver()
+        let driver = ScriptedRunDriver()
         driver.script("build", H.done("Reattached and finished"))
         driver.script(H.review, .hang)
         let engine = RunEngine(database: h.database, driver: driver)
@@ -582,7 +582,7 @@ import Testing
     @Test func aMergeConflictTellsThePilotTheBranchAndFiles() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
-        let driver = FinishFailingDriver(base: h.driver, error: WorkflowDriverError.mergeConflict(branch: "crew/builder-1/refunds", files: ["refunds.py", "totals.py"]))
+        let driver = FinishFailingDriver(base: h.driver, error: RunDriverError.mergeConflict(branch: "crew/builder-1/refunds", files: ["refunds.py", "totals.py"]))
         let owner = PilotInbox(h, engine: RunEngine(database: h.database, driver: driver))
         h.driver.script("build", H.done())
 
@@ -599,7 +599,7 @@ import Testing
     @Test func anUnsafeMergeGoesToThePilot() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
-        let driver = FinishFailingDriver(base: h.driver, error: WorkflowDriverError.unsafeMerge("main has uncommitted changes."))
+        let driver = FinishFailingDriver(base: h.driver, error: RunDriverError.unsafeMerge("main has uncommitted changes."))
         let owner = PilotInbox(h, engine: RunEngine(database: h.database, driver: driver))
         h.driver.script("build", H.done())
 
@@ -759,11 +759,11 @@ final class PilotInbox {
 }
 
 @MainActor
-final class FinishFailingDriver: WorkflowDriver {
-    let base: ScriptedWorkflowDriver
+final class FinishFailingDriver: RunDriver {
+    let base: ScriptedRunDriver
     let error: any Error
 
-    init(base: ScriptedWorkflowDriver, error: any Error) {
+    init(base: ScriptedRunDriver, error: any Error) {
         self.base = base
         self.error = error
     }

@@ -71,7 +71,7 @@ struct RealModelPermissionModeTests {
     @Test(.timeLimit(.minutes(20))) func everyModeAgainstTheRealModel() async throws {
         let (runtime, database, project, repo, data) = try await makeRuntime()
         defer { repo.delete(); try? FileManager.default.removeItem(at: data) }
-        let driver = AgentWorkflowDriver(runtime: runtime)
+        let driver = AgentRunDriver(runtime: runtime)
         driver.gitProvider = { repo.git }
         try await driver.ensureServer()
 

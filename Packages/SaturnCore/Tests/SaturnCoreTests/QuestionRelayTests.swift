@@ -82,7 +82,7 @@ import Testing
     @MainActor
     struct PilotRun {
         let harness: AgentHarness
-        let driver: AgentWorkflowDriver
+        let driver: AgentRunDriver
         let run: Run
         let owner: Agent
         let builders: [Agent]
@@ -101,7 +101,7 @@ import Testing
     func makePilotRun(crew: PipelineCrew = WorkflowHarness.crew, withOwner: Bool = true) async throws -> PilotRun {
         let harness = try await AgentHarness.make(mode: "workflow")
         try LegacyWorkflows.install(repository: harness.repo.root)
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         driver.pollInterval = .milliseconds(20)
         driver.questionWindow = .milliseconds(25)
@@ -222,7 +222,7 @@ import Testing
         let sent = try await setup.driver.receive(.agentMessage(agent: "Dev 1", message: "Use SQLite."), from: setup.owner.id!)
         #expect(sent == "Sent to Dev 1.")
 
-        await #expect(throws: WorkflowDriverError.self) { try await follow.value }
+        await #expect(throws: RunDriverError.self) { try await follow.value }
         #expect(transcript().contains("Use SQLite."))
         #expect(transcript().contains("You ended your turn"))
     }

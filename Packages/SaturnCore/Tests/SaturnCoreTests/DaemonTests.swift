@@ -106,7 +106,7 @@ import Testing
         let agent = try seeded.insert(Agent(
             projectId: project.id!, role: AgentKind.builder.rawValue, name: "Builder 1", status: .working, processID: 999_999, createdAt: now, updatedAt: now
         ))
-        let scripted = ScriptedWorkflowDriver()
+        let scripted = ScriptedRunDriver()
         scripted.script("plan", .hang)
         let dying = RunEngine(database: seeded, driver: scripted)
         let run = try dying.start(task: chat, project: project)

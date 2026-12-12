@@ -8,8 +8,6 @@ public enum General {
         .askHuman, .draftSpec, .replySpec, .createTask, .listTasks, .readChat, .messageTask, .listProjects,
     ]).union(HandoffTool.mergeQueueTools)
 
-    public static let claudeTools = ["Bash", "Read", "Glob", "Grep", "Edit", "Write", "WebFetch", "WebSearch"]
-
     public static var builtInRole: RoleDefinition {
         RoleDefinition(
             id: roleID, name: AgentKind.general.name, description: AgentKind.general.summary,

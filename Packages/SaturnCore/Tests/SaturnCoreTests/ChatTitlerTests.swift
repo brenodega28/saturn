@@ -55,10 +55,10 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct ChatTitlerTests {
-    typealias Setup = WorkflowDriverTests.Setup
+    typealias Setup = RunDriverTests.Setup
 
     func makeChat(timeout: Duration = .seconds(20)) async throws -> (Setup, ChatSession) {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         let titler = ChatTitler(runtime: setup.harness.runtime, timeout: timeout)
         return (setup, ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver, titler: titler))
     }

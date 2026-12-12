@@ -5,7 +5,7 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct SpecLifecycleTests {
-    typealias Setup = WorkflowDriverTests.Setup
+    typealias Setup = RunDriverTests.Setup
 
     let request = SpecDraftRequest(
         title: "Alpha and beta files", owner: "Sam", summary: "Add two text files.",
@@ -14,7 +14,7 @@ import Testing
     )
 
     func makeChat() async throws -> (Setup, ChatSession) {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         let chat = ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
         return (setup, chat)
     }
@@ -127,7 +127,7 @@ import Testing
         _ = try await setup.driver.receive(.draftSpec(request), from: chatOwner.id!)
 
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
-        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
+        try await RunDriverTests().waitForStep(setup, run: run, "build")
         let runID = try #require(run.id)
         let git = setup.harness.repo.git
         let root = setup.harness.repo.root
@@ -225,7 +225,7 @@ import Testing
         _ = try await setup.driver.receive(.draftSpec(crewed), from: chatOwner.id!)
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
         let runID = try #require(run.id)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
+        try await RunDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
         let steps = try setup.harness.database.runSteps(runId: runID).map(\.stepId)
         #expect(steps == ["plan", "build", "checks", "gates", "check:Reviewer", "check:QA", "approve"])
 
@@ -286,7 +286,7 @@ import Testing
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
-        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
+        try await RunDriverTests().waitForStep(setup, run: run, "build")
         #expect(SpecStore(paths: setup.harness.runtime.paths).link(runId: run.id!) == nil)
         #expect(try await setup.harness.repo.git.run(["branch", "--list", "saturn/*"], in: setup.harness.repo.root).isEmpty)
         let plan = try #require(try setup.harness.database.runSteps(runId: run.id!).first { $0.stepId == "plan" }?.output

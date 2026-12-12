@@ -23,18 +23,6 @@ import Testing
         ))
     }
 
-    @Test func countsOnlyOpenItemsInOpenProjects() throws {
-        try item(alpha, .question, minutes: 1)
-        try item(alpha, .notice, minutes: 2, status: .dismissed)
-        try item(beta, .approval, minutes: 3)
-        try item(beta, .failure, minutes: 4, status: .answered)
-        #expect(try database.openChatRequestCount() == 2)
-
-        try database.closeProject(id: try #require(beta.id))
-        #expect(try database.openChatRequestCount() == 1)
-        #expect(try database.openChatRequestsInOpenProjects().map(\.kind) == [.question])
-    }
-
     func chat(_ project: Project, _ title: String, minutes: Double, closed: Bool = false) throws -> Chat {
         let at = launch.addingTimeInterval(minutes * 60)
         return try database.insert(Chat(

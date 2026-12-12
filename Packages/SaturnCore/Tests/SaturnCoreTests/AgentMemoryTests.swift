@@ -118,7 +118,7 @@ import Testing
 @Suite(.serialized) struct PinnedMemoryRunTests {
     struct Setup {
         let harness: AgentHarness
-        let driver: AgentWorkflowDriver
+        let driver: AgentRunDriver
         let engine: RunEngine
         let updater: PinnedMemoryUpdater
         let project: Project
@@ -131,7 +131,7 @@ import Testing
         try await harness.repo.git.run(["add", ".saturn"], in: harness.repo.root)
         try await harness.repo.git.run(["commit", "-m", "Add Saturn config"], in: harness.repo.root)
 
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         driver.pollInterval = .milliseconds(20)
         let updater = PinnedMemoryUpdater(runtime: harness.runtime)

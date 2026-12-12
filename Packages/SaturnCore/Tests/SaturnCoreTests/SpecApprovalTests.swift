@@ -162,7 +162,7 @@ final class ApprovalLog {
 
 @MainActor
 @Suite(.serialized) struct SpecPageApproveTests {
-    typealias Setup = WorkflowDriverTests.Setup
+    typealias Setup = RunDriverTests.Setup
 
     func approvePoll(note: String? = nil) -> String {
         let extra = note.map { #",{"uid":"2","prompt":"\#($0)","selector":"section#section-summary > p","tag":"p","text":"Add two text files."}"# } ?? ""
@@ -268,7 +268,7 @@ final class ApprovalLog {
         _ = try await setup.driver.receive(.draftSpec(request), from: owner.id!)
 
         let run = try await chat.approveSpec(taskId: task.id!, in: setup.project)
-        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
+        try await RunDriverTests().waitForStep(setup, run: run, "build")
         #expect(setup.engine.holds[run.id!] == nil)
         #expect(try setup.harness.database.chatRequests(runId: run.id!).isEmpty)
         try await setup.engine.cancel(try #require(try setup.harness.database.run(id: run.id!)))

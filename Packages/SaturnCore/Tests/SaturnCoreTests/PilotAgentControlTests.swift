@@ -4,10 +4,10 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct PilotAgentControlTests {
-    typealias Setup = WorkflowDriverTests.Setup
+    typealias Setup = RunDriverTests.Setup
 
     func makeOwner() async throws -> (Setup, AgentSession) {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         let owner = try #require(try await setup.harness.runtime.spawn(in: setup.project, kind: .pilot, count: 1, git: setup.harness.repo.git).first)
         return (setup, owner)
     }
@@ -201,7 +201,7 @@ import Testing
     }
 
     @Test func readChatListsAgentsTheRequestsPilotSpawned() async throws {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         defer { setup.harness.cleanUp() }
         let now = Date()
         let task = try setup.harness.database.insert(Chat(
@@ -230,7 +230,7 @@ import Testing
     }
 
     @Test func workingSessionsAreEveryRunningAgentOnTheRequestExceptTheChatOwner() async throws {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         defer { setup.harness.cleanUp() }
         let database = setup.harness.database
         let runtime = setup.harness.runtime
@@ -303,7 +303,7 @@ import Testing
     }
 
     func makeNumberedOwners(_ count: Int) async throws -> (Setup, [AgentSession]) {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         let owners = try await setup.harness.runtime.spawn(in: setup.project, kind: .pilot, count: count, git: setup.harness.repo.git)
         return (setup, owners)
     }

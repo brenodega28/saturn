@@ -11,7 +11,7 @@ import Testing
     func runQA(testing: String) async throws -> (StepResult, [ChatMessage], Int) {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         let projectId = try #require(harness.project.id)
         let task = try harness.database.insert(Chat(projectId: projectId, title: "Refund button", body: "", source: .chat, status: .running, createdAt: .now, updatedAt: .now))

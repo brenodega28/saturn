@@ -138,10 +138,10 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct RepoRatingFlowTests {
-    typealias Setup = WorkflowDriverTests.Setup
+    typealias Setup = RunDriverTests.Setup
 
     func makeChat() async throws -> (Setup, ChatSession) {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         return (setup, ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver))
     }
 

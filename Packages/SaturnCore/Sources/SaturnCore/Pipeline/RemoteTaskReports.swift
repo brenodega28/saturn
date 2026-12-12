@@ -102,8 +102,12 @@ public final class RemoteTaskReports {
     }
 
     static func commanderPrompt(_ ref: RemoteTaskRef, state: TaskReportState) -> String {
-        """
-        Saturn task update (not written by the user): task \(ref.remoteTaskId) “\(ref.title)” \(label(ref)) \(state.phrase). Link: \(ref.link)
+        let update = "Saturn task update (not written by the user): task \(ref.remoteTaskId) “\(ref.title)” \(label(ref)) \(state.phrase). Link: \(ref.link)"
+        guard state != .finished else {
+            return update + "\n" + TaskReport.finishedFollowUp(readChat: "`\(HandoffTool.readChat.qualifiedName)` (pass daemon \(ref.daemonId.lowercased()))")
+        }
+        return """
+        \(update)
         It runs on \(ref.hostName)’s daemon (daemon \(ref.daemonId.lowercased())) and its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)` (pass that daemon), pass instructions with `\(HandoffTool.messageTask.qualifiedName)` (pass that daemon), and tell the user briefly when it matters to them.
         """
     }

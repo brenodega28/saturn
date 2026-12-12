@@ -28,12 +28,12 @@ public enum TaskReportState: String, Sendable, Hashable, CaseIterable {
         }
     }
 
-    public var wakesCommander: Bool { self == .failed }
+    public var wakesCommander: Bool { self == .failed || self == .finished }
 
     public var wakesCommanderForRemoteTask: Bool {
         switch self {
-        case .needsYou, .gateDecision, .failed: true
-        case .readyToMerge, .finished: false
+        case .needsYou, .gateDecision, .failed, .finished: true
+        case .readyToMerge: false
         }
     }
 }
@@ -202,10 +202,16 @@ public final class TaskReport {
     }
 
     static func chatOwnerPrompt(_ task: Chat, state: TaskReportState) -> String {
-        """
-        Saturn task update (not written by the user): task \(task.id ?? 0) “\(task.title)” \(state.phrase). Link: \(link(task.id ?? 0))
+        let update = "Saturn task update (not written by the user): task \(task.id ?? 0) “\(task.title)” \(state.phrase). Link: \(link(task.id ?? 0))"
+        guard state != .finished else { return update + "\n" + finishedFollowUp(readChat: "`\(HandoffTool.readChat.qualifiedName)`") }
+        return """
+        \(update)
         Its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)`, pass instructions with `\(HandoffTool.messageTask.qualifiedName)`, and tell the user briefly when it matters to them. \(taskCardsReachTheUser)
         """
+    }
+
+    static func finishedFollowUp(readChat: String) -> String {
+        "Follow up now: read the task's chat with \(readChat), check the project's merge queue with `\(HandoffTool.mergeQueue.qualifiedName)`, and decide whether anything must happen next: start a new task (draft its spec with `\(HandoffTool.draftSpec.qualifiedName)`), deal with a merge problem, or ask the user with `\(HandoffTool.askHuman.qualifiedName)`. Always end with a short message to the user saying the task finished and what happens next, or that nothing does. \(taskCardsReachTheUser)"
     }
 
     static let taskCardsReachTheUser = "Task cards (questions, permission requests, holds, gate decisions and approvals) already show in this chat, and the user answers them there directly: don't re-ask them with `\(HandoffTool.askHuman.qualifiedName)` or relay them with `\(HandoffTool.messageTask.qualifiedName)`."

@@ -78,7 +78,7 @@ describe('Optimistic composer pickers', () => {
     await user.selectOptions(model, 'Sonnet')
     await waitFor(() => expect(useApp.getState().notice).toContain('Couldn’t change the model'))
     expect(model).toHaveDisplayValue('Opus')
-    expect(lastCommand('chat.setModel')?.args).toEqual({ chatID: 1, model: 'sonnet', effort: 'medium' })
+    expect(lastCommand('chat.setModel')?.args).toEqual({ chatID: 1, model: 'sonnet', effort: 'high' })
   })
 
   it('sends both model and effort so neither is wiped', async () => {

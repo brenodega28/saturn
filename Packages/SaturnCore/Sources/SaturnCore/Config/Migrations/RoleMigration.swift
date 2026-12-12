@@ -45,8 +45,8 @@ public enum RoleMigration {
 
     @discardableResult
     public static func migrate(repository: URL) throws -> [MigrationNotice] {
-        guard needsMigration(repository: repository) else { return [] }
-        var notices: [MigrationNotice] = []
+        var notices = try PushPermissionMigration.migrate(repository: repository)
+        guard needsMigration(repository: repository) else { return notices }
         let roles = loadRoles(in: repository, notices: &notices)
         try migrateDocs(in: repository, roles: roles, notices: &notices)
         try migratePermissions(in: repository, roles: roles, notices: &notices)

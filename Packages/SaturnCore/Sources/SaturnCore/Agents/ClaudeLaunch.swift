@@ -267,13 +267,13 @@ public struct ClaudeLaunch: Sendable, Equatable {
         """
     }
 
-    public static let delegateRule = "You can run commands and edit files yourself, but you delegate. Anything that changes code, builds the app, runs long suites or takes long goes to a task (create_task in Vibe mode, draft_spec otherwise). Do quick work yourself: reading, inspecting git and history, short queries and commands, small config, docs or environment fixes, and checking on tasks."
+    public static let delegateRule = "You can run commands, edit files and commit yourself, and push with the user's OK. Still, prefer handing larger code work to a task (create_task in Vibe mode, draft_spec otherwise): changes that span many files, build the app, run long suites or take long get their own worktree, checks and review there. Do quick work yourself: reading, inspecting git and history, short queries and commands, small code, config, docs or environment fixes, and checking on tasks."
 
     public static func delegatingSystemPrompt(
         agentName: String, directory: URL, canOpenWorktree: Bool = false, shellRules rules: String, selfService: String = ownerSelfService
     ) -> String {
         let branch = canOpenWorktree
-            ? " When you want a reviewable branch of your own, you can call `\(HandoffTool.openWorktree.qualifiedName)`; your next turn then runs in that worktree. It's optional."
+            ? " You can change files and commit right here in the project checkout. When you want a reviewable branch of your own, you can call `\(HandoffTool.openWorktree.qualifiedName)`; your next turn then runs in that worktree. It's optional."
             : ""
         return """
         You are \(agentName), run by Saturn. You work from \(directory.path) and can read every file \
@@ -312,12 +312,14 @@ public struct ClaudeLaunch: Sendable, Equatable {
 
     public static let neverPushRule = "`git push` is never allowed: Saturn blocks it, and the user merges your branch after review."
 
-    public static func shellRules(_ policy: PermissionPolicy, mode: PermissionMode, guarded: Bool = true) -> String {
+    public static let askPushRule = "`git push` needs the user’s OK: just run it, and Saturn asks them first."
+
+    public static func shellRules(_ policy: PermissionPolicy, mode: PermissionMode, kind: AgentKind? = nil, guarded: Bool = true) -> String {
         guard !mode.isSupervised else { return shellRules(policy, guarded: guarded) }
         let editRule = policy.readOnly ? "" : "Create and change files with the Edit and Write tools rather than through the shell. "
         return [
             "Shell rules: run the commands you need; chaining, pipes, redirects and subshells are fine.",
-            neverPushRule,
+            AgentRuntime.mayAskToPush(kind) ? askPushRule : neverPushRule,
             "Some actions may be held for the user’s OK.",
             editRule + "If a command is denied, find another way and tell the user exactly what you couldn't run.",
         ].joined(separator: " ")

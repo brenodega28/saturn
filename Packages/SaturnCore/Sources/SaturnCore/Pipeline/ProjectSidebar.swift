@@ -7,8 +7,23 @@ public enum ProjectSidebar {
         "sidebar.projectOpen.\(daemonId)-\(projectId)"
     }
 
-    public static func opensByDefault(rank: Int) -> Bool {
-        rank < 2
+    public static func opensByDefault(attention: Bool, running: Bool) -> Bool {
+        attention || running
+    }
+
+    public static func ordered<Item>(
+        _ items: [Item], attention: (Item) -> Bool, lastActivity: (Item) -> Date, name: (Item) -> String
+    ) -> [Item] {
+        items.enumerated()
+            .map { (offset: $0.offset, item: $0.element, attention: attention($0.element), date: lastActivity($0.element), name: name($0.element)) }
+            .sorted { lhs, rhs in
+                if lhs.attention != rhs.attention { return lhs.attention }
+                if lhs.date != rhs.date { return lhs.date > rhs.date }
+                let order = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+                if order != .orderedSame { return order == .orderedAscending }
+                return lhs.offset < rhs.offset
+            }
+            .map(\.item)
     }
 
     public struct ProjectEntry<ProjectID: Hashable, Item> {
@@ -16,6 +31,7 @@ public enum ProjectSidebar {
         public let needsYouCount: Int
         public let runningCount: Int
         public let rank: Int
+        public let lastActivity: Date
         public let chats: [Item]
     }
 
@@ -31,7 +47,7 @@ public enum ProjectSidebar {
     }
 
     public static func sections<Project, Item, ProjectID: Hashable>(
-        projects: [Project], chats: [Item], needsYouOnly: Bool,
+        projects: [Project], chats: [Item], needsYouOnly: Bool, projectLastActivity: (Project) -> Date,
         projectId: (Project) -> ProjectID, name: (Project) -> String, chatProject: (Item) -> ProjectID,
         chat: (Item) -> Chat, stage: (Item) -> ChatStage, lastActivity: (Item) -> Date
     ) -> Result<ProjectID, Item> {
@@ -43,19 +59,19 @@ public enum ProjectSidebar {
             let active = sortedActive(mine.filter { chat($0).isTask && isActive(stage($0)) }, stage: stage, lastActivity: lastActivity)
             let needsYou = active.count { stage($0).needsAttention } + (commander?.needsAttention == true ? 1 : 0)
             let running = active.count { stage($0) == .building || stage($0) == .inReview } + (commander == .building ? 1 : 0)
-            let entry = ProjectEntry(projectId: id, needsYouCount: needsYou, runningCount: running, rank: needsYou > 0 ? 0 : running > 0 ? 1 : 2, chats: active)
-            return (entry: entry, name: name(project), latest: mine.map(lastActivity).max() ?? .distantPast)
+            let latest = ([projectLastActivity(project)] + mine.map(lastActivity)).max() ?? .distantPast
+            let entry = ProjectEntry(
+                projectId: id, needsYouCount: needsYou, runningCount: running, rank: needsYou > 0 ? 0 : 1, lastActivity: latest, chats: active
+            )
+            return (entry: entry, name: name(project))
         }
-        let sorted = entries.sorted { lhs, rhs in
-            if lhs.entry.rank != rhs.entry.rank { return lhs.entry.rank < rhs.entry.rank }
-            if lhs.latest != rhs.latest { return lhs.latest > rhs.latest }
-            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-        }.map(\.entry)
+        let sorted = ordered(entries, attention: { $0.entry.rank == 0 }, lastActivity: { $0.entry.lastActivity }, name: \.name).map(\.entry)
         let total = sorted.reduce(0) { $0 + $1.needsYouCount }
         guard needsYouOnly else { return Result(projects: sorted, needsYouTotal: total) }
         let filtered = sorted.filter { $0.needsYouCount > 0 }.map { entry in
             ProjectEntry(
                 projectId: entry.projectId, needsYouCount: entry.needsYouCount, runningCount: entry.runningCount, rank: entry.rank,
+                lastActivity: entry.lastActivity,
                 chats: entry.chats.filter { stage($0).needsAttention }
             )
         }

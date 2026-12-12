@@ -537,13 +537,14 @@ enum SidebarFixtures {
 
     static let projects = [
         Fixture(daemon: local, project: project(1, "saturn")),
-        Fixture(daemon: server, project: project(2, "perigee", host: "bgomes@macserver")),
-        Fixture(daemon: local, project: project(3, "monorepo")),
-        Fixture(daemon: local, project: project(4, "lavish")),
+        Fixture(daemon: server, project: project(2, "perigee", host: "bgomes@macserver", openedMinutesAgo: 6)),
+        Fixture(daemon: local, project: project(3, "monorepo", openedMinutesAgo: 900)),
+        Fixture(daemon: local, project: project(4, "lavish", openedMinutesAgo: 1500)),
+        Fixture(daemon: server, project: project(5, "ledger", host: "bgomes@macserver", openedMinutesAgo: 1200)),
     ]
 
-    static func project(_ id: Int64, _ name: String, host: String? = nil) -> Project {
-        Project(id: id, name: name, path: "/Users/me/code/\(name)", host: host, isOpen: true, createdAt: now, lastOpenedAt: now)
+    static func project(_ id: Int64, _ name: String, host: String? = nil, openedMinutesAgo: Double = 0) -> Project {
+        Project(id: id, name: name, path: "/Users/me/code/\(name)", host: host, isOpen: true, createdAt: now, lastOpenedAt: now.addingTimeInterval(-openedMinutesAgo * 60))
     }
 
     static let builder = Agent(id: 9, projectId: 1, role: "builder", name: "Builder 70", status: .working, task: "Your task: ProjectSidebar helper and macOS sidebar", taskId: 11, createdAt: now, updatedAt: now)
@@ -589,7 +590,7 @@ enum SidebarFixtures {
     static func rows(needsYouOnly: Bool, chats: [ChatSummary] = chats) -> (projects: [SidebarProject], total: Int) {
         let split = ProjectMerge.split(chats) { key($0.daemon, $0.project) }
         let result = ProjectSidebar.sections(
-            projects: projects, chats: split.rest, needsYouOnly: needsYouOnly,
+            projects: projects, chats: split.rest, needsYouOnly: needsYouOnly, projectLastActivity: \.project.lastOpenedAt,
             projectId: { key($0.daemon, $0.project) }, name: \.project.name, chatProject: { key($0.daemon, $0.project) },
             chat: \.chat, stage: \.stage, lastActivity: \.lastActivity
         )
@@ -601,7 +602,8 @@ enum SidebarFixtures {
                 )
             }
         }
-        return (ProjectMerge.sortedByRank(rows, rank: \.rank), result.needsYouTotal)
+        let ordered = ProjectSidebar.ordered(rows, attention: { $0.needsAttention }, lastActivity: { $0.entry.lastActivity }, name: { $0.project.name })
+        return (ordered, result.needsYouTotal)
     }
 
     static func sidebar(needsYouOnly: Bool, chats: [ChatSummary] = chats, openProjects: Set<String> = ["monorepo"]) -> some View {

@@ -62,6 +62,7 @@ struct ChatSidebar: View {
         let projects = model.allOpenProjects
         let result = ProjectSidebar.sections(
             projects: projects, chats: open, needsYouOnly: needsYouOnly,
+            projectLastActivity: { $0.workspace.lastUsed($0.project) },
             projectId: { Self.key($0.workspace.id, $0.project.id) }, name: \.project.name,
             chatProject: { Self.key($0.daemon, $0.project.id) },
             chat: \.chat, stage: \.stage, lastActivity: \.lastActivity
@@ -80,7 +81,8 @@ struct ChatSidebar: View {
                 merge: merge[entry.projectId] ?? ProjectMerge()
             )
         }
-        return (ProjectMerge.sortedByRank(rows, rank: \.rank), result.needsYouTotal)
+        let ordered = ProjectSidebar.ordered(rows, attention: \.needsAttention, lastActivity: { $0.entry.lastActivity }, name: { $0.project.name })
+        return (ordered, result.needsYouTotal)
     }
 
     private static func key(_ daemon: DaemonID, _ projectID: Int64?) -> String {

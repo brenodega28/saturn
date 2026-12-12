@@ -14,15 +14,15 @@ export interface Meter {
   percent: number
 }
 
-export function percent(value: number): string {
+function percent(value: number): string {
   return `${Math.round(value)}%`
 }
 
-export function loadText(load: number): string {
+function loadText(load: number): string {
   return load >= 10 ? `${Math.round(load)}` : load.toFixed(1)
 }
 
-export function healthSummary(health: HostHealth): string {
+function healthSummary(health: HostHealth): string {
   const pressure = health.memoryPressure === 'normal' ? '' : ' (pressure)'
   return `CPU ${percent(health.cpuPercent)} · Load ${loadText(health.load1)}/${health.cores} · RAM ${percent(health.memoryPercent)}${pressure} · Disk ${percent(health.diskPercent)}`
 }

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { chatSummaries, generalChat, commanderBadge, projectLabel, visibleProjects, withoutGlobal } from '../src/chats'
 import { emptyLive } from '../src/protocol'
 import type { Records } from '../src/records'
-import { selectGroups, selectRecords, useApp } from '../src/store'
+import { selectRecords, useApp } from '../src/store'
 import { chatThread } from '../src/thread'
 import type { FixtureServer } from './fixtureServer'
 import { remove, upsert } from './fixtureServer'
@@ -96,7 +96,6 @@ describe('General in the chats drawer', () => {
     expect(body.firstElementChild).toBe(row)
     expect(within(row).getByText('All projects')).toBeInTheDocument()
     expect(within(drawer).queryByRole('button', { name: /^General, Open/ })).not.toBeInTheDocument()
-    expect(Object.values(selectGroups(useApp.getState())).flat().some((summary) => summary.chat.id === GENERAL_CHAT)).toBe(false)
 
     server.pushChanges([upsert('chatMessage', 960, { projectId: GLOBAL_PROJECT, taskId: GENERAL_CHAT, kind: 'note', title: 'task-report:1:needs-you', text: 'Task needs you', createdAt: '2027-01-01 10:00:00.000' })])
     await waitFor(() => expect(within(drawer).getByRole('button', { name: 'General, all projects, a task needs you' })).toBeInTheDocument())

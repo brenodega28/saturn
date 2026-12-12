@@ -5,7 +5,7 @@ import { UNREPLICATED_TABLES } from './replica'
 
 let engine: Promise<SqlJsStatic> | null = null
 
-export function loadEngine(config?: SqlJsConfig): Promise<SqlJsStatic> {
+function loadEngine(config?: SqlJsConfig): Promise<SqlJsStatic> {
   engine ??= initSqlJs(config)
   return engine
 }

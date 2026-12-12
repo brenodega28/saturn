@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { clockTime } from '../format'
 import type { ClearedMessageWire, ClearedSectionWire } from '../protocol'
 import type { AgentKind } from '../records'
 import { KIND_NAMES } from '../records'
 import { selectFocus, useApp } from '../store'
-import { Avatar, IconButton } from '../ui'
+import { Drawer } from '../components/Drawer'
+import { Avatar } from '../ui'
 
 export function ClearedHistoryEntry({ chatID, kind }: { chatID: number; kind: AgentKind }) {
   const [open, setOpen] = useState(false)
@@ -17,7 +17,7 @@ export function ClearedHistoryEntry({ chatID, kind }: { chatID: number; kind: Ag
   )
 }
 
-export function clearedTitle(clearedAt: Date): string {
+function clearedTitle(clearedAt: Date): string {
   const day = clearedAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
   return `Cleared ${day} · ${clockTime(clearedAt)}`
 }
@@ -37,28 +37,12 @@ function ClearedHistoryDrawer({ chatID, kind, onClose }: { chatID: number; kind:
     return () => { live = false }
   }, [chatID])
 
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
-    window.addEventListener('keydown', close)
-    return () => window.removeEventListener('keydown', close)
-  }, [onClose])
-
-  return createPortal(
-    <>
-      <button type="button" className="scrim" aria-label="Close cleared history" tabIndex={-1} onClick={onClose} />
-      <aside className="drawer report-drawer" role="dialog" aria-modal="true" aria-label="Cleared history">
-        <div className="drawer-header">
-          <h2 className="drawer-title">Cleared history</h2>
-          <IconButton label="Close cleared history" icon="close" className="muted" onClick={onClose} />
-        </div>
-        <div className="drawer-body cleared-history-body">
-          {sections === null && <p className="drawer-empty">{failed ? 'Cleared history couldn’t be loaded.' : 'Loading cleared history…'}</p>}
-          {sections?.length === 0 && <p className="drawer-empty">Nothing has been cleared in this chat.</p>}
-          {sections?.map((section) => <ClearedSection key={section.clearedAt} section={section} kind={kind} />)}
-        </div>
-      </aside>
-    </>,
-    document.body,
+  return (
+    <Drawer title="Cleared history" scrimLabel="Close cleared history" closeLabel="Close cleared history" drawerClass="report-drawer" bodyClass="cleared-history-body" onClose={onClose}>
+      {sections === null && <p className="drawer-empty">{failed ? 'Cleared history couldn’t be loaded.' : 'Loading cleared history…'}</p>}
+      {sections?.length === 0 && <p className="drawer-empty">Nothing has been cleared in this chat.</p>}
+      {sections?.map((section) => <ClearedSection key={section.clearedAt} section={section} kind={kind} />)}
+    </Drawer>
   )
 }
 

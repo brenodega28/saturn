@@ -1,6 +1,6 @@
 import type { DiagnosticCheck, DiagnosticsReport, MachineAgent, MachineDetail, MachineHistoryPoint, MachineProject } from './protocol'
 
-export const SPARKLINE_BARS = 24
+const SPARKLINE_BARS = 24
 
 export type Tone = '' | 'warm' | 'hot'
 
@@ -16,7 +16,7 @@ export function formatBytes(bytes: number): string {
   return `${Math.round(bytes)} B`
 }
 
-export function formatRate(bytesPerSec: number): string {
+function formatRate(bytesPerSec: number): string {
   return `${formatBytes(bytesPerSec)}/s`
 }
 
@@ -43,7 +43,7 @@ export function bars(values: number[], scale = 100, count = SPARKLINE_BARS): num
   })
 }
 
-export type ResourceKey = 'cpu' | 'memory' | 'disk' | 'network'
+type ResourceKey = 'cpu' | 'memory' | 'disk' | 'network'
 
 export interface ResourceCard {
   key: ResourceKey
@@ -76,7 +76,7 @@ export function checkProgress(report: DiagnosticsReport): { finished: number; to
   return { finished, total: report.checks.length, current: report.checks.find((check) => check.state === 'running') }
 }
 
-export function diagnosticsSummary(report: DiagnosticsReport): string {
+function diagnosticsSummary(report: DiagnosticsReport): string {
   const warned = report.checks.filter((check) => check.state === 'warn' || check.state === 'fail').length
   return warned === 0 ? 'all passed' : `${warned} ${warned === 1 ? 'warning' : 'warnings'}`
 }

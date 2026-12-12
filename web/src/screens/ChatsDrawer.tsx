@@ -124,7 +124,7 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
 const BADGE_LABEL: Record<CommanderBadge, string> = { none: '', unread: ', new updates', readyToMerge: ', a task is ready to merge', needsYou: ', a task needs you' }
 const BADGE_TONE: Record<CommanderBadge, string> = { none: '', unread: 'fill-accent', readyToMerge: 'fill-ready', needsYou: 'fill-need' }
 
-export function GeneralRow({ badge, current }: { badge: CommanderBadge; current: boolean }) {
+function GeneralRow({ badge, current }: { badge: CommanderBadge; current: boolean }) {
   const openGeneralChat = useApp((state) => state.openGeneralChat)
   const [runPending, opening] = usePendingAction()
   const unread = badge !== 'none'

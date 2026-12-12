@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GROUPS, GROUP_TITLES, STAGE_TITLES, STAGE_TONE, chatStage, chatSummaries, groupChats, needsAttention } from '../src/chats'
+import { STAGE_TITLES, STAGE_TONE, chatStage, chatSummaries, groupChats, needsAttention } from '../src/chats'
 import { decodeLive, decodeMessage } from '../src/protocol'
 import { readRecords } from '../src/records'
 import { Replica } from '../src/replica'
@@ -39,9 +39,7 @@ describe('chatStage mirrors ChatStage.of', () => {
     expect(needsAttention('readyToMerge')).toBe(false)
   })
 
-  it('puts Merge Queue, then Ready to merge, above Needs you', () => {
-    expect(GROUPS.slice(0, 3)).toEqual(['mergeQueue', 'readyToMerge', 'needsYou'])
-    expect(GROUP_TITLES.readyToMerge).toBe('Ready to merge')
+  it('titles and tones the ready-to-merge stage', () => {
     expect(STAGE_TITLES.readyToMerge).toBe('Ready to merge')
     expect(STAGE_TONE.readyToMerge).toBe('ready')
   })

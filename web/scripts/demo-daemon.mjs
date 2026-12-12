@@ -259,7 +259,7 @@ sockets.on('connection', (socket, request) => {
     } else if (message.command) {
       const { id, name, args } = message.command._0
       const parsed = JSON.parse(Buffer.from(args, 'base64').toString())
-      if (name === 'approval.answerQuestion') return
+      if (name === 'approval.answerQuestion' || name === 'chat.setModel') return
       if (name === 'machine.runDiagnostics') return runDiagnostics(socket, id)
       const answer = name === 'machine.detail' ? demoDetail(machineOverrides)
         : name === 'machine.fix' ? (parsed.fixID === 'showTopApps' ? { topApps: DEMO_TOP_APPS } : {})

@@ -74,10 +74,12 @@ export const CLEAR_CHAT = 'chat.clear'
 export const CLEARED_HISTORY = 'chat.clearedHistory'
 
 export const SET_PLAN_OPTIONS = 'chat.setPlanOptions'
+export const SET_MODEL = 'chat.setModel'
 
 export type PlanMode = 'spec' | 'vibe'
 export type GrillLevel = 'low' | 'default' | 'high'
 export interface SetPlanOptionsArgs { chatID: number; planMode: PlanMode | null; grillLevel: GrillLevel | null }
+export interface SetModelArgs { chatID: number; model: string | null; effort: string | null }
 
 export interface ClearChatArgs { chatID: number }
 export interface ClearedHistoryArgs { chatID: number }

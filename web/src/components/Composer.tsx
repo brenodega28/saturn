@@ -1,11 +1,12 @@
-import { type KeyboardEvent, useRef, useState } from 'react'
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import type { ChatSummary } from '../chats'
 import { ownerTitle, visibleProjects } from '../chats'
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
 import { CLEAR_COMMAND, slashCommand, slashSuggestions } from '../commands'
 import { effortTitle, modelSupportsEffort, modelTitle } from '../format'
-import type { GrillLevel, PlanMode, SetPlanOptionsArgs } from '../protocol'
+import type { GrillLevel, PlanMode } from '../protocol'
 import { newUUID, toBase64 } from '../protocol'
+import { type SettingField, isPending, shownValue, usePendingSettings } from '../pendingSettings'
 import type { Chat } from '../records'
 import { KIND_NAMES, canClear } from '../records'
 import { selectFocus, selectFocusOffline, selectLive, selectRecords, useApp } from '../store'
@@ -151,10 +152,12 @@ export function Composer({ summary, onComposed }: { summary: ChatSummary | null;
         </form>
         <div className="composer-meta">
           {chat && chat.kind === 'chat' && <PlanPickers chat={chat} />}
-          <span>
-            {modelTitle(chat?.chatModel, selectLive(state).agyModels)}
-            {modelSupportsEffort(chat?.chatModel) && <> · {effortTitle(chat?.chatEffort)}</>}
-          </span>
+          {chat && chat.kind === 'chat' ? <ModelPickers chat={chat} /> : (
+            <span>
+              {modelTitle(chat?.chatModel, selectLive(state).agyModels)}
+              {modelSupportsEffort(chat?.chatModel) && <> · {effortTitle(chat?.chatEffort)}</>}
+            </span>
+          )}
         </div>
       </div>
     </div>
@@ -166,23 +169,76 @@ const GRILL_OPTIONS: { value: GrillLevel; label: string }[] = [
 ]
 const MODE_OPTIONS: { value: PlanMode; label: string }[] = [{ value: 'spec', label: 'Spec' }, { value: 'vibe', label: 'Vibe' }]
 
-function PlanPickers({ chat }: { chat: Chat }) {
+function useSetting(chatID: number, field: SettingField, record: string) {
   const run = useApp((state) => state.run)
-  const set = (change: Partial<Pick<SetPlanOptionsArgs, 'planMode' | 'grillLevel'>>) =>
-    run(async (commands) => {
-      await commands.setPlanOptions({ chatID: chat.id, planMode: null, grillLevel: null, ...change })
-      return true
-    }, 'Couldn’t change the plan options')
+  const shown = usePendingSettings((state) => shownValue(state.byChat, chatID, field, record)) as string
+  const pending = usePendingSettings((state) => isPending(state.byChat, chatID, field))
+  useEffect(() => usePendingSettings.getState().reconcile(chatID, field, record), [chatID, field, record])
+  const change = async (value: string, send: (commands: Commands) => Promise<unknown>, failure: string) => {
+    const store = usePendingSettings.getState()
+    const token = store.begin(chatID, field, value)
+    const ok = await run(async (commands) => { await send(commands); return true }, failure)
+    if (ok) store.confirm(chatID, field, token)
+    else store.fail(chatID, field, token)
+  }
+  return { shown, pending, change }
+}
+
+function PickerSpinner({ pending }: { pending: boolean }) {
+  return pending ? <span className="spinner picker-spinner" role="status" aria-label="Saving" /> : null
+}
+
+function PlanPickers({ chat }: { chat: Chat }) {
+  const grill = useSetting(chat.id, 'grillLevel', chat.grillLevel ?? 'default')
+  const mode = useSetting(chat.id, 'planMode', chat.planMode ?? 'spec')
+  const failure = 'Couldn’t change the plan options'
   return (
     <>
-      <select className="plan-picker" aria-label="Grill level" value={chat.grillLevel ?? 'default'}
-        onChange={(event) => void set({ grillLevel: event.target.value as GrillLevel })}>
-        {GRILL_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
-      <select className="plan-picker" aria-label="Mode" value={chat.planMode ?? 'spec'}
-        onChange={(event) => void set({ planMode: event.target.value as PlanMode })}>
-        {MODE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
+      <span className="picker-wrap">
+        <select className="plan-picker" aria-label="Grill level" value={grill.shown}
+          onChange={(event) => { const grillLevel = event.target.value as GrillLevel; void grill.change(grillLevel, (commands) => commands.setPlanOptions({ chatID: chat.id, planMode: null, grillLevel }), failure) }}>
+          {GRILL_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+        <PickerSpinner pending={grill.pending} />
+      </span>
+      <span className="picker-wrap">
+        <select className="plan-picker" aria-label="Mode" value={mode.shown}
+          onChange={(event) => { const planMode = event.target.value as PlanMode; void mode.change(planMode, (commands) => commands.setPlanOptions({ chatID: chat.id, planMode, grillLevel: null }), failure) }}>
+          {MODE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+        <PickerSpinner pending={mode.pending} />
+      </span>
+    </>
+  )
+}
+
+const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku', 'fable']
+const EFFORTS = ['low', 'medium', 'high']
+
+function ModelPickers({ chat }: { chat: Chat }) {
+  const agyModels = useApp((state) => selectLive(state).agyModels)
+  const model = useSetting(chat.id, 'model', chat.chatModel ?? 'opus')
+  const effort = useSetting(chat.id, 'effort', chat.chatEffort ?? 'medium')
+  const options = [...CLAUDE_MODELS.map((id) => ({ id, title: modelTitle(id) })), ...(agyModels ?? []).map(({ id, title }) => ({ id, title }))]
+  if (!options.some((option) => option.id === model.shown)) options.push({ id: model.shown, title: modelTitle(model.shown, agyModels) })
+  return (
+    <>
+      <span className="picker-wrap">
+        <select className="plan-picker" aria-label="Model" value={model.shown}
+          onChange={(event) => { const value = event.target.value; void model.change(value, (commands) => commands.setModel({ chatID: chat.id, model: value, effort: null }), 'Couldn’t change the model') }}>
+          {options.map((option) => <option key={option.id} value={option.id}>{option.title}</option>)}
+        </select>
+        <PickerSpinner pending={model.pending} />
+      </span>
+      {modelSupportsEffort(model.shown) && (
+        <span className="picker-wrap">
+          <select className="plan-picker" aria-label="Effort" value={effort.shown}
+            onChange={(event) => { const value = event.target.value; void effort.change(value, (commands) => commands.setModel({ chatID: chat.id, model: null, effort: value }), 'Couldn’t change the effort') }}>
+            {EFFORTS.map((value) => <option key={value} value={value}>{effortTitle(value)}</option>)}
+          </select>
+          <PickerSpinner pending={effort.pending} />
+        </span>
+      )}
     </>
   )
 }

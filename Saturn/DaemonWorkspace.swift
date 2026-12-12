@@ -249,8 +249,15 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
         openProjects.first { $0.id == id } ?? globalProject.flatMap { $0.id == id ? $0 : nil }
     }
 
+    var needsDaemonUpgrade: Bool { connection.needsDaemonUpgrade }
+
+    static func shouldEnsureGeneralChat(isRemote: Bool, isConnected: Bool, needsUpgrade: Bool, hasGlobalProject: Bool) -> Bool {
+        !isRemote && isConnected && !needsUpgrade && !hasGlobalProject
+    }
+
     func ensureGeneralChat() async {
-        guard !isRemote, globalProject == nil, await command("Couldn’t open the General chat", ChatCommands.GeneralChat()) != nil else { return }
+        guard Self.shouldEnsureGeneralChat(isRemote: isRemote, isConnected: isConnected, needsUpgrade: needsDaemonUpgrade, hasGlobalProject: globalProject != nil),
+              await command("Couldn’t open the General chat", ChatCommands.GeneralChat()) != nil else { return }
         reloadProjects()
     }
 

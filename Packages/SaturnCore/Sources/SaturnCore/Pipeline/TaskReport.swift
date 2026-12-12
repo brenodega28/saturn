@@ -4,6 +4,7 @@ import GRDB
 public enum TaskReportState: String, Sendable, Hashable, CaseIterable {
     case readyToMerge = "ready-to-merge"
     case needsYou = "needs-you"
+    case gateDecision = "gate-decision"
     case finished
     case failed
 
@@ -21,6 +22,7 @@ public enum TaskReportState: String, Sendable, Hashable, CaseIterable {
         switch self {
         case .readyToMerge: "is ready to merge"
         case .needsYou: "needs you"
+        case .gateDecision: "needs your decision on gate findings"
         case .finished: "finished"
         case .failed: "failed"
         }
@@ -28,7 +30,7 @@ public enum TaskReportState: String, Sendable, Hashable, CaseIterable {
 
     public var wakesCommander: Bool {
         switch self {
-        case .needsYou, .failed: true
+        case .needsYou, .gateDecision, .failed: true
         case .readyToMerge, .finished: false
         }
     }
@@ -54,8 +56,15 @@ public final class TaskReport {
             return (runId, stepId)
         }
 
+        public var gate: (runId: Int64, stepId: Int64)? {
+            guard state == .gateDecision, let runId, let stepId else { return nil }
+            return (runId, stepId)
+        }
+
+        var heldStep: (runId: Int64, stepId: Int64)? { approval ?? gate }
+
         public var text: String {
-            let ids = approval.map { ":\($0.runId):\($0.stepId)" } ?? ""
+            let ids = heldStep.map { ":\($0.runId):\($0.stepId)" } ?? ""
             return "\(TaskReport.marker):\(taskId):\(state.rawValue)\(ids)"
         }
 
@@ -70,7 +79,7 @@ public final class TaskReport {
 
         func repeats(_ last: Title?) -> Bool {
             guard let last, last.state == state else { return false }
-            return last.approval == nil || (last.runId == runId && last.stepId == stepId)
+            return last.heldStep == nil || (last.runId == runId && last.stepId == stepId)
         }
     }
 
@@ -127,12 +136,21 @@ public final class TaskReport {
         if let report, !report.repeats(previous) { post(report, for: task, parentId: parentId, chat: chat) }
     }
 
-    static func report(taskId: Int64, facts: ChatStage.Facts) -> Title? {
+    nonisolated static func report(taskId: Int64, facts: ChatStage.Facts) -> Title? {
         guard let state = TaskReportState.of(facts) else { return nil }
+        if state == .needsYou, let gate = gateHold(facts) {
+            return Title(taskId: taskId, state: .gateDecision, runId: gate.runId, stepId: gate.stepId)
+        }
         guard state == .readyToMerge, let runId = facts.latestRun?.id, let stepId = facts.hold?.runStepId else {
             return Title(taskId: taskId, state: state)
         }
         return Title(taskId: taskId, state: state, runId: runId, stepId: stepId)
+    }
+
+    nonisolated private static func gateHold(_ facts: ChatStage.Facts) -> (runId: Int64, stepId: Int64)? {
+        guard let hold = facts.hold, hold.reason == .gates, !hold.isPilotFixing,
+              let runId = facts.latestRun?.id, let stepId = hold.runStepId else { return nil }
+        return (runId, stepId)
     }
 
     private func lastReported(taskId: Int64, parentId: Int64, database: AppDatabase) -> Title? {
@@ -153,7 +171,7 @@ public final class TaskReport {
         }
     }
 
-    static func reportState(fromNoteTitle title: String?) -> TaskReportState? {
+    nonisolated static func reportState(fromNoteTitle title: String?) -> TaskReportState? {
         guard let title else { return nil }
         if let local = Title.parse(title) { return local.state }
         let parts = title.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
@@ -176,7 +194,7 @@ public final class TaskReport {
     static func chatOwnerPrompt(_ task: Chat, state: TaskReportState) -> String {
         """
         Saturn task update (not written by the user): task \(task.id ?? 0) “\(task.title)” \(state.phrase). Link: \(link(task.id ?? 0))
-        Its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)`, pass instructions with `\(HandoffTool.messageTask.qualifiedName)`, and tell the user briefly when it matters to them.
+        \(state == .gateDecision ? "It needs a gate decision: blocking gate findings hold its run, and the user decides in the card in this chat whether to continue or send the work back.\n" : "")Its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)`, pass instructions with `\(HandoffTool.messageTask.qualifiedName)`, and tell the user briefly when it matters to them.
         """
     }
 }

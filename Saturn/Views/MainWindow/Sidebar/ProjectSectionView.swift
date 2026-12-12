@@ -211,8 +211,6 @@ private struct EmptyProjectHint: View {
 
 struct TaskChatRowLabel<Title: View>: View {
     let summary: ChatSummary
-    let host: String
-    let isRemote: Bool
     let crew: RoleAppearance?
     let title: Title
 
@@ -240,8 +238,7 @@ struct TaskChatRowLabel<Title: View>: View {
                         Text(cost).font(Tokens.mono(11)).fixedSize()
                         Text("·").foregroundStyle(Tokens.text3)
                     }
-                    Image(systemName: isRemote ? "server.rack" : "laptopcomputer").font(.system(size: 10))
-                    Text(host).lineLimit(1).truncationMode(.tail)
+                    TaskDurationText(chat: summary.chat)
                     Spacer(minLength: 4)
                     if let crew {
                         AgentAvatar(size: 16, appearance: crew).help("The crew is working")
@@ -256,8 +253,26 @@ struct TaskChatRowLabel<Title: View>: View {
 }
 
 extension TaskChatRowLabel where Title == TaskChatTitle {
-    init(summary: ChatSummary, host: String, isRemote: Bool, crew: RoleAppearance?) {
-        self.init(summary: summary, host: host, isRemote: isRemote, crew: crew, title: TaskChatTitle(summary: summary))
+    init(summary: ChatSummary, crew: RoleAppearance?) {
+        self.init(summary: summary, crew: crew, title: TaskChatTitle(summary: summary))
+    }
+}
+
+private struct TaskDurationText: View {
+    let chat: Chat
+
+    var body: some View {
+        if TaskDuration.end(of: chat) == nil {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                text(now: context.date)
+            }
+        } else {
+            text(now: .now)
+        }
+    }
+
+    private func text(now: Date) -> some View {
+        Text(TaskDuration.label(TaskDuration.interval(of: chat, now: now))).lineLimit(1).fixedSize()
     }
 }
 
@@ -292,7 +307,7 @@ struct TaskChatRow: View {
     @ViewBuilder private var row: some View {
         let isSelected = summary.chat.id.map { model.activePage?.kind.shows(chat: $0, on: summary.daemon) == true } ?? false
         Button { workspace.openChat(summary.chat) } label: {
-            TaskChatRowLabel(summary: summary, host: host, isRemote: workspace.isRemote, crew: crew, title: title)
+            TaskChatRowLabel(summary: summary, crew: crew, title: title)
                 .background(isSelected ? Tokens.selection : isHovered ? Tokens.hover : .clear, in: .rect(cornerRadius: 9, style: .continuous))
                 .contentShape(.rect)
         }
@@ -300,7 +315,7 @@ struct TaskChatRow: View {
         .onHover { isHovered = $0 }
         .contextMenu { ChatRowMenu(chat: summary.chat, rename: startRename) }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(summary.chat.title), \(summary.statusTitle)\(ChatCost.label(summary.costUSD).map { ", \($0) spent" } ?? ""), on \(host)")
+        .accessibilityLabel("\(summary.chat.title), \(summary.statusTitle)\(ChatCost.label(summary.costUSD).map { ", \($0) spent" } ?? ""), \(durationDescription)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -317,8 +332,9 @@ struct TaskChatRow: View {
         }
     }
 
-    private var host: String {
-        workspace.isRemote ? workspace.displayName : "This Mac"
+    private var durationDescription: String {
+        let label = TaskDuration.label(TaskDuration.interval(of: summary.chat, now: .now))
+        return TaskDuration.end(of: summary.chat) == nil ? "running for \(label)" : "took \(label)"
     }
 
     private var crew: RoleAppearance? {

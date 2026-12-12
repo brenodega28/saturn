@@ -110,6 +110,7 @@ import Testing
         try ProjectConfigLoader.write(ReviewPolicy(sizeGuard: ReviewPolicy.SizeGuard(maxLines: 1, maxFiles: 10)), repository: h.repo.root)
         try await h.repo.git.run(["add", ".saturn"], in: h.repo.root)
         try await h.repo.git.run(["commit", "-m", "Tiny size guard"], in: h.repo.root)
+        try "".write(to: h.bin.appending(path: "touch-readme"), atomically: true, encoding: .utf8)
         let client = try await h.connectedClient()
         defer { client.stop() }
 

@@ -1,13 +1,14 @@
+import SaturnCore
 import SaturnUI
 import SwiftUI
 
 struct PlanModePicker: View {
-    let selection: PlanModeOption
-    let onSelect: (PlanModeOption) -> Void
+    let selection: PlanMode
+    let onSelect: (PlanMode) -> Void
 
     var body: some View {
         ComposerMenu(title: selection.title, accessibilityTitle: "Mode: \(selection.title)", identifier: "plan-mode-picker-trigger") {
-            ForEach(PlanModeOption.allCases, id: \.self) { option in
+            ForEach(PlanMode.allCases, id: \.self) { option in
                 Button { onSelect(option) } label: {
                     if option == selection { Label(option.title, systemImage: "checkmark") } else { Text(option.title) }
                 }

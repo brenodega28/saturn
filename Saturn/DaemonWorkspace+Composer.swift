@@ -9,7 +9,7 @@ enum DraftSlot: Hashable {
 struct NewChatOptions: Hashable {
     var model: String?
     var effort: ChatEffort?
-    var plan = PlanOptions()
+    var plan: PlanOptions?
 }
 
 extension DaemonWorkspace {
@@ -58,8 +58,9 @@ extension DaemonWorkspace {
     }
 
     func planOptions(for chat: Chat?, in project: Project) -> PlanOptions {
-        guard let chat else { return newChatOptions(for: project).plan }
-        return chat.id.flatMap { planOptionsByChat[$0] } ?? chat.storedPlanOptions ?? PlanOptions()
+        if let chat { return PlanOptions(chat) }
+        if let draft = newChatOptions(for: project).plan { return draft }
+        return chats(in: project).filter(\.isMainChat).max { $0.createdAt < $1.createdAt }.map(PlanOptions.init) ?? PlanOptions()
     }
 
     func setPlanOptions(_ options: PlanOptions, for chat: Chat?, in project: Project) {
@@ -70,17 +71,16 @@ extension DaemonWorkspace {
             return
         }
         guard let chatID = chat.id else { return }
-        sendPlanOptions(options, chatID: chatID, previous: planOptions(for: chat, in: project))
+        sendPlanOptions(options, chatID: chatID, previous: PlanOptions(chat))
     }
 
-    func sendPlanOptions(_ options: PlanOptions, chatID: Int64, previous: PlanOptions) {
-        planOptionsByChat[chatID] = options
+    func sendPlanOptions(_ options: PlanOptions, chatID: Int64, previous: PlanOptions?) {
         dispatch(
             "Couldn’t change the chat’s mode",
-            SetPlanOptionsCommand(
+            ChatCommands.SetPlanOptions(
                 chatID: chatID,
-                planMode: options.mode == previous.mode ? nil : options.mode,
-                grillLevel: options.grill == previous.grill ? nil : options.grill
+                planMode: options.mode == previous?.mode ? nil : options.mode,
+                grillLevel: options.grill == previous?.grill ? nil : options.grill
             )
         )
         chatRevision += 1

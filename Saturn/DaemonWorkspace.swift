@@ -37,7 +37,6 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     var appRunners: [Int64: AppRunner] = [:]
     var runTargetSelections: [Int64: String] = [:]
     var newChatOptionsByProject: [Int64: NewChatOptions] = [:]
-    var planOptionsByChat: [Int64: PlanOptions] = [:]
     var projectFileLists: [Int64: [String]] = [:]
     var setupAttempts: Set<Int64> = []
     var setupsInFlight: Set<Int64> = []

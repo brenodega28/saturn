@@ -3,6 +3,7 @@ import Foundation
 @MainActor
 public protocol TaskHost: AnyObject {
     func createTask(fromDraft draftId: String?, inChat chatId: Int64) async throws -> Chat
+    func createVibeTask(draftId: String, target: Project?, inChat chatId: Int64) async throws -> Chat
     func deliverToTask(_ task: Chat, message: String) async throws
 }
 
@@ -26,18 +27,43 @@ extension AgentRunDriver {
         return chat
     }
 
-    func createTask(fromDraft draftId: String?, from agent: Agent) async throws -> String {
+    func createTask(fromDraft draftId: String?, inline: SpecDraftRequest? = nil, from agent: Agent) async throws -> String {
         let chat = try requireMainChat(agent)
         guard let chatId = chat.id, let taskHost else { throw HandoffError.notAllowed("Saturn can’t create tasks here.") }
+        let vibe = chat.effectivePlanMode == .vibe
+        if !vibe, inline != nil { throw HandoffError.notAllowed(Self.inlineInSpecMode) }
         let task: Chat
         do {
-            task = try await taskHost.createTask(fromDraft: draftId, inChat: chatId)
+            if vibe {
+                let (draftId, target) = try writeVibeSpec(inline, from: agent)
+                task = try await taskHost.createVibeTask(draftId: draftId, target: target, inChat: chatId)
+            } else {
+                task = try await taskHost.createTask(fromDraft: draftId, inChat: chatId)
+            }
         } catch let error as HandoffError {
             throw error
         } catch {
             throw HandoffError.notAllowed("Saturn couldn’t create the task: \(error.localizedDescription)")
         }
         return "Created task \(task.id ?? 0) “\(task.title)”. Its Pilot has the spec and brief, and its run started. It reports back here when it finishes, needs the user or fails. End your turn now."
+    }
+
+    static let inlineInSpecMode = "This chat is in Spec mode: draft the work with `\(HandoffTool.draftSpec.qualifiedName)`, and create_task takes only the approved draft's draft_id."
+    static let draftInVibeMode = "This chat is in Vibe mode: call create_task with the work inline instead."
+
+    private func writeVibeSpec(_ inline: SpecDraftRequest?, from agent: Agent) throws -> (draftId: String, target: Project?) {
+        guard var request = inline else { throw HandoffError.missing("title") }
+        let required: [(String, Bool)] = [
+            ("title", request.title.isEmpty), ("brief", request.brief.isEmpty), ("summary", request.summary.isEmpty),
+            ("acceptance_criteria", request.acceptanceCriteria.isEmpty), ("workers", request.workers.isEmpty),
+        ]
+        if let missing = required.first(where: \.1) { throw HandoffError.missing(missing.0) }
+        let target = try specTarget(request.project, for: agent)
+        if generalChat(of: agent) != nil, try remoteTasks?.remoteTarget(request.project, local: GlobalTargets.taskProjects(runtime.database)) != nil { throw HandoffError.notAllowed("Vibe mode can’t create tasks on SSH hosts yet. Switch this chat to Spec mode for that project.") }
+        let draftId = "vibe-" + UUID().uuidString.prefix(8).lowercased()
+        request.draftId = draftId
+        _ = try draftSpec(request, from: agent)
+        return (draftId, target)
     }
 
     func listTasks(from agent: Agent) async throws -> String {

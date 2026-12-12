@@ -83,7 +83,7 @@ extension HandoffTool {
             guard let text = arguments["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { throw HandoffError.missing("text") }
             return .replySpec(text, draftId: SpecKey.normalized(arguments["draft_id"]?.string))
         case .createTask:
-            return .createTask(draftId: SpecKey.normalized(arguments["draft_id"]?.string))
+            return .createTask(draftId: SpecKey.normalized(arguments["draft_id"]?.string), inline: try Self.inlineSpec(arguments, decoder: decoder))
         case .listTasks:
             return .listTasks
         case .listProjects:
@@ -150,5 +150,14 @@ extension HandoffTool {
     static func taskID(_ value: JSONValue?, field: String) throws -> Int64 {
         guard let id = value?.int ?? value?.string.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }) else { throw HandoffError.missing(field) }
         return Int64(id)
+    }
+
+    static let inlineSpecKeys = ["title", "brief", "summary", "acceptance_criteria", "interfaces", "out_of_scope", "verification", "workers"]
+
+    static func inlineSpec(_ arguments: JSONValue, decoder: JSONDecoder) throws -> SpecDraftRequest? {
+        guard case .object(var fields) = arguments, inlineSpecKeys.contains(where: { fields[$0] != nil }) else { return nil }
+        if fields["title"]?.string == nil { fields["title"] = .string("") }
+        fields["draft_id"] = nil
+        return try decoder.decode(SpecDraftRequest.self, from: Data(JSONValue.object(fields).compactJSON.utf8))
     }
 }

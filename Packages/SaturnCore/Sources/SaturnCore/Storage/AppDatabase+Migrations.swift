@@ -459,6 +459,13 @@ extension AppDatabase {
             try db.alter(table: "chatMessage") { t in t.add(column: "clearedAt", .datetime) }
             try db.alter(table: "task") { t in t.add(column: "lastClearedAt", .datetime) }
         }
+        migrator.registerMigration("v41-chat-plan-options") { db in
+            try db.alter(table: "task") { t in
+                t.add(column: "planMode", .text)
+                t.add(column: "grillLevel", .text)
+                t.add(column: "autoMerge", .boolean).notNull().defaults(to: false)
+            }
+        }
 
         return migrator
     }

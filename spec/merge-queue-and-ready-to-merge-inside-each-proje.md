@@ -1,6 +1,6 @@
 ---
 title: Merge queue and Ready to merge inside each project
-status: in-progress
+status: done
 version: 1
 workflow: feature-delivery
 workers:
@@ -36,15 +36,15 @@ Today both sidebars list "Merge Queue" and "Ready to merge" as global groups abo
 
 ## Acceptance criteria
 
-- [ ] Neither the Mac sidebar nor the web drawer shows a top-level "Merge Queue" or "Ready to merge" group
-- [ ] An expanded project with queued tasks shows a "Merge queue" sub-group at the top, in queue order, with each task's queue state
-- [ ] An expanded project with tasks awaiting final approval shows a "Ready to merge" sub-group below the merge queue and above the other tasks
-- [ ] Each task appears exactly once in the sidebar
-- [ ] A collapsed project with queued tasks shows a merge badge with the count; with none, no badge
-- [ ] A project with a queued task sorts as active in "Active first"
-- [ ] Tasks from different projects or machines land in their own project's section
-- [ ] Unit tests cover per-project grouping, ordering and the badge count on both clients; `npm test` and the app tests touched stay green
-- [ ] Screenshots: macOS light and dark (expanded with both sub-groups, and collapsed with the badge) via scripts/render-view; the web at phone width via npm run screenshots
+- [x] Neither the Mac sidebar nor the web drawer shows a top-level "Merge Queue" or "Ready to merge" group
+- [x] An expanded project with queued tasks shows a "Merge queue" sub-group at the top, in queue order, with each task's queue state
+- [x] An expanded project with tasks awaiting final approval shows a "Ready to merge" sub-group below the merge queue and above the other tasks
+- [x] Each task appears exactly once in the sidebar
+- [x] A collapsed project with queued tasks shows a merge badge with the count; with none, no badge
+- [x] A project with a queued task sorts as active in "Active first"
+- [x] Tasks from different projects or machines land in their own project's section
+- [x] Unit tests cover per-project grouping, ordering and the badge count on both clients; `npm test` and the app tests touched stay green
+- [x] Screenshots: macOS light and dark (expanded with both sub-groups, and collapsed with the badge) via scripts/render-view; the web at phone width via npm run screenshots
 
 ## Verification
 

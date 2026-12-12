@@ -1,6 +1,6 @@
 ---
 title: "Empty project hint: Chat with Commander"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Sidebar Dev, reason: Changes the empty-project hint on the Mac sidebar and in Saturn Remote, model: sonnet, model_reason: Small UI change across about 4 files}

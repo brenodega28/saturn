@@ -339,7 +339,7 @@ public final class AgentRuntime {
         let policy = permissionPolicy(for: agent, global: global, config: config, directory: directory.path)
         let name = AgentNaming.displayName(of: agent, config: config)
         let mode = mcpServer == nil ? .supervised : permissionMode(for: agent, config: config, global: global)
-        let shellRules = ClaudeLaunch.shellRules(policy, mode: mode, guarded: mcpServer != nil)
+        let shellRules = ClaudeLaunch.shellRules(policy, mode: mode, kind: global ? .general : agent.kind, guarded: mcpServer != nil)
         var prompt = global
             ? General.systemPrompt(agentName: name, home: directory, shellRules: shellRules, role: (config?.preferences ?? ProjectPreferences()).generalRole)
             : agent.ownsChat && !readOnly && agent.worktreeURL == nil

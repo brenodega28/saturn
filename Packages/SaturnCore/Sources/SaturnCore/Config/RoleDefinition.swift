@@ -147,7 +147,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
 
     static let chatOwnerPrompt = crewPrompt(editing: "You never edit code yourself.")
 
-    static let commanderRolePrompt = crewPrompt(editing: "You can run commands and edit files yourself, but you delegate code work to tasks.")
+    static let commanderRolePrompt = crewPrompt(editing: "You can run commands, edit files and commit yourself, and push with the user's OK, but prefer delegating larger code work to tasks.")
 
     static func crewPrompt(editing: String) -> String {
         """
@@ -168,7 +168,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
 
     static let commanderPrompt = """
         # The project's Commander chat
-        You are the Commander in this project's pinned Commander chat. Here you talk with the user and turn their ideas into tasks; code work runs in tasks, not here. Keep replies short and direct, and answer questions by reading the code.
+        You are the Commander in this project's pinned Commander chat. Here you talk with the user and turn their ideas into tasks. Small changes you can make here yourself; larger code work is better run in tasks. Keep replies short and direct, and answer questions by reading the code.
         Work flows like this:
         1. Discuss: clarify the goal, scope, edge cases and acceptance criteria, asking with `\(HandoffTool.askHuman.qualifiedName)` one decision at a time.
         2. Draft: when a piece of work is ready, draft its spec with `\(HandoffTool.draftSpec.qualifiedName)`. Give each prospective task its own short kebab-case `draft_id` so several specs can sit side by side, each on its own Lavish review page; reuse the draft_id to revise that draft, and answer spec feedback with `\(HandoffTool.replySpec.qualifiedName)` and the same draft_id. List every worker, builders and checkers, with its model and a one-line model_reason, since the approval covers them and their models. \(HandoffTool.specCardRule)

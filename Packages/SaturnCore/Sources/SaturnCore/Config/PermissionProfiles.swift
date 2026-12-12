@@ -109,9 +109,13 @@ public struct PermissionsConfig: Sendable, Hashable, Codable {
     public static let fileName = "permissions.yaml"
     public static let defaultProfileID = "default"
 
+    public static let currentVersion = 2
+
+    public var version: Int?
     public var profiles: [PermissionProfileDefinition]
 
-    public init(profiles: [PermissionProfileDefinition] = PermissionsConfig.builtIn) {
+    public init(profiles: [PermissionProfileDefinition] = PermissionsConfig.builtIn, version: Int? = PermissionsConfig.currentVersion) {
+        self.version = version
         self.profiles = profiles
     }
 
@@ -137,12 +141,10 @@ public struct PermissionsConfig: Sendable, Hashable, Codable {
     ]
 
     static let commanderLevels: [PermissionCapability: PermissionLevel] = [
-        .editFiles: .allow, .runShell: .allow, .network: .allow, .installPackages: .ask, .gitPush: .never, .riskyCommands: .ask,
+        .editFiles: .allow, .runShell: .allow, .network: .allow, .installPackages: .ask, .gitPush: .ask, .riskyCommands: .ask,
     ]
 
-    public static let generalProfile = PermissionProfileDefinition(id: General.permissionProfileID, name: AgentKind.general.name, levels: [
-        .editFiles: .allow, .runShell: .allow, .network: .allow, .installPackages: .ask, .gitPush: .ask, .riskyCommands: .ask,
-    ])
+    public static let generalProfile = PermissionProfileDefinition(id: General.permissionProfileID, name: AgentKind.general.name, levels: commanderLevels)
 
     public func generalPolicy() -> PermissionPolicy {
         PermissionPolicy(profile: profile(General.permissionProfileID) ?? Self.generalProfile, readOnly: false, writeGuard: .worktree)
@@ -179,18 +181,20 @@ public struct PermissionsConfig: Sendable, Hashable, Codable {
                 rewritten.append(copy)
             }
         }
-        return PermissionsConfig(profiles: rewritten)
+        return PermissionsConfig(profiles: rewritten, version: version)
     }
 
     public func launchesReadOnly(_ kind: AgentKind?, readOnly: Bool) -> Bool {
-        guard readOnly, let kind, kind.editsInPlace else { return readOnly }
-        return resolve(for: kind).level(.editFiles) == .never
+        kind?.editsInPlace == true ? false : readOnly
     }
 
     public func policy(for kind: AgentKind?, readOnly: Bool, repository: String?) -> PermissionPolicy {
-        PermissionPolicy(
-            profile: resolve(for: kind, readOnly: readOnly), readOnly: readOnly,
-            writeGuard: .for(kind, readOnly: readOnly, repository: repository)
+        let readOnly = launchesReadOnly(kind, readOnly: readOnly)
+        let profile = resolve(for: kind, readOnly: readOnly)
+        let refusesEdits = kind?.editsInPlace == true && profile.level(.editFiles) == .never
+        return PermissionPolicy(
+            profile: profile, readOnly: readOnly,
+            writeGuard: refusesEdits ? repository.map { .sourceFiles(repo: $0) } : .for(kind, readOnly: readOnly, repository: repository)
         )
     }
 

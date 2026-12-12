@@ -81,7 +81,8 @@ extension AgentRuntime {
         switch input["hook_event_name"]?.string {
         case "PreToolUse":
             let policy = permissionPolicy(for: agent, global: project.isGlobal, config: config, directory: directory)
-            if let denial = Self.gitPushDenial(input) {
+            let kind = project.isGlobal ? .general : agent.kind
+            if let denial = Self.gitPushDenial(input, kind: kind) {
                 guard mode.isSupervised, Self.policyBlocksPush(input, policy: policy, directory: directory) else { return denial }
             }
             if !agent.readOnly, let worktree = agent.worktreeURL, let checks = config.checks {
@@ -89,7 +90,9 @@ extension AgentRuntime {
                 if protected != .object([:]) { return protected }
             }
             let shellDirectory = Self.shellDirectory(input, policy: policy) ?? directory
-            guard mode.isSupervised else { return Self.sourceGuardedAllowance(input, policy: policy, directory: shellDirectory) }
+            guard mode.isSupervised || Self.asksToPush(input, kind: kind) else {
+                return Self.sourceGuardedAllowance(input, policy: policy, directory: shellDirectory)
+            }
             return (try? permissionDecision(input, agent: agent, policy: policy, directory: shellDirectory)) ?? .object([:])
         case "PermissionRequest":
             return (try? nativePermissionDecision(input, agent: agent, mode: mode, directory: directory)) ?? .object([:])

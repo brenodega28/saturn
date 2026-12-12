@@ -219,6 +219,9 @@ struct ChatHistoryItems: View {
 
     var body: some View {
         Button("New chat") { workspace.startNewMainChat(in: project) }
+        if CommanderRow.opensProjectPage(project) {
+            Button("Project Settings") { workspace.openProject(project, section: .settings(.general)) }
+        }
         let archived = workspace.archivedChats(in: project)
         if !archived.isEmpty {
             Divider()

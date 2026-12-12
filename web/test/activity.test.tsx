@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { TaskActivityLineWire } from '../src/protocol'
 import { decodeActivityLine } from '../src/protocol'
-import { ActivityLine } from '../src/screens/Chat'
+import { ActivityLine, activityLiveLabel } from '../src/screens/Chat'
 import { chatThread } from '../src/thread'
 import type { Records } from '../src/records'
 import type { FixtureServer } from './fixtureServer'
@@ -30,6 +30,52 @@ let server: FixtureServer | undefined
 afterEach(async () => {
   await server?.stop()
   server = undefined
+})
+
+const RUNNING = (tools: TaskActivityLineWire['tools']) => decodeActivityLine({ ...DEVELOPER_LINE, isRunning: true, tools })
+const UNFINISHED = { id: 'u1', name: 'Bash', target: ' sleep 30 ', isError: false, isFinished: false, actionKeys: [] }
+
+describe('activityLiveLabel', () => {
+  it('uses the trimmed target of the last unfinished tool', () => {
+    const first = { ...UNFINISHED, id: 'u0', target: 'first' }
+    expect(activityLiveLabel(RUNNING([first, UNFINISHED]))).toBe('sleep 30')
+  })
+
+  it('falls back to the tool name when the target is empty', () => {
+    expect(activityLiveLabel(RUNNING([{ ...UNFINISHED, target: '  ' }]))).toBe('Bash')
+  })
+
+  it('says Working… when no tool is unfinished', () => {
+    expect(activityLiveLabel(decodeActivityLine({ ...DEVELOPER_LINE, isRunning: true }))).toBe('Working…')
+  })
+
+  it('is null when the line is not running', () => {
+    expect(activityLiveLabel(decodeActivityLine({ ...DEVELOPER_LINE, tools: [UNFINISHED] }))).toBeNull()
+  })
+})
+
+describe('ActivityLiveRow', () => {
+  it('shows the command as the last row even when a group has failures', () => {
+    render(<ActivityLine line={RUNNING([...DEVELOPER_LINE.tools, UNFINISHED])} />)
+    const region = screen.getByRole('region', { name: 'Developer activity' })
+    expect(within(region).getByText('✕ 1')).toBeInTheDocument()
+    const live = region.lastElementChild as HTMLElement
+    expect(live).toHaveAttribute('aria-live', 'polite')
+    expect(within(live).getByText('sleep 30').tagName).toBe('CODE')
+    expect(live.querySelector('.activity-spinner')).not.toBeNull()
+  })
+
+  it('shows no live row when the line is not running', () => {
+    render(<ActivityLine line={decodeActivityLine(DEVELOPER_LINE)} />)
+    expect(document.querySelector('.activity-live')).toBeNull()
+  })
+
+  it('drops the live row when the line stops running', () => {
+    const { rerender } = render(<ActivityLine line={RUNNING([UNFINISHED])} />)
+    expect(document.querySelector('.activity-live')).not.toBeNull()
+    rerender(<ActivityLine line={decodeActivityLine({ ...DEVELOPER_LINE, tools: [UNFINISHED] })} />)
+    expect(document.querySelector('.activity-live')).toBeNull()
+  })
 })
 
 describe('ActivityLine', () => {

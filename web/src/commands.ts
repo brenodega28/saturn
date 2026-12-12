@@ -1,5 +1,5 @@
-import type { ApproveSpecArgs, DiagnosticsReport, MachineDetail, MachineFixArgs, MachineFixID, MachineFixResult, MachineReport, ChatActivityArgs, ChatReply, ClearChatArgs, ClearedHistoryArgs, ClearedHistoryReply, RemoveFromMergeQueueArgs, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
-import { CHAT_ACTIVITY, CLEAR_CHAT, CLEARED_HISTORY, GENERAL_CHAT, MACHINE_DETAIL, MACHINE_FIX, MACHINE_REPORT, MACHINE_RUN_DIAGNOSTICS, MAIN_CHAT, NEW_GENERAL_CHAT, REMOVE_FROM_MERGE_QUEUE, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
+import type { ApproveSpecArgs, DiagnosticsReport, MachineDetail, MachineFixArgs, MachineFixID, MachineFixResult, MachineReport, ChatActivityArgs, ChatReply, ClearChatArgs, ClearedHistoryArgs, ClearedHistoryReply, FleetHostStatus, RemoveFromMergeQueueArgs, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
+import { CHAT_ACTIVITY, CLEAR_CHAT, CLEARED_HISTORY, FLEET_LIST, GENERAL_CHAT, MACHINE_DETAIL, MACHINE_FIX, MACHINE_REPORT, MACHINE_RUN_DIAGNOSTICS, MAIN_CHAT, NEW_GENERAL_CHAT, REMOVE_FROM_MERGE_QUEUE, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, START_FIX_CHATS } from './protocol'
 
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
 export type PermissionDecision = 'allow' | 'deny'
@@ -74,6 +74,7 @@ export function commands(sender: Sender) {
     machineFix: (fixID: MachineFixID) => sender.send<MachineFixResult>(MACHINE_FIX, { fixID } satisfies MachineFixArgs),
     machineReport: () => sender.send<MachineReport>(MACHINE_REPORT, {}),
     repoRating: (ratingID: number) => sender.send<RepoRatingDetail>(REPO_RATING, { ratingID } satisfies RepoRatingArgs),
+    fleetList: () => sender.send<FleetHostStatus[]>(FLEET_LIST, {}),
   }
 }
 

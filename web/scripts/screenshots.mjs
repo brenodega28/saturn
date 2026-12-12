@@ -123,6 +123,24 @@ async function audit(page, label) {
   for (const item of result.small) problems.push(`${label}: small target ${item}`)
 }
 
+async function fleetShots(page, scheme) {
+  try {
+    await page.getByRole('button', { name: 'Open chats' }).click()
+    const project = page.getByRole('button', { name: /^render-farm, Commander · SSH · macserver/ })
+    await project.scrollIntoViewIfNeeded()
+    await page.waitForTimeout(200)
+    await audit(page, `${scheme} fleet sidebar`)
+    await page.screenshot({ path: `${out}/fleet-sidebar-${scheme}.png` })
+    await page.getByRole('button', { name: /^Move the GPU queue/ }).click()
+    await page.getByText(/should long renders keep/).waitFor()
+    await page.waitForTimeout(300)
+    await audit(page, `${scheme} fleet chat`)
+    await page.screenshot({ path: `${out}/fleet-chat-${scheme}.png` })
+  } catch (error) {
+    problems.push(`${scheme} fleet: ${error.message.split('\n')[0]}`)
+  }
+}
+
 for (const scheme of ['dark', 'light']) {
   const { context, page } = await open(scheme, 390, true)
   await planAlertToasts(page, scheme)
@@ -131,6 +149,10 @@ for (const scheme of ['dark', 'light']) {
   const activity = page.getByRole('region', { name: 'Front-end Dev activity' })
   await activity.scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${out}/activity-${scheme}.png` })
+  const live = page.getByRole('region', { name: 'Reviewer activity' })
+  await live.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `${out}/activity-live-${scheme}.png` })
+  await activity.scrollIntoViewIfNeeded()
   const row = activity.getByRole('button', { name: /^Ran tests/ })
   await row.click()
   await page.waitForTimeout(150)
@@ -271,6 +293,7 @@ for (const scheme of ['dark', 'light']) {
   } catch (error) {
     problems.push(`${scheme} pending answer: ${error.message.split('\n')[0]}`)
   }
+  await fleetShots(page, scheme)
   await context.close()
 }
 

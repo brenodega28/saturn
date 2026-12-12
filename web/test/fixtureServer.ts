@@ -42,6 +42,7 @@ export class FixtureServer {
   readonly commands: ReceivedCommand[] = []
   readonly tokens: string[] = []
   validToken = 'test-token'
+  refusals: Array<{ code: number; reason: string }> = []
   handlers: Record<string, CommandHandler> = {}
   private server: WebSocketServer
   private clients = new Set<WebSocket>()
@@ -95,6 +96,11 @@ export class FixtureServer {
     this.tokens.push(token)
     if (token !== this.validToken) {
       socket.close(4401, 'unauthorized')
+      return
+    }
+    const refusal = this.refusals.shift()
+    if (refusal) {
+      socket.close(refusal.code, refusal.reason)
       return
     }
     this.clients.add(socket)

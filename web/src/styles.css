@@ -172,6 +172,8 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .activity-check { color: var(--done); }
 .activity-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--hair2); border-top-color: var(--build); animation: activity-spin 0.9s linear infinite; }
 @keyframes activity-spin { to { transform: rotate(360deg); } }
+.activity-live { display: flex; align-items: center; gap: 8px; align-self: stretch; min-width: 0; min-height: 28px; }
+.activity-live code { flex: 1; min-width: 0; font-size: 12px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .activity-label { min-width: 0; overflow-wrap: anywhere; }
 .activity-failures { color: var(--stuck); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .activity-chevron { flex: none; color: var(--text3); font-size: 16px; line-height: 1; transition: transform 0.15s; }
@@ -263,6 +265,10 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .project-chevron[aria-expanded='false'] .icon { transform: rotate(-90deg); }
 .task-list { list-style: none; margin: 0 0 4px 18px; padding: 0 0 0 6px; border-left: 1px solid var(--hair2); }
 .task-chat { display: flex; flex-direction: column; }
+.project.offline { opacity: .5; }
+.project.offline .project-sub { color: var(--danger); }
+.machine-offline { margin: 4px 10px; min-height: 32px; display: flex; align-items: center; font-size: 13px; color: var(--text3); }
+.link-button:disabled { color: var(--text3); cursor: default; text-decoration: none; }
 .no-active { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 10px; font-size: 13px; color: var(--text3); }
 .link-button { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; }
 .stage-glyph { flex: none; margin-top: 2px; }

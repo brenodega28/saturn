@@ -57,10 +57,14 @@ final class RemoteTestSocket {
     }
 
     func closeCode(timeout: Duration = .seconds(10)) async throws -> WebSocketErrorCode? {
+        try await closeFrame(timeout: timeout)?.closeCode
+    }
+
+    func closeFrame(timeout: Duration = .seconds(10)) async throws -> WebSocketCloseFrame? {
         let connection = connection
         return try await withTimeout(timeout, "close") {
             try await withTaskCancellationHandler {
-                try await connection.value?.closeCode
+                try await connection.value
             } onCancel: {
                 connection.cancel()
             }
@@ -192,6 +196,10 @@ extension DaemonHarness {
 
     func remoteSocket(port: Int, token: String?) -> RemoteTestSocket {
         RemoteTestSocket(url: "ws://127.0.0.1:\(port)/ws" + (token.map { "?token=\($0)" } ?? ""))
+    }
+
+    func fleetSocket(port: Int, daemonID: String, token: String?) -> RemoteTestSocket {
+        RemoteTestSocket(url: "ws://127.0.0.1:\(port)/ws/fleet/\(daemonID)" + (token.map { "?token=\($0)" } ?? ""))
     }
 
     func pairedToken(_ name: String = "Phone") throws -> (token: String, device: RemoteDevice) {

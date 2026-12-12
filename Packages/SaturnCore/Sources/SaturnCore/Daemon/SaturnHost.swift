@@ -254,6 +254,7 @@ public final class SaturnHost {
         })
         if options.listens {
             server = try DaemonServer(host: self, socket: options.socketPath ?? paths.daemonSocket)
+            server?.remoteAccess.relayFleet { [weak self] daemonID in self?.fleet.relayTarget(daemonID: daemonID) }
         }
         fleet.start()
     }

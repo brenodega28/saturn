@@ -54,6 +54,26 @@ extension AgentRunDriver {
         return specDraftReply(document, review: review, agent: agent)
     }
 
+    func autoApproveSpec(in chat: Chat) async throws -> String {
+        guard let taskId = chat.id, let taskHost else { throw HandoffError.notAllowed("Saturn can’t start runs here.") }
+        do {
+            try await taskHost.approveTaskSpec(taskId: taskId)
+        } catch {
+            throw HandoffError.notAllowed("Saved the spec, but its run didn’t start: \(error.localizedDescription) Tell the user.")
+        }
+        return "This is a Vibe task, so Saturn auto-approved the spec and started the run. End your turn now; Saturn asks you to plan the run next."
+    }
+
+    func autoStart(_ proposal: ChatMessage) async throws -> String {
+        guard let taskHost else { throw HandoffError.notAllowed("Saturn can’t start runs here.") }
+        do {
+            try await taskHost.startProposal(proposal)
+        } catch {
+            throw HandoffError.notAllowed("The run didn’t start: \(error.localizedDescription) Tell the user.")
+        }
+        return "This is a Vibe task, so Saturn started the run. End your turn now; Saturn asks you to plan the run next."
+    }
+
     func specDraftReply(_ document: SpecDocument, review: SpecReviewStatus, agent: Agent) -> String {
         let folder = (try? runtime.database.project(id: agent.projectId)).flatMap { $0 }.map { ProjectConfigLoader.loadSpecs(repository: $0.filesRoot).folder } ?? SpecsConfig.defaultFolder
         let count = document.acceptanceCriteria.count

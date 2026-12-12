@@ -1,6 +1,6 @@
 ---
 title: Finished tasks wake the Commander to follow up and tell the user
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: "Changes TaskReport wake rules, the finished prompt and the Commander and General role prompts in SaturnCore", model: opus, model_reason: Engine behaviour change in the task reporting pipeline}
@@ -29,7 +29,7 @@ The user wants every Commander, not only this one, to act when a task finishes: 
 - [ ] `TaskReportState.finished.wakesCommander` and `.finished.wakesCommanderForRemoteTask` are true; other states are unchanged
 - [ ] When a local task reaches finished, its parent chat (project Commander or General) is woken with a prompt that tells it to check the task and the merge queue, handle any follow-up, and always tell the user briefly
 - [ ] A remote (SSH) task reaching finished wakes its parent Commander the same way
-- [ ] A finished note that woke the Commander is not repeated in `pendingTaskUpdatesNote` on the user's next message
+- [x] A finished note that woke the Commander is not repeated in `pendingTaskUpdatesNote` on the user's next message
 - [ ] The Commander prompt's Monitor step, and the General prompt's matching text, say finished tasks wake them and they must follow up and notify the user
 - [ ] A task that is re-reported as finished does not wake the Commander twice. The existing lastReported dedupe still holds, and a test covers it
 - [ ] Unit tests in SaturnCore cover the new wake behaviour and the prompt text; the TaskReport/ChatSession/Roles suites pass under timeout

@@ -73,8 +73,9 @@ export function taskReportGate(title: string | null): TaskGateRef | null {
 
 export function taskGateState(run: Run, steps: RunStep[], stepId: number): TaskGateState {
   const step = steps.find((candidate) => candidate.id === stepId)
-  const hold = runHold(run) as (RunHold & { runStepId?: number }) | null
-  if (isActiveRun(run) && (hold ? hold.reason === 'gates' && hold.runStepId === stepId : !step || step.status === 'waitingOnYou')) return 'waiting'
+  const hold = runHold(run)
+  const holdsGate = hold?.reason === 'gates' && hold.runStepId === stepId
+  if (isActiveRun(run) && (holdsGate || !step || step.status === 'waitingOnYou')) return 'waiting'
   return step?.outcome === 'changes_requested' ? 'sentBack' : 'accepted'
 }
 

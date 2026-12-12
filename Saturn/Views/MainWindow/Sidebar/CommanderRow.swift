@@ -51,10 +51,12 @@ struct CommanderRowLabel: View {
     let subtitle: String
     let badge: CommanderBadge
     var openTitle: (() -> Void)? = nil
+    var needsYou = 0
+    var running = 0
 
     var body: some View {
         HStack(spacing: 9) {
-            CommanderGlyph(badge: badge)
+            CommanderGlyph(badge: badge, needsYou: needsYou, running: running)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     if let openTitle {
@@ -112,6 +114,8 @@ private struct TitleButton: View {
 
 struct CommanderGlyph: View {
     let badge: CommanderBadge
+    var needsYou = 0
+    var running = 0
 
     var body: some View {
         Image(systemName: "sparkles")
@@ -119,16 +123,40 @@ struct CommanderGlyph: View {
             .foregroundStyle(Tokens.accent)
             .frame(width: 22, height: 22)
             .background(Tokens.fill, in: .rect(cornerRadius: 7, style: .continuous))
-            .overlay(alignment: .topTrailing) {
-                if badge != .none {
-                    Circle()
-                        .fill(badge.dotColor)
-                        .frame(width: 8, height: 8)
-                        .overlay(Circle().strokeBorder(Tokens.side, lineWidth: 1.5))
-                        .offset(x: 3, y: -3)
-                }
-            }
+            .overlay(alignment: .topTrailing) { corner }
             .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var corner: some View {
+        if needsYou > 0 {
+            CountBadge(count: needsYou, color: Tokens.need)
+        } else if running > 0 {
+            CountBadge(count: running, color: Tokens.build)
+        } else if badge != .none {
+            Circle()
+                .fill(badge.dotColor)
+                .frame(width: 8, height: 8)
+                .overlay(Circle().strokeBorder(Tokens.side, lineWidth: 1.5))
+                .offset(x: 3, y: -3)
+        }
+    }
+}
+
+private struct CountBadge: View {
+    let count: Int
+    let color: Color
+
+    var body: some View {
+        Text("\(count)")
+            .font(.system(size: 9, weight: .bold))
+            .monospacedDigit()
+            .foregroundStyle(Tokens.side)
+            .padding(.horizontal, 3.5)
+            .frame(minWidth: 14, minHeight: 14)
+            .background(color, in: Capsule())
+            .overlay(Capsule().strokeBorder(Tokens.side, lineWidth: 1.5))
+            .fixedSize()
+            .offset(x: 6, y: -5)
     }
 }
 

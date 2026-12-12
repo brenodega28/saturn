@@ -262,6 +262,9 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .pill { flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; }
 .pill.need { background: var(--needBg); color: var(--need); }
 .pill.run { background: var(--buildBg); color: var(--build); }
+.glyph-badge { position: absolute; top: -6px; right: -7px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; box-sizing: border-box; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; border: 1.5px solid var(--side); }
+.glyph-badge.need { background: var(--need); color: var(--side); }
+.glyph-badge.run { background: var(--build); color: var(--side); }
 .pill.merge { display: inline-flex; align-items: center; gap: 3px; background: var(--readyBg); color: var(--ready); }
 .merge-subgroup { list-style: none; }
 .subgroup-head { display: flex; align-items: center; gap: 6px; height: 28px; margin: 0; padding: 0 8px; font-size: 11px; font-weight: 600; color: var(--ready); }

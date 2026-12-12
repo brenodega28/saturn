@@ -5,7 +5,6 @@ public enum Theme {
     public static let link = Tokens.link
     public static let windowBackground = Tokens.window
     public static let canvas = Tokens.desk
-    public static let sidebarBackground = Tokens.side
 
     public static let primaryText = Tokens.text
     public static let secondaryText = Tokens.text2

@@ -2,14 +2,6 @@ import SaturnCore
 import SaturnUI
 import SwiftUI
 
-enum PermissionSummary {
-    static func line(_ profile: PermissionProfileDefinition) -> String {
-        PermissionCapability.allCases
-            .map { "\($0.title): \(profile.level($0).title)" }
-            .joined(separator: " · ")
-    }
-}
-
 struct PermissionsSettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace

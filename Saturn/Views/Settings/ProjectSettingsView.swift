@@ -32,21 +32,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         }
     }
 
-    var shortTitle: String {
-        switch self {
-        case .general: "General"
-        case .documentation: "Docs"
-        case .skills: "Skills"
-        case .agents: "Roles"
-        case .workspaces: "Spaces"
-        case .checks: "Checks"
-        case .permissions: "Perms"
-        case .learnedRules: "Rules"
-        case .claudeAccess: "Access"
-        case .tools: "Tools"
-        }
-    }
-
     var symbol: String {
         switch self {
         case .general: "gearshape"

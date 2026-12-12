@@ -206,17 +206,6 @@ private struct FileBar: View {
     }
 }
 
-private struct SourceDot: View {
-    let browser: CodeBrowser
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 4, style: .continuous)
-            .fill(browser.source?.agent == nil ? AnyShapeStyle(Tokens.done) : AnyShapeStyle(RoleAppearance(role: browser.source?.role).palette.gradient))
-            .frame(width: 14, height: 14)
-            .accessibilityHidden(true)
-    }
-}
-
 private struct CodeLines: View {
     let browser: CodeBrowser
     let path: String

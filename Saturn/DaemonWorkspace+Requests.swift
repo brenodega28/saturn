@@ -132,10 +132,6 @@ extension DaemonWorkspace {
         task.id.map(pendingPermissions.count(taskId:)) ?? 0
     }
 
-    func projectHasPendingApprovals(_ project: Project) -> Bool {
-        project.id.map(pendingPermissions.count(projectId:)).map { $0 > 0 } ?? false
-    }
-
     func requestNeedsYou(_ task: Chat, latestRun: Run?, needsYouTaskIDs: Set<Int64>) -> Bool {
         if let latestRun, runNeedsYou(latestRun) { return true }
         return task.id.map(needsYouTaskIDs.contains) == true

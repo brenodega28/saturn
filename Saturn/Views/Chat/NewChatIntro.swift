@@ -2,14 +2,6 @@ import SaturnCore
 import SaturnUI
 import SwiftUI
 
-struct ChatView: View {
-    let project: Project
-
-    var body: some View {
-        ChatColumn(project: project)
-    }
-}
-
 struct RequestCloseMenu: View {
     @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace

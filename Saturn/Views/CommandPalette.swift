@@ -318,7 +318,7 @@ struct CommandPalette: View {
         let owner: RoleDefinition? = workspace.ownerRole(in: project)
         var commands = [
             PaletteCommand(id: "new-chat", title: "New chat", meta: owner.map { "with \($0.name)" } ?? "", glyph: .symbol("plus"), tint: action, shortcut: "⌘N") {
-                DispatchQueue.main.async { model.requestNewChat() }
+                Task { @MainActor in model.requestNewChat() }
             },
             PaletteCommand(id: "add-project", title: "Add project…", glyph: .symbol("folder.badge.plus"), tint: action) { model.isOpenPanelPresented = true },
             PaletteCommand(id: "appearance", title: model.appearance == .light ? "Switch to dark appearance" : "Switch to light appearance", glyph: .symbol("circle.lefthalf.filled"), tint: action) {
@@ -447,7 +447,7 @@ struct CommandPalette: View {
                     id: "m-\(command.id)", title: command.title, meta: menu, keywords: command.keywords,
                     glyph: .symbol("chevron.right"), tint: Theme.fillSelected, shortcut: KeyBindings.shared.shortcut(for: command)?.displayString ?? ""
                 ) {
-                    DispatchQueue.main.async { command.perform(context) }
+                    Task { @MainActor in command.perform(context) }
                 }
             })
         }

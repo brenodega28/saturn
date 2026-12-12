@@ -37,14 +37,6 @@ extension DaemonWorkspace {
         return SpecFile(url: url, relativePath: committed, document: document, taskId: taskID, draftId: draftId)
     }
 
-    func specFiles(in project: Project) -> [SpecFile] {
-        guard let id = project.id else { return [] }
-        let committed = SpecStore.files(in: project.filesRoot, config: ProjectConfigLoader.loadSpecs(repository: project.filesRoot))
-        let paths = Set(committed.compactMap(\.relativePath))
-        let drafts = specStore.drafts(projectId: id).filter { draft in draft.relativePath.map { !paths.contains($0) } ?? true }
-        return drafts + committed
-    }
-
     func openSpec(_ file: SpecFile, in project: Project) {
         if !file.isDraft, let path = file.relativePath {
             openFile(path, in: project)

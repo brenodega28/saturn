@@ -120,19 +120,8 @@ extension DaemonWorkspace {
         readMarks.markViewed(id)
     }
 
-    func showRequestPage(inProjectID id: Int64) {
-        if let project = project(withID: id) { showChat(in: project) }
-        requestPageProjectIDs.insert(id)
-    }
-
     func isShowingRequestPage(in project: Project) -> Bool {
         project.id.map(requestPageProjectIDs.contains) == true
-    }
-
-    func selectedOpenRequestID(inProjectID id: Int64) -> Int64? {
-        guard case .request(let requestID) = chatSelections[id], let project = project(withID: id),
-              NewChat.partition(chats(in: project)).open.contains(where: { $0.id == requestID }) else { return nil }
-        return requestID
     }
 
     func requestStatusLabel(of request: Chat, latestRun: Run?, needsYouTaskIDs: Set<Int64>) -> String {

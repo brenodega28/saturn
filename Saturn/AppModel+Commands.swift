@@ -42,12 +42,6 @@ extension AppModel {
         currentWorkspace.pauseAllAgents(in: project)
     }
 
-    func goToSection(_ index: Int) {
-        let tabs = ProjectTab.sidebarOrder
-        guard let project = currentProject, tabs.indices.contains(index) else { return }
-        currentWorkspace.setTab(tabs[index], for: project)
-    }
-
     func sendToOwner(_ text: String) {
         guard let project = currentProject else { return }
         currentWorkspace.sendToOwner(text, in: project)

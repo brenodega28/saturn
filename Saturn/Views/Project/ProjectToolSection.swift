@@ -36,20 +36,6 @@ struct ProjectToolSection: View {
     }
 }
 
-struct NewAgentButton: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        Button {
-            model.isNewAgentPresented = true
-        } label: {
-            Label("New Agent", systemImage: "plus")
-        }
-        .buttonStyle(PillButtonStyle(.primary, height: 24))
-        .fixedSize()
-    }
-}
-
 struct RecoveryBanner: View {
     let recovery: WorktreeRecovery
     let review: () -> Void

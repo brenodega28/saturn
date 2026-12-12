@@ -18,6 +18,7 @@ public final class DaemonConnection: Identifiable {
     @ObservationIgnored public var revisionWindow: Duration = .milliseconds(100)
     @ObservationIgnored private var lastRevisionBump: ContinuousClock.Instant?
     @ObservationIgnored private var trailingBump: Task<Void, Never>?
+    @ObservationIgnored private var expeditesNextChange = false
     @ObservationIgnored var commandSender: (@MainActor (any DaemonCommand) async throws -> Void)?
     @ObservationIgnored private var settlingActions: [String: UUID] = [:]
     @ObservationIgnored private var loadingActivity: Set<Int64> = []
@@ -99,7 +100,8 @@ public final class DaemonConnection: Identifiable {
     }
 
     func replicaChanged() {
-        if settlingActions.isEmpty { coalesceRevisionBump() } else { bumpRevision() }
+        if settlingActions.isEmpty, !expeditesNextChange { coalesceRevisionBump() } else { bumpRevision() }
+        expeditesNextChange = false
         settleAll()
         guard !sessions.isEmpty else { return }
         let ids = Array(sessions.keys)
@@ -139,6 +141,13 @@ public final class DaemonConnection: Identifiable {
 
     public func send<C: DaemonCommand>(_ command: C) async throws -> C.Response {
         try await client.send(command)
+    }
+
+    /// The daemon sends a command's row changes before its reply, so once it replies the replica holds them: refresh now instead of waiting out the coalescing window.
+    public func sendRefreshing<C: DaemonCommand>(_ command: C) async throws {
+        try await deliver(command)
+        expeditesNextChange = true
+        if trailingBump != nil { bumpRevision() }
     }
 
     public func activity(taskId: Int64) -> [TaskActivityLine] {

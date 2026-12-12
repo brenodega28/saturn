@@ -228,6 +228,9 @@ enum FixtureCatalog {
         ViewFixture(view: "ChatComposerToolbar", name: "general-vibe", size: ComposerToolbarFixtures.size) {
             ComposerToolbarFixtures.toolbar(plan: PlanOptions(mode: .vibe, grill: .low))
         },
+        ViewFixture(view: "ChatComposerToolbar", name: "pending", size: ComposerToolbarFixtures.size) {
+            ComposerToolbarFixtures.toolbar(plan: PlanOptions(mode: .vibe, grill: .high), busy: [.grill, .model])
+        },
         ViewFixture(view: "ChatComposerToolbar", name: "pilot", size: ComposerToolbarFixtures.size) {
             ComposerToolbarFixtures.toolbar(plan: nil)
         },
@@ -278,12 +281,12 @@ enum FixtureCatalog {
 enum ComposerToolbarFixtures {
     static let size = CGSize(width: 560, height: 96)
 
-    static func toolbar(plan: PlanOptions?) -> some View {
+    static func toolbar(plan: PlanOptions?, busy: Set<ChatSetting> = []) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "plus").font(.system(size: 15, weight: .medium)).foregroundStyle(Tokens.text2).frame(width: 30, height: 30)
             Spacer()
-            if let plan { PlanPickers(options: plan, onChange: { _ in }) }
-            ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelCatalog.providers)
+            if let plan { PlanPickers(options: plan, busy: busy, onChange: { _ in }) }
+            ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelCatalog.providers, isBusy: busy.contains(.model))
             Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).foregroundStyle(Tokens.primaryForeground)
                 .frame(width: 32, height: 32).background(Tokens.primaryBackground, in: Circle())
         }

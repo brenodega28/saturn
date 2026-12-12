@@ -88,53 +88,17 @@ private struct PageTab: View {
     let page: MainPage
     let workspace: DaemonWorkspace?
     let stage: ChatStage?
-    @State private var isHovered = false
 
     var body: some View {
-        let isActive = model.pages.activeID == page.id
         let title = model.title(of: page.kind)
-        HStack(spacing: 4) {
-            Button { model.pages.focus(page.id) } label: {
-                HStack(spacing: 8) {
-                    icon
-                    Text(title)
-                        .font(.system(size: 13, weight: isActive ? .semibold : .medium))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                .frame(maxHeight: .infinity)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .help(workspace.map { $0.isRemote ? "\(title) · \($0.displayName)" : title } ?? title)
-            .accessibilityLabel(accessibilityTitle(title))
-            .accessibilityAddTraits(isActive ? [.isSelected, .isButton] : .isButton)
-            Button { model.pages.close(page.id) } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(Tokens.text2)
-                    .frame(width: 22, height: 22)
-                    .background(isHovered ? Tokens.hover : .clear, in: .rect(cornerRadius: 6, style: .continuous))
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .opacity(isActive ? 1 : 0.6)
-            .help("Close tab (⌘W)")
-            .accessibilityLabel("Close \(title)")
-        }
-        .foregroundStyle(isActive ? Tokens.text : Tokens.text2)
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .frame(height: 38)
-        .frame(maxWidth: Self.maxWidth, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(isActive ? Tokens.window : Tokens.fill, in: TopRoundedRectangle(radius: 10))
-        .overlay(alignment: .top) { if isActive { Rectangle().fill(Tokens.accent).frame(height: 2) } }
-        .clipShape(TopRoundedRectangle(radius: 10))
-        .overlay { if isActive { TabOutline(radius: 10).stroke(Tokens.hair2) } }
-        .offset(y: 1)
-        .zIndex(isActive ? 1 : 0)
-        .onHover { isHovered = $0 }
+        PageTabBar(
+            title: title,
+            helpText: workspace.map { $0.isRemote ? "\(title) · \($0.displayName)" : title } ?? title,
+            accessibilityTitle: accessibilityTitle(title),
+            isActive: model.pages.activeID == page.id,
+            focus: { model.pages.focus(page.id) },
+            close: { model.pages.close(page.id) }
+        ) { icon }
         .contextMenu { menu }
     }
 
@@ -194,6 +158,64 @@ private struct PageTab: View {
         case .agent: "person"
         case .spec: "doc.text"
         }
+    }
+}
+
+struct PageTabBar<Icon: View>: View {
+    static var maxWidth: CGFloat { 250 }
+
+    let title: String
+    let helpText: String
+    let accessibilityTitle: String
+    let isActive: Bool
+    let focus: () -> Void
+    let close: () -> Void
+    @ViewBuilder let icon: Icon
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: focus) {
+                HStack(spacing: 8) {
+                    icon
+                    Text(title)
+                        .font(.system(size: 13, weight: isActive ? .semibold : .medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help(helpText)
+            .accessibilityLabel(accessibilityTitle)
+            .accessibilityAddTraits(isActive ? [.isSelected, .isButton] : .isButton)
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(Tokens.text2)
+                    .frame(width: 22, height: 22)
+                    .background(isHovered ? Tokens.hover : .clear, in: .rect(cornerRadius: 6, style: .continuous))
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .opacity(isActive ? 1 : 0.6)
+            .help("Close tab (⌘W)")
+            .accessibilityLabel("Close \(title)")
+        }
+        .foregroundStyle(isActive ? Tokens.text : Tokens.text2)
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
+        .frame(height: 38)
+        .frame(maxWidth: Self.maxWidth, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(isActive ? Tokens.window : Tokens.fill, in: TopRoundedRectangle(radius: 10))
+        .overlay(alignment: .top) { if isActive { Rectangle().fill(Tokens.accent).frame(height: 2) } }
+        .clipShape(TopRoundedRectangle(radius: 10))
+        .overlay { if isActive { TabOutline(radius: 10).stroke(Tokens.hair2) } }
+        .offset(y: 1)
+        .zIndex(isActive ? 1 : 0)
+        .onHover { isHovered = $0 }
     }
 }
 

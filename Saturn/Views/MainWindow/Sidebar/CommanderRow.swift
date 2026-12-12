@@ -18,7 +18,7 @@ struct CommanderRow: View {
         let isSelected = main?.id.map { model.activePage?.kind.shows(chat: $0, on: workspace.id) == true } ?? false
         HStack(spacing: 2) {
             Button { workspace.openMainChat(in: project) } label: {
-                CommanderRowLabel(title: title, subtitle: subtitle, badge: badge)
+                CommanderRowLabel(title: title, subtitle: subtitle, badge: badge, openTitle: Self.opensProjectPage(project) ? { workspace.openProject(project) } : nil)
             }
             .buttonStyle(.plain)
             HistoryMenu(project: project)
@@ -29,6 +29,10 @@ struct CommanderRow: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(title), \(subtitle)\(badge == .needsYou ? ", a task needs you" : badge == .readyToMerge ? ", a task is ready to merge" : badge == .unread ? ", new task updates" : "")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    static func opensProjectPage(_ project: Project) -> Bool {
+        !project.isGlobal
     }
 
     static func location(of workspace: DaemonWorkspace) -> String {
@@ -44,17 +48,22 @@ struct CommanderRowLabel: View {
     let title: String
     let subtitle: String
     let badge: CommanderBadge
+    var openTitle: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 9) {
             CommanderGlyph(badge: badge)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(title)
-                        .font(.system(size: 13.5, weight: badge == .none ? .semibold : .bold))
-                        .foregroundStyle(Tokens.text)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    if let openTitle {
+                        TitleButton(title: title, weight: titleWeight, open: openTitle)
+                    } else {
+                        Text(title)
+                            .font(.system(size: 13.5, weight: titleWeight))
+                            .foregroundStyle(Tokens.text)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                     if badge == .needsYou {
                         Text("Needs you").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.need).fixedSize()
                     } else if badge == .readyToMerge {
@@ -71,6 +80,31 @@ struct CommanderRowLabel: View {
         }
         .padding(EdgeInsets(top: 7, leading: 8, bottom: 7, trailing: 4))
         .contentShape(.rect)
+    }
+
+    private var titleWeight: Font.Weight { badge == .none ? .semibold : .bold }
+}
+
+private struct TitleButton: View {
+    let title: String
+    let weight: Font.Weight
+    let open: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: open) {
+            Text(title)
+                .font(.system(size: 13.5, weight: weight))
+                .foregroundStyle(Tokens.text)
+                .underline(isHovered)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .onHover { isHovered = $0 }
+        .help("Open project page")
+        .accessibilityLabel("Open \(title) project page")
     }
 }
 

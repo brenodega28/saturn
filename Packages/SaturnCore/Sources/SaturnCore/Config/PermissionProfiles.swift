@@ -125,7 +125,7 @@ public struct PermissionsConfig: Sendable, Hashable, Codable {
         PermissionProfileDefinition(id: "tester", name: "Tester", levels: [
             .editFiles: .never, .runShell: .allow, .network: .allow, .installPackages: .never, .gitPush: .never, .riskyCommands: .ask,
         ]),
-        PermissionProfileDefinition(id: AgentKind.commander.permissionProfileID, name: AgentKind.commander.name, levels: chatOwnerLevels),
+        PermissionProfileDefinition(id: AgentKind.commander.permissionProfileID, name: AgentKind.commander.name, levels: commanderLevels),
         PermissionProfileDefinition(id: AgentKind.pilot.permissionProfileID, name: AgentKind.pilot.name, levels: chatOwnerLevels),
         PermissionProfileDefinition(id: "app_testing", name: "App testing", levels: [
             .editFiles: .allow, .runShell: .allow, .network: .allow, .installPackages: .ask, .gitPush: .never, .riskyCommands: .ask,
@@ -136,8 +136,12 @@ public struct PermissionsConfig: Sendable, Hashable, Codable {
         .editFiles: .never, .runShell: .allow, .network: .allow, .installPackages: .never, .gitPush: .never, .riskyCommands: .ask,
     ]
 
+    static let commanderLevels: [PermissionCapability: PermissionLevel] = [
+        .editFiles: .allow, .runShell: .allow, .network: .allow, .installPackages: .ask, .gitPush: .never, .riskyCommands: .ask,
+    ]
+
     public static let generalProfile = PermissionProfileDefinition(id: General.permissionProfileID, name: AgentKind.general.name, levels: [
-        .editFiles: .ask, .runShell: .allow, .network: .allow, .installPackages: .ask, .gitPush: .ask, .riskyCommands: .ask,
+        .editFiles: .allow, .runShell: .allow, .network: .allow, .installPackages: .ask, .gitPush: .ask, .riskyCommands: .ask,
     ])
 
     public func generalPolicy() -> PermissionPolicy {
@@ -151,8 +155,8 @@ public struct PermissionsConfig: Sendable, Hashable, Codable {
     }
 
     public func resolve(for kind: AgentKind?, readOnly: Bool = false) -> PermissionProfileDefinition {
-        let id = kind?.ownsChat == true && !readOnly ? AgentKind.builder.permissionProfileID : kind?.permissionProfileID ?? (readOnly ? "reviewer" : "developer")
-        return profile(id) ?? Self.builtIn.first { $0.id == id }!
+        let id = kind?.ownsChat == true && kind?.editsInPlace != true && !readOnly ? AgentKind.builder.permissionProfileID : kind?.permissionProfileID ?? (readOnly ? "reviewer" : "developer")
+        return profile(id) ?? (Self.builtIn + [Self.generalProfile]).first { $0.id == id }!
     }
 
 
@@ -176,6 +180,11 @@ public struct PermissionsConfig: Sendable, Hashable, Codable {
             }
         }
         return PermissionsConfig(profiles: rewritten)
+    }
+
+    public func launchesReadOnly(_ kind: AgentKind?, readOnly: Bool) -> Bool {
+        guard readOnly, let kind, kind.editsInPlace else { return readOnly }
+        return resolve(for: kind).level(.editFiles) == .never
     }
 
     public func policy(for kind: AgentKind?, readOnly: Bool, repository: String?) -> PermissionPolicy {

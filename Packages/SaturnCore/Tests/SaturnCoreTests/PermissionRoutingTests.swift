@@ -73,7 +73,7 @@ import Testing
         let projectId = try #require(harness.project.id)
         let now = Date()
         let task = try harness.database.insert(Chat(
-            projectId: projectId, title: "Check the JDK", body: "", source: .chat, status: .running, createdAt: now, updatedAt: now
+            projectId: projectId, title: "Check the JDK", body: "", source: .chat, status: .running, kind: .task, createdAt: now, updatedAt: now
         ))
         let taskId = try #require(task.id)
         let run = try harness.database.insert(Run(

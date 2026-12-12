@@ -119,7 +119,7 @@ import Testing
         #expect(turn.mode == .standard)
         let policy = try #require(turn.permissions)
         #expect(policy.profile.id == General.permissionProfileID)
-        #expect(policy.level(.editFiles) == .ask && policy.level(.runShell) == .allow && policy.level(.network) == .allow)
+        #expect(policy.level(.editFiles) == .allow && policy.level(.runShell) == .allow && policy.level(.network) == .allow)
         #expect(!policy.writeGuard.guardsSourceOnly)
         #expect(policy.shellNeeds("ls ~/Downloads", directory: global.path).isEmpty)
         let launch = try #require(setup.harness.launches().last)

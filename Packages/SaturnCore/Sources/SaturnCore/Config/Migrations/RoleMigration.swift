@@ -200,6 +200,7 @@ public enum RoleMigration {
 
     static let bundledPrompts: [String] = [
         AgentKind.chatOwnerPrompt,
+        AgentKind.commanderRolePrompt,
         AgentKind.builderPrompt,
         AgentKind.checkerPrompt,
         """

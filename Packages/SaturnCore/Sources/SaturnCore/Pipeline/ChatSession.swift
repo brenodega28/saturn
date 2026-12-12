@@ -31,6 +31,7 @@ public final class ChatSession {
     public let capabilities: HostCapabilityMonitor
     public private(set) lazy var taskReport = TaskReport(chat: self)
     var database: AppDatabase { runtime.database }
+    var pendingPlanNotes: [Int64: PlanOptionsNote] = [:]
 
     public init(runtime: AgentRuntime, engine: RunEngine, driver: AgentRunDriver, titler: ChatTitler? = nil) {
         self.runtime = runtime
@@ -221,6 +222,7 @@ public final class ChatSession {
         runtime.debugTrace?.chatMessage(body, direction: "user_to_agent", chat: "owner", agent: session.agent, at: now)
         #endif
         let notes = [
+            takePlanNote(chatId: taskId),
             pendingUpdates,
             driver.rejectionNote(projectId: task.projectId, taskId: taskId),
             try statusNote(taskId: taskId),

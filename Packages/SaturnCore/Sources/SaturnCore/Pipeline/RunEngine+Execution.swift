@@ -25,6 +25,7 @@ extension RunEngine {
         case .plan, .build, .checks, .gates, .check:
             return try await executeWork(&loaded, step: step, cursor: cursor)
         case .approve:
+            if autoMerges(loaded.run) { return try autoApprove(&loaded, step: step, cursor: cursor) }
             let runStep = try beginStep(&loaded, stepId: step.id, cursor: cursor, status: .waitingOnYou)
             var body = "Approve “\(loaded.run.title)” or send it back with changes."
             if !loaded.state.reviewNotes.isEmpty {
@@ -35,6 +36,24 @@ extension RunEngine {
         case .merge:
             return try await finish(&loaded, step: step, cursor: cursor)
         }
+    }
+
+    private func autoApprove(_ loaded: inout LoadedRun, step: PipelineStep, cursor: RunCursor) throws -> Bool {
+        var runStep = try beginStep(&loaded, stepId: step.id, cursor: cursor, status: .running)
+        let verdict = Verdict(outcome: StepOutcome.approved, summary: Self.autoApprovedNote)
+        let output = StepOutput(verdict: verdict, summary: verdict.summary)
+        runStep.outcome = StepOutcome.approved
+        runStep.output = encode(output)
+        runStep.status = .succeeded
+        runStep.endedAt = clock()
+        loaded.state.reviewNotes = []
+        return try route(&loaded, from: step, outcome: StepOutcome.approved, output: output, steps: [runStep])
+    }
+
+    static let autoApprovedNote = "Auto-approved (Vibe mode)"
+
+    func autoMerges(_ run: Run) -> Bool {
+        ((try? database.task(id: run.taskId)) ?? nil)?.autoMerge == true
     }
 
     static func legacyStep(_ stepId: String, in pipeline: DeliveryPipeline) -> String? {
@@ -280,7 +299,9 @@ extension RunEngine {
     }
 
     func handler(for reason: HoldReason, stepId: String, run loaded: LoadedRun) -> HoldHandler {
-        guard reason.pilotCanFix, hasPilot(loaded.run), (loaded.state.pilotAttempts[stepId] ?? 0) < RunEngineState.pilotAttemptLimit else { return .user }
+        let autoMerge = autoMerges(loaded.run)
+        if autoMerge, reason == .loopLimit, loaded.pipeline.step(stepId)?.kind == .check { return .user }
+        guard reason.pilotCanFix || (autoMerge && reason == .gates), hasPilot(loaded.run), (loaded.state.pilotAttempts[stepId] ?? 0) < RunEngineState.pilotAttemptLimit else { return .user }
         return .pilot
     }
 

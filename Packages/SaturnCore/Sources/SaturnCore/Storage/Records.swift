@@ -111,6 +111,32 @@ public enum ChatEffort: String, Codable, Sendable, CaseIterable {
     case high
 }
 
+public enum PlanMode: String, Codable, Sendable, CaseIterable {
+    case spec
+    case vibe
+
+    public var title: String {
+        switch self {
+        case .spec: "Spec"
+        case .vibe: "Vibe"
+        }
+    }
+}
+
+public enum GrillLevel: String, Codable, Sendable, CaseIterable {
+    case low
+    case standard = "default"
+    case high
+
+    public var title: String {
+        switch self {
+        case .low: "Low"
+        case .standard: "Default"
+        case .high: "High"
+        }
+    }
+}
+
 public enum RequestCloseReason: String, Codable, Sendable, CaseIterable {
     case done
     case dropped
@@ -146,6 +172,9 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var viewedAt: Date?
     public var chatModel: String?
     public var chatEffort: ChatEffort?
+    public var planMode: PlanMode?
+    public var grillLevel: GrillLevel?
+    public var autoMerge: Bool
     public var isOnboarding: Bool
     public var kind: RequestKind
     public var parentChatId: Int64?
@@ -157,8 +186,12 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         id: Int64? = nil, projectId: Int64, title: String, body: String, source: ChatSource,
         status: ChatStatus, labels: [String] = [], closedAt: Date? = nil, closeReason: RequestCloseReason? = nil,
         finishedAt: Date? = nil, viewedAt: Date? = nil, chatModel: String? = nil, chatEffort: ChatEffort? = nil,
+        planMode: PlanMode? = nil, grillLevel: GrillLevel? = nil, autoMerge: Bool = false,
         isOnboarding: Bool = false, kind: RequestKind = .chat, parentChatId: Int64? = nil, createdAt: Date, updatedAt: Date
     ) {
+        self.planMode = planMode
+        self.grillLevel = grillLevel
+        self.autoMerge = autoMerge
         self.kind = kind
         self.parentChatId = parentChatId
         self.isOnboarding = isOnboarding
@@ -186,10 +219,13 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var isArchived: Bool { closeReason == .archived }
     public var canClear: Bool { isMainChat && !isArchived }
     public var hasClearedHistory: Bool { lastClearedAt != nil }
+    public var effectivePlanMode: PlanMode { planMode ?? .spec }
+    public var effectiveGrillLevel: GrillLevel { grillLevel ?? .standard }
 
     enum CodingKeys: String, CodingKey {
         case id, projectId, title, body, source, status, labels, closedAt, closeReason, finishedAt, viewedAt
         case chatModel = "chatModel", chatEffort = "chatEffort"
+        case planMode, grillLevel, autoMerge
         case isOnboarding, kind, parentChatId, lastClearedAt, createdAt, updatedAt
     }
 
@@ -208,6 +244,9 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         viewedAt = try container.decodeIfPresent(Date.self, forKey: .viewedAt)
         chatModel = try container.decodeIfPresent(String.self, forKey: .chatModel)
         chatEffort = try container.decodeIfPresent(ChatEffort.self, forKey: .chatEffort)
+        planMode = try container.decodeIfPresent(PlanMode.self, forKey: .planMode)
+        grillLevel = try container.decodeIfPresent(GrillLevel.self, forKey: .grillLevel)
+        autoMerge = try container.decodeIfPresent(Bool.self, forKey: .autoMerge) ?? false
         isOnboarding = try container.decodeIfPresent(Bool.self, forKey: .isOnboarding) ?? false
         kind = try container.decodeIfPresent(RequestKind.self, forKey: .kind) ?? .chat
         parentChatId = try container.decodeIfPresent(Int64.self, forKey: .parentChatId)

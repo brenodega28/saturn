@@ -103,3 +103,26 @@ extension AgentRuntime {
         """
     }
 }
+
+public enum PlanGuide {
+    public static func grill(_ level: GrillLevel) -> String {
+        switch level {
+        case .low: "Grill level Low: if you're confident you understood, go ahead without asking."
+        case .standard: "Grill level Default: ask when something important is unclear, and assume the answers to small questions."
+        case .high: "Grill level High: assume nothing, and ask about every doubt before drafting or creating work."
+        }
+    }
+
+    public static func mode(_ mode: PlanMode) -> String {
+        switch mode {
+        case .spec:
+            "Spec mode: before work starts, draft a spec with `\(HandoffTool.draftSpec.qualifiedName)`. The user approves it on its card or page, and approval creates the task."
+        case .vibe:
+            "Vibe mode: don't call draft_spec. When the work is clear enough for your grill level, call create_task with title, brief, summary, acceptance_criteria and workers; the task runs and merges without the user's approval."
+        }
+    }
+
+    public static func section(for chat: Chat) -> String {
+        "# Planning\nThis section overrides earlier instructions about drafting specs.\n" + mode(chat.effectivePlanMode) + "\n" + grill(chat.effectiveGrillLevel)
+    }
+}

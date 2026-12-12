@@ -213,6 +213,18 @@ enum FixtureCatalog {
         ViewFixture(view: "ModelPicker", name: "default", size: CGSize(width: 260, height: 60)) {
             ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelCatalog.providers)
         },
+        ViewFixture(view: "ChatComposerToolbar", name: "commander", size: ComposerToolbarFixtures.size) {
+            ComposerToolbarFixtures.toolbar(plan: PlanOptions(mode: .spec, grill: .high))
+        },
+        ViewFixture(view: "ChatComposerToolbar", name: "general-vibe", size: ComposerToolbarFixtures.size) {
+            ComposerToolbarFixtures.toolbar(plan: PlanOptions(mode: .vibe, grill: .low))
+        },
+        ViewFixture(view: "ChatComposerToolbar", name: "pilot", size: ComposerToolbarFixtures.size) {
+            ComposerToolbarFixtures.toolbar(plan: nil)
+        },
+        ViewFixture(view: "ChatComposerToolbar", name: "new-chat-draft", size: ComposerToolbarFixtures.size) {
+            ComposerToolbarFixtures.toolbar(plan: PlanOptions())
+        },
         ViewFixture(view: "ModelPickerPopover", name: "default", size: CGSize(width: 368, height: 348)) {
             ModelPickerPopover(
                 selection: "opus",
@@ -250,6 +262,27 @@ enum FixtureCatalog {
 
     static func find(view: String, name: String?) -> ViewFixture? {
         all.first { $0.view == view && (name == nil || $0.name == name) }
+    }
+}
+
+@MainActor
+enum ComposerToolbarFixtures {
+    static let size = CGSize(width: 560, height: 96)
+
+    static func toolbar(plan: PlanOptions?) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "plus").font(.system(size: 15, weight: .medium)).foregroundStyle(Tokens.text2).frame(width: 30, height: 30)
+            Spacer()
+            if let plan { PlanPickers(options: plan, onChange: { _ in }) }
+            ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelCatalog.providers)
+            Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).foregroundStyle(Tokens.primaryForeground)
+                .frame(width: 32, height: 32).background(Tokens.primaryBackground, in: Circle())
+        }
+        .font(.system(size: 13))
+        .padding(EdgeInsets(top: 14, leading: 16, bottom: 10, trailing: 14))
+        .background(Tokens.raised, in: .rect(cornerRadius: Tokens.Radius.composer, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.composer, style: .continuous).strokeBorder(Tokens.hair2))
+        .padding(16)
     }
 }
 

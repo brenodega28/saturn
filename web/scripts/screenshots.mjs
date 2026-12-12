@@ -273,6 +273,8 @@ for (const scheme of ['dark', 'light']) {
   await page.waitForTimeout(300)
   await audit(page, `${scheme} cleared chat`)
   await page.screenshot({ path: `${out}/cleared-chat-${scheme}.png` })
+  await page.getByRole('combobox', { name: 'Grill level' }).waitFor()
+  await page.locator('.composer').screenshot({ path: `${out}/composer-pickers-${scheme}.png` })
   await clearedEntry.click()
   await page.getByRole('dialog', { name: 'Cleared history' }).getByRole('heading', { level: 3 }).first().waitFor()
   await page.waitForTimeout(300)

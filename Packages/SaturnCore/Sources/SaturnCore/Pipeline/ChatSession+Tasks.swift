@@ -26,7 +26,6 @@ extension ChatSession: TaskHost {
             return try await createRemoteTask(fromDraft: draftId, in: chat, target: remote)
         }
         let project = home.isGlobal ? try globalTarget(chatId: chatId, draftId: draftId) : home
-        guard let projectId = project.id else { throw HandoffError.notAllowed("The task’s project is gone.") }
         let store = SpecStore(paths: runtime.paths, database: database)
         let source = store.draftURL(projectId: chat.projectId, taskId: chatId, draftId: draftId)
         let name = draftId.map { "“\($0)”" } ?? "without a draft_id"
@@ -36,11 +35,31 @@ extension ChatSession: TaskHost {
         guard document.status == .approved else {
             throw HandoffError.notAllowed("The user hasn’t approved the spec “\(document.title)” (draft \(name)) yet. Ask them to approve it on its review page or spec card; approving creates the task.")
         }
+        return try await launchTask(document, draftId: draftId, source: source, chat: chat, project: project)
+    }
+
+    public func createVibeTask(draftId: String, target: Project?, inChat chatId: Int64) async throws -> Chat {
+        guard let chat = try database.task(id: chatId), chat.isMainChat, let home = try database.project(id: chat.projectId) else {
+            throw HandoffError.notAllowed("Tasks are created from a project’s Commander chat.")
+        }
+        let project = home.isGlobal ? try GlobalTargets.resolve(target?.id.map(String.init), in: database) : home
+        let store = SpecStore(paths: runtime.paths, database: database)
+        let source = store.draftURL(projectId: chat.projectId, taskId: chatId, draftId: draftId)
+        guard var document = try store.draft(projectId: chat.projectId, taskId: chatId, draftId: draftId) else { throw SpecReviewError.noDraft }
+        document.status = .approved
+        return try await launchTask(document, draftId: draftId, source: source, chat: chat, project: project, autoMerge: true)
+    }
+
+    private func launchTask(
+        _ document: SpecDocument, draftId: String?, source: URL, chat: Chat, project: Project, autoMerge: Bool = false
+    ) async throws -> Chat {
+        guard let chatId = chat.id, let projectId = project.id else { throw HandoffError.notAllowed("The task’s project is gone.") }
+        let store = SpecStore(paths: runtime.paths, database: database)
         let now = Date()
         let brief = Self.brief(for: document)
         let task = try database.insert(Chat(
             projectId: projectId, title: document.title, body: brief, source: .chat, status: .incoming,
-            chatModel: Self.pilotModel(parent: chat), chatEffort: .medium, kind: .task, parentChatId: chatId, createdAt: now, updatedAt: now
+            chatModel: Self.pilotModel(parent: chat), chatEffort: .medium, autoMerge: autoMerge, kind: .task, parentChatId: chatId, createdAt: now, updatedAt: now
         ))
         guard let taskId = task.id else { throw RunEngineError.invalidState("The task has no id.") }
         try store.write(document, to: store.draftURL(projectId: projectId, taskId: taskId))

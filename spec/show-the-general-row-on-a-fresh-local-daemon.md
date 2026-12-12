@@ -1,6 +1,6 @@
 ---
 title: Show the General row on a fresh local daemon
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: App Dev, reason: Moves the General bootstrap trigger out of the empty Group and adds the unit test (2–3 files in Saturn/)., model: sonnet, model_reason: "Small, well-scoped SwiftUI fix."}

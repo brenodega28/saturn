@@ -1,6 +1,6 @@
 ---
 title: "Tab close button at the tab's trailing edge"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Developer Tabs, reason: "One-line layout fix in PageTab, plus fixture and screenshots", model: sonnet, model_reason: Tiny SwiftUI change}
@@ -27,10 +27,10 @@ In `Saturn/Views/V5/PageTabStrip.swift`, `PageTab` lays out the title button and
 
 ## Acceptance criteria
 
-- [ ] On a tab wider than its title, the × sits at the tab's trailing edge for active and inactive tabs
-- [ ] A long title truncates with … before the × and never overlaps it
-- [ ] Clicking anywhere between the title and the × focuses the tab; clicking × closes it
-- [ ] Screenshots of PageTabStrip in light and dark via scripts/render-view, with a short and a long title; the unsigned app build succeeds
+- [x] On a tab wider than its title, the × sits at the tab's trailing edge for active and inactive tabs
+- [x] A long title truncates with … before the × and never overlaps it
+- [x] Clicking anywhere between the title and the × focuses the tab; clicking × closes it
+- [x] Screenshots of PageTabStrip in light and dark via scripts/render-view, with a short and a long title; the unsigned app build succeeds
 
 ## Verification
 

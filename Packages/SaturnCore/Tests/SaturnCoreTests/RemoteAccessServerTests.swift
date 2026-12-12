@@ -1,5 +1,6 @@
 import Foundation
 import NIOWebSocket
+import Synchronization
 import Testing
 @testable import SaturnCore
 
@@ -79,7 +80,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: directory) }
         let server = RemoteAccessServer(
             devicesFile: AppPaths(root: directory).remoteDevices, webRoot: nil,
-            addresses: { ["0.0.0.0", "100.64.0.1", "8.8.8.8", "169.254.1.1", "127.0.0.1"] },
+            addresses: { ["0.0.0.0", "100.128.0.1", "8.8.8.8", "169.254.1.1", "127.0.0.1"] },
             shutdownGracePeriod: .milliseconds(100)
         ) { channel, _ in channel.close() }
         try await server.start(port: 0)
@@ -88,6 +89,50 @@ import Testing
         #expect(try RemoteTestNetwork.listeningAddresses(port: port) == ["127.0.0.1"])
         await server.stop()
         #expect(!RemoteTestNetwork.canConnect(port: port))
+    }
+
+    nonisolated static let liveNonLoopback: String? = {
+        let interfaces = RemoteAccessAddresses.ipv4Interfaces()
+        return (RemoteAccessAddresses.tailnet(in: interfaces) + RemoteAccessAddresses.localNetwork(in: interfaces)).first
+    }()
+
+    @Test(.enabled(if: liveNonLoopback != nil, "needs a tailnet or local-network address on this host"))
+    func addressesThatAppearOrVanishAreRebound() async throws {
+        let live = try #require(Self.liveNonLoopback)
+        let directory = DaemonTestPaths.shortDirectory("rr")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = Mutex(["127.0.0.1"])
+        let server = RemoteAccessServer(
+            devicesFile: AppPaths(root: directory).remoteDevices, webRoot: nil,
+            addresses: { source.withLock { $0 } },
+            shutdownGracePeriod: .milliseconds(100), rescanInterval: .milliseconds(100)
+        ) { channel, _ in channel.close() }
+        try await server.start(port: 0)
+        let port = try #require(server.port)
+        #expect(server.addresses == ["127.0.0.1"])
+
+        source.withLock { $0 = ["127.0.0.1", "100.100.100.100", live] }
+        try await waitUntil { server.addresses.contains(live) }
+        #expect(server.addresses == ["127.0.0.1", live])
+        #expect(Set(try RemoteTestNetwork.listeningAddresses(port: port)) == ["127.0.0.1", live])
+        #expect(server.port == port)
+
+        source.withLock { $0 = [] }
+        try await waitUntil { server.addresses == ["127.0.0.1"] }
+        try await waitUntil { (try? RemoteTestNetwork.listeningAddresses(port: port)) == ["127.0.0.1"] }
+        #expect(RemoteTestNetwork.canConnect(port: port))
+
+        await server.stop()
+        source.withLock { $0 = ["127.0.0.1", live] }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(server.addresses.isEmpty)
+        #expect(!RemoteTestNetwork.canConnect(port: port))
+    }
+
+    @Test func pairingPrefersLocalNetworkThenTailnetThenLoopback() {
+        #expect(RemoteAccessServer.pairingHost(["127.0.0.1", "100.101.102.103", "192.168.1.20"]) == "192.168.1.20")
+        #expect(RemoteAccessServer.pairingHost(["127.0.0.1", "100.101.102.103"]) == "100.101.102.103")
+        #expect(RemoteAccessServer.pairingHost(["127.0.0.1"]) == "127.0.0.1")
     }
 
     @Test func missingOrBadTokensAreClosedWith4401() async throws {

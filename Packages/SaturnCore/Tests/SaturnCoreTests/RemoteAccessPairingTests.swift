@@ -104,9 +104,10 @@ final class TestClock: Sendable {
         }
         for address in ["172.15.0.1", "172.32.0.1", "192.169.0.1", "100.64.0.1", "169.254.1.1", "8.8.8.8", "0.0.0.0", "10.0.0", "10..0.1", "fe80::1", ""] {
             #expect(!RemoteAccessAddresses.isLocalNetwork(address), "\(address)")
-            #expect(!RemoteAccessAddresses.isAllowed(address), "\(address)")
+            #expect(RemoteAccessAddresses.isAllowed(address) == RemoteAccessAddresses.isTailnet(address), "\(address)")
         }
         #expect(RemoteAccessAddresses.isAllowed("127.0.0.1"))
+        #expect(RemoteAccessAddresses.isAllowed("100.64.0.1"))
         #expect(RemoteAccessAddresses.localNetwork().allSatisfy(RemoteAccessAddresses.isLocalNetwork))
     }
 
@@ -127,6 +128,33 @@ final class TestClock: Sendable {
         let live = RemoteAccessAddresses.ipv4Interfaces()
         let expected = live.filter { $0.interface.hasPrefix("en") && RemoteAccessAddresses.isLocalNetwork($0.address) }.map(\.address)
         #expect(Set(RemoteAccessAddresses.localNetwork()) == Set(expected))
+    }
+
+    @Test func tailnetMeansTheCarrierGradeNATRange() {
+        for address in ["100.64.0.1", "100.127.255.254", "100.101.102.103"] {
+            #expect(RemoteAccessAddresses.isTailnet(address), "\(address)")
+            #expect(RemoteAccessAddresses.isAllowed(address), "\(address)")
+        }
+        for address in ["100.63.255.255", "100.128.0.1", "8.8.8.8", "10.0.0.1", "100.64.0", "fd7a:115c:a1e0::1", ""] {
+            #expect(!RemoteAccessAddresses.isTailnet(address), "\(address)")
+        }
+    }
+
+    @Test func tailnetAddressesCountOnlyOnTunnelInterfaces() {
+        typealias Entry = RemoteAccessAddresses.InterfaceAddress
+        let interfaces = [
+            Entry(interface: "lo0", address: "127.0.0.1"),
+            Entry(interface: "utun0", address: "100.101.102.103"),
+            Entry(interface: "utun5", address: "100.101.102.103"),
+            Entry(interface: "en0", address: "100.70.0.9"),
+            Entry(interface: "bridge100", address: "100.80.0.1"),
+            Entry(interface: "utun3", address: "10.8.0.2"),
+            Entry(interface: "en0", address: "192.168.1.20"),
+        ]
+        #expect(RemoteAccessAddresses.tailnet(in: interfaces) == ["100.101.102.103"])
+        #expect(RemoteAccessAddresses.current(in: interfaces) == ["127.0.0.1", "192.168.1.20", "100.101.102.103"])
+        #expect(RemoteAccessAddresses.current(in: []) == ["127.0.0.1"])
+        #expect(RemoteAccessAddresses.current() == RemoteAccessAddresses.current(in: RemoteAccessAddresses.ipv4Interfaces()))
     }
 
     @Test func deviceNamesComeFromTheUserAgent() {

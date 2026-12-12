@@ -335,13 +335,18 @@ public final class AgentRuntime {
 
         let tools = handoffTools(agent)
         let config = files.map { ProjectConfigLoader.load(repository: $0) }
+        let readOnly = launchesReadOnly(agent, global: global, config: config)
         let policy = permissionPolicy(for: agent, global: global, config: config, directory: directory.path)
         let name = AgentNaming.displayName(of: agent, config: config)
         let mode = mcpServer == nil ? .supervised : permissionMode(for: agent, config: config, global: global)
         let shellRules = ClaudeLaunch.shellRules(policy, mode: mode, guarded: mcpServer != nil)
         var prompt = global
             ? General.systemPrompt(agentName: name, home: directory, shellRules: shellRules, role: (config?.preferences ?? ProjectPreferences()).generalRole)
-            : agent.readOnly
+            : agent.ownsChat && !readOnly && agent.worktreeURL == nil
+            ? ClaudeLaunch.delegatingSystemPrompt(
+                agentName: name, directory: directory, canOpenWorktree: mcpServer != nil && tools.contains(.openWorktree), shellRules: shellRules
+            )
+            : readOnly
             ? ClaudeLaunch.readOnlySystemPrompt(
                 agentName: name, directory: directory, canOpenWorktree: mcpServer != nil && tools.contains(.openWorktree),
                 shellRules: shellRules, selfService: ClaudeLaunch.selfService(for: policy)
@@ -404,7 +409,7 @@ public final class AgentRuntime {
                 .filter { FileManager.default.fileExists(atPath: $0.path) && !(resolve($0) + "/").hasPrefix(root) }
         }
         let provider = ModelCatalog.agentProvider(for: agent.model)
-        var setup = TurnSetup(directory: directory, systemPrompt: prompt, readOnly: agent.readOnly, additionalDirectories: additional)
+        var setup = TurnSetup(directory: directory, systemPrompt: prompt, readOnly: readOnly, additionalDirectories: additional)
         setup.provider = provider
         setup.permissions = policy
         setup.mode = mode
@@ -456,7 +461,13 @@ public final class AgentRuntime {
 
     func permissionPolicy(for agent: Agent, global: Bool, config: ProjectConfig?, directory: String) -> PermissionPolicy {
         let permissions = config?.permissions ?? PermissionsConfig()
-        return global ? permissions.generalPolicy() : permissions.policy(for: agent.kind, readOnly: agent.readOnly, repository: directory)
+        let readOnly = launchesReadOnly(agent, global: global, config: config)
+        return global ? permissions.generalPolicy() : permissions.policy(for: agent.kind, readOnly: readOnly, repository: directory)
+    }
+
+    func launchesReadOnly(_ agent: Agent, global: Bool, config: ProjectConfig?) -> Bool {
+        guard !global else { return false }
+        return (config?.permissions ?? PermissionsConfig()).launchesReadOnly(agent.kind, readOnly: agent.readOnly)
     }
 
     func permissionMode(for agent: Agent, config: ProjectConfig?, global: Bool = false) -> PermissionMode {

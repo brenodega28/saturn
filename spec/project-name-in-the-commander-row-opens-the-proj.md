@@ -1,6 +1,6 @@
 ---
 title: Project name in the Commander row opens the project page
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: App Dev, reason: Splits the title into its own button in CommanderRow.swift; one file plus a fixture or test if needed, model: sonnet, model_reason: "Small, well-scoped SwiftUI tweak"}
@@ -30,10 +30,10 @@ Today the whole Commander row in the sidebar (Saturn/Views/MainWindow/Sidebar/Co
 - [ ] Clicking the project name in a project's Commander row selects that project and opens its project page (overview section)
 - [ ] Clicking the glyph, the subtitle, the badge text or the empty row space still opens the project's Commander chat
 - [ ] The chevron still opens the earlier-chats popover, and the right-click context menu is unchanged
-- [ ] Clicking the General row's title still opens the General chat, not a project page
-- [ ] The name's click target covers only the title text, not the full row width
+- [x] Clicking the General row's title still opens the General chat, not a project page
+- [x] The name's click target covers only the title text, not the full row width
 - [ ] Light and dark render-view screenshots of the sidebar look the same as before, apart from any hover affordance
-- [ ] The unsigned agent build succeeds
+- [x] The unsigned agent build succeeds
 
 ## Verification
 

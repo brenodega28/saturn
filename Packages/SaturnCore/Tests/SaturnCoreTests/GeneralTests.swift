@@ -5,7 +5,7 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct GeneralTests {
-    typealias Setup = WorkflowDriverTests.Setup
+    typealias Setup = RunDriverTests.Setup
     let helper = MainChatTaskTests()
 
     func home(_ setup: Setup) throws -> URL {

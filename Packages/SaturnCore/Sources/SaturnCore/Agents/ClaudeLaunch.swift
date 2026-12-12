@@ -33,7 +33,6 @@ public enum AgentPermissions {
 
     public static let writingGitCommands = ["git add", "git commit", "git restore", "git stash", "git mv", "git rm", "git merge"]
     public static let installCommands = ["npm ci", "npm install", "pip install", "uv sync", "uv add", "pnpm install", "pnpm add", "yarn add", "yarn install", "bun install", "bun add", "poetry install", "poetry add", "bundle install", "cargo add", "go get"]
-    public static let networkCommands = ["curl", "wget", "ssh", "scp", "nc"]
     public static let inspectionCommands = [
         "git status", "git diff", "git log", "git show", "git branch", "git rev-parse", "git ls-files", "git grep",
         "ls", "cat", "head", "tail", "wc", "grep", "rg", "pwd", "which",

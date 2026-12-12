@@ -84,6 +84,17 @@ public enum SaturnNotice: String, Sendable, Hashable, Codable {
     case cleared
 }
 
+extension SaturnNotice {
+    init(stopping status: AgentStatus) {
+        switch status {
+        case .paused: self = .paused
+        case .takenOver: self = .takenOver
+        case .interrupted: self = .interrupted
+        default: self = .stopped
+        }
+    }
+}
+
 public enum ClaudeEvent: Sendable, Hashable {
     case sessionStarted(SessionInfo)
     case userMessage(String)

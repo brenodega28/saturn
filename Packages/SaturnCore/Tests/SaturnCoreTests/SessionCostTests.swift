@@ -116,7 +116,7 @@ struct SessionCostTests {
 
 extension ResumedSessionCostTests {
     @Test func aBuilderReusedForReviewFixesAddsOnlyItsNewSpend() async throws {
-        let wf = WorkflowDriverTests()
+        let wf = RunDriverTests()
         let setup = try await wf.makeSetup()
         defer { setup.harness.cleanUp() }
         try ResumedSessionCostTests.ledger(setup.harness)

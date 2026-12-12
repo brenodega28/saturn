@@ -137,7 +137,7 @@ struct CostOptimizationEndToEndTests {
         harness.runtime.claudeExecutable = try installContextReportingClaude(in: harness.bin, reportedCacheRead: 160_000)
         harness.runtime.chatOwnerContextLimit = 150_000
 
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.pollInterval = .milliseconds(15)
         let engine = RunEngine(database: harness.database, driver: driver)
         let chat = ChatSession(runtime: harness.runtime, engine: engine, driver: driver)
@@ -168,14 +168,14 @@ struct CostOptimizationEndToEndTests {
 
     @Test("Bloated builder starts a fresh session on review loopback with branch diff handoff")
     func bloatedBuilderStartsFreshSessionOnLoopBack() async throws {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         defer { setup.harness.cleanUp() }
         // Setting builderReworkContextLimit = 0 exercises the fresh-session loopback path deterministically.
         setup.harness.runtime.builderReworkContextLimit = 0
         try "".write(to: setup.harness.bin.appending(path: "reject"), atomically: true, encoding: .utf8)
 
-        let run = try WorkflowDriverTests().startRun(setup)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
+        let run = try RunDriverTests().startRun(setup)
+        try await RunDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
         let agents = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id }
         let alphaBuilder = try #require(agents.first { $0.planTaskId != nil && $0.task == "Add alpha" })

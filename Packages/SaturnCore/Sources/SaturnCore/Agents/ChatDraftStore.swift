@@ -143,10 +143,6 @@ public final class ChatDraftStore {
         }
     }
 
-    func newDraftURL(id: UUID) -> URL { url(for: .newDraft(id)) }
-
-    func chatDraftURL(chatID: Int64) -> URL { url(for: .chat(chatID)) }
-
     private static let encoder = JSONEncoder()
 
     private static let decoder = JSONDecoder()

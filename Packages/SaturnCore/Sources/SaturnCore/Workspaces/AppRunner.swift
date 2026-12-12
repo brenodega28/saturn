@@ -394,14 +394,7 @@ enum ProcessGroup {
         sigemptyset(&mask)
         posix_spawnattr_setsigmask(&attributes, &mask)
 
-        let argv = arguments.map { strdup($0) } + [nil]
-        let envp = environment.map { strdup($0) } + [nil]
-        defer {
-            argv.forEach { free($0) }
-            envp.forEach { free($0) }
-        }
-        var pid: pid_t = 0
-        let result = posix_spawn(&pid, arguments[0], &actions, &attributes, argv, envp)
+        let (pid, result) = posixSpawn(arguments, environment, &actions, &attributes)
         close(output.write)
         close(error.write)
         guard result == 0 else {
@@ -410,6 +403,20 @@ enum ProcessGroup {
             throw POSIXError(POSIXErrorCode(rawValue: result) ?? .EIO)
         }
         return Launch(pid: pid, output: lines(from: output.read), error: lines(from: error.read))
+    }
+
+    static func posixSpawn(
+        _ arguments: [String], _ environment: [String], _ actions: inout posix_spawn_file_actions_t?, _ attributes: inout posix_spawnattr_t?
+    ) -> (pid: pid_t, result: Int32) {
+        let argv = arguments.map { strdup($0) } + [nil]
+        let envp = environment.map { strdup($0) } + [nil]
+        defer {
+            argv.forEach { free($0) }
+            envp.forEach { free($0) }
+        }
+        var pid: pid_t = 0
+        let result = posix_spawn(&pid, arguments[0], &actions, &attributes, argv, envp)
+        return (pid, result)
     }
 
     static func exitCode(_ status: Int32) -> Int32 {

@@ -14,6 +14,7 @@ public final class DaemonConnection: Identifiable {
     public private(set) var taskActivity: [Int64: [TaskActivityLine]] = [:]
     public private(set) var pendingActions: Set<String> = []
     @ObservationIgnored public var settleTimeout: Duration = .seconds(1.5)
+    @ObservationIgnored var settleWait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     @ObservationIgnored var commandSender: (@MainActor (any DaemonCommand) async throws -> Void)?
     @ObservationIgnored private var settlingActions: [String: UUID] = [:]
     @ObservationIgnored private var loadingActivity: Set<Int64> = []
@@ -164,8 +165,8 @@ public final class DaemonConnection: Identifiable {
         }
         let token = UUID()
         settlingActions[key] = token
-        Task { @MainActor [weak self, settleTimeout] in
-            try? await Task.sleep(for: settleTimeout)
+        Task { @MainActor [weak self, settleTimeout, settleWait] in
+            await settleWait(settleTimeout)
             guard let self, self.settlingActions[key] == token else { return }
             self.settle(key)
         }
@@ -227,17 +228,8 @@ public final class DaemonConnection: Identifiable {
 
     public func workingSessions(for chat: Chat) -> [LiveAgentSession] {
         _ = revision
-        guard let taskId = chat.id,
-              let requestAgents = try? database.requestAgents(taskId: taskId),
-              let spawned = try? database.spawnedAgents(taskId: taskId) else { return [] }
-        let ownerId = (try? database.chatOwner(taskId: taskId))??.id
-        var seen = Set<Int64>()
-        return (requestAgents + spawned)
-            .filter { agent in
-                guard let id = agent.id, id != ownerId else { return false }
-                return seen.insert(id).inserted
-            }
-            .sorted { ($0.id ?? 0) < ($1.id ?? 0) }
+        guard let taskId = chat.id, let agents = try? database.workerAgents(taskId: taskId) else { return [] }
+        return agents
             .compactMap { session(for: $0) }
             .filter { $0.isRunning || $0.isQueued }
     }

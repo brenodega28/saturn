@@ -260,7 +260,7 @@ public struct Run: Codable, Sendable, Hashable, Identifiable, FetchableRecord, M
     public var filesChanged: Int?
 
     public init(
-        id: Int64? = nil, projectId: Int64, taskId: Int64, workflow: String = Pipeline.workflowID, workflowVersion: String? = nil,
+        id: Int64? = nil, projectId: Int64, taskId: Int64, workflow: String = Pipeline.id, workflowVersion: String? = nil,
         currentStep: String? = nil, status: RunStatus, outcome: String? = nil, costUSD: Double = 0,
         startedAt: Date, endedAt: Date? = nil, title: String = "", workflowSnapshot: String = "",
         endAction: String? = nil, lastError: String? = nil,
@@ -307,8 +307,6 @@ public enum AgentStatus: String, Codable, Sendable, CaseIterable {
     case stopped
     case takenOver
     case failed
-
-    public var hasLiveProcess: Bool { self == .working }
 
     public var isActive: Bool { busyness <= AgentStatus.waiting.busyness }
 

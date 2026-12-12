@@ -23,7 +23,6 @@ public struct BranchChanges: Sendable, Hashable, Identifiable {
     }
 
     public var id: String { branch }
-    public var uncommittedFileCount: Int { files.count { $0.hasUncommittedChanges } }
 }
 
 public struct FileOverlap: Sendable, Hashable, Identifiable {

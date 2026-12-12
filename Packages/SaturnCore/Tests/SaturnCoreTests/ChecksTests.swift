@@ -32,9 +32,6 @@ import Testing
         #expect(config.checks[1].timeoutMinutes == 20)
         #expect(config.maxRounds == 3)
         #expect(config.editChecks.map(\.name) == ["format"])
-        #expect(config.isProtected("tests/unit/test_refunds.py"))
-        #expect(config.isProtected("pkg/api/refund_test.go"))
-        #expect(!config.isProtected("src/refunds.py"))
         try ProjectConfigLoader.write(config, repository: repo)
         #expect(ProjectConfigLoader.load(repository: repo).checks == config)
     }

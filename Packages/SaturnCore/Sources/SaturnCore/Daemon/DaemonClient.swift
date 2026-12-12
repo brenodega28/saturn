@@ -83,7 +83,6 @@ public final class DaemonClient {
     @ObservationIgnored private var pending: [UUID: CheckedContinuation<ResultEnvelope, Error>] = [:]
     @ObservationIgnored private var files: [UUID: AsyncThrowingStream<FileStreamEvent, Error>.Continuation] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
-    @ObservationIgnored private var connectedWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var isRunning = false
 
     public init(clientID: UUID = UUID(), transport: DaemonTransport, replicasDirectory: URL, knownDaemon: DaemonIdentity? = nil) {

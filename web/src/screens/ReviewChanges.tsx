@@ -3,7 +3,7 @@ import { plural } from '../format'
 import { selectCurrent, selectRecords, useApp, selectDiff } from '../store'
 import { chatChecks, checksLabel, reviewReady } from '../thread'
 import { IconButton, usePendingAction } from '../ui'
-import { DiffCounts } from './Chat'
+import { DiffCounts } from '../components/ThreadRow'
 
 export function ReviewChanges() {
   const state = useApp()

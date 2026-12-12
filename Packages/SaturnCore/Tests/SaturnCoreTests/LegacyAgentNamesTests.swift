@@ -124,7 +124,7 @@ import Yams
     }
 
     @Test func aTaskRunsOnTheOldConfigWithoutErrors() async throws {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         defer { setup.harness.cleanUp() }
         let root = setup.harness.repo.root
         let saturn = ProjectConfig.directory(in: root)
@@ -142,14 +142,14 @@ import Yams
             status: .incoming, kind: .task, createdAt: now, updatedAt: now
         ))
         let run = try setup.engine.start(task: task, project: setup.project, crew: WorkflowHarness.crew)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
+        try await RunDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
         let pilot = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.runId == run.id && $0.ownsChat })
         #expect(pilot.role == "pilot" && pilot.kind == .pilot)
         let steps = try setup.harness.database.runSteps(runId: run.id!)
         #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "check:reviewer", "check:qa", "approve"])
         #expect(steps.allSatisfy { $0.status != .failed })
-        #expect(try setup.harness.database.run(id: run.id!)?.workflow == Pipeline.workflowID)
+        #expect(try setup.harness.database.run(id: run.id!)?.workflow == Pipeline.id)
         #expect(ProjectConfigLoader.load(repository: root).issues.isEmpty)
     }
 

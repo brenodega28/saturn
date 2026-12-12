@@ -96,7 +96,7 @@ extension AgentRuntime {
     }
 
     func permissionDecision(_ input: JSONValue, agent: Agent, policy: PermissionPolicy, directory: String? = nil) throws -> JSONValue {
-        guard let tool = input["tool_name"]?.string, let id = agent.id,
+        guard let tool = input["tool_name"]?.string, agent.id != nil,
               let assessment = policy.assess(tool: tool, input: input["tool_input"], directory: directory) else { return .object([:]) }
         let shell = tool == "Bash"
         if assessment.needs.isEmpty, AgentPermissions.fileWritingTools.contains(tool), policy.level(.editFiles) != .allow {

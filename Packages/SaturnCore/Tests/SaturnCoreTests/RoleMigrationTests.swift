@@ -228,8 +228,7 @@ import Yams
         #expect(!exists(".saturn/roles", in: root))
     }
 
-    @MainActor
-    @Test func thisRepositorysOldConfigLoadsCleanlyTwiceAndDryRuns() async throws {
+    @Test func thisRepositorysOldConfigLoadsCleanlyTwice() throws {
         let root = try makeRepository()
         defer { try? FileManager.default.removeItem(at: root) }
         for (name, text) in RepositoryFixture.roles { try write(text, ".saturn/roles/\(name).yaml", in: root) }
@@ -247,10 +246,6 @@ import Yams
         #expect(second.issues.isEmpty)
         #expect(second.migrationNotices.isEmpty)
         #expect(try FileManager.default.subpathsOfDirectory(atPath: root.path).sorted() == snapshot)
-
-        let report = try await DryRun.run(crew: WorkflowHarness.crew, script: DryRunScript())
-        #expect(report.status == .succeeded)
-        #expect(report.steps.map(\.stepId) == ["plan", "build", "checks", "gates", "check:reviewer", "check:qa", "approve", "merge"])
     }
 }
 

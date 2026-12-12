@@ -90,9 +90,3 @@ public struct GateReport: Sendable, Hashable, Codable {
         }.joined(separator: "\n")
     }
 }
-
-extension Array {
-    func ifEmpty(_ replacement: @autoclosure () -> [Element]) -> [Element] {
-        isEmpty ? replacement() : self
-    }
-}

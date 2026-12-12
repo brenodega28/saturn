@@ -254,7 +254,7 @@ import Testing
         #expect(await eventually { runner.state.ports == [port] })
 
         var stoppedWhileWorktreeExisted: [Bool] = []
-        let driver = AgentWorkflowDriver(runtime: h.runtime)
+        let driver = AgentRunDriver(runtime: h.runtime)
         driver.gitProvider = { h.repo.git }
         driver.willRemoveWorktree = hookStoppingRunner(runner) { stoppedWhileWorktreeExisted.append($0) }
 
@@ -268,15 +268,15 @@ import Testing
     }
 
     @Test func mergingADeliveryStopsTheAppRunningInTheDeliveryWorktree() async throws {
-        let setup = try await WorkflowDriverTests().makeMergeSetup()
+        let setup = try await RunDriverTests().makeMergeSetup()
         defer { setup.harness.cleanUp() }
         let worktree = try setup.harness.repo.manager.path(forAgent: "delivery-run-1")
         try await setup.harness.repo.manager.ensureExcluded()
-        try await setup.git.run(["worktree", "add", worktree.path, WorkflowDriverTests.MergeSetup.branch], in: setup.root)
+        try await setup.git.run(["worktree", "add", worktree.path, RunDriverTests.MergeSetup.branch], in: setup.root)
 
         let port = Self.freePort()
         let runner = makeRunner()
-        await runner.start(command: Self.cacheWritingServer(), in: worktree, branch: WorkflowDriverTests.MergeSetup.branch, port: port)
+        await runner.start(command: Self.cacheWritingServer(), in: worktree, branch: RunDriverTests.MergeSetup.branch, port: port)
         let group = try #require(runner.processGroup)
         #expect(await eventually { runner.state.ports == [port] })
 

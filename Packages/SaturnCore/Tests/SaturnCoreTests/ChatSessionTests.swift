@@ -4,10 +4,10 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct ChatSessionTests {
-    typealias Setup = WorkflowDriverTests.Setup
+    typealias Setup = RunDriverTests.Setup
 
     func makeChat() async throws -> (Setup, ChatSession, RoleDefinition) {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         let chat = ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
         #expect(setup.harness.runtime.mcpServer == nil)
         return (setup, chat, setup.config.commander)
@@ -153,7 +153,7 @@ import Testing
         #expect(try setup.harness.database.runs(taskId: task.id!).isEmpty)
 
         let run = try await chat.start(proposal, in: setup.project)
-        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
+        try await RunDriverTests().waitForStep(setup, run: run, "build")
 
         let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
         #expect(chatOwner.runId == run.id)
@@ -197,7 +197,7 @@ import Testing
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
+        try await RunDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
         let runAgents = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id }
         let chatOwner = try #require(runAgents.first { $0.ownsChat && $0.taskId == task.id })
@@ -243,7 +243,7 @@ import Testing
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
-        try await WorkflowDriverTests().waitForStep(setup, run: run, "plan")
+        try await RunDriverTests().waitForStep(setup, run: run, "plan")
         return (task, run)
     }
 
@@ -330,7 +330,7 @@ import Testing
         #expect(try setup.harness.database.previousRunAgents(taskId: task.id!).isEmpty)
         let run = try await chat.start(try openProposal(setup, task), in: setup.project)
         #expect(!messages(setup, task).contains { $0.kind == .note && $0.text.hasPrefix("Cleared") })
-        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
+        try await RunDriverTests().waitForStep(setup, run: run, "build")
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 
@@ -353,7 +353,7 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct ChatSessionLifecycleTests {
-    typealias Setup = WorkflowDriverTests.Setup
+    typealias Setup = RunDriverTests.Setup
     let base = ChatSessionTests()
 
     func makeChat() async throws -> (Setup, ChatSession, RoleDefinition) { try await base.makeChat() }
@@ -536,7 +536,7 @@ import Testing
         let reopened = try stored(setup, task)
         #expect(!reopened.isClosed && reopened.closeReason == nil)
         #expect(NewChat.partition(try setup.harness.database.chats(projectId: setup.project.id!)).open.map(\.id) == [task.id])
-        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
+        try await RunDriverTests().waitForStep(setup, run: run, "build")
         try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
     }
 

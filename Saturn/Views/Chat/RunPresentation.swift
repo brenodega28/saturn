@@ -116,12 +116,3 @@ extension Run {
         return formatter.string(from: max(seconds, 60)) ?? ""
     }
 }
-
-struct RoleBadge: View {
-    let role: RoleDefinition?
-    var size: CGFloat = 20
-
-    var body: some View {
-        AgentAvatar(size: size, appearance: RoleAppearance(role: role))
-    }
-}

@@ -10,7 +10,7 @@ export type SnapshotReader = (bytes: Uint8Array) => Promise<Tables>
 
 export const UNREPLICATED_TABLES = new Set(['changeLog', 'grdb_migrations', 'sqlite_sequence'])
 
-export function decodeValue(value: DBValue | undefined): Value {
+function decodeValue(value: DBValue | undefined): Value {
   if (value === null || value === undefined) return null
   if ('i' in value) return value.i
   if ('r' in value) return value.r
@@ -19,7 +19,7 @@ export function decodeValue(value: DBValue | undefined): Value {
   return null
 }
 
-export function decodeRow(rowID: number, row: Record<string, DBValue>): Row {
+function decodeRow(rowID: number, row: Record<string, DBValue>): Row {
   const decoded: Row = { rowid: rowID }
   for (const [column, value] of Object.entries(row)) decoded[column] = decodeValue(value)
   return decoded

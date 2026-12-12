@@ -86,7 +86,7 @@ import Testing
     }
 
     @Test func thePlanReceiptSaysTheBuildStartsNow() {
-        #expect(AgentWorkflowDriver.planReceipt(count: 2) == "Plan received with 2 tasks. The build starts now. End your turn; don’t ask the user to approve the plan.")
+        #expect(AgentRunDriver.planReceipt(count: 2) == "Plan received with 2 tasks. The build starts now. End your turn; don’t ask the user to approve the plan.")
     }
 
     @Test func planJSONCarriesModelsReasonsAndCheckers() throws {
@@ -113,15 +113,15 @@ import Testing
         #expect(AgentKind.chatOwnerPrompt.contains(PlanModels.rule) && AgentKind.chatOwnerPrompt.contains("approved with the spec"))
         #expect(AgentKind.chatOwnerPrompt.contains("frozen contract"))
         #expect(HandoffTool.draftSpec.description.contains("even when they share a protocol"))
-        #expect(AgentWorkflowDriver.planGuide.contains("don’t collapse them into one builder"))
-        #expect(AgentWorkflowDriver.compactToolsGuide.contains("avoid calling `Read` on screenshot PNGs mid-build"))
+        #expect(AgentRunDriver.planGuide.contains("don’t collapse them into one builder"))
+        #expect(AgentRunDriver.compactToolsGuide.contains("avoid calling `Read` on screenshot PNGs mid-build"))
     }
 
 }
 
 @MainActor
 @Suite(.serialized) struct SpecCrewModelTests {
-    typealias Setup = WorkflowDriverTests.Setup
+    typealias Setup = RunDriverTests.Setup
 
     func crew(_ setup: Setup, run: Run) throws -> [Agent] {
         try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id && $0.kind != .pilot }
@@ -149,12 +149,12 @@ import Testing
         let task = try await chat.approveMainChatSpec(chatId: parent.id!, draftId: "alpha", in: setup.project)
         let pilot = try #require(try database.chatOwner(taskId: task.id!))
         let run = try #require(try database.runs(taskId: task.id!).first)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(120))
+        try await RunDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(120))
 
         let steps = try database.runSteps(runId: run.id!)
         #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "check:Reviewer", "check:QA", "approve"])
         #expect(try database.chatRequests(runId: run.id!).map(\.kind) == [.approval])
-        #expect(main.sent(setup, to: pilot).contains { $0.contains("## Crew models") && $0.contains(AgentWorkflowDriver.specModelsGuide) })
+        #expect(main.sent(setup, to: pilot).contains { $0.contains("## Crew models") && $0.contains(AgentRunDriver.specModelsGuide) })
         let agents = try crew(setup, run: run)
         #expect(agents.filter { $0.planTaskId != nil }.map(\.model) == ["sonnet", "sonnet"])
         func checkerModel(_ stepId: String) -> String? {
@@ -220,7 +220,7 @@ import Testing
 
         let task = try await chat.approveMainChatSpec(chatId: parent.id!, draftId: "alpha", in: setup.project)
         let run = try #require(try database.runs(taskId: task.id!).first)
-        try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(120))
+        try await RunDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(120))
 
         let steps = try database.runSteps(runId: run.id!)
         #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "approve"])

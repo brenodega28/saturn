@@ -10,35 +10,6 @@ struct PlanEditingTests {
         PlanTask(id: "c", title: "Button", skills: ["react"]),
     ])
 
-    @Test func movesTasksUpAndDownWithinBounds() {
-        var plan = Self.plan
-        plan.moveTask(id: "b", by: -1)
-        #expect(plan.tasks.map(\.id) == ["b", "a", "c"])
-        plan.moveTask(id: "b", by: -1)
-        #expect(plan.tasks.map(\.id) == ["b", "a", "c"])
-        plan.moveTask(id: "a", by: 1)
-        #expect(plan.tasks.map(\.id) == ["b", "c", "a"])
-        plan.moveTask(id: "a", by: 1)
-        plan.moveTask(id: "missing", by: 1)
-        #expect(plan.tasks.map(\.id) == ["b", "c", "a"])
-    }
-
-    @Test func changesSkills() {
-        var plan = Self.plan
-        plan.setSkills(["react", "design-tokens"], forTask: "c")
-        #expect(plan.tasks.map(\.skills) == [["django"], ["django"], ["react", "design-tokens"]])
-        #expect(plan.tasks.allSatisfy { $0.agent == .builder })
-    }
-
-    @Test func removesTasksAndDescribesSize() {
-        var plan = Self.plan
-        #expect(plan.sizeDescription == "3 tasks")
-        plan.removeTask(id: "b")
-        plan.removeTask(id: "c")
-        #expect(plan.tasks.map(\.id) == ["a"])
-        #expect(plan.sizeDescription == "1 task")
-    }
-
     @Test func decodesAnOldPlanThatStillHasACount() throws {
         let json = #"{"summary":"Export orders","tasks":[{"id":"b","title":"Streaming","role":"django","count":3,"files":["api/"]}]}"#
         let plan = try JSONDecoder().decode(Plan.self, from: Data(json.utf8))
@@ -138,7 +109,6 @@ struct NewChatTests {
 
         let timeline = try h.database.timeline(for: try h.run(id), pipeline: h.engine.pipeline(for: try h.run(id)))
         #expect(timeline.holdItem == nil)
-        #expect(timeline.approvedPlan == H.plan)
         #expect(timeline.stages.map(\.id) == ["plan", "build", "checks", "gates", "check:reviewer", "check:qa", "approve", "merge"])
         #expect(timeline.stages.first?.state == .done)
         #expect(timeline.entries.first?.costUSD == 0.5)
@@ -165,7 +135,6 @@ struct NewChatTests {
         #expect(timeline.entries[4].summary == "Rounding is wrong")
         #expect(timeline.entries[4].issues.first?.file == "refunds.py")
         #expect(timeline.entries[5].summary == "Fixed rounding")
-        #expect(timeline.approvedPlan == H.plan)
         #expect(timeline.currentStepTitle == "You approve")
         #expect(timeline.stages.map(\.state) == [.done, .done, .done, .done, .done, .done, .waiting, .upcoming])
 

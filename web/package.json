@@ -11,7 +11,8 @@
     "fixtures": "node scripts/make-fixture.mjs",
     "record": "node scripts/record-fixture.mjs",
     "demo": "node scripts/demo-daemon.mjs",
-    "screenshots": "node scripts/screenshots.mjs"
+    "screenshots": "node scripts/screenshots.mjs",
+    "unused": "knip"
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -32,6 +33,7 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.7.0",
     "jsdom": "^25.0.1",
+    "knip": "^6.55.0",
     "playwright-core": "^1.65.1",
     "typescript": "^5.9.3",
     "vite": "^6.4.6",

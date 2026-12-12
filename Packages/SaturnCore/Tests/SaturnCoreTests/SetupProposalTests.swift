@@ -246,15 +246,15 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: repository.appending(path: "spec/mission.md").path))
     }
 
-    func makeOnboarding() async throws -> (WorkflowDriverTests.Setup, ChatSession, Chat, Agent) {
-        let setup = try await WorkflowDriverTests().makeSetup()
+    func makeOnboarding() async throws -> (RunDriverTests.Setup, ChatSession, Chat, Agent) {
+        let setup = try await RunDriverTests().makeSetup()
         let chat = ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
         let onboarding = try await chat.openOnboarding(in: setup.project, scan: ProjectScanner.scanFiles(repository: setup.project.filesRoot))
         let owner = try #require(try setup.harness.database.chatOwner(taskId: onboarding.id!))
         return (setup, chat, onboarding, owner)
     }
 
-    func cards(_ setup: WorkflowDriverTests.Setup, _ chat: Chat) throws -> [ChatMessage] {
+    func cards(_ setup: RunDriverTests.Setup, _ chat: Chat) throws -> [ChatMessage] {
         try setup.harness.database.chatMessages(taskId: chat.id!).filter { $0.kind == .setupProposal }
     }
 

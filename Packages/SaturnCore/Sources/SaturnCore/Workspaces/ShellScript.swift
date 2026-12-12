@@ -33,7 +33,7 @@ enum ShellScript {
             kill(-pid, SIGKILL)
         }
         let status = await withTaskCancellationHandler {
-            await waitForExit(pid)
+            await ProcessGroup.waitForExit(pid)
         } onCancel: {
             kill(-pid, SIGKILL)
         }
@@ -43,8 +43,7 @@ enum ShellScript {
             kill(-pid, SIGKILL)
             return .timedOut
         }
-        let signal = status & 0x7f
-        return .exited(signal == 0 ? (status >> 8) & 0xff : 128 + signal)
+        return .exited(ProcessGroup.exitCode(status))
     }
 
     static let remoteWrapper = #"""
@@ -67,16 +66,6 @@ enum ShellScript {
         return lines.suffix(count).joined(separator: "\n")
     }
 
-    private static func waitForExit(_ pid: pid_t) async -> Int32 {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async {
-                var status: Int32 = 0
-                while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
-                continuation.resume(returning: status)
-            }
-        }
-    }
-
     private static func spawn(arguments: [String], environment: [String], directory: String, output: Int32) throws -> pid_t {
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
@@ -92,14 +81,7 @@ enum ShellScript {
         posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
         posix_spawnattr_setpgroup(&attributes, 0)
 
-        let argv = arguments.map { strdup($0) } + [nil]
-        let envp = environment.map { strdup($0) } + [nil]
-        defer {
-            argv.forEach { free($0) }
-            envp.forEach { free($0) }
-        }
-        var pid: pid_t = 0
-        let result = posix_spawn(&pid, arguments[0], &actions, &attributes, argv, envp)
+        let (pid, result) = ProcessGroup.posixSpawn(arguments, environment, &actions, &attributes)
         guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: result) ?? .EIO) }
         return pid
     }

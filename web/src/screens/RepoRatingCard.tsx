@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Drawer } from '../components/Drawer'
 import { clockTime, duration } from '../format'
 import { Markdown } from '../markdown'
 import type { RepoRatingDetail, RepoRatingPayload } from '../protocol'
@@ -7,7 +7,7 @@ import type { CategoryGain } from '../rating'
 import { bandFor, categoryGains, categoryName, deltaLabel, parseRating, pickedPotential, ratingDelta, shortCommit } from '../rating'
 import type { ChatMessage } from '../records'
 import { selectRecords, useApp } from '../store'
-import { Icon, IconButton, ProjectTile, usePendingAction } from '../ui'
+import { Icon, ProjectTile, usePendingAction } from '../ui'
 
 const ARC = 'M39.09 140.91 A72 72 0 1 1 140.91 140.91'
 
@@ -17,7 +17,7 @@ export function RepoRatingMessage({ message }: { message: ChatMessage }) {
   return <RepoRatingCard rating={rating} chatID={message.taskId} projectID={message.projectId} />
 }
 
-export function RepoRatingCard({ rating, chatID, projectID }: { rating: RepoRatingPayload; chatID: number; projectID: number }) {
+function RepoRatingCard({ rating, chatID, projectID }: { rating: RepoRatingPayload; chatID: number; projectID: number }) {
   const run = useApp((state) => state.run)
   const project = useApp((state) => selectRecords(state).projects.find((item) => item.id === projectID))
   const [picked, setPicked] = useState(() => new Set(rating.fixes.map((fix) => fix.id)))
@@ -241,26 +241,10 @@ function ReportDrawer({ ratingID, onClose }: { ratingID: number; onClose: () => 
     return () => { live = false }
   }, [ratingID])
 
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
-    window.addEventListener('keydown', close)
-    return () => window.removeEventListener('keydown', close)
-  }, [onClose])
-
-  return createPortal(
-    <>
-      <button type="button" className="scrim" aria-label="Close the report" tabIndex={-1} onClick={onClose} />
-      <aside className="drawer report-drawer" role="dialog" aria-modal="true" aria-label="Full report">
-        <div className="drawer-header">
-          <h2 className="drawer-title">Full report</h2>
-          <IconButton label="Close report" icon="close" className="muted" onClick={onClose} />
-        </div>
-        <div className="drawer-body report-body">
-          {detail ? <Markdown text={detail.report || 'The Commander didn’t write a report for this rating.'} />
-            : <p className="drawer-empty">{failed ? 'The report couldn’t be loaded.' : 'Loading the report…'}</p>}
-        </div>
-      </aside>
-    </>,
-    document.body,
+  return (
+    <Drawer title="Full report" scrimLabel="Close the report" closeLabel="Close report" drawerClass="report-drawer" bodyClass="report-body" onClose={onClose}>
+      {detail ? <Markdown text={detail.report || 'The Commander didn’t write a report for this rating.'} />
+        : <p className="drawer-empty">{failed ? 'The report couldn’t be loaded.' : 'Loading the report…'}</p>}
+    </Drawer>
   )
 }

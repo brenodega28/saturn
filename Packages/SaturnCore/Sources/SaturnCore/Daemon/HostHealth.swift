@@ -105,10 +105,6 @@ public struct HostHealth: Codable, Sendable, Hashable {
         return "CPU \(Self.percent(cpuPercent)) · Load \(Self.loadText(load1))/\(cores) · RAM \(ram) · Disk \(Self.percent(diskPercent))"
     }
 
-    public var wrappingSummary: String {
-        summary.components(separatedBy: " · ").map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: " · ")
-    }
-
     public var hoverLines: [String] { problems.isEmpty ? ["Healthy"] : problems }
 
     public static func status(sample: HostHealthSample, history: [HostHealthSample], now: Date) -> (level: HostHealthLevel, problems: [String]) {

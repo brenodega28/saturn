@@ -43,12 +43,6 @@ public struct PatchHunk: Sendable, Hashable {
         let range = "@@ -\(oldStart),\(oldCount) +\(newStart),\(newCount) @@"
         return section.isEmpty ? range : "\(range) \(section)"
     }
-
-    public var newLineRange: ClosedRange<Int>? {
-        let numbers = lines.compactMap(\.newLine)
-        guard let first = numbers.first, let last = numbers.last else { return nil }
-        return first...last
-    }
 }
 
 public enum FileChangeKind: String, Sendable, Hashable, Codable {

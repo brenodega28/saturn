@@ -339,7 +339,7 @@ import Testing
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: agyURL.path)
         h.runtime.agyExecutable = agyURL
 
-        let driver = AgentWorkflowDriver(runtime: h.runtime)
+        let driver = AgentRunDriver(runtime: h.runtime)
         let engine = RunEngine(database: h.database, driver: driver)
         let chat = ChatSession(runtime: h.runtime, engine: engine, driver: driver)
 
@@ -377,7 +377,7 @@ struct RealAntigravityTests {
         h.runtime.agyExecutable = agy
         h.runtime.processEnvironment = locator.environment()
 
-        let driver = AgentWorkflowDriver(runtime: h.runtime)
+        let driver = AgentRunDriver(runtime: h.runtime)
         let engine = RunEngine(database: h.database, driver: driver)
         let chat = ChatSession(runtime: h.runtime, engine: engine, driver: driver)
 

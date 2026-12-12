@@ -4,7 +4,7 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct ChatStatusTests {
-    typealias Setup = WorkflowDriverTests.Setup
+    typealias Setup = RunDriverTests.Setup
 
     func makeChat() async throws -> (Setup, ChatSession) {
         let (setup, chat, _) = try await ChatSessionTests().makeChat()

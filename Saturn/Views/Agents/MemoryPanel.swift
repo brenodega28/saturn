@@ -190,24 +190,3 @@ private struct MemoryEditorSheet: View {
         .onAppear { text = initialText }
     }
 }
-
-struct MemoryBadge: View {
-    let project: Project
-    let agent: Agent
-
-    var body: some View {
-        let count = AgentMemory(repository: project.filesRoot, agentName: agent.name).noteCount
-        HStack(spacing: 5) {
-            Image(systemName: "brain").font(.system(size: 10.5, weight: .semibold))
-            Text(count == 0 ? "Memory · empty" : "Memory · \(count) note\(count == 1 ? "" : "s")")
-        }
-        .font(.system(size: 11.5))
-        .lineLimit(1)
-        .foregroundStyle(Theme.memory)
-        .padding(.horizontal, 8)
-        .frame(height: 22)
-        .background(Theme.memory.opacity(0.16), in: .rect(cornerRadius: 6, style: .continuous))
-        .help("Pinned agents keep notes between runs in .saturn/memory/")
-        .accessibilityElement(children: .combine)
-    }
-}

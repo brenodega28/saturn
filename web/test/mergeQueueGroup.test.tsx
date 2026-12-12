@@ -6,7 +6,7 @@ import type { LiveStateWire, MergeQueueEntry, MergeQueueState } from '../src/pro
 import { emptyLive } from '../src/protocol'
 import type { Chat, ChatMessage, Records } from '../src/records'
 import { readRecords } from '../src/records'
-import { selectGroups, selectRecords, useApp } from '../src/store'
+import { selectRecords, useApp } from '../src/store'
 import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
 import { renderApp, startFixture } from './helpers'
@@ -88,7 +88,6 @@ describe('Merge Queue group', () => {
     const group = drawer
     await waitFor(() => expect(readRecords(useApp.getState().session!.replica).agents.some((agent) => agent.role === 'merger')).toBe(true))
     expect(selectRecords(useApp.getState()).agents.some((agent) => agent.role === 'merger')).toBe(false)
-    expect(selectGroups(useApp.getState()).needsYou.some((summary) => summary.chat.id === 9)).toBe(false)
 
     await user.click(within(drawer).getByRole('button', { name: 'Collapse perigee' }))
     expect(within(drawer).getByRole('img', { name: '1 task in the merge queue' })).toBeInTheDocument()
@@ -98,7 +97,6 @@ describe('Merge Queue group', () => {
 
     server.pushLive({ ...BASE, mergeQueue: [entry(9, 3, 'queued', 1)] })
     await waitFor(() => expect(within(group).queryByText('Resolving')).toBeNull())
-    expect(selectGroups(useApp.getState()).mergeQueue.map((summary) => summary.chat.id)).toEqual([9])
 
     server.pushLive({ ...BASE, mergeQueue: [] })
     await waitFor(() => expect(screen.queryByRole('region', { name: 'perigee Merge queue' })).toBeNull())

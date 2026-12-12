@@ -5,9 +5,9 @@ import { readStored, writeStored } from './storage'
 
 export type ConnectionStatus = 'connecting' | 'syncing' | 'online' | 'offline' | 'unauthorized' | 'refused'
 
-export { UNAUTHORIZED_CLOSE }
-export const CLIENT_ID_KEY = 'saturn.clientID'
-export const RECONNECT_DELAYS = [500, 1000, 2000, 4000, 8000, 15000]
+{ UNAUTHORIZED_CLOSE }
+const CLIENT_ID_KEY = 'saturn.clientID'
+const RECONNECT_DELAYS = [500, 1000, 2000, 4000, 8000, 15000]
 
 export class CommandError extends Error {
   code: CommandFailure['code'] | 'offline'
@@ -18,7 +18,7 @@ export class CommandError extends Error {
   }
 }
 
-export interface ConnectionEvents {
+interface ConnectionEvents {
   onStatus?: (status: ConnectionStatus, detail?: string) => void
   onReplica?: () => void
   onLive?: (live: LiveState) => void
@@ -52,7 +52,7 @@ function closeDetail(code: number, reason?: string): string | undefined {
   return undefined
 }
 
-export function clientID(): string {
+function clientID(): string {
   const stored = readStored(CLIENT_ID_KEY)
   if (stored) return stored
   const id = newUUID()

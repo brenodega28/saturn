@@ -1,8 +1,6 @@
-import { useEffect } from 'react'
-import { createPortal } from 'react-dom'
 import { clockTime, formatCost } from '../format'
 import type { AntigravityLimits, AntigravityQuota, ClaudeLimits, ISODate, PlanLimits, PlanWindow } from '../protocol'
-import { IconButton } from '../ui'
+import { Drawer } from '../components/Drawer'
 
 type UsageRow = { costUSD: number; recordedAt: Date | null }
 
@@ -13,7 +11,7 @@ export function weekStart(now = new Date()): Date {
   return start
 }
 
-export function monthStart(now = new Date()): Date {
+function monthStart(now = new Date()): Date {
   return new Date(now.getFullYear(), now.getMonth(), 1)
 }
 
@@ -69,31 +67,15 @@ interface Props {
 }
 
 export function SpendLimitsPanel({ name, weekUSD, monthUSD, limits, onClose }: Props) {
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
-    window.addEventListener('keydown', close)
-    return () => window.removeEventListener('keydown', close)
-  }, [onClose])
-
-  return createPortal(
-    <>
-      <button type="button" className="scrim spend-scrim" aria-label="Close spend and limits" tabIndex={-1} onClick={onClose} />
-      <aside className="drawer left spend-panel" role="dialog" aria-modal="true" aria-label="Spend & limits">
-        <div className="drawer-header">
-          <h2 className="drawer-title">Spend &amp; limits</h2>
-          <IconButton label="Close spend and limits" icon="close" className="muted" onClick={onClose} />
-        </div>
-        <div className="drawer-body spend-body">
-          <section aria-label="Spend">
-            <div className="spend-head"><h3>Spend</h3><span>Week</span><span>Month</span></div>
-            <div className="spend-row"><span className="name">{name}</span><span className="mono">{formatCost(weekUSD)}</span><span className="mono">{formatCost(monthUSD)}</span></div>
-          </section>
-          <ClaudeSection claude={limits?.claude} />
-          <AntigravitySection antigravity={limits?.antigravity} />
-        </div>
-      </aside>
-    </>,
-    document.body,
+  return (
+    <Drawer title="Spend & limits" scrimLabel="Close spend and limits" closeLabel="Close spend and limits" scrimClass="spend-scrim" drawerClass="left spend-panel" bodyClass="spend-body" onClose={onClose}>
+      <section aria-label="Spend">
+        <div className="spend-head"><h3>Spend</h3><span>Week</span><span>Month</span></div>
+        <div className="spend-row"><span className="name">{name}</span><span className="mono">{formatCost(weekUSD)}</span><span className="mono">{formatCost(monthUSD)}</span></div>
+      </section>
+      <ClaudeSection claude={limits?.claude} />
+      <AntigravitySection antigravity={limits?.antigravity} />
+    </Drawer>
   )
 }
 

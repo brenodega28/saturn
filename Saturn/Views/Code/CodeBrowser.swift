@@ -347,10 +347,4 @@ final class CodeBrowser {
         finderSelection = min(max(finderSelection + delta, 0), count - 1)
     }
 
-    func openSelectedResult() {
-        let results = finderResults
-        guard results.indices.contains(finderSelection) else { return }
-        let result = results[finderSelection]
-        open(result.path, line: result.line)
-    }
 }

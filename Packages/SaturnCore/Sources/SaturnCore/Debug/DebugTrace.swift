@@ -30,6 +30,7 @@ final class DebugTrace: @unchecked Sendable {
     private var questionsAskedAt: [Int64: Date] = [:]
     private var promptsTouchedAt: [String: Date] = [:]
     private var bytesSinceRetention = 0
+    private var reportedWriteFailure = false
     private var lastRetention = Date.distantPast
     private var recentFolders: Set<URL> = []
 
@@ -349,8 +350,10 @@ final class DebugTrace: @unchecked Sendable {
         if FileManager.default.fileExists(atPath: file.path) {
             try? FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
         } else {
-            try? FileManager.default.createDirectory(at: promptsDirectory, withIntermediateDirectories: true)
-            try? Data(text.utf8).write(to: file, options: .atomic)
+            write {
+                try FileManager.default.createDirectory(at: promptsDirectory, withIntermediateDirectories: true)
+                try Data(text.utf8).write(to: file, options: .atomic)
+            }
             bytesSinceRetention += text.utf8.count
         }
         promptsTouchedAt[hash] = date
@@ -384,13 +387,15 @@ final class DebugTrace: @unchecked Sendable {
 
     private func append(_ event: DebugFields, to file: URL, folder: URL, at date: Date) {
         let data = Data((JSONValue.object(event).compactJSON + "\n").utf8)
-        if let handle = try? FileHandle(forWritingTo: file) {
-            defer { try? handle.close() }
-            _ = try? handle.seekToEnd()
-            try? handle.write(contentsOf: data)
-        } else {
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: file)
+        write {
+            if let handle = try? FileHandle(forWritingTo: file) {
+                defer { try? handle.close() }
+                try handle.seekToEnd()
+                try handle.write(contentsOf: data)
+            } else {
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: file)
+            }
         }
         bytesSinceRetention += data.count
         recentFolders.insert(folder)
@@ -410,11 +415,22 @@ final class DebugTrace: @unchecked Sendable {
     }
 
     private func writeReadme() {
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appending(path: "README.md")
         let current = try? String(contentsOf: file, encoding: .utf8)
         guard current != DebugTraceReadme.text else { return }
-        try? Data(DebugTraceReadme.text.utf8).write(to: file, options: .atomic)
+        write {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data(DebugTraceReadme.text.utf8).write(to: file, options: .atomic)
+        }
+    }
+
+    private func write(_ body: () throws -> Void) {
+        do {
+            try body()
+        } catch where !reportedWriteFailure {
+            reportedWriteFailure = true
+            FailureLog.write("Debug trace stopped writing to \(directory.path): \(error.localizedDescription)")
+        } catch {}
     }
 
     private func relativePath(of url: URL) -> String {

@@ -98,8 +98,8 @@ import Testing
         #expect(!ProjectScanner.scanFiles(repository: repository).isEffectivelyEmpty)
     }
 
-    func makeChat() async throws -> (WorkflowDriverTests.Setup, ChatSession) {
-        let setup = try await WorkflowDriverTests().makeSetup()
+    func makeChat() async throws -> (RunDriverTests.Setup, ChatSession) {
+        let setup = try await RunDriverTests().makeSetup()
         return (setup, ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver))
     }
 

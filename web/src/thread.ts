@@ -58,7 +58,7 @@ function isSentBackAfterApproval(run: Run, step: RunStep): boolean {
   return isActiveRun(run) && run.status !== 'queuedToMerge' && run.currentStep !== null && run.currentStep !== 'end' && run.currentStep !== step.stepId
 }
 
-export function isFailedFinish(hold: RunHold | null): boolean {
+function isFailedFinish(hold: RunHold | null): boolean {
   return hold?.stepId === 'end' && (hold.reason === 'step_failed' || hold.reason === 'timed_out')
 }
 
@@ -97,17 +97,17 @@ export interface RunEvent {
   agent?: Agent
 }
 
-export function stepTitle(stepID: string, pipeline: Pipeline): string {
+function stepTitle(stepID: string, pipeline: Pipeline): string {
   const step = pipeline.steps.find((candidate) => candidate.id === stepID)
   if (step?.title) return step.title
   return stepID.replace(/[_-]+/g, ' ').replace(/^\w/, (letter) => letter.toUpperCase())
 }
 
-export function outcomeTitle(outcome: string): string {
+function outcomeTitle(outcome: string): string {
   return outcome.replace(/[_-]+/g, ' ').replace(/^\w/, (letter) => letter.toUpperCase())
 }
 
-export function stepTone(status: string): Tone {
+function stepTone(status: string): Tone {
   switch (status) {
     case 'running': return 'build'
     case 'waitingOnYou': return 'need'
@@ -117,7 +117,7 @@ export function stepTone(status: string): Tone {
   }
 }
 
-export function statusTitle(status: string): string {
+function statusTitle(status: string): string {
   switch (status) {
     case 'running': return 'Running'
     case 'waitingOnYou': return 'Waiting for you'
@@ -130,7 +130,7 @@ export function statusTitle(status: string): string {
   }
 }
 
-export function stepSummary(step: RunStep): string | undefined {
+function stepSummary(step: RunStep): string | undefined {
   if (!step.output) return undefined
   try {
     const output = JSON.parse(step.output) as { summary?: string; verdict?: { summary?: string } }
@@ -166,7 +166,7 @@ function specWorkers(value: unknown): SpecWorkerArgs[] | undefined {
   return workers.length > 0 ? workers : undefined
 }
 
-export function runEvents(records: Records, run: Run): RunEvent[] {
+function runEvents(records: Records, run: Run): RunEvent[] {
   const pipeline = runPipeline(run)
   const agents = records.agents.filter((agent) => agent.runId === run.id)
   return records.steps
@@ -246,13 +246,13 @@ export function chatThread(records: Records, chatID: number, activity: TaskActiv
   return items.sort((a, b) => a.at.getTime() - b.at.getTime() || order.get(a)! - order.get(b)!)
 }
 
-export interface CheckRow {
+interface CheckRow {
   name: string
   status: 'passed' | 'failed' | 'running'
   durationSeconds: number
 }
 
-export type ChecksState =
+type ChecksState =
   | { kind: 'waitingForWorkers' }
   | { kind: 'notStarted' }
   | { kind: 'running'; round: number }
@@ -523,4 +523,4 @@ export function isRunActive(run: Run | null): boolean {
   return run ? isActiveRun(run) : false
 }
 
-export { chatOfAgent }
+{ chatOfAgent }

@@ -41,12 +41,8 @@ public enum ListeningPorts {
 }
 
 public enum ServerOutput {
-    nonisolated(unsafe) static let escapeSequence = /\u{1B}(?:\[[0-?]*[ -\/]*[@-~]|\][^\u{07}\u{1B}]*(?:\u{07}|\u{1B}\\)?|[@-Z\\-_])/
-    nonisolated(unsafe) static let localURL = /(?i)(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})(?!\d)/
-    nonisolated(unsafe) static let errorWords = /(?i)\b(?:error|errors|failed|failure|exception|fatal|panic|traceback|eaddrinuse|cannot|unable)\b/
-
     public static func stripANSI(_ line: String) -> String {
-        line.replacing(escapeSequence, with: "")
+        line.replacing(Patterns.ServerLog.escapeSequence, with: "")
     }
 
     public static func clean(_ line: String) -> String {
@@ -55,11 +51,11 @@ public enum ServerOutput {
     }
 
     public static func localPort(in line: String) -> Int? {
-        guard let match = line.firstMatch(of: localURL), let port = Int(match.1), (1...65535).contains(port) else { return nil }
+        guard let match = line.firstMatch(of: Patterns.ServerLog.localURL), let port = Int(match.1), (1...65535).contains(port) else { return nil }
         return port
     }
 
     public static func looksLikeError(_ line: String) -> Bool {
-        line.contains(errorWords)
+        line.contains(Patterns.ServerLog.errorWords)
     }
 }

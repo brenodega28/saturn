@@ -35,7 +35,6 @@ import Testing
         #expect(first.lines.map(\.oldLine) == [41, 42, nil, nil, 43])
         #expect(first.lines.map(\.newLine) == [41, nil, 42, 43, 44])
         #expect(first.lines[0].text == "    def get_queryset(self):")
-        #expect(first.newLineRange == 41...44)
 
         let second = file.hunks[1]
         #expect((second.oldStart, second.oldCount, second.newStart, second.newCount) == (90, 1, 91, 1))

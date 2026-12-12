@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { DEVICE_KEY, writeStored } from '../storage'
 
-export function pairingCode(hash: string): string {
+function pairingCode(hash: string): string {
   const match = /^#pair(?:[=/:]|\?code=)?(\d{6})?/.exec(hash)
   return match?.[1] ?? ''
 }
 
-export async function pair(code: string, fetcher: typeof fetch = fetch): Promise<{ token: string; deviceID?: string }> {
+async function pair(code: string, fetcher: typeof fetch = fetch): Promise<{ token: string; deviceID?: string }> {
   const response = await fetcher('pair', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

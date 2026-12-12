@@ -61,7 +61,7 @@ export function AvatarDefs() {
 
 const TILE_COLORS = ['#2E9E5B', '#2B7FD9', '#7B5BEA', '#CF6E50', '#E0952A', '#2F97CF']
 
-export function tileColor(name: string): string {
+function tileColor(name: string): string {
   return TILE_COLORS[hash(name) % TILE_COLORS.length]
 }
 

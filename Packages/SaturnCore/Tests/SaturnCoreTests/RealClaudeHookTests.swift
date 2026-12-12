@@ -71,7 +71,7 @@ struct RealClaudeHookTests {
             checks: [CheckDefinition(name: "unit", kind: .test, command: "echo 'FAILED test_refund_cap'; exit 1")],
             protectedPaths: ["README.md"]
         ), repository: harness.repo.root)
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         try await driver.ensureServer()
 
@@ -155,7 +155,7 @@ struct RealClaudePermissionTests {
 
         let harness = try await RealClaudeAPIErrorTests().makeHarness(stubURL: "http://127.0.0.1:\(port)")
         defer { harness.cleanUp() }
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         try await driver.ensureServer()
 
@@ -178,7 +178,7 @@ struct RealClaudePermissionTests {
         let harness = try await RealClaudeAPIErrorTests().makeHarness(stubURL: "http://127.0.0.1:\(port)")
         defer { harness.cleanUp() }
         try harness.supervise()
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         try await driver.ensureServer()
 

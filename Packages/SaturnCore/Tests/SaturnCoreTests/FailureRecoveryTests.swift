@@ -160,7 +160,7 @@ import Testing
 @MainActor
 @Suite(.serialized) struct RunSetupRecoveryTests {
     @Test func aFailedSetupScriptHoldsTheRunAndRetryingTheStepRepairsIt() async throws {
-        let workflow = WorkflowDriverTests()
+        let workflow = RunDriverTests()
         let setup = try await workflow.makeSetup()
         defer { setup.harness.cleanUp() }
         let projectID = try #require(setup.project.id)

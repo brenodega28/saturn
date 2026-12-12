@@ -89,11 +89,6 @@ extension MachineDetail {
         ]
     }
 
-    public func diagnosticsSummary(now: Date = .now) -> String {
-        guard let diagnostics else { return "Never run" }
-        return diagnostics.isRunning ? "Running…" : diagnostics.lastRunText(now: now)
-    }
-
     static func percent(_ value: Double) -> String {
         "\(Int(value.rounded()))%"
     }

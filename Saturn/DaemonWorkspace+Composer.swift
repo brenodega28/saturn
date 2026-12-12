@@ -9,6 +9,7 @@ enum DraftSlot: Hashable {
 struct NewChatOptions: Hashable {
     var model: String?
     var effort: ChatEffort?
+    var plan = PlanOptions()
 }
 
 extension DaemonWorkspace {
@@ -53,6 +54,35 @@ extension DaemonWorkspace {
         }
         guard let chatID = chat.id else { return }
         dispatch("Couldn’t change the chat’s model", ChatCommands.SetChatModel(chatID: chatID, model: model, effort: effort))
+        chatRevision += 1
+    }
+
+    func planOptions(for chat: Chat?, in project: Project) -> PlanOptions {
+        guard let chat else { return newChatOptions(for: project).plan }
+        return chat.id.flatMap { planOptionsByChat[$0] } ?? chat.storedPlanOptions ?? PlanOptions()
+    }
+
+    func setPlanOptions(_ options: PlanOptions, for chat: Chat?, in project: Project) {
+        guard let chat else {
+            var draft = newChatOptions(for: project)
+            draft.plan = options
+            setNewChatOptions(draft, for: project)
+            return
+        }
+        guard let chatID = chat.id else { return }
+        sendPlanOptions(options, chatID: chatID, previous: planOptions(for: chat, in: project))
+    }
+
+    func sendPlanOptions(_ options: PlanOptions, chatID: Int64, previous: PlanOptions) {
+        planOptionsByChat[chatID] = options
+        dispatch(
+            "Couldn’t change the chat’s mode",
+            SetPlanOptionsCommand(
+                chatID: chatID,
+                planMode: options.mode == previous.mode ? nil : options.mode,
+                grillLevel: options.grill == previous.grill ? nil : options.grill
+            )
+        )
         chatRevision += 1
     }
 

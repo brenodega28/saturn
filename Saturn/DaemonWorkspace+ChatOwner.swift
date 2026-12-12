@@ -192,6 +192,9 @@ extension DaemonWorkspace {
                 let request = try await send(ChatCommands.Create(
                     projectID: projectID, text: text, attachments: attachments, chatModel: options.model, chatEffort: options.effort
                 ))
+                if let chatID = request.id, !options.plan.isDefault {
+                    sendPlanOptions(options.plan, chatID: chatID, previous: PlanOptions())
+                }
                 adoptNewChat(request, fromDraft: draftID)
             }
             chatRevision += 1

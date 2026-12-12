@@ -1,0 +1,17 @@
+import SwiftUI
+
+struct GrillLevelPicker: View {
+    let selection: GrillLevelOption
+    let onSelect: (GrillLevelOption) -> Void
+
+    var body: some View {
+        ComposerMenu(title: selection.title, accessibilityTitle: selection.title, identifier: "grill-level-picker-trigger") {
+            ForEach(GrillLevelOption.allCases, id: \.self) { option in
+                Button { onSelect(option) } label: {
+                    if option == selection { Label(option.title, systemImage: "checkmark") } else { Text(option.title) }
+                }
+            }
+        }
+        .help("How much the agent asks before it drafts or creates work")
+    }
+}

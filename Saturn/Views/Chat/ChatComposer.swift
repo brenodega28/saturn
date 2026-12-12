@@ -119,6 +119,9 @@ struct ChatComposer: View {
                 .help("Attach images or text files")
                 .accessibilityLabel("Attach")
                 Spacer()
+                if request?.showsPlanOptions ?? true {
+                    ChatPlanPickers(project: project, chat: request)
+                }
                 ChatModelPicker(project: project, chat: request)
                 if isBusy, let request {
                     Button { workspace.stopOwner(request) } label: {
@@ -235,6 +238,37 @@ private struct SuggestionList: View {
         .background(Tokens.menu, in: .rect(cornerRadius: Tokens.Radius.popover, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.popover, style: .continuous).strokeBorder(Tokens.hair2))
         .frame(maxWidth: 520, alignment: .leading)
+    }
+}
+
+private struct ChatPlanPickers: View {
+    @Environment(DaemonWorkspace.self) private var workspace
+    let project: Project
+    let chat: Chat?
+
+    var body: some View {
+        let current = workspace.planOptions(for: chat, in: project)
+        PlanPickers(options: current) { workspace.setPlanOptions($0, for: chat, in: project) }
+    }
+}
+
+struct PlanPickers: View {
+    let options: PlanOptions
+    let onChange: (PlanOptions) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            GrillLevelPicker(selection: options.grill) { grill in
+                var next = options
+                next.grill = grill
+                onChange(next)
+            }
+            PlanModePicker(selection: options.mode) { mode in
+                var next = options
+                next.mode = mode
+                onChange(next)
+            }
+        }
     }
 }
 

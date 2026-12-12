@@ -37,8 +37,8 @@ public enum PlanModels {
         ModelCatalog.agentProvider(for: chat.chatModel ?? fallback ?? AgentModel.opus.rawValue)
     }
 
-    public static func checkerSteps(in workflow: WorkflowDefinition, config: ProjectConfig) -> [String] {
-        workflow.steps.filter { $0.type == .agent && (config.resolve($0)?.kind ?? $0.agent) == .checker }.map(\.id)
+    public static func checkerSteps(in pipeline: DeliveryPipeline) -> [String] {
+        pipeline.checks.map(\.id)
     }
 
     public static func problems(in plan: Plan, provider: AgentProvider, checkerSteps: [String]) -> [String] {
@@ -57,8 +57,8 @@ public enum PlanModels {
         }
         let unknown = plan.checkers.map(\.step).filter { !checkerSteps.contains($0) }
         if !unknown.isEmpty {
-            let known = checkerSteps.isEmpty ? "This workflow runs no checker steps." : "Its checker steps are: \(checkerSteps.joined(separator: ", "))."
-            problems.append("checkers names steps that don’t run a checker in this workflow: \(unknown.joined(separator: ", ")). \(known)")
+            let known = checkerSteps.isEmpty ? "This run has no checker steps." : "Its checker steps are: \(checkerSteps.joined(separator: ", "))."
+            problems.append("checkers names steps that don’t run a checker in this run: \(unknown.joined(separator: ", ")). \(known)")
         }
         return problems
     }
@@ -83,7 +83,7 @@ public struct SpecCrew: Sendable, Hashable {
         var unmatched: [SpecWorker] = []
         var checkers: [String: SpecWorker] = [:]
         for worker in workers where worker.kind == .checker {
-            if let step = Self.preferredStep(for: worker.role), let index = remainingSteps.firstIndex(of: step) {
+            if let step = Self.step(for: worker, in: remainingSteps), let index = remainingSteps.firstIndex(of: step) {
                 checkers[step] = worker
                 remainingSteps.remove(at: index)
             } else {
@@ -92,6 +92,11 @@ public struct SpecCrew: Sendable, Hashable {
         }
         for (step, worker) in zip(remainingSteps, unmatched) { checkers[step] = worker }
         self.checkers = checkers
+    }
+
+    static func step(for worker: SpecWorker, in steps: [String]) -> String? {
+        let named = DeliveryPipeline.checkID(worker.name)
+        return steps.contains(named) ? named : preferredStep(for: worker.role)
     }
 
     static func preferredStep(for role: String) -> String? {
@@ -145,8 +150,8 @@ public struct SpecCrew: Sendable, Hashable {
     var approvedList: String {
         var parts: [String] = []
         if !builderModels.isEmpty { parts.append("builders: \(builderModels.joined(separator: ", "))") }
-        for (step, worker) in checkers.sorted(by: { $0.key < $1.key }) {
-            if let model = worker.model { parts.append("\(step): \(model)") }
+        for worker in checkers.sorted(by: { $0.key < $1.key }).map(\.value) {
+            if let model = worker.model { parts.append("\(worker.name): \(model)") }
         }
         return parts.isEmpty ? "none" : parts.joined(separator: "; ")
     }

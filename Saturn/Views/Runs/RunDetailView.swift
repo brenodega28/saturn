@@ -46,8 +46,8 @@ struct RunDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     RunDetailHeader(snapshot: snapshot, project: project, reload: reload)
-                    if let hold = workspace.connection.holds[runID], hold.isChecksExhausted(in: snapshot.workflow) {
-                        ChecksExhaustedCard(run: snapshot.run, project: project, rounds: snapshot.run.checkRounds(at: hold.stepId, in: project), reload: reload)
+                    if let hold = workspace.connection.holds[runID], hold.isChecksExhausted(in: snapshot.pipeline) {
+                        ChecksExhaustedCard(run: snapshot.run, project: project, rounds: snapshot.run.checkRounds(in: project), reload: reload)
                     }
                     if isWide {
                         HStack(alignment: .top, spacing: 16) {
@@ -68,9 +68,9 @@ struct RunDetailView: View {
     @ViewBuilder
     private func graphCard(_ snapshot: RunDetailSnapshot) -> some View {
         if let graph = snapshot.graph {
-            RunGraphCard(graph: graph, roles: workspace.config(for: project).roles, workflowName: snapshot.workflow?.displayName)
+            RunGraphCard(graph: graph, roles: workspace.config(for: project).roles, isLegacy: !snapshot.run.workflowSnapshot.isEmpty)
         } else {
-            Text("The workflow this run started with couldn’t be read.")
+            Text("This run’s steps couldn’t be read.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.secondaryText)
                 .padding(16)

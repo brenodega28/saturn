@@ -1,21 +1,17 @@
 import Foundation
 
 extension ChatSession {
-    public func createTask(fromSpec markdown: String, workflow: String?, workers: [SpecWorker]?, in project: Project, origin: TaskOriginRef) async throws -> Chat {
+    public func createTask(fromSpec markdown: String, workers: [SpecWorker]?, in project: Project, origin: TaskOriginRef) async throws -> Chat {
         guard let projectId = project.id else { throw CommandFailure.notFound("The project") }
         var document = try SpecDocument(markdown: markdown)
-        if let workflow = workflow?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty { document.workflow = workflow }
         if let workers, !workers.isEmpty { document.workers = workers }
         document.status = .approved
         let commanderChat = try database.ensureMainChat(projectId: projectId)
-        let config = ProjectConfigLoader.load(repository: project.filesRoot)
-        let workflowId = document.workflow ?? [Self.specWorkflow, commanderChat.workflow, config.preferences.defaultWorkflow].compactMap(\.self).first { config.workflow($0) != nil }
-        guard let workflowId, config.workflow(workflowId) != nil else { throw ChatSessionError.unknownWorkflow(document.workflow ?? Self.specWorkflow) }
 
         let now = Date()
         let brief = Self.brief(for: document)
         let task = try database.insert(Chat(
-            projectId: projectId, title: document.title, body: brief, source: .chat, workflow: workflowId, status: .incoming,
+            projectId: projectId, title: document.title, body: brief, source: .chat, status: .incoming,
             chatModel: commanderChat.chatModel, chatEffort: commanderChat.chatEffort, kind: .task, createdAt: now, updatedAt: now
         ))
         guard let taskId = task.id else { throw RunEngineError.invalidState("The task has no id.") }
@@ -28,7 +24,7 @@ extension ChatSession {
         try await driver.ensureServer()
         _ = try ownerSession(for: task, in: project)
         do {
-            _ = try await start(RunLaunch(taskId: taskId, workflow: workflowId, title: document.title, brief: brief), in: project) {}
+            _ = try await start(RunLaunch(taskId: taskId, title: document.title, brief: brief), in: project) {}
         } catch {
             _ = try? database.insert(ChatMessage(projectId: projectId, taskId: taskId, kind: .note, text: "The run didn’t start: \(error.localizedDescription)", createdAt: .now))
             throw CommandFailure(code: .failed, message: "Created task \(taskId) “\(task.title)” on \(project.name), but its run didn’t start: \(error.localizedDescription)")
@@ -51,7 +47,7 @@ extension ChatSession {
             throw HandoffError.notAllowed("The user hasn’t approved the spec “\(document.title)” (draft \(name)) yet. Ask them to approve it on its review page or spec card; approving creates the task.")
         }
         let ref = try await remoteTasks.createTask(
-            spec: markdown, workflow: document.workflow, workers: document.workers, projectId: target.projectId,
+            spec: markdown, workers: document.workers, projectId: target.projectId,
             projectName: target.projectName, destination: target.destination, originChat: chat
         )
         try? FileManager.default.removeItem(at: source)

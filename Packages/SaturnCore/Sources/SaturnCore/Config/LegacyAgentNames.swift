@@ -23,9 +23,6 @@ public enum LegacyAgentNames {
     static func edits(in repository: URL) -> [Edit] {
         let folder = ProjectConfig.directoryName
         var edits: [Edit] = []
-        for name in yamlFiles(in: ProjectConfig.directory(in: repository).appending(path: "workflows")) {
-            edits += rewritten("\(folder)/workflows/\(name)", in: repository, by: WorkflowYAMLRewrite.pilotSteps)
-        }
         edits += rewritten("\(folder)/\(ProjectPreferences.fileName)", in: repository, by: preferences)
         edits += rewritten("\(folder)/\(PermissionsConfig.fileName)", in: repository, by: permissions)
         edits += rewritten("\(folder)/docs.yaml", in: repository, by: docReaders)

@@ -58,17 +58,15 @@ import Testing
         userTexts(session).reduce(0) { $0 + $1.components(separatedBy: phrase).count - 1 }
     }
 
-    func makeRun(in existing: AgentHarness? = nil, workflow workflowName: String = "feature-delivery", builderNames: [String] = ["Dev 1", "Dev 2"]) async throws -> PilotRun {
+    func makeRun(in existing: AgentHarness? = nil, crew: PipelineCrew = WorkflowHarness.crew, builderNames: [String] = ["Dev 1", "Dev 2"]) async throws -> PilotRun {
         let harness: AgentHarness
         if let existing {
             harness = existing
         } else {
             harness = try await AgentHarness.make()
-            try ProjectConfigLoader.installDefaults(repository: harness.repo.root)
             try LegacyWorkflows.install(repository: harness.repo.root)
             try harness.supervise()
         }
-        let workflow = try #require(ProjectConfigLoader.load(repository: harness.repo.root).workflow(workflowName))
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         driver.pollInterval = .milliseconds(15)
@@ -79,9 +77,8 @@ import Testing
         ))
         let taskId = try #require(task.id)
         let run = try harness.database.insert(Run(
-            projectId: projectId, taskId: taskId, workflow: "feature-delivery", status: .running, startedAt: now,
-            title: task.title, workflowSnapshot: try ProjectConfigLoader.encodeYAML(workflow)
-        ), state: RunEngineState())
+            projectId: projectId, taskId: taskId, status: .running, startedAt: now, title: task.title
+        ), state: RunEngineState(crew: crew))
         let runId = try #require(run.id)
         let owner = try harness.runtime.createChatOwner(in: harness.project, taskId: taskId)
         owner.attach(toRun: runId)
@@ -101,9 +98,8 @@ import Testing
     func addRun(to setup: PilotRun, builderName: String) async throws -> AgentSession {
         let now = Date()
         let run = try setup.database.insert(Run(
-            projectId: setup.projectId, taskId: setup.run.taskId, workflow: "feature-delivery", status: .running, startedAt: now,
-            title: "Second pass", workflowSnapshot: setup.run.workflowSnapshot
-        ), state: RunEngineState())
+            projectId: setup.projectId, taskId: setup.run.taskId, status: .running, startedAt: now, title: "Second pass"
+        ), state: RunEngineState(crew: WorkflowHarness.crew))
         let agent = try setup.database.insert(Agent(
             projectId: setup.projectId, runId: run.id, role: AgentKind.builder.rawValue, name: builderName,
             worktreePath: setup.harness.repo.root.path, status: .idle, model: AgentKind.builder.defaultModel,
@@ -361,8 +357,8 @@ import Testing
         #expect(try setup.requests().isEmpty)
     }
 
-    @Test func anAgentInARunWithoutAPilotStepAsksInThatRunsChat() async throws {
-        let setup = try await makeRun(workflow: "small-task")
+    @Test func anAgentInABuildersOnlyRunAsksInThatRunsChat() async throws {
+        let setup = try await makeRun(crew: WorkflowHarness.buildersOnly)
         defer { setup.harness.cleanUp() }
         let builder = setup.builders[0]
 
@@ -484,7 +480,6 @@ import Testing
     @Test func riskyCommandsFollowTheProfileLevel() async throws {
         let harness = try await AgentHarness.make()
         defer { harness.cleanUp() }
-        try ProjectConfigLoader.installDefaults(repository: harness.repo.root)
         try LegacyWorkflows.install(repository: harness.repo.root)
         try harness.supervise()
         var permissions = PermissionsConfig()

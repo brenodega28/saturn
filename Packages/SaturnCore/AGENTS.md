@@ -1,6 +1,6 @@
 # SaturnCore and saturnd
 
-The UI-free engine and the `saturnd` daemon: protocol, SSH, git, worktrees, workflows, checks, Lavish, storage.
+The UI-free engine and the `saturnd` daemon: protocol, SSH, git, worktrees, the delivery pipeline, checks, Lavish, storage.
 
 ## Commands
 - Build: `swift build --package-path Packages/SaturnCore`

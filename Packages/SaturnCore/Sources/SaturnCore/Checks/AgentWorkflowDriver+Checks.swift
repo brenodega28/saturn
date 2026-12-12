@@ -11,7 +11,7 @@ extension AgentWorkflowDriver {
         let git = try requireGit(for: context.project)
         let runId = try requireRunID(context.run)
         let config = ProjectConfigLoader.load(repository: context.project.filesRoot)
-        guard let checksConfig = config.checks, case let checks = checksConfig.checks(named: context.step.checks), !checks.isEmpty else {
+        guard let checksConfig = config.checks else {
             return StepResult(outcome: StepOutcome.passed, output: StepOutput(summary: Self.noChecksSummary))
         }
         let builders = try runtime.runSessions(runId: runId, projectId: context.project.id ?? -1)
@@ -19,9 +19,17 @@ extension AgentWorkflowDriver {
         guard !builders.isEmpty else {
             return StepResult(outcome: StepOutcome.passed, output: StepOutput(summary: "No branches to check."))
         }
+        let checks = checksConfig.checks
+        if checks.isEmpty {
+            for session in builders {
+                try Task.checkCancellation()
+                await pinProtectedChanges(of: session, protectedPaths: checksConfig.protectedPaths, runId: runId, git: git)
+            }
+            return StepResult(outcome: StepOutcome.passed, output: StepOutput(summary: Self.noChecksSummary))
+        }
 
         try await ensureServer()
-        let maxRounds = max(1, context.step.maxRounds ?? checksConfig.maxRounds)
+        let maxRounds = max(1, checksConfig.maxRounds)
         let startCosts = Dictionary(uniqueKeysWithValues: builders.map { ($0.id, $0.agent.costUSD) })
         var latest: [Int64: CheckReport] = [:]
         var pending = builders
@@ -34,7 +42,7 @@ extension AgentWorkflowDriver {
                     agentName: session.agent.name, branch: session.agent.branch, round: round,
                     results: await runtime.runChecks(checks, for: session.agent, label: "\(context.step.id)-\(context.runStepID)-round-\(round)")
                 )
-                if context.step.testFirst {
+                if checksConfig.testFirst {
                     report.notes += await verifyReproduction(of: session, checks: checks.filter { $0.kind == .test }, git: git, label: "\(context.step.id)-\(context.runStepID)-round-\(round)")
                 }
                 latest[session.id] = report
@@ -112,6 +120,11 @@ extension AgentWorkflowDriver {
                 try pin.insert(db)
             }
         }
+    }
+
+    func testFirstGuide(for project: Project) -> String? {
+        guard ProjectConfigLoader.load(repository: project.filesRoot).checks?.testFirst == true else { return nil }
+        return "## Test first\nBefore changing any code, add a test that reproduces the problem and fails, and commit it on its own with a message starting with “\(Self.reproductionPrefix)”. Then fix the code so the test passes. Saturn checks that the test fails without your fix."
     }
 
     func verifyReproduction(of session: AgentSession, checks: [CheckDefinition], git: GitClient, label: String) async -> [String] {

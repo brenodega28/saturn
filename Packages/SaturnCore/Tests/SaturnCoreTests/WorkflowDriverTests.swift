@@ -5,26 +5,22 @@ import Testing
 
 private actor WorkflowRepoTemplate {
     static let shared = WorkflowRepoTemplate()
-    private var workflowTasks: [EndAction: Task<URL, Error>] = [:]
+    private var workflowTask: Task<URL, Error>?
     private var mergeTasks: [Bool: Task<(root: URL, origin: URL), Error>] = [:]
 
-    func cloneWorkflow(endAction: EndAction) async throws -> TestRepository {
+    func cloneWorkflow() async throws -> TestRepository {
         let task: Task<URL, Error>
-        if let existing = workflowTasks[endAction] {
+        if let existing = workflowTask {
             task = existing
         } else {
             let created = Task<URL, Error> {
                 let base = try await TestRepository.make()
-                try ProjectConfigLoader.installDefaults(repository: base.root)
                 try LegacyWorkflows.install(repository: base.root)
-                var feature = try #require(ProjectConfigLoader.load(repository: base.root).workflow("feature-delivery"))
-                feature.end = WorkflowEnd(action: endAction, cleanUpWorktrees: true)
-                try ProjectConfigLoader.write(feature, repository: base.root)
                 try await base.git.run(["add", ".saturn"], in: base.root)
                 try await base.git.run(["commit", "-m", "Add Saturn config"], in: base.root)
                 return base.root
             }
-            workflowTasks[endAction] = created
+            workflowTask = created
             task = created
         }
         let template = try await task.value
@@ -89,11 +85,12 @@ private actor WorkflowRepoTemplate {
         let driver: AgentWorkflowDriver
         let engine: RunEngine
         let project: Project
-        let config: ProjectConfig
+
+        var config: ProjectConfig { ProjectConfigLoader.load(repository: harness.repo.root) }
     }
 
-    func makeSetup(endAction: EndAction = .merge) async throws -> Setup {
-        let repo = try await WorkflowRepoTemplate.shared.cloneWorkflow(endAction: endAction)
+    func makeSetup() async throws -> Setup {
+        let repo = try await WorkflowRepoTemplate.shared.cloneWorkflow()
         let harness = try await AgentHarness.make(mode: "workflow", repo: repo)
 
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
@@ -101,16 +98,16 @@ private actor WorkflowRepoTemplate {
         driver.pollInterval = .milliseconds(20)
         let engine = RunEngine(database: harness.database, driver: driver)
         let project = try #require(try harness.database.project(id: harness.project.id!))
-        return Setup(harness: harness, driver: driver, engine: engine, project: project, config: ProjectConfigLoader.load(repository: harness.repo.root))
+        return Setup(harness: harness, driver: driver, engine: engine, project: project)
     }
 
-    func startRun(_ setup: Setup, title: String = "Add alpha and beta") throws -> Run {
+    func startRun(_ setup: Setup, title: String = "Add alpha and beta", crew: PipelineCrew = WorkflowHarness.crew) throws -> Run {
         let now = Date()
         let task = try setup.harness.database.insert(Chat(
             projectId: setup.project.id!, title: title, body: "Two files, please.", source: .chat,
             status: .incoming, createdAt: now, updatedAt: now
         ))
-        return try setup.engine.start(task: task, workflow: try #require(setup.config.workflow("feature-delivery")), project: setup.project)
+        return try setup.engine.start(task: task, project: setup.project, crew: crew)
     }
 
     func waitForHold(_ setup: Setup, run: Run, _ reason: HoldReason, timeout: Duration = .seconds(30)) async throws {
@@ -126,7 +123,7 @@ private actor WorkflowRepoTemplate {
         return try #require(RunTimeline.decodeOutput(step.output).plan)
     }
 
-    @Test func featureDeliveryRunsEndToEndWithAReviewLoop() async throws {
+    @Test func aDeliveryRunsEndToEndWithAReviewLoop() async throws {
         let setup = try await makeSetup()
         defer { setup.harness.cleanUp() }
         try "".write(to: setup.harness.bin.appending(path: "reject"), atomically: true, encoding: .utf8)
@@ -137,23 +134,24 @@ private actor WorkflowRepoTemplate {
         #expect(try setup.harness.database.chatRequests(runId: run.id!).map(\.kind) == [.approval])
 
         let steps = try setup.harness.database.runSteps(runId: run.id!)
-        #expect(steps.map(\.stepId) == ["plan", "build", "review", "build", "review", "qa", "approve"])
-        #expect(steps.filter { $0.stepId == "review" }.map(\.outcome) == ["changes_requested", "approved"])
-        #expect(steps.first { $0.stepId == "qa" }?.outcome == "passed")
+        #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "check:reviewer", "build", "checks", "gates", "check:reviewer", "check:qa", "approve"])
+        #expect(steps.filter { $0.stepId == "check:reviewer" }.map(\.outcome) == ["changes_requested", "approved"])
+        #expect(steps.first { $0.stepId == "check:qa" }?.outcome == "passed")
 
         let agents = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == run.id }
         #expect(agents.filter { $0.role == "pilot" }.count == 1)
         #expect(agents.filter { $0.planTaskId != nil }.count == 2)
-        #expect(agents.filter { $0.role == "checker" }.count == 1)
+        let checkers = agents.filter { $0.role == "checker" }
+        #expect(checkers.count == 2)
 
         let owner = try #require(agents.first { $0.role == "pilot" })
         let ownerLaunches = setup.harness.launches().filter { $0.contains("You are \(owner.name),") }
-        #expect(ownerLaunches.count == 3)
-        #expect(ownerLaunches.allSatisfy { $0.contains("--session-id") && !$0.contains("--resume") })
-        let chatTranscript = try String(contentsOf: setup.harness.runtime.paths.transcript(owner.id!), encoding: .utf8)
-        #expect(chatTranscript.components(separatedBy: "Your last check (round 1)").count == 2)
-        #expect(chatTranscript.contains("Add a second line to alpha.txt (alpha.txt)"))
-        #expect(chatTranscript.contains("` was at `"))
+        #expect(ownerLaunches.count == 1)
+        let transcripts = try checkers.map { try String(contentsOf: setup.harness.runtime.paths.transcript($0.id!), encoding: .utf8) }
+        let reviewTranscript = try #require(transcripts.first { $0.contains("Your last check (round 1)") })
+        #expect(reviewTranscript.components(separatedBy: "Your last check (round 1)").count == 2)
+        #expect(reviewTranscript.contains("Add a second line to alpha.txt (alpha.txt)"))
+        #expect(reviewTranscript.contains("` was at `"))
 
         let alphaBuilder = try #require(agents.first { $0.planTaskId != nil && $0.task == "Add alpha" })
         let alpha = try String(contentsOf: alphaBuilder.worktreeURL!.appending(path: "alpha.txt"), encoding: .utf8)
@@ -191,15 +189,15 @@ private actor WorkflowRepoTemplate {
             projectId: setup.project.id!, title: "Add gamma", body: "One file.", source: .chat,
             status: .incoming, createdAt: now, updatedAt: now
         ))
-        let run = try setup.engine.start(task: task, workflow: try #require(setup.config.workflow("small-task")), project: setup.project)
+        let run = try setup.engine.start(task: task, project: setup.project, crew: WorkflowHarness.buildersOnly)
         try await waitForHold(setup, run: run, .approval, timeout: .seconds(30))
 
         let steps = try setup.harness.database.runSteps(runId: run.id!)
-        #expect(steps.map(\.stepId) == ["build", "review", "approve"])
+        #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "approve"])
         let build = try #require(steps.first { $0.stepId == "build" })
         #expect(build.status == .succeeded)
         let output = try #require(build.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) })
-        #expect(output.summary?.hasPrefix("Wrote ") == true)
+        #expect(output.taskResults.contains { $0.summary.hasPrefix("Wrote ") })
 
         let builder = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.runId == run.id && $0.kind == .builder })
         #expect(builder.status == .idle)
@@ -271,11 +269,11 @@ private actor WorkflowRepoTemplate {
         try await waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
         let steps = try setup.harness.database.runSteps(runId: run.id!)
-        #expect(steps.filter { $0.stepId == "qa" }.map(\.outcome) == ["failed", "passed"])
-        let firstQA = try #require(steps.first { $0.stepId == "qa" })
+        #expect(steps.filter { $0.stepId == "check:qa" }.map(\.outcome) == ["failed", "passed"])
+        let firstQA = try #require(steps.first { $0.stepId == "check:qa" })
         let verdict = try #require(firstQA.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.verdict)
         #expect(verdict.issues.first?.description.contains("alpha.txt") == true)
-        #expect(try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.role == "checker" }.count == 1)
+        #expect(try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.role == "checker" }.count == 2)
 
         try setup.engine.resolveApproval(run, approved: true)
         try await waitUntil(timeout: .seconds(30)) { (try? setup.harness.database.run(id: run.id!))??.status == .succeeded }
@@ -293,7 +291,7 @@ private actor WorkflowRepoTemplate {
         try await waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
         let steps = try setup.harness.database.runSteps(runId: run.id!)
-        #expect(steps.filter { $0.stepId == "qa" }.map(\.outcome) == ["failed", "passed"])
+        #expect(steps.filter { $0.stepId == "check:qa" }.map(\.outcome) == ["failed", "passed"])
         let builds = steps.filter { $0.stepId == "build" }.map { $0.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.branchHeads ?? [:] }
         #expect(builds.count == 2)
         #expect(builds.allSatisfy { $0.count == 2 })
@@ -367,27 +365,6 @@ private actor WorkflowRepoTemplate {
         return MergeSetup(harness: harness, driver: driver, engine: engine, origin: origin, run: run)
     }
 
-    @Test func aLeaveEndKeepsTheDeliveryBranchAndLeavesMainAlone() async throws {
-        let setup = try await makeSetup(endAction: .leave)
-        defer { setup.harness.cleanUp() }
-        let run = try startRun(setup)
-        try await waitForHold(setup, run: run, .approval, timeout: .seconds(60))
-        let mainBefore = try await setup.harness.repo.git.run(["rev-parse", "main"], in: setup.harness.repo.root)
-
-        try setup.engine.resolveApproval(run, approved: true)
-        try await waitUntil(timeout: .seconds(30)) { (try? setup.harness.database.run(id: run.id!))??.status == .succeeded }
-
-        let finished = try #require(try setup.harness.database.run(id: run.id!))
-        let delivery = try #require(finished.deliveryBranch)
-        #expect(finished.baseBranch == "main")
-        #expect(finished.mergedAt == nil)
-        #expect(try await setup.harness.repo.git.hasCommit("refs/heads/\(delivery)", in: setup.harness.repo.root))
-        #expect(try await setup.harness.repo.git.run(["rev-parse", "main"], in: setup.harness.repo.root) == mainBefore)
-        let delivered = try await setup.harness.repo.git.run(["ls-tree", "--name-only", delivery], in: setup.harness.repo.root)
-        #expect(delivered.contains("alpha.txt"))
-        #expect(delivered.contains("beta.txt"))
-        #expect(try await setup.harness.repo.manager.list().isEmpty)
-    }
 }
 
 @MainActor
@@ -396,31 +373,6 @@ private actor WorkflowRepoTemplate {
 
     func makeMergeSetup(pushDelivery: Bool = true) async throws -> MergeSetup {
         try await WorkflowDriverTests().makeMergeSetup(pushDelivery: pushDelivery)
-    }
-
-    @Test func pushSendsTheMergedBaseBranchToOrigin() async throws {
-        let setup = try await makeMergeSetup()
-        defer { setup.harness.cleanUp() }
-        try await setup.engine.mergeDelivery(setup.run, method: .mergeCommit)
-        let merged = try #require(try setup.harness.database.run(id: setup.run.id!))
-
-        let summary = try await setup.engine.push(merged)
-
-        let head = try await setup.head()
-        #expect(try await setup.originHead() == head)
-        #expect(summary == "Pushed main to origin · \(head.prefix(summary.count - "Pushed main to origin · ".count))")
-        #expect(try setup.harness.database.run(id: setup.run.id!)?.pushedAt != nil)
-    }
-
-    @Test func pushFailsClearlyWithoutAnOriginRemote() async throws {
-        let setup = try await makeMergeSetup()
-        defer { setup.harness.cleanUp() }
-        try await setup.engine.mergeDelivery(setup.run, method: .squash)
-        try await setup.git.run(["remote", "remove", "origin"], in: setup.root)
-        let merged = try #require(try setup.harness.database.run(id: setup.run.id!))
-
-        await #expect(throws: WorkflowDriverError.self) { try await setup.engine.push(merged) }
-        #expect(try setup.harness.database.run(id: setup.run.id!)?.pushedAt == nil)
     }
 
     @Test(arguments: MergeMethod.allCases)
@@ -462,7 +414,6 @@ private actor WorkflowRepoTemplate {
         let run = try #require(try setup.harness.database.run(id: setup.run.id!))
         #expect(run.mergedAt != nil)
         #expect(run.outcome == "Merged \(MergeSetup.branch) into main.")
-        #expect(run.pushedAt == nil)
     }
 
     @Test func mergeNowWorksForADeliveryBranchThatWasNeverPushed() async throws {

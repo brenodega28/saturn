@@ -15,33 +15,37 @@ extension RunEngine {
 
     private func advance(_ runID: Int64) async throws -> Bool {
         var loaded = try load(runID)
-        guard loaded.run.status == .running, loaded.state.hold == nil, let cursor = loaded.state.cursor else { return false }
-        if cursor.stepId == WorkflowDefinition.endStepID {
-            return try await finish(&loaded, cursor: cursor)
+        guard loaded.run.status == .running, loaded.state.hold == nil, var cursor = loaded.state.cursor else { return false }
+        if loaded.pipeline.step(cursor.stepId) == nil, let mapped = Self.legacyStep(cursor.stepId, in: loaded.pipeline) {
+            cursor.stepId = mapped
+            loaded.state.cursor = cursor
         }
-        guard let step = loaded.workflow.step(cursor.stepId) else { throw RunEngineError.unknownStep(cursor.stepId) }
-        switch step.type {
-        case .agent, .spawn, .check, .gates:
+        guard let step = loaded.pipeline.step(cursor.stepId) else { throw RunEngineError.unknownStep(cursor.stepId) }
+        switch step.kind {
+        case .plan, .build, .checks, .gates, .check:
             return try await executeWork(&loaded, step: step, cursor: cursor)
-        case .condition:
-            return try await executeCondition(&loaded, step: step, cursor: cursor)
-        case .approval:
+        case .approve:
             let runStep = try beginStep(&loaded, stepId: step.id, cursor: cursor, status: .waitingOnYou)
-            var body = step.message ?? (step.instructions.isEmpty ? "Approve “\(loaded.run.title)” or send it back with changes." : step.instructions)
+            var body = "Approve “\(loaded.run.title)” or send it back with changes."
             if !loaded.state.reviewNotes.isEmpty {
                 body += "\n\nReviewer comments that weren’t addressed:\n" + loaded.state.reviewNotes.map { "• \($0)" }.joined(separator: "\n")
             }
             try hold(&loaded, .approval, stepId: step.id, runStepId: runStep.id, title: step.displayTitle, body: body)
             return false
-        case .notify:
-            return try executeNotify(&loaded, step: step, cursor: cursor)
+        case .merge:
+            return try await finish(&loaded, step: step, cursor: cursor)
         }
     }
 
-    private func executeWork(_ loaded: inout LoadedRun, step: WorkflowStep, cursor: RunCursor) async throws -> Bool {
+    static func legacyStep(_ stepId: String, in pipeline: DeliveryPipeline) -> String? {
+        if DeliveryPipeline.isMerge(stepId) { return pipeline.mergeStep?.id }
+        return (pipeline.checks.first ?? pipeline.first(.approve))?.id
+    }
+
+    private func executeWork(_ loaded: inout LoadedRun, step: PipelineStep, cursor: RunCursor) async throws -> Bool {
         let runID = try loaded.id
         let (task, project) = try taskAndProject(of: loaded.run)
-        if buildsCode(step, project: project) {
+        if step.kind == .build {
             try await waitForReviewCapacity(runID: runID, project: project)
             loaded = try load(runID)
             guard loaded.run.status == .running else { return false }
@@ -55,36 +59,36 @@ extension RunEngine {
         )
         let driver = self.driver
         let result: Result<StepResult, any Error>
-        if step.type == .spawn {
+        if step.kind == .build {
             guard let plan = inputs.plan else {
-                return try handleFailure(runID: runID, stepId: step.id, onFailure: step.onFailure, runStepID: runStepID, error: RunEngineError.noApprovedPlan)
+                return try handleFailure(runID: runID, stepId: step.id, runStepID: runStepID, error: RunEngineError.noApprovedPlan)
             }
-            let spawn = SpawnContext(step: context, plan: plan, maxAgents: step.maxAgents)
-            result = await race(stepId: step.id, timeoutMinutes: step.timeoutMinutes) { try await driver.runSpawnStep(spawn) }
-        } else if step.type == .check {
-            result = await race(stepId: step.id, timeoutMinutes: step.timeoutMinutes) { try await driver.runCheckStep(context) }
-        } else if step.type == .gates {
-            result = await race(stepId: step.id, timeoutMinutes: step.timeoutMinutes) { try await driver.runGateStep(context) }
+            let spawn = SpawnContext(step: context, plan: plan)
+            result = await race(stepId: step.id, timeoutMinutes: nil) { try await driver.runSpawnStep(spawn) }
+        } else if step.kind == .checks {
+            result = await race(stepId: step.id, timeoutMinutes: nil) { try await driver.runCheckStep(context) }
+        } else if step.kind == .gates {
+            result = await race(stepId: step.id, timeoutMinutes: nil) { try await driver.runGateStep(context) }
         } else {
-            result = await race(stepId: step.id, timeoutMinutes: step.timeoutMinutes) { try await driver.runAgentStep(context) }
+            result = await race(stepId: step.id, timeoutMinutes: nil) { try await driver.runAgentStep(context) }
         }
         guard !Task.isCancelled, try isStillRunning(runStepID) else { return false }
         switch result {
         case .failure(let error):
-            return try handleFailure(runID: runID, stepId: step.id, onFailure: step.onFailure, runStepID: runStepID, error: error)
+            return try handleFailure(runID: runID, stepId: step.id, runStepID: runStepID, error: error)
         case .success(let value):
             return try completeWork(runID: runID, step: step, runStepID: runStepID, result: value)
         }
     }
 
-    private func completeWork(runID: Int64, step: WorkflowStep, runStepID: Int64, result: StepResult) throws -> Bool {
+    private func completeWork(runID: Int64, step: PipelineStep, runStepID: Int64, result: StepResult) throws -> Bool {
         var loaded = try load(runID)
         guard var runStep = try database.runStep(id: runStepID) else { throw RunEngineError.runNotFound }
         runStep.costUSD = result.costUSD
         runStep.outcome = result.outcome
         runStep.output = encode(result.output)
         loaded.run.costUSD += result.costUSD
-        if step.type == .gates, let gates = result.output.gates, !gates.passed {
+        if step.kind == .gates, let gates = result.output.gates, !gates.passed {
             runStep.status = .waitingOnYou
             try hold(
                 &loaded, .gates, stepId: step.id, runStepId: runStepID, outcome: result.outcome,
@@ -96,7 +100,7 @@ extension RunEngine {
         runStep.status = .succeeded
         runStep.endedAt = clock()
         loaded.run.lastError = nil
-        if try changedNothing(since: step.id, runID: runID, runStepID: runStepID, heads: result.output.branchHeads) {
+        if step.kind == .build, try changedNothing(since: step.id, runID: runID, runStepID: runStepID, heads: result.output.branchHeads) {
             try hold(
                 &loaded, .loopLimit, stepId: step.id, runStepId: runStepID, outcome: result.outcome,
                 title: "“\(step.displayTitle)” changed nothing since the last round",
@@ -115,69 +119,18 @@ extension RunEngine {
         return previous.map { decodeOutput($0.output).branchHeads == heads } ?? false
     }
 
-    private func executeCondition(_ loaded: inout LoadedRun, step: WorkflowStep, cursor: RunCursor) async throws -> Bool {
+    private func finish(_ loaded: inout LoadedRun, step: PipelineStep, cursor: RunCursor) async throws -> Bool {
         let runID = try loaded.id
-        let (task, _) = try taskAndProject(of: loaded.run)
-        let runStep = try beginStep(&loaded, stepId: step.id, cursor: cursor, status: .running, input: encode(step.condition))
-        guard let runStepID = runStep.id else { throw RunEngineError.runNotFound }
-        var diff: DiffInfo?
-        if step.condition?.needsDiff == true {
-            diff = await driver.diffInfo(loaded.run)
-            guard !Task.isCancelled, try isStillRunning(runStepID) else { return false }
-        }
-        let outcomes = try database.runSteps(runId: runID)
-            .filter { $0.status == .succeeded }
-            .reduce(into: [String: String]()) { result, row in
-                if let outcome = row.outcome { result[row.stepId] = outcome }
-            }
-        let matched = step.condition?.evaluate(ConditionFacts(labels: task.labels, diff: diff, outcomes: outcomes)) ?? false
-        #if DEBUG
-        traceCondition(loaded, step: step, runStepId: runStepID, facts: ConditionFacts(labels: task.labels, diff: diff, outcomes: outcomes), matched: matched)
-        #endif
-        let outcome = matched ? StepOutcome.yes : StepOutcome.no
-        let output = StepOutput(summary: diff.map { "\($0.paths.count) files, \($0.lines) lines changed" })
-        var loadedAfter = try load(runID)
-        guard var finished = try database.runStep(id: runStepID) else { throw RunEngineError.runNotFound }
-        finished.status = .succeeded
-        finished.outcome = outcome
-        finished.output = encode(output)
-        finished.endedAt = clock()
-        let advanced = try route(&loadedAfter, from: step, outcome: outcome, output: output, steps: [finished])
-        loaded = loadedAfter
-        return advanced
-    }
-
-    private func executeNotify(_ loaded: inout LoadedRun, step: WorkflowStep, cursor: RunCursor) throws -> Bool {
-        var runStep = try beginStep(&loaded, stepId: step.id, cursor: cursor, status: .running)
-        let message = step.message ?? step.displayTitle
-        try database.createChatRequest(ChatRequest(
-            projectId: loaded.run.projectId, runId: loaded.run.id, kind: .notice,
-            title: step.displayTitle, body: message, createdAt: clock()
-        ))
-        #if DEBUG
-        traceChatRequest(loaded, stepId: step.id, kind: .notice, title: step.displayTitle, body: message)
-        #endif
-        let output = StepOutput(summary: message)
-        runStep.status = .succeeded
-        runStep.outcome = StepOutcome.done
-        runStep.output = encode(output)
-        runStep.endedAt = clock()
-        return try route(&loaded, from: step, outcome: StepOutcome.done, output: output, steps: [runStep])
-    }
-
-    private func finish(_ loaded: inout LoadedRun, cursor: RunCursor) async throws -> Bool {
-        let runID = try loaded.id
-        let runStep = try beginStep(&loaded, stepId: WorkflowDefinition.endStepID, cursor: cursor, status: .running, input: encode(loaded.workflow.end))
+        let runStep = try beginStep(&loaded, stepId: step.id, cursor: cursor, status: .running)
         guard let runStepID = runStep.id else { throw RunEngineError.runNotFound }
         let driver = self.driver
         let run = loaded.run
-        let end = loaded.workflow.end
         let size = await driver.diffInfo(run)
-        let result = await race(stepId: WorkflowDefinition.endStepID, timeoutMinutes: nil) { try await driver.finish(run, end: end) }
+        let result = await race(stepId: step.id, timeoutMinutes: nil) { try await driver.finish(run) }
         guard !Task.isCancelled, try isStillRunning(runStepID) else { return false }
         switch result {
         case .failure(let error):
-            return try handleFailure(runID: runID, stepId: WorkflowDefinition.endStepID, onFailure: .ask, runStepID: runStepID, error: error)
+            return try handleFailure(runID: runID, stepId: step.id, runStepID: runStepID, error: error)
         case .success(let finished):
             var done = try load(runID)
             guard var row = try database.runStep(id: runStepID) else { throw RunEngineError.runNotFound }
@@ -195,7 +148,7 @@ extension RunEngine {
             done.run.status = finished.queuedToMerge ? .queuedToMerge : .succeeded
             done.run.linesChanged = size.lines
             done.run.filesChanged = size.paths.count
-            done.run.currentStep = WorkflowDefinition.endStepID
+            done.run.currentStep = step.id
             done.run.lastError = nil
             done.state.cursor = nil
             done.state.feedback = nil
@@ -206,9 +159,11 @@ extension RunEngine {
         }
     }
 
-    func route(_ loaded: inout LoadedRun, from step: WorkflowStep, outcome: String, output: StepOutput, steps: [RunStep]) throws -> Bool {
+    func route(_ loaded: inout LoadedRun, from step: PipelineStep, outcome: String, output: StepOutput, steps: [RunStep]) throws -> Bool {
         let runID = try loaded.id
-        guard let target = Self.target(of: step, outcome: outcome, in: loaded.workflow) else {
+        let pipeline = loaded.pipeline
+        let sendsBack = !StepOutcome.isPassing(outcome)
+        guard let target = sendsBack ? pipeline.first(.build) : pipeline.forward(from: step) else {
             let error = RunEngineError.unroutedOutcome(step: step.id, outcome: outcome)
             try hold(
                 &loaded, .stepFailed, stepId: step.id, runStepId: steps.last?.id, outcome: outcome,
@@ -217,48 +172,39 @@ extension RunEngine {
             )
             return false
         }
-        let key = RunEngineState.loopKey(from: step.id, outcome: outcome)
+        let key = Self.loopKey(for: step, outcome: outcome)
         let used = loaded.state.loopCounts[key] ?? 0
-        if step.type == .agent, outcome == StepOutcome.changesRequested, Self.isLoopBack(from: step.id, to: target.stepId, in: loaded.workflow),
-           used >= reviewerFixRounds(projectID: loaded.run.projectId), let forward = Self.forwardTarget(of: step, in: loaded.workflow) {
-            let verdict = output.verdict
-            loaded.state.reviewNotes += (verdict?.issues.map { issue in
-                issue.description + ([issue.agent, issue.file].compactMap(\.self).isEmpty ? "" : " (\([issue.agent, issue.file].compactMap(\.self).joined(separator: ", ")))")
-            } ?? []).ifEmpty([verdict?.summary ?? output.summary ?? "The reviewer asked for changes."])
-            loaded.state.feedback = nil
-            loaded.state.cursor = RunCursor(stepId: forward, iteration: forward == WorkflowDefinition.endStepID ? 1 : try nextIteration(of: forward, runID: runID))
-            loaded.run.currentStep = forward
-            loaded.run.status = .running
-            try commit(loaded, steps: steps)
-            return true
-        }
-        if let maxLoops = target.route?.maxLoops, used >= maxLoops + (loaded.state.extraLoops[key] ?? 0) {
-            let destination = loaded.workflow.step(target.stepId)?.displayTitle ?? target.stepId
+        if sendsBack, step.kind == .check, used + 1 >= Pipeline.maxRounds + (loaded.state.extraLoops[key] ?? 0) {
             try hold(
                 &loaded, .loopLimit, stepId: step.id, runStepId: steps.last?.id, outcome: outcome,
-                title: "“\(step.displayTitle)” sent work back to “\(destination)” \(used) times",
-                body: "The loop limit is \(maxLoops). Continue once more, or fail the run.", steps: steps
+                title: "“\(step.displayTitle)” failed \(used + 1) rounds",
+                body: "The checkers sent the work back to the builders \(used) time\(used == 1 ? "" : "s"), and the limit is \(Pipeline.maxRounds) rounds. Continue once more, or fail the run.",
+                steps: steps
             )
             return false
         }
-        loaded.state.loopCounts[key] = used + 1
-        loaded.state.feedback = Self.isLoopBack(from: step.id, to: target.stepId, in: loaded.workflow)
+        if sendsBack { loaded.state.loopCounts[key] = used + 1 }
+        loaded.state.feedback = sendsBack
             ? Feedback(fromStep: step.id, outcome: outcome, summary: output.verdict?.summary ?? output.summary ?? "", issues: output.verdict?.issues ?? [])
             : nil
-        let iteration = target.stepId == WorkflowDefinition.endStepID ? 1 : try nextIteration(of: target.stepId, runID: runID)
-        loaded.state.cursor = RunCursor(stepId: target.stepId, iteration: iteration)
-        loaded.run.currentStep = target.stepId
+        let iteration = target.kind == .merge ? 1 : try nextIteration(of: target.id, runID: runID)
+        loaded.state.cursor = RunCursor(stepId: target.id, iteration: iteration)
+        loaded.run.currentStep = target.id
         loaded.run.status = .running
         try commit(loaded, steps: steps)
         #if DEBUG
-        traceRouted(loaded, from: step, to: target.stepId, outcome: outcome, loopCount: used + 1, maxLoops: target.route?.maxLoops, iteration: iteration)
+        traceRouted(loaded, from: step, to: target.id, outcome: outcome, loopCount: used + 1, maxLoops: sendsBack ? Pipeline.maxRounds : nil, iteration: iteration)
         #endif
         return true
     }
 
+    static func loopKey(for step: PipelineStep, outcome: String) -> String {
+        step.kind == .check ? Pipeline.roundsKey : RunEngineState.loopKey(from: step.id, outcome: outcome)
+    }
+
     public static func isFailedFinish(_ hold: RunHold?) -> Bool {
         guard let hold else { return false }
-        return hold.stepId == WorkflowDefinition.endStepID && (hold.reason == .stepFailed || hold.reason == .timedOut)
+        return DeliveryPipeline.isMerge(hold.stepId) && (hold.reason == .stepFailed || hold.reason == .timedOut)
     }
 
     public func resolveFailedFinish(_ run: Run, approved: Bool, note: String? = nil) throws {
@@ -270,7 +216,7 @@ extension RunEngine {
         }
         let runID = try loaded.id
         guard let approval = try database.runSteps(runId: runID).last(where: { $0.outcome == StepOutcome.approved }),
-              let step = loaded.workflow.step(approval.stepId) else {
+              let step = loaded.pipeline.step(approval.stepId) else {
             throw RunEngineError.invalidState("There is no approval to send the work back from.")
         }
         let verdict = Verdict(outcome: StepOutcome.changesRequested, summary: note ?? "Changes requested")
@@ -281,7 +227,7 @@ extension RunEngine {
         }
     }
 
-    func handleFailure(runID: Int64, stepId: String, onFailure: FailureAction, runStepID: Int64, error: any Error) throws -> Bool {
+    func handleFailure(runID: Int64, stepId: String, runStepID: Int64, error: any Error) throws -> Bool {
         var loaded = try load(runID)
         let message = error.localizedDescription
         var steps: [RunStep] = []
@@ -293,9 +239,9 @@ extension RunEngine {
         }
         loaded.run.lastError = message
         #if DEBUG
-        traceStepFailed(loaded, stepId: stepId, runStepId: runStepID, error: error, onFailure: onFailure)
+        traceStepFailed(loaded, stepId: stepId, runStepId: runStepID, error: error)
         #endif
-        let title = loaded.workflow.step(stepId)?.displayTitle ?? stepId
+        let title = RunTimeline.title(ofStep: stepId, in: loaded.pipeline)
         if case .timedOut? = error as? RunEngineError {
             #if DEBUG
             traceFailureAction(loaded, stepId: stepId, action: "ask_after_timeout")
@@ -303,28 +249,11 @@ extension RunEngine {
             try hold(&loaded, .timedOut, stepId: stepId, runStepId: runStepID, title: "“\(title)” timed out", body: "\(message) Retry the step, or fail the run.", steps: steps, error: error)
             return false
         }
-        switch onFailure {
-        case .retry where (loaded.state.cursor?.attempt ?? 1) < 2:
-            #if DEBUG
-            traceFailureAction(loaded, stepId: stepId, action: "retry")
-            #endif
-            loaded.state.cursor?.attempt += 1
-            loaded.state.cursor?.start = .retry(previousRunStepID: runStepID)
-            try commit(loaded, steps: steps)
-            return true
-        case .fail:
-            #if DEBUG
-            traceFailureAction(loaded, stepId: stepId, action: "fail")
-            #endif
-            try fail(&loaded, message: message, steps: steps)
-            return false
-        case .retry, .ask:
-            #if DEBUG
-            traceFailureAction(loaded, stepId: stepId, action: "ask")
-            #endif
-            try hold(&loaded, .stepFailed, stepId: stepId, runStepId: runStepID, title: "“\(title)” failed", body: "\(message) Retry the step, or fail the run.", steps: steps, error: error)
-            return false
-        }
+        #if DEBUG
+        traceFailureAction(loaded, stepId: stepId, action: "ask")
+        #endif
+        try hold(&loaded, .stepFailed, stepId: stepId, runStepId: runStepID, title: "“\(title)” failed", body: "\(message) Retry the step, or fail the run.", steps: steps, error: error)
+        return false
     }
 
     func hold(
@@ -366,7 +295,7 @@ extension RunEngine {
     func pilotBrief(_ loaded: LoadedRun, hold: RunHold, error: (any Error)?) -> String {
         let run = loaded.run
         let runID = run.id ?? 0
-        let step = RunTimeline.title(ofStep: hold.stepId, in: loaded.workflow)
+        let step = RunTimeline.title(ofStep: hold.stepId, in: loaded.pipeline)
         var parts = [
             "Saturn note (not written by the user): run \(runID) “\(run.title)” stopped at “\(step)” because \(Self.cause(of: hold.reason)). Saturn sent it to you instead of the user.",
             "## What happened\n\(hold.message)\n\(hold.body ?? "")",
@@ -433,7 +362,7 @@ extension RunEngine {
         return (task, project)
     }
 
-    private func makeInputs(_ loaded: LoadedRun, step: WorkflowStep, task: Chat) throws -> StepInputs {
+    private func makeInputs(_ loaded: LoadedRun, step: PipelineStep, task: Chat) throws -> StepInputs {
         let previous = try database.runSteps(runId: try loaded.id)
             .filter { $0.status == .succeeded }
             .map { PreviousOutput(stepId: $0.stepId, iteration: $0.iteration, outcome: $0.outcome, output: decodeOutput($0.output)) }
@@ -444,42 +373,6 @@ extension RunEngine {
             latestVerdict: previous.last { $0.output.verdict != nil }?.output.verdict,
             feedback: loaded.state.feedback, previousOutputs: previous
         )
-    }
-
-    static func target(of step: WorkflowStep, outcome: String, in workflow: WorkflowDefinition) -> (stepId: String, route: WorkflowRoute?)? {
-        if let route = step.routes[outcome] { return (route.to, route) }
-        if let next = step.next { return (next, nil) }
-        guard step.routes.isEmpty else { return nil }
-        guard let index = workflow.steps.firstIndex(where: { $0.id == step.id }), index + 1 < workflow.steps.count else {
-            return (WorkflowDefinition.endStepID, nil)
-        }
-        return (workflow.steps[index + 1].id, nil)
-    }
-
-    static func forwardTarget(of step: WorkflowStep, in workflow: WorkflowDefinition) -> String? {
-        for outcome in [StepOutcome.approved, StepOutcome.passed, StepOutcome.done] {
-            if let route = step.routes[outcome], !isLoopBack(from: step.id, to: route.to, in: workflow) { return route.to }
-        }
-        if let next = step.next, !isLoopBack(from: step.id, to: next, in: workflow) { return next }
-        guard let index = workflow.steps.firstIndex(where: { $0.id == step.id }) else { return nil }
-        return index + 1 < workflow.steps.count ? workflow.steps[index + 1].id : WorkflowDefinition.endStepID
-    }
-
-    static func authorStep(before step: WorkflowStep, in workflow: WorkflowDefinition) -> String? {
-        guard let index = workflow.steps.firstIndex(where: { $0.id == step.id }) else { return nil }
-        return workflow.steps[..<index].last { $0.type == .spawn || $0.type == .agent }?.id
-    }
-
-    func reviewerFixRounds(projectID: Int64) -> Int {
-        guard let project = try? database.project(id: projectID) else { return ReviewPolicy.Reviewer().fixRounds }
-        return ProjectConfigLoader.load(repository: project.filesRoot).review.reviewer.fixRounds
-    }
-
-    func buildsCode(_ step: WorkflowStep, project: Project) -> Bool {
-        if step.type == .spawn { return true }
-        guard step.type == .agent else { return false }
-        if step.profile != nil { return ProjectConfigLoader.load(repository: project.filesRoot).resolve(step)?.kind == .builder }
-        return step.agent == .builder
     }
 
     func changesWaitingOnYou(projectID: Int64, excluding runID: Int64) -> Int {
@@ -498,12 +391,6 @@ extension RunEngine {
             try await Task.sleep(for: capacityPollInterval)
             try Task.checkCancellation()
         }
-    }
-
-    static func isLoopBack(from source: String, to target: String, in workflow: WorkflowDefinition) -> Bool {
-        guard let from = workflow.steps.firstIndex(where: { $0.id == source }),
-              let to = workflow.steps.firstIndex(where: { $0.id == target }) else { return false }
-        return to <= from
     }
 
     func race<Value: Sendable>(stepId: String, timeoutMinutes: Int?, _ operation: @escaping @MainActor () async throws -> Value) async -> Result<Value, any Error> {

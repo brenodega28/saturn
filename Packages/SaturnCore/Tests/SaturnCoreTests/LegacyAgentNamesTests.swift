@@ -23,7 +23,7 @@ import Yams
         #expect(ProjectConfigLoader.hasConfig(repository: repository))
         #expect(config.legacyAgentNameFiles.isEmpty, "\(config.legacyAgentNameFiles)")
         #expect(config.permissions.profile("pilot")?.name == "Pilot")
-        #expect(config.workflows.flatMap(\.steps).contains { $0.agent == .pilot })
+        #expect(!FileManager.default.fileExists(atPath: ProjectConfig.directory(in: repository).appending(path: "workflows").path))
     }
 
     @Test func rewritesKeepCommentsOrderAndUnknownKeys() throws {
@@ -94,13 +94,9 @@ import Yams
         let config = ProjectConfigLoader.load(repository: root)
 
         #expect(config.issues.isEmpty, "\(config.issues)")
-        #expect(config.workflow("feature-delivery")?.steps.first?.agent == .pilot)
-        #expect(config.workflow("verttices-delivery")?.needsPlan == true)
         #expect(config.permissions.resolve(for: .pilot, readOnly: true).id == "lead")
         #expect(config.usesLegacyAgentNames)
-        #expect(config.legacyAgentNameFiles == [
-            ".saturn/workflows/feature-delivery.yaml", ".saturn/workflows/verttices-delivery.yaml", ".saturn/permissions.yaml",
-        ])
+        #expect(config.legacyAgentNameFiles == [".saturn/permissions.yaml"])
     }
 
     @Test func updatingRewritesOldNamesAndClearsTheHint() throws {
@@ -119,9 +115,7 @@ import Yams
         #expect(!after.usesLegacyAgentNames)
         #expect(after.issues.isEmpty, "\(after.issues)")
         let workflow = try String(contentsOf: ProjectConfig.directory(in: root).appending(path: "workflows/verttices-delivery.yaml"), encoding: .utf8)
-        #expect(workflow.contains("agent: pilot") && !workflow.contains("agent: lead"))
-        #expect(workflow.contains("The lead plans"))
-        #expect(after.workflows.map(\.steps) == before.workflows.map(\.steps))
+        #expect(workflow.contains("agent: lead"))
         #expect(after.preferences.roleModels == ["commander": "haiku", "pilot": "haiku", "general": "sonnet"])
         #expect(after.permissions.profiles.map(\.id) == ["developer", "commander", "pilot"])
         #expect(after.permissions.resolve(for: .commander, readOnly: true).level(.runShell) == .allow)
@@ -147,15 +141,16 @@ import Yams
             projectId: setup.project.id!, title: "Add alpha and beta", body: "Two files, please.", source: .chat,
             status: .incoming, kind: .task, createdAt: now, updatedAt: now
         ))
-        let run = try setup.engine.start(task: task, workflow: try #require(config.workflow("feature-delivery")), project: setup.project)
-        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
+        let run = try setup.engine.start(task: task, project: setup.project, crew: WorkflowHarness.crew)
+        try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
         let pilot = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.runId == run.id && $0.ownsChat })
         #expect(pilot.role == "pilot" && pilot.kind == .pilot)
         let steps = try setup.harness.database.runSteps(runId: run.id!)
-        #expect(steps.prefix(2).map(\.stepId) == ["plan", "build"] && steps.allSatisfy { $0.status != .failed })
-        #expect(setup.engine.holds[run.id!] == nil)
-        try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
+        #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "check:reviewer", "check:qa", "approve"])
+        #expect(steps.allSatisfy { $0.status != .failed })
+        #expect(try setup.harness.database.run(id: run.id!)?.workflow == Pipeline.workflowID)
+        #expect(ProjectConfigLoader.load(repository: root).issues.isEmpty)
     }
 
     @Test func theDaemonCommandRewritesAnOpenProject() async throws {
@@ -168,7 +163,7 @@ import Yams
 
         let files = try await h.host.perform(ProjectCommands.UpdateAgentNames(projectID: project.id!))
 
-        #expect(files.count == 3)
+        #expect(files == [".saturn/permissions.yaml"])
         #expect(!ProjectConfigLoader.load(repository: h.repo.root).usesLegacyAgentNames)
         #expect(try await h.host.perform(ProjectCommands.UpdateAgentNames(projectID: project.id!)).isEmpty)
     }

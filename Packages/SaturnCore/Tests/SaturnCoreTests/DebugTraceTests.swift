@@ -21,7 +21,7 @@ import Testing
         let logs = root.appending(path: "debug-logs")
         #expect(FileManager.default.fileExists(atPath: logs.appending(path: "README.md").path))
         let readme = try String(contentsOf: logs.appending(path: "README.md"), encoding: .utf8)
-        for type in ["launch", "session_init", "raw", "turn_summary", "lifecycle", "chat_message", "run_started", "step_started", "step_finished", "condition_evaluated", "routed", "hold", "hold_resolved", "question_relayed", "question_answered", "step_failed", "failure_action", "run_finished"] {
+        for type in ["launch", "session_init", "raw", "turn_summary", "lifecycle", "chat_message", "run_started", "step_started", "step_finished", "routed", "hold", "hold_resolved", "question_relayed", "question_answered", "step_failed", "failure_action", "run_finished"] {
             #expect(readme.contains("`\(type)`"), "README misses \(type)")
         }
 
@@ -195,17 +195,12 @@ import Testing
         defer { try? FileManager.default.removeItem(at: root) }
         let trace = DebugTrace(paths: AppPaths(root: root))
         h.engine.debugTrace = trace
-        let workflow = WorkflowDefinition(id: "loop", name: "Loop", steps: [
-            WorkflowStep(id: "build", type: .agent, agent: .builder, next: "review"),
-            WorkflowStep(id: "review", type: .agent, agent: .checker, routes: [
-                StepOutcome.approved: WorkflowRoute(to: "end"),
-                StepOutcome.changesRequested: WorkflowRoute(to: "build", maxLoops: 3),
-            ]),
-        ])
         h.driver.script("build", WorkflowHarness.done(cost: 1), WorkflowHarness.done(cost: 0.5))
-        h.driver.script("review", WorkflowHarness.verdict(StepOutcome.changesRequested, "Use cents"), WorkflowHarness.verdict(StepOutcome.approved))
+        h.driver.script(WorkflowHarness.review, WorkflowHarness.verdict(StepOutcome.changesRequested, "Use cents"), WorkflowHarness.verdict(StepOutcome.approved))
 
-        let id = try await h.start(workflow)
+        let id = try await h.startBuilding(WorkflowHarness.reviewOnly)
+        try h.engine.resolveApproval(try h.run(id), approved: true)
+        await h.settle(id)
         trace.flush()
 
         #expect(try h.run(id).status == .succeeded)
@@ -213,10 +208,10 @@ import Testing
         let types = events.compactMap { $0["type"]?.string }
         #expect(types.first == "run_started")
         #expect(types.last == "run_finished")
-        #expect(types.filter { $0 == "step_started" }.count == 5)
-        #expect(types.filter { $0 == "step_finished" }.count == 5)
+        #expect(types.filter { $0 == "step_started" }.count == 11)
+        #expect(types.filter { $0 == "step_finished" }.count == types.filter { $0 == "step_started" }.count)
         let loopBack = try #require(events.first { $0["type"]?.string == "routed" && $0["isLoopBack"]?.bool == true })
-        #expect(loopBack["from"]?.string == "review")
+        #expect(loopBack["from"]?.string == WorkflowHarness.review)
         #expect(loopBack["to"]?.string == "build")
         #expect(loopBack["outcome"]?.string == StepOutcome.changesRequested)
         #expect(loopBack["feedback"]?["summary"]?.string == "Use cents")
@@ -236,13 +231,12 @@ import Testing
         defer { try? FileManager.default.removeItem(at: root) }
         let trace = DebugTrace(paths: AppPaths(root: root))
         h.engine.debugTrace = trace
-        let workflow = WorkflowDefinition(id: "refunds-v2", name: "Refunds", steps: [
-            WorkflowStep(id: "approve", type: .approval, routes: [StepOutcome.approved: WorkflowRoute(to: "end"), StepOutcome.changesRequested: WorkflowRoute(to: "approve")]),
-        ])
+        h.driver.script("plan", .result(.plan(WorkflowHarness.plan)))
+        h.driver.script("build", WorkflowHarness.done(), .hang)
 
-        let id = try await h.start(workflow)
+        let id = try await h.start(WorkflowHarness.buildersOnly)
         try h.engine.resolveApproval(try h.run(id), approved: false, note: "Split the UI out")
-        await h.settle(id)
+        try await waitUntil { h.driver.spawnCalls.count == 2 }
         try await h.engine.cancel(try h.run(id))
         trace.flush()
 

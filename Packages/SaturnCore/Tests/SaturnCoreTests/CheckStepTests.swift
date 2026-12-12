@@ -7,18 +7,9 @@ import Testing
 @Suite(.serialized) struct CheckStepTests {
     let workflows = WorkflowDriverTests()
 
-    func makeSetup(checks: ChecksConfig, checkStep: WorkflowStep = WorkflowStep(id: "checks", type: .check, next: "end")) async throws -> WorkflowDriverTests.Setup {
+    func makeSetup(checks: ChecksConfig) async throws -> WorkflowDriverTests.Setup {
         let setup = try await workflows.makeSetup()
-        let repo = setup.harness.repo.root
-        try ProjectConfigLoader.write(checks, repository: repo)
-        try ProjectConfigLoader.write(WorkflowDefinition(
-            id: "checked", name: "Checked",
-            steps: [
-                WorkflowStep(id: "build", type: .agent, agent: .builder, instructions: "Build it.", next: checkStep.id),
-                checkStep,
-            ],
-            end: WorkflowEnd(action: .leave, cleanUpWorktrees: false)
-        ), repository: repo)
+        try ProjectConfigLoader.write(checks, repository: setup.harness.repo.root)
         return setup
     }
 
@@ -28,20 +19,18 @@ import Testing
             projectId: setup.project.id!, title: "Fix refunds", body: "Refunds can exceed the captured total.", source: .chat,
             status: .incoming, createdAt: now, updatedAt: now
         ))
-        let config = ProjectConfigLoader.load(repository: setup.harness.repo.root)
-        return try setup.engine.start(task: task, workflow: try #require(config.workflow("checked")), project: setup.project)
+        return try setup.engine.start(task: task, project: setup.project, crew: WorkflowHarness.buildersOnly)
     }
 
-    func waitForEnd(_ setup: WorkflowDriverTests.Setup, run: Run) async throws -> Run {
+    func waitForHold(_ setup: WorkflowDriverTests.Setup, run: Run) async throws -> RunHold {
         try await waitUntil(timeout: .seconds(60)) {
-            let status = (try? setup.harness.database.run(id: run.id!))??.status
-            return status == .succeeded || status == .failed || setup.engine.holds[run.id!] != nil
+            setup.engine.holds[run.id!] != nil
         }
-        return try #require(try setup.harness.database.run(id: run.id!))
+        return try #require(setup.engine.holds[run.id!])
     }
 
     func checkOutput(_ setup: WorkflowDriverTests.Setup, run: Run) throws -> StepOutput? {
-        try setup.harness.database.runSteps(runId: run.id!).last { $0.stepId == "checks" && $0.status == .succeeded }?
+        try setup.harness.database.runSteps(runId: run.id!).last { $0.stepId == DeliveryPipeline.checksID && $0.status == .succeeded }?
             .output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }
     }
 
@@ -54,8 +43,8 @@ import Testing
         try "".write(to: setup.harness.bin.appending(path: "touch-readme"), atomically: true, encoding: .utf8)
 
         let run = try start(setup)
-        let finished = try await waitForEnd(setup, run: run)
-        #expect(finished.status == .succeeded)
+        let hold = try await waitForHold(setup, run: run)
+        #expect(hold.reason == .approval)
 
         let output = try #require(try checkOutput(setup, run: run))
         #expect(output.summary == "All checks passed after 2 rounds.")
@@ -68,7 +57,7 @@ import Testing
         #expect(!correction.contains("previous session was closed"))
 
         let pins = try await setup.harness.database.writer.read { db in try Pin.fetchAll(db) }
-        let testChange = try #require(pins.first { $0.tags == ["test-change"] })
+        let testChange = try #require(pins.first { $0.tags == [AgentWorkflowDriver.testChangeTag] })
         #expect(testChange.file == "README.md")
         #expect(testChange.title == "Test changed: README.md")
         #expect(testChange.startLine == 2)
@@ -81,35 +70,35 @@ import Testing
         defer { setup.harness.cleanUp() }
 
         let run = try start(setup)
-        _ = try await waitForEnd(setup, run: run)
-        #expect(setup.engine.holds[run.id!]?.reason == .stepFailed)
+        let hold = try await waitForHold(setup, run: run)
+        #expect(hold.reason == .stepFailed)
         let item = try #require(try setup.harness.database.openChatRequests(projectId: setup.project.id!).last)
-        #expect(item.title == "“checks” failed")
+        #expect(item.title == "“Checks” failed")
         #expect(item.body.hasPrefix("Checks still fail after 2 rounds."))
         #expect(item.body.contains("FAILED test_refund_cap"))
-        let hold = try #require(setup.engine.holds[run.id!])
-        let stored = try #require(try setup.harness.database.run(id: run.id!))
-        #expect(hold.isChecksExhausted(in: stored.snapshotWorkflow))
-        #expect(!RunHold(reason: .stepFailed, stepId: "build", message: "").isChecksExhausted(in: stored.snapshotWorkflow))
+        let pipeline = setup.engine.pipeline(for: run)
+        #expect(hold.isChecksExhausted(in: pipeline))
+        #expect(!RunHold(reason: .stepFailed, stepId: "build", message: "").isChecksExhausted(in: pipeline))
     }
 
     @Test func afterTwoFailedCorrectionsTheBuilderStartsAFreshSession() async throws {
-        let setup = try await makeSetup(
-            checks: ChecksConfig(checks: [CheckDefinition(name: "unit", kind: .test, command: "exit 1")]),
-            checkStep: WorkflowStep(id: "checks", type: .check, maxRounds: 4, next: "end")
-        )
+        let setup = try await makeSetup(checks: ChecksConfig(
+            checks: [CheckDefinition(name: "unit", kind: .test, command: "exit 1")],
+            maxRounds: 4
+        ))
         defer { setup.harness.cleanUp() }
 
         let run = try start(setup)
-        _ = try await waitForEnd(setup, run: run)
-        #expect(setup.engine.holds[run.id!]?.reason == .stepFailed)
+        let hold = try await waitForHold(setup, run: run)
+        #expect(hold.reason == .stepFailed)
 
         let correction = try String(contentsOf: setup.harness.bin.appending(path: "last-correction.txt"), encoding: .utf8)
         #expect(correction.contains("# Checks failed (round 3 of 4)"))
         #expect(correction.contains("previous session was closed"))
         #expect(correction.contains("## Your task"))
         #expect(correction.contains("Fix refunds"))
-        let builderLaunches = setup.harness.launches().filter { $0.contains("You are Builder") }
+        let builder = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.runId == run.id && !$0.readOnly })
+        let builderLaunches = setup.harness.launches().filter { $0.contains("You are \(builder.name),") }
         #expect(builderLaunches.count == 4)
         #expect(builderLaunches[1].contains("--resume"))
         #expect(builderLaunches[2].contains("--resume"))
@@ -117,15 +106,15 @@ import Testing
     }
 
     @Test func testFirstNeedsAReproductionCommitThatFails() async throws {
-        let setup = try await makeSetup(
-            checks: ChecksConfig(checks: [CheckDefinition(name: "unit", kind: .test, command: "test -f fixed.txt")]),
-            checkStep: WorkflowStep(id: "checks", type: .check, testFirst: true, next: "end")
-        )
+        let setup = try await makeSetup(checks: ChecksConfig(
+            checks: [CheckDefinition(name: "unit", kind: .test, command: "test -f fixed.txt")],
+            testFirst: true
+        ))
         defer { setup.harness.cleanUp() }
 
         let run = try start(setup)
-        let finished = try await waitForEnd(setup, run: run)
-        #expect(finished.status == .succeeded)
+        let hold = try await waitForHold(setup, run: run)
+        #expect(hold.reason == .approval)
         let builder = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.runId == run.id && !$0.readOnly })
         let log = try await setup.harness.repo.git.run(["log", "--format=%s", "main..\(builder.branch!)"], in: setup.harness.repo.root)
         #expect(log.contains("Reproduce: refunds over the captured total"))
@@ -134,28 +123,29 @@ import Testing
     }
 
     @Test func testFirstRejectsAReproductionThatAlreadyPasses() async throws {
-        let setup = try await makeSetup(
-            checks: ChecksConfig(checks: [CheckDefinition(name: "unit", kind: .test, command: "test -f fixed.txt")]),
-            checkStep: WorkflowStep(id: "checks", type: .check, maxRounds: 1, testFirst: true, next: "end")
-        )
+        let setup = try await makeSetup(checks: ChecksConfig(
+            checks: [CheckDefinition(name: "unit", kind: .test, command: "test -f fixed.txt")],
+            maxRounds: 1, testFirst: true
+        ))
         defer { setup.harness.cleanUp() }
         try "".write(to: setup.harness.bin.appending(path: "bad-repro"), atomically: true, encoding: .utf8)
 
         let run = try start(setup)
-        _ = try await waitForEnd(setup, run: run)
+        let hold = try await waitForHold(setup, run: run)
+        #expect(hold.reason == .stepFailed)
         let item = try #require(try setup.harness.database.openChatRequests(projectId: setup.project.id!).last)
         #expect(item.body.contains("already passes unit, so its test doesn’t reproduce the problem"))
     }
 
     @Test func buildersAreToldAboutTheChecksAndTestFirst() async throws {
-        let setup = try await makeSetup(
-            checks: ChecksConfig(checks: [CheckDefinition(name: "unit", kind: .test, command: "true")], protectedPaths: ["tests/**"]),
-            checkStep: WorkflowStep(id: "checks", type: .check, testFirst: true, next: "end")
-        )
+        let setup = try await makeSetup(checks: ChecksConfig(
+            checks: [CheckDefinition(name: "unit", kind: .test, command: "true")],
+            protectedPaths: ["tests/**"], testFirst: true
+        ))
         defer { setup.harness.cleanUp() }
 
         let run = try start(setup)
-        _ = try await waitForEnd(setup, run: run)
+        _ = try await waitForHold(setup, run: run)
         let launch = try #require(setup.harness.launches().first { $0.contains("You are Builder") })
         #expect(launch.contains("Saturn runs these checks on your worktree"))
         #expect(launch.contains("matching `tests/**` are protected"))
@@ -163,6 +153,28 @@ import Testing
         let builder = try #require(try setup.harness.database.agents(inProject: setup.project.id!).first { $0.runId == run.id && !$0.readOnly })
         let transcript = try String(contentsOf: setup.harness.runtime.paths.transcript(builder.id!), encoding: .utf8)
         #expect(transcript.contains("## Test first"))
+    }
+}
+
+@MainActor
+@Suite(.serialized) struct ProtectedChangePinTests {
+    let workflows = WorkflowDriverTests()
+
+    @Test func aBuilderThatChangesAProtectedFileGetsATestChangePin() async throws {
+        let setup = try await workflows.makeSetup()
+        defer { setup.harness.cleanUp() }
+        try ProjectConfigLoader.write(ChecksConfig(protectedPaths: ["README.md"]), repository: setup.harness.repo.root)
+        try "".write(to: setup.harness.bin.appending(path: "touch-readme"), atomically: true, encoding: .utf8)
+
+        let run = try workflows.startRun(setup, crew: WorkflowHarness.buildersOnly)
+        try await workflows.waitForHold(setup, run: run, .approval, timeout: .seconds(60))
+
+        let pins = try await setup.harness.database.writer.read { db in try Pin.fetchAll(db) }
+        let testChange = try #require(pins.first { $0.tags == [AgentWorkflowDriver.testChangeTag] })
+        #expect(testChange.file == "README.md")
+        #expect(testChange.title == "Test changed: README.md")
+        #expect(testChange.runId == run.id)
+        #expect(pins.filter { $0.tags == [AgentWorkflowDriver.testChangeTag] }.count == 1)
     }
 }
 

@@ -73,12 +73,8 @@ struct DaemonHarness {
         return client
     }
 
-    func installWorkflows() async throws {
-        try ProjectConfigLoader.installDefaults(repository: repo.root)
+    func installLegacyWorkflows() async throws {
         try LegacyWorkflows.install(repository: repo.root)
-        var feature = try ProjectConfigLoader.load(repository: repo.root).workflow("feature-delivery")!
-        feature.end = WorkflowEnd(action: .merge, cleanUpWorktrees: true)
-        try ProjectConfigLoader.write(feature, repository: repo.root)
         try await repo.git.run(["add", ".saturn"], in: repo.root)
         try await repo.git.run(["commit", "-m", "Add Saturn config"], in: repo.root)
     }

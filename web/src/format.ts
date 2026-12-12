@@ -81,11 +81,6 @@ export function effortTitle(effort: string | null | undefined): string {
   return effort.charAt(0).toUpperCase() + effort.slice(1)
 }
 
-export function workflowTitle(workflow: string | null | undefined): string {
-  if (!workflow) return 'The Pilot picks the workflow'
-  return workflow.replace(/[-_]+/g, ' ').replace(/^\w/, (letter) => letter.toUpperCase())
-}
-
 export function hostTitle(host: string | null): string {
   if (!host) return 'This Mac'
   return `SSH · ${host}`

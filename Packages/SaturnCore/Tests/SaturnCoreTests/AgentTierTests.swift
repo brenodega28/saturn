@@ -41,19 +41,17 @@ import Yams
         #expect(AgentKind.guessing(roleID: "developer") == .builder)
     }
 
-    @Test func oldWorkflowStepsParseAsPilot() throws {
-        let workflow = try YAMLDecoder().decode(WorkflowDefinition.self, from: """
+    @Test func oldWorkflowSnapshotsParseLeadStepsAsThePlan() throws {
+        let pipeline = try #require(DeliveryPipeline.legacy(snapshot: """
             name: Old
             steps:
               - id: plan
                 type: agent
                 agent: lead
                 next: end
-            """)
-        #expect(workflow.steps.first?.agent == .pilot)
-        #expect(workflow.needsPlan)
-        #expect(workflow.hasPilot)
-        #expect(try ProjectConfigLoader.encodeYAML(workflow).contains("agent: pilot"))
+            """))
+        #expect(pipeline.steps.map(\.kind) == [.plan, .merge])
+        #expect(pipeline.steps.first?.agent == .pilot)
     }
 
     @Test func roleModelsAndModesReadOldKeysAndWriteNewOnes() throws {

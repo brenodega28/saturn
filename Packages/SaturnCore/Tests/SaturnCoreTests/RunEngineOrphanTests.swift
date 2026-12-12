@@ -6,15 +6,6 @@ import Testing
 @Suite(.serialized) struct RunEngineOrphanTests {
     typealias H = WorkflowHarness
 
-    static let pair = WorkflowDefinition(id: "pair", name: "Pair", steps: [
-        WorkflowStep(id: "build", type: .agent, agent: .builder, next: "check"),
-        WorkflowStep(id: "check", type: .agent, agent: .checker, next: "end"),
-    ])
-
-    static let solo = WorkflowDefinition(id: "solo", name: "Solo", steps: [
-        WorkflowStep(id: "build", type: .agent, agent: .builder, next: "end"),
-    ])
-
     struct Orphan {
         let runID: Int64
         let intruder: RunEngine
@@ -23,18 +14,18 @@ import Testing
 
     private func makeOrphan(_ h: H) async throws -> Orphan {
         let gate = ReplyGate()
+        h.driver.script("plan", .result(.plan(H.plan)))
         h.driver.script("build", .gated(gate), H.done("Resumed and built"))
-        h.driver.script("check", .hang)
-        let run = try h.engine.start(task: try h.makeTask(), workflow: Self.pair, project: h.project)
-        let runID = try #require(run.id)
-        try await waitUntil { h.driver.agentCalls.count == 1 }
+        h.driver.script(H.review, .hang)
+        let runID = try h.startWithoutWaiting(H.reviewOnly)
+        try await waitUntil { h.driver.calls.count == 2 }
 
         let intruderGate = ReplyGate()
         let intruderDriver = ScriptedWorkflowDriver()
         intruderDriver.script("build", .gated(intruderGate))
         let intruder = RunEngine(database: h.database, driver: intruderDriver)
         try intruder.recover()
-        try await waitUntil { intruderDriver.agentCalls.count == 1 }
+        try await waitUntil { intruderDriver.calls.count == 1 }
 
         gate.open(.done("Finished in the first process", branchHeads: [:], costUSD: 0))
         await h.engine.waitUntilIdle(runID: runID)
@@ -63,15 +54,17 @@ import Testing
         #expect(try notes(h, runID: id).isEmpty)
 
         #expect(try h.engine.reviveOrphanedRuns() == [id])
-        try await waitUntil { h.driver.agentCalls.count == 3 }
+        try await waitUntil { h.driver.calls.count == 6 }
 
         let builds = try h.steps(id).filter { $0.stepId == "build" }
         #expect(builds.map(\.status) == [.interrupted, .interrupted, .succeeded])
-        let resumed = h.driver.agentCalls[1]
-        #expect(resumed.step.id == "build")
+        let resumed = h.driver.calls[2]
+        #expect(resumed.stepId == "build")
         #expect(resumed.start == .resume(interruptedRunStepID: try #require(builds[1].id)))
-        #expect(h.driver.agentCalls[2].step.id == "check")
-        #expect(try h.run(id).currentStep == "check")
+        #expect(h.driver.calls[3].stepId == DeliveryPipeline.checksID)
+        #expect(h.driver.calls[4].stepId == DeliveryPipeline.gatesID)
+        #expect(h.driver.calls[5].stepId == H.review)
+        #expect(try h.run(id).currentStep == H.review)
         #expect(try h.run(id).status == .running)
 
         let posted = try notes(h, runID: id)
@@ -93,23 +86,23 @@ import Testing
     @Test func liveWaitingPausedAndFinishedRunsAreNeverRevived() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
-        h.driver.script("build", H.done(), .hang, .hang)
-        h.driver.script("plan", .result(.plan(H.plan)))
+        h.driver.script("build", H.done(), .hang, .hang, H.done())
+        h.driver.script("plan", .result(.plan(H.plan)), .result(.plan(H.plan)), .result(.plan(H.plan)), .result(.plan(H.plan)))
 
-        let finished = try await h.start(Self.solo)
+        let finished = try await h.start(H.buildersOnly)
+        try h.engine.resolveApproval(try h.run(finished), approved: true)
+        await h.settle(finished)
         #expect(try h.run(finished).status == .succeeded)
 
-        let live = try h.engine.start(task: try h.makeTask(), workflow: Self.solo, project: h.project)
-        let liveID = try #require(live.id)
-        try await waitUntil { h.driver.agentCalls.count == 2 }
+        let liveID = try h.startWithoutWaiting(H.buildersOnly)
+        try await waitUntil { h.driver.calls.count == 6 }
 
-        let paused = try h.engine.start(task: try h.makeTask(), workflow: Self.solo, project: h.project)
-        let pausedID = try #require(paused.id)
-        try await waitUntil { h.driver.agentCalls.count == 3 }
+        let pausedID = try h.startWithoutWaiting(H.buildersOnly)
+        try await waitUntil { h.driver.calls.count == 8 }
         try await h.engine.pause(try h.run(pausedID))
         #expect(try h.run(pausedID).status == .paused)
 
-        let waiting = try await h.start(try h.workflow("feature-delivery"))
+        let waiting = try await h.start(H.buildersOnly)
         #expect(try h.run(waiting).status == .waitingOnYou)
 
         for _ in 0..<3 {
@@ -118,7 +111,7 @@ import Testing
         for id in [finished, liveID, pausedID, waiting] {
             #expect(try notes(h, runID: id).isEmpty)
         }
-        #expect(h.driver.agentCalls.count == 4)
+        #expect(h.driver.calls.count == 12)
         #expect(try h.run(pausedID).status == .paused)
         #expect(try h.run(waiting).status == .waitingOnYou)
 
@@ -131,7 +124,8 @@ import Testing
         let h = try H.make()
         defer { h.cleanUp() }
         h.driver.script("plan", .result(.plan(H.plan)))
-        let id = try await h.start(try h.workflow("feature-delivery"))
+        h.driver.script("build", H.done())
+        let id = try await h.start(H.buildersOnly)
         let held = try #require(try h.database.run(id: id))
         var forced = held
         forced.status = .running
@@ -153,7 +147,7 @@ import Testing
 
         h.engine.startOrphanWatchdog(interval: .milliseconds(20))
         #expect(h.engine.isWatchingForOrphans)
-        try await waitUntil { h.driver.agentCalls.count == 3 }
+        try await waitUntil { h.driver.calls.count == 4 }
         try await Task.sleep(for: .milliseconds(200))
         #expect(try notes(h, runID: id).count == 1)
         #expect(h.engine.isDriving(runID: id))

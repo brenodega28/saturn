@@ -10,39 +10,60 @@ import Yams
             SpecWorker(role: "builder", name: "Swift Dev 1", reason: "Builds it", skills: ["swift"], model: "opus", modelReason: "Engine work"),
             SpecWorker(role: "checker", name: "QA 1", reason: "Tests it end to end", skills: ["qa-engineer"]),
         ],
-        workflow: "delivery",
         acceptanceCriteria: [SpecCriterion(text: "It works")]
     )
 
-    let workflow = WorkflowDefinition(id: "delivery", name: "Delivery", description: "Plan, build, review, approve.", steps: [
-        WorkflowStep(id: "plan", type: .agent, title: "Plan the work", agent: .pilot, next: "build"),
-        WorkflowStep(id: "build", type: .spawn, title: "Build the plan", agent: .builder, next: "gates"),
-        WorkflowStep(id: "gates", type: .gates, title: "Gates", routes: ["passed": WorkflowRoute(to: "review"), "changes_requested": WorkflowRoute(to: "build")]),
-        WorkflowStep(id: "review", type: .agent, title: "AI review", agent: .pilot, routes: ["approved": WorkflowRoute(to: "qa"), "changes_requested": WorkflowRoute(to: "build")]),
-        WorkflowStep(id: "qa", type: .agent, title: "QA", agent: .checker, routes: ["passed": WorkflowRoute(to: "approve"), "failed": WorkflowRoute(to: "build")]),
-        WorkflowStep(id: "approve", type: .approval, title: "You approve", routes: ["approved": WorkflowRoute(to: "end")]),
-    ])
-
-    @Test func showsTheWorkflowWorkersTotalAndRemainingApprovals() {
-        let html = SpecPageRenderer().render(document, workflow: workflow)
+    @Test func showsTheWorkersTotalAndRemainingApprovalsWithoutAWorkflow() {
+        let html = SpecPageRenderer().render(document)
         #expect(SpecPageRenderer.sectionID(SpecPageRenderer.planHeading) == "section-plan-approvals")
         #expect(html.contains("<section id=\"section-plan-approvals\""))
-        #expect(html.contains("<strong>Delivery v1</strong> <code>delivery</code>"))
-        for step in ["Plan the work", "Build the plan", "AI review", "QA", "You approve"] { #expect(html.contains("<li>\(step) <span")) }
+        #expect(!html.contains("Workflow"))
+        #expect(!html.contains("class=\"workflow\""))
         #expect(html.contains("<td>builder</td><td><strong>Swift Dev 1</strong></td><td>Builds it</td><td><code>swift</code></td><td>opus</td><td>Engine work</td>"))
         #expect(html.contains("<td>checker</td><td><strong>QA 1</strong></td><td>Tests it end to end</td><td><code>qa-engineer</code></td><td></td><td></td>"))
         #expect(html.contains("<strong>3 agents total</strong> (the Pilot and 2 workers)"))
         #expect(!html.contains("{{"))
 
-        let remaining = SpecPlanSection(document: document, workflow: workflow).remainingApprovals
-        #expect(remaining.contains("You approve: you approve the finished work"))
-        #expect(remaining.contains("Gates: you decide on blocking findings"))
-        #expect(remaining.contains("AI review: may send the work back for changes"))
-        #expect(remaining.contains("QA: may send the work back for changes"))
-        #expect(!remaining.contains { $0.hasPrefix("Plan the work") })
-        #expect(remaining.first?.hasPrefix("The plan: goes straight to build") == true)
+        let remaining = SpecPlanSection(document: document).remainingApprovals
+        #expect(remaining == [
+            "The plan: goes straight to build with the approved workers and models; a plan beyond them is sent back to the Pilot, who asks you",
+            "Gates: you decide on blocking findings",
+            "QA 1: may send the work back to the builders, up to \(Pipeline.maxRounds) rounds",
+            "You approve the finished work, then it joins the project’s merge queue",
+            SpecPlanSection.permissionLine,
+        ])
         #expect(remaining.last == SpecPlanSection.permissionLine)
         #expect(html.contains(SpecPlanSection.permissionLine))
+    }
+
+    @Test func buildersOnlySpecHasNoCheckersInItsPlanSectionOrCrew() {
+        let buildersOnly = SpecDocument(
+            title: "Builders only", status: .draft,
+            workers: [SpecWorker(role: "builder", name: "Swift Dev 1", reason: "Builds it")]
+        )
+        let crew = PipelineCrew(workers: buildersOnly.workers)
+        #expect(crew.checkers.isEmpty)
+        let pipeline = DeliveryPipeline(crew: crew)
+        #expect(pipeline.checks.isEmpty)
+        #expect(pipeline.steps.map(\.id) == ["plan", "build", "checks", "gates", "approve", "merge"])
+
+        let remaining = SpecPlanSection(document: buildersOnly).remainingApprovals
+        #expect(remaining == [
+            "The plan: goes straight to build with the approved workers and models; a plan beyond them is sent back to the Pilot, who asks you",
+            "Gates: you decide on blocking findings",
+            "You approve the finished work, then it joins the project’s merge queue",
+            SpecPlanSection.permissionLine,
+        ])
+    }
+
+    @Test func checkerTestsFlagMatchesQATokensNotSubstrings() {
+        #expect(PipelineChecker(name: "QA", role: "checker").tests)
+        #expect(PipelineChecker(name: "QA Tester", role: "checker").tests)
+        #expect(PipelineChecker(name: "Verifier", role: "qa-tester").tests)
+        #expect(!PipelineChecker(name: "Code Reviewer", role: "code-reviewer").tests)
+        #expect(!PipelineChecker(name: "test-reviewer", role: "checker").tests)
+        #expect(!PipelineChecker(name: "Attestation reviewer", role: "checker").tests)
+        #expect(!PipelineChecker(name: "latest-api-reviewer", role: "checker").tests)
     }
 
     @Test func theSpecCardCarriesEachWorkersModelAndReason() throws {
@@ -55,44 +76,34 @@ import Yams
     }
 
     @Test func draftsGetTheApproveControlAndCommittedSpecsDoNot() {
-        let html = SpecPageRenderer().render(document, workflow: workflow)
+        let html = SpecPageRenderer().render(document)
         #expect(html.contains("<button id=\"spec-approve\" type=\"button\""))
         #expect(html.contains("window.lavish.queuePrompt('approve',{element:this,selector:'#spec-approve'"))
         #expect(html.contains("window.lavish.sendQueuedPrompts()"))
         #expect(SpecPageRenderer.bundledTemplate.contains("#spec-approve {"))
         var approved = document
         approved.status = .inProgress
-        #expect(!SpecPageRenderer().render(approved, workflow: workflow).contains("id=\"spec-approve\""))
+        #expect(!SpecPageRenderer().render(approved).contains("id=\"spec-approve\""))
     }
 
-    @Test func anUnresolvedWorkflowStillShowsWorkersAndTheCount() {
-        let html = SpecPageRenderer().render(document)
-        #expect(html.contains("<code>delivery</code> isn’t in this project"))
-        #expect(html.contains("<strong>Swift Dev 1</strong>"))
-        #expect(html.contains("<strong>3 agents total</strong>"))
-        #expect(html.contains(SpecPlanSection.permissionLine))
-        #expect(html.contains("id=\"spec-approve\""))
-    }
-
-    @Test func workflowSkillsAndModelRoundTripAndOldSpecsStillParse() throws {
+    @Test func skillsAndModelRoundTripAndOldSpecsWithAWorkflowStillParse() throws {
         let parsed = try SpecDocument(markdown: document.markdown)
-        #expect(parsed.workflow == "delivery")
         #expect(parsed.workers == document.workers)
         #expect(parsed.extraFrontMatter.isEmpty)
         #expect(try SpecDocument(markdown: parsed.markdown) == parsed)
 
-        let old = try SpecDocument(markdown: "---\ntitle: Old\nworkers:\n  - {role: builder, name: Dev}\n---\n## Summary\n\nHi\n")
-        #expect(old.workflow == nil)
+        let old = try SpecDocument(markdown: "---\ntitle: Old\nworkflow: feature-delivery\nworkers:\n  - {role: builder, name: Dev}\n---\n## Summary\n\nHi\n")
+        #expect(old.title == "Old")
+        #expect(!old.markdown.contains("workflow:"))
         #expect(old.workers == [SpecWorker(role: "builder", name: "Dev")])
         #expect(old.workers[0].skills.isEmpty && old.workers[0].model == nil)
 
         let request = try JSONDecoder().decode(SpecDraftRequest.self, from: Data(#"{"title":"T","summary":"S","acceptance_criteria":["a"],"workflow":" delivery ","workers":[{"role":"builder","name":"Dev","skills":["swift",""],"model":"opus","model_reason":" Engine work "}]}"#.utf8))
-        #expect(request.workflow == "delivery")
         #expect(request.workers == [SpecWorker(role: "builder", name: "Dev", skills: ["swift"], model: "opus", modelReason: "Engine work")])
         #expect(String(decoding: try JSONEncoder().encode(request.workers[0]), as: UTF8.self).contains(#""model_reason":"Engine work""#))
         let schema = HandoffTool.draftSpec.inputSchema
         guard case .object(let root) = schema, case .object(let properties)? = root["properties"] else { Issue.record("no schema"); return }
-        #expect(properties["workflow"] != nil)
+        #expect(properties["workflow"] == nil)
         guard case .object(let workers)? = properties["workers"], case .object(let items)? = workers["items"], case .object(let fields)? = items["properties"] else {
             Issue.record("no worker schema")
             return

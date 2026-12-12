@@ -19,8 +19,8 @@ import Testing
 
 @MainActor
 @Suite struct FinishProgressTests {
-    func run(_ status: RunStatus, step: String = WorkflowDefinition.endStepID) -> Run {
-        var run = Run(projectId: 1, taskId: 2, workflow: "small-task", currentStep: step, status: status, startedAt: Date(), title: "Add gamma", workflowSnapshot: "")
+    func run(_ status: RunStatus, step: String = DeliveryPipeline.mergeID) -> Run {
+        var run = Run(projectId: 1, taskId: 2, currentStep: step, status: status, startedAt: Date(), title: "Add gamma", workflowSnapshot: "")
         run.id = 7
         return run
     }
@@ -42,7 +42,7 @@ import Testing
     @Test func aFailedFinishShowsTheReportedError() {
         var live = LiveState()
         live.finishProgress = [FinishProgress(runId: 7, phase: .failed, error: "Merge conflict in a.txt")]
-        let hold = RunHold(reason: .stepFailed, stepId: WorkflowDefinition.endStepID, message: "End failed")
+        let hold = RunHold(reason: .stepFailed, stepId: DeliveryPipeline.mergeID, message: "End failed")
         let shown = FinishProgress.shown(run: run(.waitingOnYou), hold: hold, live: live)
         #expect(shown?.isFailed == true)
         #expect(shown?.label == "Merge conflict in a.txt")
@@ -57,39 +57,38 @@ import Testing
         #expect(decoded.finishProgress == live.finishProgress)
     }
 
-    func makeWorkflowFixture(_ harness: AgentHarness) async throws -> (MergeQueueTests.Fixture, ProjectConfig, GatedMemoryUpdater) {
-        try ProjectConfigLoader.installDefaults(repository: harness.repo.root)
+    func makeWorkflowFixture(_ harness: AgentHarness) async throws -> (MergeQueueTests.Fixture, GatedMemoryUpdater) {
         try LegacyWorkflows.install(repository: harness.repo.root)
-        let config = ProjectConfigLoader.load(repository: harness.repo.root)
         try await harness.repo.git.run(["add", ".saturn"], in: harness.repo.root)
         try await harness.repo.git.run(["commit", "-m", "Add Saturn config"], in: harness.repo.root)
         let fixture = try MergeQueueTests.Fixture(harness: harness)
         fixture.driver.pollInterval = .milliseconds(20)
         let memories = GatedMemoryUpdater()
         fixture.driver.memoryUpdater = memories
-        return (fixture, config, memories)
+        return (fixture, memories)
     }
 
-    func startRun(_ title: String, fixture: MergeQueueTests.Fixture, config: ProjectConfig) throws -> Run {
+    func startRun(_ title: String, fixture: MergeQueueTests.Fixture) async throws -> Run {
         let now = Date()
         let task = try fixture.harness.database.insert(Chat(
             projectId: fixture.projectId, title: title, body: "One file.", source: .chat, status: .incoming, kind: .task,
             parentChatId: fixture.mainChat.id, createdAt: now, updatedAt: now
         ))
         let project = try #require(try fixture.harness.database.project(id: fixture.projectId))
-        return try fixture.engine.start(task: task, workflow: try #require(config.workflow("small-task")), project: project)
+        let run = try fixture.engine.start(task: task, project: project, crew: WorkflowHarness.reviewOnly)
+        return run
     }
 
     @Test func aSlowMemoryUpdateDoesNotHoldBackTheNextMergeInTheQueue() async throws {
         let harness = try await AgentHarness.make(mode: "workflow")
         defer { harness.cleanUp() }
-        let (fixture, config, memories) = try await makeWorkflowFixture(harness)
-        let first = try startRun("Add gamma", fixture: fixture, config: config)
+        let (fixture, memories) = try await makeWorkflowFixture(harness)
+        let first = try await startRun("Add gamma", fixture: fixture)
         try await waitUntil(timeout: .seconds(60)) { fixture.engine.holds[first.id!]?.reason == .approval }
         try fixture.engine.resolveApproval(first, approved: true)
         try await waitUntil(timeout: .seconds(60)) { (try? harness.database.run(id: first.id!))??.status == .succeeded }
 
-        let second = try startRun("Add delta", fixture: fixture, config: config)
+        let second = try await startRun("Add delta", fixture: fixture)
         try await waitUntil(timeout: .seconds(60)) { fixture.engine.holds[second.id!]?.reason == .approval }
         try fixture.engine.resolveApproval(second, approved: true)
         try await waitUntil(timeout: .seconds(60)) { (try? harness.database.run(id: second.id!))??.status == .succeeded }
@@ -107,13 +106,13 @@ import Testing
     @Test func approvingReportsEachPhaseAndQueuesWithoutWaitingForMemories() async throws {
         let harness = try await AgentHarness.make(mode: "workflow")
         defer { harness.cleanUp() }
-        let (fixture, config, memories) = try await makeWorkflowFixture(harness)
+        let (fixture, memories) = try await makeWorkflowFixture(harness)
         var phases: [FinishPhase] = []
         fixture.driver.onFinishProgress = {
             let phase = fixture.driver.finishProgress.values.first?.phase
             if let phase, phases.last != phase { phases.append(phase) }
         }
-        let run = try startRun("Add gamma", fixture: fixture, config: config)
+        let run = try await startRun("Add gamma", fixture: fixture)
         try await waitUntil(timeout: .seconds(30)) { fixture.engine.holds[run.id!]?.reason == .approval }
 
         try fixture.engine.resolveApproval(run, approved: true)

@@ -4,7 +4,7 @@ import Foundation
 struct RunDetailSnapshot {
     var run: Run
     var task: Chat?
-    var workflow: WorkflowDefinition?
+    var pipeline: DeliveryPipeline
     var steps: [RunStep]
     var state: RunEngineState
     var agents: [Agent]
@@ -50,15 +50,15 @@ extension DaemonWorkspace {
 
     func runDetailSnapshot(runID: Int64) -> RunDetailSnapshot? {
         guard let run = liveRun(id: runID) else { return nil }
-        let workflow = runWorkflow(run)
+        let pipeline = runPipeline(run)
         let steps = (try? database.runSteps(runId: runID)) ?? []
         let state = (try? database.engineState(runId: runID)) ?? RunEngineState()
         let agents = (try? database.agents(inRun: runID)) ?? []
         return RunDetailSnapshot(
-            run: run, task: requestTask(for: run), workflow: workflow, steps: steps, state: state, agents: agents,
+            run: run, task: requestTask(for: run), pipeline: pipeline, steps: steps, state: state, agents: agents,
             requests: (try? database.chatRequests(runId: runID)) ?? [],
-            graph: workflow.map { RunGraph(workflow: $0, run: run, steps: steps, hold: state.hold) },
-            history: workflow.map { RunHistory(workflow: $0, steps: steps, agents: agents) }
+            graph: RunGraph(pipeline: pipeline, run: run, steps: steps, hold: state.hold),
+            history: RunHistory(pipeline: pipeline, steps: steps, agents: agents)
         )
     }
 }

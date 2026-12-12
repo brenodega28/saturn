@@ -103,63 +103,8 @@ import Testing
 }
 
 @MainActor
-@Suite(.serialized) struct AdvisoryReviewTests {
-    typealias H = WorkflowHarness
-
-    let workflow = WorkflowDefinition(id: "reviewed", name: "Reviewed", steps: [
-        WorkflowStep(id: "build", type: .agent, agent: .builder, next: "review"),
-        WorkflowStep(id: "review", type: .agent, agent: .checker, routes: [
-            StepOutcome.approved: WorkflowRoute(to: "approve"),
-            StepOutcome.changesRequested: WorkflowRoute(to: "build", maxLoops: 3),
-        ]),
-        WorkflowStep(id: "approve", type: .approval, routes: [StepOutcome.approved: WorkflowRoute(to: "end")]),
-    ])
-
-    @Test func aReviewerGetsOneFixRoundThenTheWorkGoesToYouWithItsComments() async throws {
-        let h = try H.make()
-        defer { h.cleanUp() }
-        h.driver.script("build", H.done(), H.done())
-        h.driver.script("review",
-            H.verdict(StepOutcome.changesRequested, "Fix the cap", issues: [ReviewIssue(description: "Cap refunds at the captured total", file: "refunds.py", agent: "Dev 1")]),
-            H.verdict(StepOutcome.changesRequested, "Still racy", issues: [ReviewIssue(description: "Lock the order row", file: "refunds.py")])
-        )
-
-        let id = try await h.start(workflow)
-
-        #expect(try h.steps(id).map(\.stepId) == ["build", "review", "build", "review", "approve"])
-        #expect(try h.hold(id)?.reason == .approval)
-        let approval = try #require(try h.database.chatRequests(runId: id).last)
-        #expect(approval.body.contains("Reviewer comments that weren’t addressed:\n• Lock the order row (refunds.py)"))
-        #expect(!approval.body.contains("Cap refunds"))
-
-        try h.engine.resolveApproval(try h.run(id), approved: true)
-        await h.settle(id)
-        #expect(try h.run(id).status == .succeeded)
-        #expect(try h.database.engineState(runId: id).reviewNotes.isEmpty)
-    }
-
-    @Test func fixRoundsComeFromReviewYAML() async throws {
-        let h = try H.make()
-        defer { h.cleanUp() }
-        try ProjectConfigLoader.write(ReviewPolicy(reviewer: ReviewPolicy.Reviewer(fixRounds: 0)), repository: h.repository)
-        h.driver.script("build", H.done())
-        h.driver.script("review", H.verdict(StepOutcome.changesRequested, "Nit"))
-
-        let id = try await h.start(workflow)
-        #expect(try h.steps(id).map(\.stepId) == ["build", "review", "approve"])
-        let approval = try #require(try h.database.chatRequests(runId: id).last)
-        #expect(approval.body.hasSuffix("• Nit"))
-    }
-}
-
-@MainActor
 @Suite(.serialized) struct GateStepEngineTests {
     typealias H = WorkflowHarness
-
-    let workflow = WorkflowDefinition(id: "gated", name: "Gated", steps: [
-        WorkflowStep(id: "build", type: .agent, agent: .builder, next: "gates"),
-        WorkflowStep(id: "gates", type: .gates, routes: [StepOutcome.passed: WorkflowRoute(to: "end")]),
-    ])
 
     static func gates(_ findings: [GateFinding]) -> ScriptedWorkflowDriver.Reply {
         let report = GateReport(findings: findings)
@@ -173,8 +118,8 @@ import Testing
         defer { h.cleanUp() }
         h.driver.script("build", H.done())
         h.driver.script("gates", Self.gates([GateFinding(kind: .duplication, severity: .warning, title: "8 duplicated lines", detail: "Reuse it.")]))
-        let id = try await h.start(workflow)
-        #expect(try h.run(id).status == .succeeded)
+        let id = try await h.startBuilding(H.buildersOnly)
+        #expect(try h.hold(id)?.reason == .approval)
     }
 
     @Test func blockingFindingsWaitForYouAndContinueOnApproval() async throws {
@@ -183,7 +128,7 @@ import Testing
         h.driver.script("build", H.done())
         h.driver.script("gates", Self.gates([Self.dependency]))
 
-        let id = try await h.start(workflow)
+        let id = try await h.startBuilding(H.buildersOnly)
         #expect(try h.hold(id)?.reason == .gates)
         let item = try #require(try h.database.chatRequests(runId: id).last)
         #expect(item.kind == .gate)
@@ -191,7 +136,7 @@ import Testing
 
         try h.engine.resolveGates(try h.run(id), proceed: true)
         await h.settle(id)
-        #expect(try h.run(id).status == .succeeded)
+        #expect(try h.hold(id)?.reason == .approval)
         #expect(try h.steps(id).last { $0.stepId == "gates" }?.outcome == StepOutcome.passed)
     }
 
@@ -201,45 +146,15 @@ import Testing
         h.driver.script("build", H.done(), H.done())
         h.driver.script("gates", Self.gates([Self.dependency]), Self.gates([]))
 
-        let id = try await h.start(workflow)
+        let id = try await h.startBuilding(H.buildersOnly)
         try h.engine.resolveGates(try h.run(id), proceed: false, note: "Don’t add a padding library")
         await h.settle(id)
 
-        #expect(try h.run(id).status == .succeeded)
-        #expect(try h.steps(id).map(\.stepId) == ["build", "gates", "build", "gates", "end"])
-        let rebuild = try #require(h.driver.agentCalls.last { $0.step.id == "build" })
-        #expect(rebuild.inputs.feedback?.summary == "Don’t add a padding library")
-        #expect(rebuild.inputs.feedback?.issues.first?.description == "New dependency: left-padder. Approve it.")
-    }
-}
-
-@MainActor
-@Suite(.serialized) struct ReviewCapacityTests {
-    typealias H = WorkflowHarness
-
-    @Test func newRunsWaitToBuildWhileTooManyChangesWaitOnYou() async throws {
-        let h = try H.make()
-        defer { h.cleanUp() }
-        h.engine.capacityPollInterval = .milliseconds(50)
-        var settings = ProjectSettings()
-        settings.reviewCapacity = 1
-        try h.database.updateSettings(settings, forProject: try #require(h.project.id))
-        let workflow = WorkflowDefinition(id: "w", name: "W", steps: [
-            WorkflowStep(id: "build", type: .agent, agent: .builder, next: "approve"),
-            WorkflowStep(id: "approve", type: .approval, routes: [StepOutcome.approved: WorkflowRoute(to: "end")]),
-        ])
-        h.driver.script("build", H.done(), H.done())
-
-        let first = try h.engine.start(task: try h.makeTask(), workflow: workflow, project: h.project)
-        try await waitUntil { (try? h.database.engineState(runId: first.id!).hold?.reason) == .approval }
-        let second = try h.engine.start(task: try h.makeTask(title: "Exports"), workflow: workflow, project: h.project)
-        try await waitUntil { h.engine.waitingForCapacity.contains(second.id!) }
-        #expect(h.driver.agentCalls.count == 1)
-
-        try h.engine.resolveApproval(try h.run(first.id!), approved: true)
-        try await waitUntil { (try? h.database.engineState(runId: second.id!).hold?.reason) == .approval }
-        #expect(h.driver.agentCalls.count == 2)
-        #expect(!h.engine.waitingForCapacity.contains(second.id!))
+        #expect(try h.hold(id)?.reason == .approval)
+        #expect(try h.steps(id).map(\.stepId) == ["plan", "build", "checks", "gates", "build", "checks", "gates", "approve"])
+        let rebuild = try #require(h.driver.spawnCalls.last)
+        #expect(rebuild.feedback?.summary == "Don’t add a padding library")
+        #expect(rebuild.feedback?.issues.first?.description == "New dependency: left-padder. Approve it.")
     }
 }
 
@@ -265,7 +180,7 @@ struct StubRegistry: PackageRegistry {
         try await harness.repo.git.run(["add", "-A"], in: harness.repo.root)
         try await harness.repo.git.run(["-c", "user.name=T", "-c", "user.email=t@x", "commit", "-qm", "Base"], in: harness.repo.root)
         let task = try harness.database.insert(Chat(projectId: projectId, title: "Refund button", body: "", source: .chat, status: .running, labels: ["performance"], createdAt: .now, updatedAt: .now))
-        let run = try harness.database.insert(Run(projectId: projectId, taskId: try #require(task.id), workflow: "w", status: .running, startedAt: .now, title: "Refund button"), state: RunEngineState())
+        let run = try harness.database.insert(Run(projectId: projectId, taskId: try #require(task.id), workflow: Pipeline.workflowID, status: .running, startedAt: .now, title: "Refund button"), state: RunEngineState())
         let session = try await harness.runtime.createRunAgent(
             in: harness.project, kind: .builder, runId: try #require(run.id), runStepId: nil, task: "Build it", git: harness.repo.git
         )
@@ -274,7 +189,7 @@ struct StubRegistry: PackageRegistry {
 
     func context(run: Run, task: Chat, project: Project) -> StepContext {
         StepContext(
-            run: run, task: task, project: project, step: WorkflowStep(id: "gates", type: .gates), kind: nil, iteration: 1, attempt: 1,
+            run: run, task: task, project: project, step: PipelineStep(id: DeliveryPipeline.gatesID, kind: .gates, title: "Gates"), kind: nil, iteration: 1, attempt: 1,
             runStepID: 1, start: .fresh, inputs: StepInputs(taskTitle: task.title, taskBody: "", labels: task.labels)
         )
     }
@@ -329,38 +244,71 @@ struct StubRegistry: PackageRegistry {
 }
 
 @MainActor
+@Suite(.serialized) struct ReviewCapacityTests {
+    typealias H = WorkflowHarness
+
+    @Test func newRunsWaitToBuildWhileTooManyChangesWaitOnYou() async throws {
+        let h = try H.make()
+        defer { h.cleanUp() }
+        h.engine.capacityPollInterval = .milliseconds(50)
+        var settings = ProjectSettings()
+        settings.reviewCapacity = 1
+        try h.database.updateSettings(settings, forProject: try #require(h.project.id))
+        h.driver.script("build", H.done(), H.done())
+
+        let first = try await h.startBuilding(H.buildersOnly)
+        #expect(try h.hold(first)?.reason == .approval)
+        h.driver.script(DeliveryPipeline.planID, .result(.plan(H.plan)))
+        let second = try h.startWithoutWaiting(H.buildersOnly)
+        try await waitUntil { h.engine.waitingForCapacity.contains(second) }
+        #expect(h.driver.spawnCalls.count == 1)
+
+        try h.engine.resolveApproval(try h.run(first), approved: true)
+        try await waitUntil { (try? h.hold(second)?.reason) == .approval }
+        #expect(h.driver.spawnCalls.count == 2)
+        #expect(!h.engine.waitingForCapacity.contains(second))
+    }
+}
+
+@MainActor
 @Suite(.serialized) struct MissionPipelineTests {
-    @Test func theDefaultFeatureDeliveryRunsThePipelineToYourApproval() async throws {
+    @Test func aBuilderReviewerAndQACrewRunsThePipelineToYourApprovalAndTheMergeQueue() async throws {
         let harness = try await AgentHarness.make(mode: "workflow")
         defer { harness.cleanUp() }
-        try ProjectConfigLoader.installDefaults(repository: harness.repo.root)
+        try LegacyWorkflows.install(repository: harness.repo.root)
         try ProjectConfigLoader.write(ChecksConfig(checks: [CheckDefinition(name: "files", kind: .test, command: "ls *.txt")]), repository: harness.repo.root)
         try await harness.repo.git.run(["add", ".saturn"], in: harness.repo.root)
         try await harness.repo.git.run(["-c", "user.name=T", "-c", "user.email=t@x", "commit", "-qm", "Config"], in: harness.repo.root)
         let driver = AgentWorkflowDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         driver.pollInterval = .milliseconds(20)
-        driver.packageRegistry = StubRegistry(known: [])
         let engine = RunEngine(database: harness.database, driver: driver)
-        let config = ProjectConfigLoader.load(repository: harness.repo.root)
+        driver.engine = engine
+        let queue = MergeQueue(driver: driver, engine: engine)
         let task = try harness.database.insert(Chat(
             projectId: harness.project.id!, title: "Add alpha and beta", body: "Two files, please.", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now
         ))
-        let run = try engine.start(task: task, workflow: try #require(config.workflow("feature-delivery")), project: harness.project)
+        let run = try engine.start(task: task, project: harness.project, crew: WorkflowHarness.crew)
 
         try await waitUntil(timeout: .seconds(60)) { engine.holds[run.id!]?.reason == .approval }
 
         let steps = try harness.database.runSteps(runId: run.id!)
-        #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "review", "criteria", "approve"])
-        #expect(steps[5].outcome == StepOutcome.passed)
+        #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "check:reviewer", "check:qa", "approve"])
+        #expect(steps.map(\.outcome) == ["done", "done", "passed", "passed", "approved", "passed", nil])
         let outputs = steps.map { $0.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) } }
         #expect(outputs[2]?.checks.count == 2)
         #expect(outputs[3]?.gates?.passed == true)
-        #expect(steps[4].outcome == StepOutcome.approved)
+        #expect(ProjectConfigLoader.load(repository: harness.repo.root).issues.isEmpty)
 
         let owner = try #require(try harness.database.agents(inProject: harness.project.id!).first { $0.runId == run.id && $0.role == "pilot" })
         let transcript = try String(contentsOf: harness.runtime.paths.transcript(owner.id!), encoding: .utf8)
         #expect(transcript.contains("## How to plan"))
-        #expect(transcript.contains("## How to review"))
+
+        try engine.resolveApproval(try #require(try harness.database.run(id: run.id!)), approved: true)
+        try await waitUntil(timeout: .seconds(60)) { (try? harness.database.run(id: run.id!))??.status != .running }
+        await queue.waitUntilIdle(projectId: harness.project.id!)
+        #expect(try harness.database.run(id: run.id!)?.status == .succeeded)
+        #expect(try harness.database.run(id: run.id!)?.mergedAt != nil)
+        #expect(try harness.database.runSteps(runId: run.id!).last?.stepId == "merge")
     }
 }

@@ -40,7 +40,7 @@ The [Saturn design canvas](https://claude.ai/artifact/2rBPXF4C8fJi8RvWDGB9BD) is
 - **Keyboard-first.** ⌘K reaches any chat, project, file or action.
 - **Written for humans.** Plain-language specs, summaries and pins. Review shows what needs a person and says why.
 - **Cost always visible.** Spend shows on every run and agent, and before a plan starts.
-- **Guided start.** Onboarding runs the deterministic setup, then the Lead reads the project, writes its mission and vision, and proposes agent profiles and a workflow for it.
+- **Guided start.** Onboarding runs the deterministic setup, then the Lead reads the project, writes its mission and vision, and proposes agent profiles for it. Every task then follows one fixed delivery pipeline: approved spec → Pilot plans → builders build → Code Reviewer → QA → you approve → merge queue.
 
 ## Principles
 

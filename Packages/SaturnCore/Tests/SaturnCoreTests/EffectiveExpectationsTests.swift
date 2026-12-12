@@ -134,14 +134,4 @@ import Testing
         #expect(effective.promptBlock == everything.promptBlock)
         #expect(effective.note == "No probe.")
     }
-
-    @Test func screenshotGateEvidenceFollowsTheResolution() {
-        let screenshots = TestingExpectations(expectations: [.screenshots])
-        #expect(AgentWorkflowDriver.screenshotEvidence(nil) == [.screenshot, .recording])
-        #expect(AgentWorkflowDriver.screenshotEvidence(.resolve(testing: screenshots, capabilities: host(.display))) == [.screenshot, .recording])
-        #expect(AgentWorkflowDriver.screenshotEvidence(.resolve(testing: screenshots, capabilities: host())) == [.screenshot, .recording, .log])
-        #expect(AgentWorkflowDriver.screenshotEvidence(.resolve(testing: TestingExpectations(expectations: [.unit]), capabilities: host())).isEmpty)
-        let dropped = EffectiveExpectations(testing: screenshots, entries: [.init(.screenshots, .dropped(reason: "x"))])
-        #expect(AgentWorkflowDriver.screenshotEvidence(dropped).isEmpty)
-    }
 }

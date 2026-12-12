@@ -34,7 +34,7 @@ describe('Chat screen', () => {
     expect(within(spec).getByText('Approved')).toBeInTheDocument()
     expect(within(spec).getByText('3 acceptance criteria')).toBeInTheDocument()
     expect(within(log).getByRole('button', { name: /Front-end Dev · Build/ })).toHaveTextContent('Built the menu and the focus trap')
-    expect(within(log).getByRole('button', { name: /Reviewer · Review/ })).toBeInTheDocument()
+    expect(within(log).getByRole('button', { name: /^Reviewer/ })).toBeInTheDocument()
 
     const review = within(log).getByRole('region', { name: 'Ready for your review' })
     expect(within(review).getByText(/Focus is trapped while it’s open/)).toBeInTheDocument()
@@ -43,7 +43,7 @@ describe('Chat screen', () => {
     expect(within(review).getByText('checks 5/5 ✓')).toBeInTheDocument()
     expect(within(log).queryByRole('region', { name: 'Approval' })).not.toBeInTheDocument()
 
-    expect(screen.getByText('Feature delivery')).toBeInTheDocument()
+    expect(screen.queryByText('Feature delivery')).not.toBeInTheDocument()
     expect(screen.getByText('Opus · Medium')).toBeInTheDocument()
   })
 

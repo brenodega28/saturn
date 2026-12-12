@@ -2,16 +2,14 @@
 import Foundation
 
 extension RunEngine {
-    func traceRunStarted(_ run: Run, workflow: WorkflowDefinition) {
+    func traceRunStarted(_ run: Run, pipeline: DeliveryPipeline) {
         guard let trace = debugTrace, let runId = run.id else { return }
         var fields: DebugFields = [
-            "workflow": JSONValue(workflow.id),
-            "workflowVersion": JSONValue(run.workflowVersion),
+            "workflow": JSONValue(run.workflow),
             "title": JSONValue(run.title),
             "taskId": JSONValue(run.taskId),
             "projectId": JSONValue(run.projectId),
-            "endAction": JSONValue(run.endAction),
-            "steps": JSONValue(workflow.steps.map(\.id)),
+            "steps": JSONValue(pipeline.steps.map(\.id)),
             "firstStep": JSONValue(run.currentStep),
         ]
         if let brief = run.brief {
@@ -23,9 +21,9 @@ extension RunEngine {
 
     func traceStepStarted(_ loaded: LoadedRun, row: RunStep, cursor: RunCursor) {
         guard let trace = debugTrace else { return }
-        let step = loaded.workflow.step(row.stepId)
+        let step = loaded.pipeline.step(row.stepId)
         var fields: DebugFields = [
-            "kind": JSONValue(step?.type.rawValue ?? "end"),
+            "kind": JSONValue(step?.kind.rawValue ?? "unknown"),
             "role": JSONValue(step?.agent?.rawValue),
             "iteration": JSONValue(row.iteration),
             "attempt": JSONValue(cursor.attempt),
@@ -63,29 +61,18 @@ extension RunEngine {
             "durationMS": JSONValue(Int(ended.timeIntervalSince(loaded.run.startedAt) * 1000)),
             "outcome": JSONValue(loaded.run.outcome),
             "lastError": JSONValue(loaded.run.lastError),
-            "pushedAt": JSONValue(loaded.run.pushedAt.map { ISO8601DateFormatter().string(from: $0) }),
             "deliveryBranch": JSONValue(loaded.run.deliveryBranch),
             "iterationsPerStep": .object(iterations.mapValues { JSONValue($0) }),
             "rowsPerStep": .object(attempts.mapValues { JSONValue($0) }),
         ], at: clock())
     }
 
-    func traceCondition(_ loaded: LoadedRun, step: WorkflowStep, runStepId: Int64, facts: ConditionFacts, matched: Bool) {
-        debugTrace?.runEvent("condition_evaluated", runId: loaded.run.id ?? -1, title: loaded.run.title, stepId: step.id, runStepId: runStepId, fields: [
-            "expression": step.condition.flatMap { JSONValue(encoding: $0) } ?? .null,
-            "labels": JSONValue(facts.labels),
-            "diff": facts.diff.flatMap { JSONValue(encoding: $0) } ?? .null,
-            "outcomes": .object(facts.outcomes.mapValues { JSONValue($0) }),
-            "result": JSONValue(matched),
-        ], at: clock())
-    }
-
-    func traceRouted(_ loaded: LoadedRun, from step: WorkflowStep, to target: String, outcome: String, loopCount: Int, maxLoops: Int?, iteration: Int) {
+    func traceRouted(_ loaded: LoadedRun, from step: PipelineStep, to target: String, outcome: String, loopCount: Int, maxLoops: Int?, iteration: Int) {
         debugTrace?.runEvent("routed", runId: loaded.run.id ?? -1, title: loaded.run.title, stepId: step.id, fields: [
             "from": JSONValue(step.id),
             "to": JSONValue(target),
             "outcome": JSONValue(outcome),
-            "isLoopBack": JSONValue(Self.isLoopBack(from: step.id, to: target, in: loaded.workflow)),
+            "isLoopBack": JSONValue(target == DeliveryPipeline.buildID && step.kind != .plan),
             "loopCount": JSONValue(loopCount),
             "maxLoops": maxLoops.map { JSONValue($0) } ?? .null,
             "nextIteration": JSONValue(iteration),
@@ -100,14 +87,6 @@ extension RunEngine {
             "requestKind": JSONValue(hold.reason.requestKind.rawValue),
             "requestId": JSONValue(hold.requestId),
             "outcome": JSONValue(hold.outcome),
-            "title": JSONValue(title),
-            "body": JSONValue(body),
-        ], at: clock())
-    }
-
-    func traceChatRequest(_ loaded: LoadedRun, stepId: String, kind: ChatRequestKind, title: String, body: String) {
-        debugTrace?.runEvent("chat_request", runId: loaded.run.id ?? -1, title: loaded.run.title, stepId: stepId, fields: [
-            "kind": JSONValue(kind.rawValue),
             "title": JSONValue(title),
             "body": JSONValue(body),
         ], at: clock())
@@ -128,11 +107,10 @@ extension RunEngine {
         trace.runEvent("hold_resolved", runId: loaded.run.id ?? -1, title: loaded.run.title, stepId: hold.stepId, runStepId: hold.runStepId, fields: fields, at: now)
     }
 
-    func traceStepFailed(_ loaded: LoadedRun, stepId: String, runStepId: Int64, error: any Error, onFailure: FailureAction) {
+    func traceStepFailed(_ loaded: LoadedRun, stepId: String, runStepId: Int64, error: any Error) {
         debugTrace?.runEvent("step_failed", runId: loaded.run.id ?? -1, title: loaded.run.title, stepId: stepId, runStepId: runStepId, fields: [
             "error": JSONValue(error.localizedDescription),
             "errorType": JSONValue(String(describing: type(of: error))),
-            "onFailure": JSONValue(onFailure.rawValue),
             "attempt": JSONValue(loaded.state.cursor?.attempt ?? 1),
         ], at: clock())
     }

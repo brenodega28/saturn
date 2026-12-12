@@ -50,12 +50,7 @@ struct CostOptimizationUnitTests {
         #expect(config.issues.isEmpty)
         let checks = try #require(config.checks)
         #expect(checks.checks.contains { $0.name == "changed-areas" })
-        for name in ["saturn-delivery", "small-task", "feature-delivery"] {
-            let wf = try #require(config.workflow(name))
-            #expect(wf.step("checks")?.type == .check)
-            #expect(wf.step("build")?.next == "checks")
-            #expect(wf.step("checks")?.next == "review")
-        }
+        #expect(!FileManager.default.fileExists(atPath: ProjectConfig.directory(in: repoRoot).appending(path: "workflows").path))
     }
 }
 

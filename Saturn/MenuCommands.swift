@@ -10,16 +10,6 @@ enum CommandTarget: Hashable {
     case pin(project: Int64, pin: Int64)
 }
 
-struct WorkflowMenuAction: Equatable {
-    enum Kind {
-        case newWorkflow
-        case history
-    }
-
-    let project: ProjectRef
-    let kind: Kind
-}
-
 struct PinPrompt: Identifiable {
     enum Kind {
         case requestChange
@@ -69,7 +59,7 @@ final class CommandRegistry {
         return registry
     }()
 
-    static let menuBar = ["File", "View", "Navigate", "Agent", "Run", "Review", "Workflow", "Window", "Help"]
+    static let menuBar = ["File", "View", "Navigate", "Agent", "Run", "Review", "Window", "Help"]
 
     private(set) var commands: [MenuCommand] = []
 
@@ -212,23 +202,6 @@ extension DaemonWorkspace {
         guard let id = run.id, let hold = connection.holds[id] else { return false }
         return hold.reason == .stepFailed || hold.reason == .timedOut
     }
-
-    func workflowIssues(_ editor: WorkflowEditor, config: ProjectConfig) -> [ConfigIssue] {
-        var draft = editor.draft
-        if editor.isNew {
-            draft.id = ProjectConfigLoader.newWorkflowID(for: draft.name, existing: config.workflows)
-        }
-        var issues = ConfigValidator.validate(ProjectConfig(workflows: [draft], checks: config.checks))
-        if draft.name.trimmingCharacters(in: .whitespaces).isEmpty {
-            issues.append(ConfigIssue(file: "", message: "a workflow needs a name"))
-        }
-        return issues
-    }
-
-    func suggestedWorkflowLabels(_ config: ProjectConfig, project: Project) -> [String] {
-        let labels = config.workflows.flatMap(\.trigger.labels)
-        return Array(Set(labels)).sorted()
-    }
 }
 
 extension CommandRegistry {
@@ -241,7 +214,6 @@ extension CommandRegistry {
         registerAgentCommands()
         registerRunCommands()
         registerReviewCommands()
-        registerWorkflowCommands()
         registerWindowCommands()
         registerFileContextCommands()
     }
@@ -442,7 +414,7 @@ extension CommandRegistry {
         register(MenuCommand(id: "run.checks", title: "Run Checks", menu: "Run", section: 0, order: 2, shortcut: KeyboardShortcut("u"),
                              isEnabled: { $0.run != nil }) { context in
             guard let run = context.run else { return }
-            if let id = run.id, let hold = context.workspace.connection.holds[id], hold.isChecksExhausted(in: run.snapshotWorkflow) {
+            if let id = run.id, let hold = context.workspace.connection.holds[id], hold.isChecksExhausted(in: context.workspace.runPipeline(run)) {
                 context.workspace.resolveFailure(run, retry: true)
             }
             context.workspace.openRunDetail(run)
@@ -451,13 +423,6 @@ extension CommandRegistry {
                              isEnabled: { $0.run.map($0.workspace.heldForFailure) ?? false }) { context in
             guard let run = context.run else { return }
             context.workspace.resolveFailure(run, retry: true)
-        })
-        register(MenuCommand(id: "run.dry-run", title: "Dry Run", menu: "Run", section: 1, order: 1,
-                             isEnabled: { $0.model.currentProject != nil }) { context in
-            guard let project = context.model.currentProject else { return }
-            let config = context.workspace.config(for: project)
-            let workflow = context.run.flatMap { config.workflow($0.workflow) } ?? config.workflow(config.preferences.defaultWorkflow ?? "") ?? config.workflows.first
-            if let workflow { context.workspace.testRun(workflow, in: project) }
         })
         register(MenuCommand(id: "run.pause", title: "Pause", menu: "Context", section: 2, order: 0,
                              isEnabled: { $0.run?.status == .running }) { context in
@@ -507,30 +472,6 @@ extension CommandRegistry {
         register(MenuCommand(id: "review.copy-link", title: "Copy Link", menu: "Context", section: 3, order: 0,
                              isEnabled: { $0.pin != nil }) { context in
             if let pin = context.pin { context.workspace.copyToPasteboard("\(pin.file):\(pin.startLine)-\(pin.endLine)") }
-        })
-    }
-
-    private func registerWorkflowCommands() {
-        register(MenuCommand(id: "workflow.new", title: "New Workflow…", menu: "Workflow", section: 0, order: 0,
-                             isEnabled: { $0.model.currentProject != nil }) { context in
-            guard let ref = context.model.currentRef else { return }
-            context.model.open(.workflows)
-            context.model.workflowMenuAction = WorkflowMenuAction(project: ref, kind: .newWorkflow)
-        })
-        register(MenuCommand(id: "workflow.edit", title: "Edit", menu: "Workflow", section: 0, order: 1,
-                             isEnabled: { $0.model.currentProject != nil }) { $0.model.open(.workflows) })
-        register(MenuCommand(id: "workflow.test-run", title: "Test Run", menu: "Workflow", section: 0, order: 2,
-                             isEnabled: { $0.model.currentProject != nil }) { context in
-            guard let project = context.model.currentProject, let id = project.id else { return }
-            let config = context.workspace.config(for: project)
-            let workflow = context.workspace.workflowEditors[id]?.saved ?? config.workflow(config.preferences.defaultWorkflow ?? "") ?? config.workflows.first
-            if let workflow { context.workspace.testRun(workflow, in: project) }
-        })
-        register(MenuCommand(id: "workflow.history", title: "Version History", menu: "Workflow", section: 0, order: 3,
-                             isEnabled: { $0.model.currentProject != nil }) { context in
-            guard let ref = context.model.currentRef else { return }
-            context.model.open(.workflows)
-            context.model.workflowMenuAction = WorkflowMenuAction(project: ref, kind: .history)
         })
     }
 

@@ -122,7 +122,7 @@ extension ProjectConfig {
         return agents.first { $0.id == id }
     }
 
-    public func resolve(_ step: WorkflowStep) -> ResolvedAgent? {
+    public func resolve(_ step: PipelineStep) -> ResolvedAgent? {
         ResolvedAgent.resolve(profile: agentProfile(step.profile), kind: step.agent, model: step.model, instructions: step.instructions)
     }
 }

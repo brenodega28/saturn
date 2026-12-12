@@ -104,18 +104,15 @@ public struct ReviewPolicy: Sendable, Hashable, Codable {
     public struct Reviewer: Sendable, Hashable, Codable {
         public var minConfidence: Double
         public var suppressedCategories: [String]
-        public var fixRounds: Int
 
-        public init(minConfidence: Double = 0.6, suppressedCategories: [String] = ["style", "nit"], fixRounds: Int = 1) {
+        public init(minConfidence: Double = 0.6, suppressedCategories: [String] = ["style", "nit"]) {
             self.minConfidence = minConfidence
             self.suppressedCategories = suppressedCategories
-            self.fixRounds = fixRounds
         }
 
         enum CodingKeys: String, CodingKey {
             case minConfidence = "min_confidence"
             case suppressedCategories = "suppressed_categories"
-            case fixRounds = "fix_rounds"
         }
 
         public init(from decoder: Decoder) throws {
@@ -123,7 +120,6 @@ public struct ReviewPolicy: Sendable, Hashable, Codable {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.minConfidence = try container.decodeIfPresent(Double.self, forKey: .minConfidence) ?? defaults.minConfidence
             self.suppressedCategories = try container.decodeIfPresent([String].self, forKey: .suppressedCategories) ?? defaults.suppressedCategories
-            self.fixRounds = try container.decodeIfPresent(Int.self, forKey: .fixRounds) ?? defaults.fixRounds
         }
 
         public func hides(confidence: Double?, category: String?) -> Bool {
@@ -197,9 +193,6 @@ public struct ReviewPolicy: Sendable, Hashable, Codable {
         }
         if !(0...1).contains(policy.reviewer.minConfidence) {
             problems.append("reviewer.min_confidence must be between 0 and 1")
-        }
-        if policy.reviewer.fixRounds < 0 {
-            problems.append("reviewer.fix_rounds can’t be negative")
         }
         return problems
     }

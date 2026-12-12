@@ -75,8 +75,8 @@ struct ChecksExhaustedCard: View {
 
 extension Run {
     @MainActor
-    func checkRounds(at stepID: String, in project: Project) -> Int {
-        snapshotWorkflow?.step(stepID)?.maxRounds ?? ProjectConfigLoader.load(repository: project.filesRoot).checks?.maxRounds ?? ChecksConfig.defaultMaxRounds
+    func checkRounds(in project: Project) -> Int {
+        ProjectConfigLoader.load(repository: project.filesRoot).checks?.maxRounds ?? ChecksConfig.defaultMaxRounds
     }
 }
 
@@ -84,23 +84,13 @@ extension DaemonWorkspace {
     func exhaustedChecksRun(for session: LiveAgentSession) -> Run? {
         guard let runID = session.agent.runId, !session.agent.readOnly, let hold = connection.holds[runID],
               let run = (try? database.run(id: runID)) ?? nil,
-              hold.isChecksExhausted(in: run.snapshotWorkflow) else { return nil }
+              hold.isChecksExhausted(in: runPipeline(run)) else { return nil }
         return run
     }
 
     func checkBuilders(of run: Run, in project: Project) -> [LiveAgentSession] {
         guard let runID = run.id, let projectID = project.id else { return [] }
         return ((try? connection.runSessions(runId: runID, projectId: projectID)) ?? []).filter { !$0.agent.readOnly }
-    }
-
-    func takeOver(_ session: LiveAgentSession?) {
-        if let session, let worktree = session.agent.worktreeURL, isRemote(session.agent) {
-            openRemoteShell(at: worktree, forAgent: session.agent)
-            return
-        }
-        guard let worktree = session?.agent.worktreeURL,
-              let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else { return }
-        NSWorkspace.shared.open([worktree], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration())
     }
 
     func giveChecksGuidance(_ note: String, run: Run, in project: Project) {

@@ -13,12 +13,13 @@ import Testing
         let repository = try makeRepository()
         defer { try? FileManager.default.removeItem(at: repository) }
 
-        try ProjectConfigLoader.installDefaults(repository: repository)
+        try ProjectSetupPlan().apply(to: repository)
         let config = ProjectConfigLoader.load(repository: repository)
 
         #expect(config.issues.isEmpty)
         #expect(config.migrationNotices.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: repository.appending(path: ".saturn/roles").path))
+        #expect(!FileManager.default.fileExists(atPath: repository.appending(path: ".saturn/workflows").path))
         #expect(config.roles.map(\.id) == ["commander", "pilot", "builder", "checker"])
         #expect(config.roles.map(\.name) == ["Commander", "Pilot", "Builder", "Checker"])
         #expect(config.role("lead")?.canSpawn == true)
@@ -28,106 +29,38 @@ import Testing
         #expect(config.role("checker")?.editsCode == false)
         #expect(config.role("checker")?.canSpawn == false)
         #expect(config.role("tech-lead") == nil)
-        let feature = try #require(config.workflow("feature-delivery"))
-        #expect(feature.steps.map(\.id) == ["plan", "build", "checks", "gates", "review", "criteria", "approve"])
-        #expect(feature.steps.map(\.type) == [.agent, .spawn, .check, .gates, .agent, .gates, .approval])
-        #expect(feature.steps.map(\.agent) == [.pilot, .builder, nil, nil, .pilot, nil, nil])
-        #expect(feature.step("plan")?.model == "opus")
-        #expect(feature.step("gates")?.routes["changes_requested"]?.to == "build")
-        #expect(feature.step("review")?.routes["changes_requested"] == WorkflowRoute(to: "build", maxLoops: 1))
-        let small = try #require(config.workflow("small-task"))
-        #expect(small.steps.map(\.id) == ["build", "checks", "gates", "review", "approve"])
-        #expect(small.step("review")?.agent == .checker)
         for template in CrewTemplates.bundled {
             let templateRepository = try makeRepository()
             defer { try? FileManager.default.removeItem(at: templateRepository) }
             try template.install(in: templateRepository)
             let installed = ProjectConfigLoader.load(repository: templateRepository)
             #expect(installed.issues.isEmpty, "\(template.id): \(installed.issues)")
-            #expect(installed.workflows.allSatisfy { $0.steps.contains { $0.type == .check } && $0.steps.contains { $0.type == .gates } })
+            #expect(!FileManager.default.fileExists(atPath: templateRepository.appending(path: ".saturn/workflows").path))
         }
-        #expect(feature.step("approve")?.routes["approved"]?.to == WorkflowDefinition.endStepID)
-        #expect(feature.end.action == .merge)
         #expect(FileManager.default.fileExists(atPath: repository.appending(path: ".saturn/.gitignore").path))
     }
 
-    @Test func retiredPullRequestEndsAndGitHubTriggersStillLoad() throws {
-        let workflow = try YAMLWorkflow.decode("""
-        name: Old
-        version: 3
-        trigger:
-          sources: [chat, github]
-          labels: [feature]
-        steps:
-          - id: build
-            type: agent
-            agent: builder
-        end:
-          action: pull_request
-          post_summary: true
-        """)
-
-        #expect(workflow.end.action == .merge)
-        #expect(workflow.trigger.sources == [.chat])
-        #expect(workflow.trigger.labels == ["feature"])
-    }
-
-    @Test func workflowsRoundTripThroughYAMLWithAgentAndModel() throws {
+    @Test func leftoverWorkflowFilesAreIgnoredWithoutIssues() throws {
         let repository = try makeRepository()
         defer { try? FileManager.default.removeItem(at: repository) }
-        let workflow = WorkflowDefinition(id: "hotfix", name: "Hotfix", steps: [
-            WorkflowStep(id: "fix", type: .agent, agent: .builder, model: "haiku", next: "approve", position: CanvasPosition(x: 10, y: 20)),
-            WorkflowStep(id: "approve", type: .approval, routes: ["approved": WorkflowRoute(to: "end"), "changes_requested": WorkflowRoute(to: "fix", maxLoops: 2)]),
-        ], end: WorkflowEnd(action: .merge))
-
-        try ProjectConfigLoader.write(workflow, repository: repository)
-        let yaml = try String(contentsOf: repository.appending(path: ".saturn/workflows/hotfix.yaml"), encoding: .utf8)
-        let config = ProjectConfigLoader.load(repository: repository)
-
-        #expect(yaml.contains("agent: builder\n"))
-        #expect(yaml.contains("model: haiku\n"))
-        #expect(!yaml.contains("role:"))
-        #expect(config.issues.isEmpty)
-        #expect(config.workflows == [workflow])
-    }
-
-    @Test func reportsBadAgentsModelsAndReferences() throws {
-        let repository = try makeRepository()
-        defer { try? FileManager.default.removeItem(at: repository) }
+        try LegacyWorkflows.install(repository: repository)
         let workflows = repository.appending(path: ".saturn/workflows")
-        try FileManager.default.createDirectory(at: workflows, withIntermediateDirectories: true)
         try """
         name: Bad
         steps:
           - id: a
             type: agent
-            agent: builder
+            agent: reviewer
             model: gpt
             next: nowhere
-          - id: b
-            type: agent
-          - id: s
-            type: spawn
-            agent: checker
-          - id: c
-            type: condition
+        end:
+          action: pull_request
         """.write(to: workflows.appending(path: "bad.yaml"), atomically: true, encoding: .utf8)
-        try """
-        name: Typo
-        steps:
-          - id: a
-            type: agent
-            agent: reviewer
-        """.write(to: workflows.appending(path: "typo.yaml"), atomically: true, encoding: .utf8)
 
-        let messages = ProjectConfigLoader.load(repository: repository).issues.map { "\($0.file): \($0.message)" }
+        let config = ProjectConfigLoader.load(repository: repository)
 
-        #expect(messages.contains(".saturn/workflows/bad.yaml: steps.a: model “gpt” isn’t a known model"))
-        #expect(messages.contains(".saturn/workflows/bad.yaml: steps.a: routes to unknown step “nowhere”"))
-        #expect(messages.contains(".saturn/workflows/bad.yaml: steps.b: needs an agent: one of pilot, builder, checker"))
-        #expect(messages.contains(".saturn/workflows/bad.yaml: steps.s: spawn steps start builders; use agent: builder"))
-        #expect(messages.contains(".saturn/workflows/bad.yaml: steps.c: needs a condition"))
-        #expect(messages.contains { $0.hasPrefix(".saturn/workflows/typo.yaml: steps.[0].agent:") || $0.hasPrefix(".saturn/workflows/typo.yaml: steps[0].agent:") || ($0.hasPrefix(".saturn/workflows/typo.yaml") && $0.contains("reviewer")) })
+        #expect(config.issues.isEmpty, "\(config.issues)")
+        #expect(ConfigValidator.validate(config).isEmpty)
     }
 
     @Test func docsResolvePerKind() throws {
@@ -185,10 +118,12 @@ import Testing
         #expect(try JSONDecoder().decode(PlanTask.self, from: Data(encoded.utf8)) == plan.tasks[0])
     }
 
-    @Test func legacyStepRolesDecodeToKindsByName() throws {
-        let workflow = try YAMLWorkflow.decode(LegacyWorkflows.featureDelivery)
-        #expect(workflow.steps.map(\.agent) == [.pilot, .builder, .pilot, .checker, nil])
-        #expect(workflow.steps.compactMap(\.legacyRole) == ["tech-lead", "claude-code", "tech-lead", "qa-engineer"])
+    @Test func legacySnapshotsMapOntoPipelineStepKinds() throws {
+        let pipeline = try #require(DeliveryPipeline.legacy(snapshot: LegacyWorkflows.featureDelivery))
+        #expect(pipeline.steps.map(\.id) == ["plan", "build", "review", "qa", "approve", "end"])
+        #expect(pipeline.steps.map(\.kind) == [.plan, .build, .check, .check, .approve, .merge])
+        let migrated = LegacyWorkflows.featureDelivery.replacingOccurrences(of: "role: tech-lead", with: "agent: pilot")
+        #expect(DeliveryPipeline.legacy(snapshot: migrated)?.steps.map(\.kind) == [.plan, .build, .check, .check, .approve, .merge])
     }
 
     @Test func permissionsResolveByKind() {
@@ -204,16 +139,5 @@ import Testing
             #expect(policy.level(.editFiles) == .never)
             #expect(policy.level(.gitPush) == .never)
         }
-    }
-}
-
-@Suite struct YAMLNumberTests {
-    @Test func writesReadableNumbers() throws {
-        let workflow = WorkflowDefinition(id: "w", name: "W", steps: [
-            WorkflowStep(id: "a", type: .agent, agent: .builder, position: CanvasPosition(x: 400.4, y: 180)),
-        ])
-        let yaml = try ProjectConfigLoader.encodeYAML(workflow)
-        #expect(yaml.contains("x: 400\n"))
-        #expect(!yaml.contains("e+"))
     }
 }

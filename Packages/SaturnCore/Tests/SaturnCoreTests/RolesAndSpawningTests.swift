@@ -169,11 +169,11 @@ import Yams
         #expect(context.warnings == [.missingDoc("../../etc/hosts")])
     }
 
-    @Test func installDefaultsCreatesTheConfigFolder() throws {
+    @Test func applyingASetupPlanCreatesTheConfigFolder() throws {
         let repository = try makeRepository()
         defer { try? FileManager.default.removeItem(at: repository) }
         #expect(!ProjectConfigLoader.hasConfig(repository: repository))
-        try ProjectConfigLoader.installDefaults(repository: repository)
+        try ProjectSetupPlan().apply(to: repository)
         #expect(ProjectConfigLoader.hasConfig(repository: repository))
         #expect(ProjectConfigLoader.load(repository: repository).roles.map(\.id) == ["commander", "pilot", "builder", "checker"])
     }

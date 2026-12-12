@@ -6,11 +6,6 @@ enum PaletteMode: Equatable {
     case agents
 }
 
-struct TestRunRequest: Equatable {
-    let project: ProjectRef
-    let workflow: String
-}
-
 enum DetailDestination: Codable, Hashable {
     case run(project: ProjectRef, run: Int64)
     case agent(project: ProjectRef, agent: Int64)
@@ -18,7 +13,7 @@ enum DetailDestination: Codable, Hashable {
 }
 
 extension ProjectTab {
-    static let sidebarOrder: [ProjectTab] = [.chat, .agents, .workflows, .changes, .code, .settings]
+    static let sidebarOrder: [ProjectTab] = [.chat, .agents, .changes, .code, .settings]
 }
 
 extension AppModel {
@@ -105,12 +100,6 @@ extension DaemonWorkspace {
     func revealInCode(_ path: String, in project: Project) {
         setTab(.code, for: project)
         codeBrowser(for: project).open(path)
-    }
-
-    func testRun(_ workflow: WorkflowDefinition, in project: Project) {
-        guard let id = project.id else { return }
-        app.testRunRequest = TestRunRequest(project: ref(id), workflow: workflow.id)
-        setTab(.workflows, for: project)
     }
 
     func hasPendingPins(in project: Project) -> Bool {

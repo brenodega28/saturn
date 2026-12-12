@@ -1,13 +1,11 @@
 import Foundation
 import GRDB
 import Observation
-import Yams
 
 public enum RunEngineError: Error, LocalizedError, Equatable {
     case runNotFound
     case notWaiting(HoldReason)
     case invalidState(String)
-    case emptyWorkflow(String)
     case unknownStep(String)
     case noApprovedPlan
     case unroutedOutcome(step: String, outcome: String)
@@ -18,8 +16,7 @@ public enum RunEngineError: Error, LocalizedError, Equatable {
         case .runNotFound: "This run no longer exists."
         case .notWaiting(let reason): "This run isn’t waiting for \(reason.rawValue.replacingOccurrences(of: "_", with: " "))."
         case .invalidState(let message): message
-        case .emptyWorkflow(let name): "The workflow “\(name)” has no steps."
-        case .unknownStep(let id): "The workflow has no step “\(id)”."
+        case .unknownStep(let id): "The pipeline has no step “\(id)”."
         case .noApprovedPlan: "There is no approved plan to build from."
         case .unroutedOutcome(let step, let outcome): "Step “\(step)” finished with “\(outcome)”, which has no route."
         case .timedOut(let step, let minutes): "Step “\(step)” ran longer than \(minutes) minutes."
@@ -43,7 +40,7 @@ public final class RunEngine {
     @ObservationIgnored let minute: Duration
     @ObservationIgnored let clock: @MainActor () -> Date
     @ObservationIgnored private var drivers: [Int64: (token: UUID, task: Task<Void, Never>)] = [:]
-    @ObservationIgnored private var workflowCache: [Int64: WorkflowDefinition] = [:]
+    @ObservationIgnored private var pipelineCache: [Int64: DeliveryPipeline] = [:]
     @ObservationIgnored private var mergingRuns: Set<Int64> = []
     @ObservationIgnored private var pushingRuns: Set<Int64> = []
     @ObservationIgnored private var suspectedOrphans: Set<Int64> = []
@@ -76,34 +73,39 @@ public final class RunEngine {
         drivers[runID] != nil
     }
 
-    public func workflow(for run: Run) throws -> WorkflowDefinition {
-        if let id = run.id, let cached = workflowCache[id] { return cached }
-        var workflow = try YAMLDecoder().decode(WorkflowDefinition.self, from: run.workflowSnapshot)
-        workflow.id = run.workflow
-        if let id = run.id { workflowCache[id] = workflow }
-        return workflow
+    public func pipeline(for run: Run) -> DeliveryPipeline {
+        if let id = run.id, let cached = pipelineCache[id] { return cached }
+        let state = run.id.flatMap { try? database.engineState(runId: $0) }
+        let pipeline = Self.pipeline(for: run, crew: state?.crew)
+        if let id = run.id { pipelineCache[id] = pipeline }
+        return pipeline
+    }
+
+    nonisolated static func pipeline(for run: Run, crew: PipelineCrew?) -> DeliveryPipeline {
+        if let crew { return DeliveryPipeline(crew: crew) }
+        return DeliveryPipeline.legacy(snapshot: run.workflowSnapshot) ?? DeliveryPipeline()
     }
 
     @discardableResult
-    public func start(task: Chat, workflow: WorkflowDefinition, project: Project, title: String? = nil, brief: String? = nil) throws -> Run {
-        guard let first = workflow.firstStep else { throw RunEngineError.emptyWorkflow(workflow.name) }
+    public func start(task: Chat, project: Project, crew: PipelineCrew = PipelineCrew(), title: String? = nil, brief: String? = nil) throws -> Run {
         guard let projectId = project.id, let taskId = task.id else { throw RunEngineError.invalidState("Save the task and project before starting a run.") }
+        let pipeline = DeliveryPipeline(crew: crew)
+        let first = DeliveryPipeline.planID
         let now = clock()
         let draft = Run(
-            projectId: projectId, taskId: taskId, workflow: workflow.id, workflowVersion: String(workflow.version),
-            currentStep: first.id, status: .running, startedAt: now, title: title ?? task.title,
-            workflowSnapshot: try ProjectConfigLoader.encodeYAML(workflow),
-            endAction: workflow.end.action.rawValue, brief: brief
+            projectId: projectId, taskId: taskId, workflow: Pipeline.workflowID,
+            currentStep: first, status: .running, startedAt: now, title: title ?? task.title, brief: brief
         )
-        let state = RunEngineState(cursor: RunCursor(stepId: first.id, iteration: 1))
+        let state = RunEngineState(cursor: RunCursor(stepId: first, iteration: 1), crew: crew)
         let run = try database.insert(draft, state: state)
         guard let runID = run.id else { throw RunEngineError.runNotFound }
+        pipelineCache[runID] = pipeline
         try database.writer.write { db in
-            try db.execute(sql: "UPDATE task SET status = ?, workflow = ?, updatedAt = ? WHERE id = ?", arguments: [ChatStatus.running.rawValue, workflow.id, now, taskId])
+            try db.execute(sql: "UPDATE task SET status = ?, updatedAt = ? WHERE id = ?", arguments: [ChatStatus.running.rawValue, now, taskId])
         }
         refresh(run, state: state)
         #if DEBUG
-        traceRunStarted(run, workflow: workflow)
+        traceRunStarted(run, pipeline: pipeline)
         #endif
         launch(runID)
         return run
@@ -113,7 +115,7 @@ public final class RunEngine {
         var loaded = try load(run)
         let hold = try requireHold(loaded, .approval)
         guard let runStepId = hold.runStepId, var runStep = try database.runStep(id: runStepId),
-              let step = loaded.workflow.step(hold.stepId) else { throw RunEngineError.invalidState("The approval step is missing.") }
+              let step = loaded.pipeline.step(hold.stepId) else { throw RunEngineError.invalidState("The approval step is missing.") }
         let outcome = approved ? StepOutcome.approved : StepOutcome.changesRequested
         let verdict = Verdict(outcome: outcome, summary: note ?? (approved ? "Approved" : "Changes requested"))
         let output = StepOutput(verdict: verdict, summary: verdict.summary)
@@ -132,36 +134,26 @@ public final class RunEngine {
         var loaded = try load(run)
         let hold = try requireHold(loaded, .gates)
         guard let runStepId = hold.runStepId, var runStep = try database.runStep(id: runStepId),
-              let step = loaded.workflow.step(hold.stepId) else { throw RunEngineError.invalidState("The gates step is missing.") }
+              let step = loaded.pipeline.step(hold.stepId) else { throw RunEngineError.invalidState("The gates step is missing.") }
         var output = decodeOutput(runStep.output)
         runStep.endedAt = clock()
-        if proceed {
-            runStep.status = .succeeded
-            runStep.outcome = StepOutcome.passed
-            output.summary = (output.summary ?? "") + " You continued past them."
-            runStep.output = encode(output)
-            try release(&loaded, response: note ?? "continue", decision: StepOutcome.passed)
-            if try route(&loaded, from: step, outcome: StepOutcome.passed, output: output, steps: [runStep]) {
-                launch(try loaded.id)
-            }
-            return
-        }
-        guard let target = step.routes[StepOutcome.changesRequested]?.to ?? Self.authorStep(before: step, in: loaded.workflow) else {
-            throw RunEngineError.invalidState("There is no step to send the work back to.")
-        }
         runStep.status = .succeeded
-        runStep.outcome = StepOutcome.changesRequested
+        let outcome = proceed ? StepOutcome.passed : StepOutcome.changesRequested
+        runStep.outcome = outcome
+        if proceed {
+            output.summary = (output.summary ?? "") + " You continued past them."
+        } else {
+            output.verdict = Verdict(
+                outcome: outcome,
+                summary: note.flatMap { $0.isEmpty ? nil : $0 } ?? "The user sent the work back over these gate findings.",
+                issues: output.gates?.blocking.map(\.issue) ?? []
+            )
+        }
         runStep.output = encode(output)
-        try release(&loaded, response: note ?? "send back", decision: StepOutcome.changesRequested)
-        loaded.state.feedback = Feedback(
-            fromStep: step.id, outcome: StepOutcome.changesRequested,
-            summary: note.flatMap { $0.isEmpty ? nil : $0 } ?? "The user sent the work back over these gate findings.",
-            issues: output.gates?.blocking.map(\.issue) ?? []
-        )
-        loaded.state.cursor = RunCursor(stepId: target, iteration: try nextIteration(of: target, runID: loaded.id))
-        loaded.run.currentStep = target
-        try commit(loaded, steps: [runStep])
-        launch(try loaded.id)
+        try release(&loaded, response: note ?? (proceed ? "continue" : "send back"), decision: outcome)
+        if try route(&loaded, from: step, outcome: outcome, output: output, steps: [runStep]) {
+            launch(try loaded.id)
+        }
     }
 
     public func resolveLoopLimit(_ run: Run, continueOnce: Bool) throws {
@@ -171,11 +163,10 @@ public final class RunEngine {
             try fail(&loaded, message: hold.message, response: "fail")
             return
         }
-        guard let step = loaded.workflow.step(hold.stepId), let outcome = hold.outcome else {
+        guard let step = loaded.pipeline.step(hold.stepId), let outcome = hold.outcome else {
             throw RunEngineError.invalidState("The looping step is missing.")
         }
-        let key = RunEngineState.loopKey(from: step.id, outcome: outcome)
-        loaded.state.extraLoops[key, default: 0] += 1
+        loaded.state.extraLoops[Self.loopKey(for: step, outcome: outcome), default: 0] += 1
         try release(&loaded, response: "continue")
         let output = try latestOutput(of: step.id, runID: loaded.id)
         if try route(&loaded, from: step, outcome: outcome, output: output, steps: []) {
@@ -337,7 +328,7 @@ public final class RunEngine {
         guard loaded.run.status == .queuedToMerge else { return nil }
         let now = clock()
         let steps = try database.runSteps(runId: runID)
-            .filter { $0.stepId == WorkflowDefinition.endStepID && $0.status == .running }
+            .filter { DeliveryPipeline.isMerge($0.stepId) && $0.status == .running }
             .map { step in
                 var done = step
                 done.status = .succeeded
@@ -429,7 +420,7 @@ public final class RunEngine {
     private func postRevivalNote(_ loaded: LoadedRun, now: Date) throws {
         let run = loaded.run
         let stepID = run.currentStep ?? loaded.state.cursor?.stepId ?? ""
-        let stepTitle = loaded.workflow.step(stepID)?.displayTitle ?? stepID
+        let stepTitle = RunTimeline.title(ofStep: stepID, in: loaded.pipeline)
         let text = "Run “\(run.title)” had stopped moving at “\(stepTitle)”, so Saturn picked it up again."
         try database.insert(ChatMessage(projectId: run.projectId, taskId: run.taskId, kind: .note, text: text, runId: try loaded.id, createdAt: now))
     }
@@ -452,27 +443,6 @@ public final class RunEngine {
 
     public var isWatchingForOrphans: Bool {
         orphanWatchdog != nil
-    }
-
-    public nonisolated static let reminderPrefix = "Still waiting for you: "
-
-    @discardableResult
-    public func postApprovalReminders(now: Date = .now) throws -> [ChatRequest] {
-        var posted: [ChatRequest] = []
-        for run in try database.runs(status: [.waitingOnYou]) {
-            guard let id = run.id, let hold = try database.engineState(runId: id).hold, hold.reason == .approval,
-                  (try? workflow(for: run))?.step(hold.stepId)?.remindDaily == true else { continue }
-            let items = try database.chatRequests(runId: id)
-            guard let opened = items.first(where: { $0.id == hold.requestId })?.createdAt else { continue }
-            let lastNudge = items.filter { $0.title.hasPrefix(Self.reminderPrefix) }.map(\.createdAt).max() ?? opened
-            guard now.timeIntervalSince(lastNudge) >= 86_400 else { continue }
-            let days = Int(now.timeIntervalSince(opened) / 86_400)
-            posted.append(try database.createChatRequest(ChatRequest(
-                projectId: run.projectId, runId: id, kind: .notice, title: Self.reminderPrefix + run.title,
-                body: "“\(hold.message)” has waited \(days) day\(days == 1 ? "" : "s") for your approval.", createdAt: now
-            )))
-        }
-        return posted
     }
 
     public func waitUntilIdle(runID: Int64) async {
@@ -526,7 +496,7 @@ public final class RunEngine {
 struct LoadedRun {
     var run: Run
     var state: RunEngineState
-    var workflow: WorkflowDefinition
+    var pipeline: DeliveryPipeline
 
     var id: Int64 {
         get throws {
@@ -544,7 +514,7 @@ extension RunEngine {
 
     func load(_ runID: Int64) throws -> LoadedRun {
         guard let run = try database.run(id: runID) else { throw RunEngineError.runNotFound }
-        return LoadedRun(run: run, state: try database.engineState(runId: runID), workflow: try workflow(for: run))
+        return LoadedRun(run: run, state: try database.engineState(runId: runID), pipeline: pipeline(for: run))
     }
 
     func requireHold(_ loaded: LoadedRun, _ reason: HoldReason) throws -> RunHold {
@@ -583,7 +553,7 @@ extension RunEngine {
         } else {
             runs[id] = nil
             holds[id] = nil
-            workflowCache[id] = nil
+            pipelineCache[id] = nil
         }
     }
 

@@ -11,7 +11,7 @@ public enum TaskApprovalState: Sendable, Hashable {
         if entry.status == .waitingOnYou, run.isActive { return .waiting }
         guard entry.outcome == StepOutcome.approved else { return .changesRequested }
         if run.status == .succeeded { return .approved(merged: true, error: nil) }
-        let finish = timeline.entries.last { $0.id > stepId && $0.stepId == WorkflowDefinition.endStepID }
+        let finish = timeline.entries.last { $0.id > stepId && DeliveryPipeline.isMerge($0.stepId) }
         if finish?.status == .failed || !run.isActive {
             return .approved(merged: false, error: finish?.summary ?? run.lastError ?? "The run stopped before merging.")
         }

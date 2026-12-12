@@ -58,9 +58,8 @@ struct ChatStageTests {
     }
 
     @Test func activeReviewStepsAreInReview() {
-        let review = WorkflowStep(id: "review", type: .agent, agent: .checker)
+        let review = PipelineStep(id: "check:reviewer", kind: .check, title: "reviewer", agent: .checker)
         #expect(ChatStage.of(Facts(latestRun: run(.running), currentStep: review)) == .inReview)
-        #expect(ChatStage.of(Facts(latestRun: run(.running), currentStep: WorkflowStep(id: "gates", type: .gates))) == .inReview)
     }
 
     @Test func finishedRanksBelowClosedAndAttentionStates() {
@@ -73,7 +72,7 @@ struct ChatStageTests {
     }
 
     @Test func runningWorkOrAWorkingPilotIsBuilding() {
-        let build = WorkflowStep(id: "build", type: .agent, agent: .builder)
+        let build = PipelineStep(id: "build", kind: .build, title: "Build", agent: .builder)
         #expect(ChatStage.of(Facts(latestRun: run(.running), currentStep: build)) == .building)
         #expect(ChatStage.of(Facts(commanderIsWorking: true)) == .building)
     }

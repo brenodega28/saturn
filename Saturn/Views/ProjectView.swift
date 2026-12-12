@@ -28,8 +28,6 @@ struct ProjectToolSection: View {
             }
         case .changes:
             ChangesView(project: project)
-        case .workflows:
-            WorkflowsView(project: project)
         case .settings:
             ProjectSettingsView(project: project, branch: state.branch)
         case .source:

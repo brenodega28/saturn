@@ -106,14 +106,3 @@ struct PermissionCard: View {
         return ["Needs your OK: \(capability.title.lowercased()).", run.map { "Run: \($0)." }].compactMap(\.self).joined(separator: " ")
     }
 }
-
-struct NoPlanPill: View {
-    var body: some View {
-        Text("No plan needed")
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(Tokens.done)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .background(Tokens.doneBackground, in: Capsule())
-    }
-}

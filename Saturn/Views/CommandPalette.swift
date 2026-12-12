@@ -298,7 +298,7 @@ struct CommandPalette: View {
             return (active + recent).compactMap { run in
                 guard let id = run.id, seen.insert(id).inserted else { return PaletteCommand?.none }
                 let live = run
-                let step = live.currentStep.flatMap { stepID in workspace.config(for: project).workflow(live.workflow)?.step(stepID)?.displayTitle }
+                let step = live.currentStep.flatMap { stepID in workspace.runPipeline(live).step(stepID)?.displayTitle }
                 let state = live.isActive ? step : live.status.rawValue.replacingOccurrences(of: "_", with: " ")
                 let meta = [place(project, on: workspace), state, live.costUSD > 0 ? String(format: "$%.2f", live.costUSD) : nil].compactMap(\.self).joined(separator: " · ")
                 return PaletteCommand(
@@ -316,7 +316,6 @@ struct CommandPalette: View {
                 + projectActionCommands(tint: action)
         }
         let owner: RoleDefinition? = workspace.ownerRole(in: project)
-        let config = workspace.config(for: project)
         var commands = [
             PaletteCommand(id: "new-chat", title: "New chat", meta: owner.map { "with \($0.name)" } ?? "", glyph: .symbol("plus"), tint: action, shortcut: "⌘N") {
                 DispatchQueue.main.async { model.requestNewChat() }
@@ -337,11 +336,6 @@ struct CommandPalette: View {
             commands.insert(PaletteCommand(id: "pins", title: "Approve pins", meta: "Changes", glyph: .symbol("pin.fill"), tint: action) {
                 workspace.setTab(.changes, for: project)
             }, at: 2)
-        }
-        if let workflow = config.workflow(config.preferences.defaultWorkflow ?? "") ?? config.workflows.first {
-            commands.insert(PaletteCommand(id: "test-run", title: "Test run \(workflow.displayName)", meta: "dry run", glyph: .symbol("play"), tint: action) {
-                workspace.testRun(workflow, in: project)
-            }, at: min(commands.count, 4))
         }
         return commands + projectActionCommands(tint: action)
     }
@@ -544,7 +538,6 @@ extension ProjectTab {
         case .chat: "bubble.left.and.bubble.right"
         case .agents: "person.2"
         case .changes: "arrow.triangle.branch"
-        case .workflows: "flowchart"
         case .settings: "gearshape"
         case .code: "chevron.left.forwardslash.chevron.right"
         }

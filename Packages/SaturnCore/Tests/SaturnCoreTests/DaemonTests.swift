@@ -106,15 +106,15 @@ import Testing
         let agent = try seeded.insert(Agent(
             projectId: project.id!, role: AgentKind.builder.rawValue, name: "Builder 1", status: .working, processID: 999_999, createdAt: now, updatedAt: now
         ))
-        let workflow = WorkflowDefinition(id: "tiny", name: "Tiny", steps: [WorkflowStep(id: "build", type: .agent, agent: .builder)])
         let scripted = ScriptedWorkflowDriver()
-        scripted.script("build", .hang)
+        scripted.script("plan", .hang)
         let dying = RunEngine(database: seeded, driver: scripted)
-        let run = try dying.start(task: chat, workflow: workflow, project: project)
+        let run = try dying.start(task: chat, project: project)
         try await waitUntil { scripted.agentCalls.count == 1 }
         _ = try await seeded.writer.write { db in
-            var ghost = Run(projectId: project.id!, taskId: chat.id!, workflow: "ghost", status: .running, startedAt: now)
+            var ghost = Run(projectId: project.id!, taskId: chat.id!, status: .running, startedAt: now)
             try ghost.insert(db)
+            try db.execute(sql: "UPDATE run SET engineState = 'not json' WHERE id = ?", arguments: [ghost.id])
         }
 
         let host = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: HostOptions(listens: false, runsBackgroundLoops: false, skipsInitialEnvironmentCheck: true))
@@ -398,10 +398,9 @@ import Testing
         #expect(open == 1)
     }
 
-    @Test func featureDeliveryRunsEndToEndThroughProtocolCommands() async throws {
+    @Test func aDeliveryRunsEndToEndThroughProtocolCommands() async throws {
         let h = try await DaemonHarness.make()
-        try await h.installWorkflows()
-        try "".write(to: h.bin.appending(path: "reject"), atomically: true, encoding: .utf8)
+        try await h.installLegacyWorkflows()
         let client = try await h.connectedClient()
         defer { client.stop() }
 
@@ -409,7 +408,7 @@ import Testing
         let projectID = try #require(project.id)
         try await waitUntil { (try? client.database?.openProjects())?.map(\.id) == [projectID] }
         let chat = try await client.send(ChatCommands.CreateEmpty(projectID: projectID, title: "Add alpha and beta", body: "Two files, please."))
-        let run = try await client.send(RunCommands.Start(chatID: chat.id!, workflow: "feature-delivery"))
+        let run = try await client.send(RunCommands.Start(chatID: chat.id!))
         let runID = try #require(run.id)
 
         func hold() -> RunHold? { (try? client.database?.engineState(runId: runID))?.hold }
@@ -429,12 +428,14 @@ import Testing
         let plan = try #require(planStep.output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }?.plan)
         #expect(plan.tasks.map(\.title) == ["Add alpha", "Add beta"])
         let steps = try #require(try client.database?.runSteps(runId: runID))
-        #expect(steps.map(\.stepId) == ["plan", "build", "review", "build", "review", "qa", "approve"])
+        #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "check:Code Reviewer", "check:QA", "approve"])
+        #expect(try client.database?.engineState(runId: runID).crew == .standard)
         let pins = try #require(try client.read { db in try Pin.fetchAll(db) })
         #expect(Set(pins.map(\.file)) == ["alpha.txt", "beta.txt"])
 
         try await client.send(RunCommands.ResolveApproval(runID: runID, approved: true, requestID: hold()?.requestId))
-        try await waitUntil(timeout: .seconds(30)) { (try? client.database?.run(id: runID))??.status == .succeeded }
+        try await waitUntil(timeout: .seconds(60)) { (try? client.database?.run(id: runID))??.status == .succeeded }
+        #expect(try client.database?.runSteps(runId: runID).last?.stepId == "merge")
 
         let main = try await h.repo.git.run(["ls-tree", "--name-only", "main"], in: h.repo.root)
         #expect(main.contains("alpha.txt"))
@@ -451,7 +452,7 @@ import Testing
 @Suite(.serialized) struct HostCapabilityDaemonTests {
     @Test func openingRecheckingAndStartingARunProbeTheHostAndReplicateTheResult() async throws {
         let h = try await DaemonHarness.make()
-        try await h.installWorkflows()
+        try await h.installLegacyWorkflows()
         try "expectations: [unit, screenshots]\n".write(to: TestingExpectations.file(in: h.repo.root), atomically: true, encoding: .utf8)
         var probes = 0
         h.host.chatSession.capabilities.probe = { _ in
@@ -478,7 +479,7 @@ import Testing
         }
 
         let chat = try await client.send(ChatCommands.CreateEmpty(projectID: projectID, title: "Add alpha", body: "One file."))
-        let run = try await client.send(RunCommands.Start(chatID: chat.id!, workflow: "feature-delivery"))
+        let run = try await client.send(RunCommands.Start(chatID: chat.id!))
         #expect(probes == 2)
         let runID = try #require(run.id)
         try await waitUntil { (try? client.database?.effectiveExpectations(runId: runID)) != nil }
@@ -508,9 +509,9 @@ import Testing
         let (project, task) = try DaemonTests().makeChat(h)
         let now = Date()
         let run = try h.host.database.insert(Run(
-            projectId: project.id!, taskId: task.id!, workflow: "small-task", currentStep: WorkflowDefinition.endStepID, status: .queuedToMerge,
-            startedAt: now, title: task.title, workflowSnapshot: "name: Small\nsteps: []\nend:\n  action: merge\n  clean_up_worktrees: true\n"
-        ), state: RunEngineState())
+            projectId: project.id!, taskId: task.id!, currentStep: DeliveryPipeline.mergeID, status: .queuedToMerge,
+            startedAt: now, title: task.title
+        ), state: RunEngineState(crew: .standard))
         let worktree = try await WorktreeManager(project: project, git: h.repo.git).create(agent: "delivery-run-\(run.id!)", slug: "replicate-me", from: "main")
         try h.host.mergeQueue.enqueue(run: run, deliveryBranch: worktree.branch!, baseBranch: "main")
         #expect(h.host.mergeQueue.entries.map(\.taskId) == [task.id!])

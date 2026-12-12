@@ -1,8 +1,8 @@
 import type { FinishProgress, LiveState, SpecDraftInfo, SpecWorkerArgs, TaskActivityLine } from './protocol'
 import type { ChatStage, ChatSummary } from './chats'
 import { chatOfAgent, chatOwner, needsAttention, ownerKind, ownerTitle } from './chats'
-import type { Agent, ChatRequest, ChatMessage, Records, Run, RunHold, RunStep, Workflow } from './records'
-import { agentKind, isActiveRun, ownsChat, runWorkflow } from './records'
+import type { Agent, ChatRequest, ChatMessage, Pipeline, Records, Run, RunHold, RunStep } from './records'
+import { agentKind, isActiveRun, ownsChat, PIPELINE_MAX_ROUNDS, runPipeline } from './records'
 
 export type Tone = 'need' | 'stuck' | 'build' | 'review' | 'done' | 'idle'
 
@@ -97,8 +97,8 @@ export interface RunEvent {
   agent?: Agent
 }
 
-export function stepTitle(stepID: string, workflow: Workflow | null): string {
-  const step = workflow?.steps.find((candidate) => candidate.id === stepID)
+export function stepTitle(stepID: string, pipeline: Pipeline): string {
+  const step = pipeline.steps.find((candidate) => candidate.id === stepID)
   if (step?.title) return step.title
   return stepID.replace(/[_-]+/g, ' ').replace(/^\w/, (letter) => letter.toUpperCase())
 }
@@ -167,20 +167,20 @@ function specWorkers(value: unknown): SpecWorkerArgs[] | undefined {
 }
 
 export function runEvents(records: Records, run: Run): RunEvent[] {
-  const workflow = runWorkflow(run)
+  const pipeline = runPipeline(run)
   const agents = records.agents.filter((agent) => agent.runId === run.id)
   return records.steps
     .filter((step) => step.runId === run.id)
     .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime() || a.id - b.id)
     .map((step) => {
       const agent = agents.find((candidate) => candidate.runStepId === step.id)
-      const definition = workflow?.steps.find((candidate) => candidate.id === step.stepId)
-      const name = agent?.name ?? stepTitle(step.stepId, workflow)
+      const definition = pipeline.steps.find((candidate) => candidate.id === step.stepId)
+      const name = agent?.name ?? stepTitle(step.stepId, pipeline)
       const status = step.outcome ? outcomeTitle(step.outcome) : statusTitle(step.status)
-      const title = agent ? `${name} · ${stepTitle(step.stepId, workflow)}` : name
+      const title = agent && stepTitle(step.stepId, pipeline) !== name ? `${name} · ${stepTitle(step.stepId, pipeline)}` : name
       return {
         id: `step-${step.id}`, title, detail: stepSummary(step) ?? status, tone: stepTone(step.status),
-        kind: agent ? agentKind(agent) : definition?.agent ?? (definition?.type === 'check' || definition?.type === 'gates' ? 'checker' : 'builder'),
+        kind: agent ? agentKind(agent) : definition?.agent ?? (definition?.kind === 'check' || definition?.kind === 'checks' || definition?.kind === 'gates' || !definition ? 'checker' : 'builder'),
         agent,
       }
     })
@@ -281,8 +281,8 @@ function checkReports(step: RunStep): CheckReport[] {
 export function chatChecks(run: Run | null, steps: RunStep[], hold: RunHold | null, hasWorkers: boolean): ChatChecks {
   const idle: ChatChecks = { state: { kind: hasWorkers ? 'notStarted' : 'waitingForWorkers' }, rows: [] }
   if (!run) return idle
-  const workflow = runWorkflow(run)
-  const isCheck = (step: RunStep) => workflow?.steps.find((candidate) => candidate.id === step.stepId)?.type === 'check'
+  const pipeline = runPipeline(run)
+  const isCheck = (step: RunStep) => pipeline.steps.find((candidate) => candidate.id === step.stepId)?.kind === 'checks'
   const checkSteps = steps
     .filter((step) => step.runId === run.id && (isCheck(step) || checkReports(step).length > 0))
     .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime() || a.id - b.id)
@@ -301,11 +301,11 @@ export function chatChecks(run: Run | null, steps: RunStep[], hold: RunHold | nu
   }
   const rows = order.map((name) => ({ ...merged.get(name)!, ...(running ? { status: 'running' as const } : {}) }))
   const round = latest.iteration
-  if (hold && hold.reason === 'step_failed' && workflow?.steps.find((step) => step.id === hold.stepId)?.type === 'check') {
+  if (hold && hold.reason === 'step_failed' && pipeline.steps.find((step) => step.id === hold.stepId)?.kind === 'checks') {
     return { state: { kind: 'exhausted', round }, rows }
   }
   if (running) return { state: { kind: 'running', round }, rows }
-  const maxRounds = workflow?.steps.find((step) => step.id === latest.stepId)?.maxRounds ?? 3
+  const maxRounds = PIPELINE_MAX_ROUNDS
   const passed = reports.every((report) => report.results.every((result) => result.status === 'passed'))
   if (reports.length === 0 || passed) return { state: { kind: 'passed', count: rows.length }, rows }
   return { state: { kind: 'failed', round, maxRounds }, rows }
@@ -444,7 +444,7 @@ export function chatLog(records: Records, summary: ChatSummary, live: LiveState)
   }]
   const agentsByID = new Map(records.agents.map((agent) => [agent.id, agent]))
   for (const run of records.runs.filter((candidate) => candidate.taskId === chat.id)) {
-    const workflow = runWorkflow(run)
+    const pipeline = runPipeline(run)
     entries.push({ id: `run-${run.id}`, at: run.startedAt, who, kind, busy: false, tag: 'Started', tone: 'build', text: `${run.title || 'Run'} started` })
     if (run.endedAt) {
       const [tag, tone]: [string, Tone] = run.status === 'succeeded' ? ['Finished', 'done'] : run.status === 'failed' ? ['Failed', 'stuck']
@@ -453,10 +453,10 @@ export function chatLog(records: Records, summary: ChatSummary, live: LiveState)
     }
     for (const step of records.steps.filter((candidate) => candidate.runId === run.id)) {
       const agent = records.agents.find((candidate) => candidate.runStepId === step.id)
-      const definition = workflow?.steps.find((candidate) => candidate.id === step.stepId)
-      const isCheck = definition?.type === 'check' || definition?.type === 'gates'
+      const definition = pipeline.steps.find((candidate) => candidate.id === step.stepId)
+      const isCheck = definition?.kind === 'checks' || definition?.kind === 'gates' || !definition
       const status = step.outcome ? outcomeTitle(step.outcome) : statusTitle(step.status)
-      const title = stepTitle(step.stepId, workflow)
+      const title = stepTitle(step.stepId, pipeline)
       entries.push({
         id: `step-${step.id}`, at: step.endedAt ?? step.startedAt, who: agent?.name ?? 'Saturn',
         kind: agent ? agentKind(agent) : isCheck ? 'checker' : 'builder', busy: step.status === 'running',

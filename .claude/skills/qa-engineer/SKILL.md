@@ -31,7 +31,7 @@ SaturnCore folder → `--filter` pattern (a regex over suite names; also grep `P
 - Agents: `AgentSession|AgentQuit|ClaudeStream|ChatAttachment|ChatDraft|ModelCatalog|PendingMessage|SessionCost|FailureRecovery|ClaudeAPIError`
 - Checks: `Check|HarnessHealth|AgentHook`
 - Code: `CodeSyntax|CodeWorkspace|CodeTree`
-- Config: `ProjectConfig|AgentProfile|CrewTemplate|EffectiveExpectations|PermissionMode|ProjectSetup|SetupProposal|Role|ShellRisk|SkillPlugin|TempPaths|TestingExpectations|WorkflowEditing`
+- Config: `ProjectConfig|AgentProfile|CrewTemplate|EffectiveExpectations|PermissionMode|ProjectSetup|SetupProposal|Role|ShellRisk|SkillPlugin|TempPaths|TestingExpectations`
 - Daemon: `Daemon|MultiClient|LeadChat|RequestThread`
 - Debug: `DebugTrace`
 - Environment: `EnvironmentChecker|ProviderMode|SystemAlert`
@@ -47,7 +47,7 @@ SaturnCore folder → `--filter` pattern (a regex over suite names; also grep `P
 - Review: `Review|Gate|UnifiedDiff|GeneratedFiles|RunChanges|ConflictResolution`
 - Storage: `AppDatabase|AppPaths|AppDefaults|InstanceLock|Migration`
 - Usage: `Usage|ChatSpend|SessionCost`
-- Workflow: `WorkflowDriver|RunEngine|RunDetail|Chat|Lead|Plan|ActivityLog|DryRun|ComposerCompletion|Subtask|TaskReport`
+- Workflow: `WorkflowDriver|RunEngine|RunDetail|Chat|Lead|Plan|ActivityLog|DryRun|ComposerCompletion|Subtask|TaskReport|MergeQueue|SpecCard|SpecLifecycle`
 - Workspaces: `SetupScriptRunner|PortAllocator|WorkspaceRuntime|IdleCleanup|PortProbe|AppRunner|ChatWorktrees|RunCommandDetector`
 
 Run the full SaturnCore suite (`timeout 1500 swift test --package-path Packages/SaturnCore`, in the background with a polling loop) only when this tree differs from what the builder reported testing: several builder branches were merged, or main moved since the builder's commit. Check with `git log --oneline <builder-commit>..HEAD` and `git diff --stat <builder-commit> HEAD`.

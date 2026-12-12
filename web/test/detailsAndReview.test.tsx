@@ -79,7 +79,7 @@ describe('Details drawer', () => {
     server = await startFixture({ 'run.push': () => 'Pushed saturn/hamburger-menu to origin.' })
     await renderApp(server)
     server.pushChanges([upsert('run', 3, {
-      projectId: 1, taskId: 3, workflow: 'feature-delivery', status: 'succeeded', costUSD: 4.15, startedAt: '2026-11-25 13:44:00.000', endedAt: '2026-11-25 14:30:00.000',
+      projectId: 1, taskId: 3, workflow: 'delivery', status: 'succeeded', costUSD: 4.15, startedAt: '2026-11-25 13:44:00.000', endedAt: '2026-11-25 14:30:00.000',
       title: 'Hamburger menu for mobile', workflowSnapshot: '', engineState: '{}', deliveryBranch: 'saturn/hamburger-menu', baseBranch: 'main', filesChanged: 7, linesChanged: 210,
     })])
     const user = userEvent.setup()
@@ -131,8 +131,8 @@ describe('Details drawer', () => {
     await renderApp(server)
     expect(screen.getByRole('img', { name: 'Ready to merge' })).toBeInTheDocument()
     server.pushChanges([upsert('run', 3, {
-      projectId: 1, taskId: 3, workflow: 'feature-delivery', currentStep: 'review', status: 'running', startedAt: '2026-11-25 13:44:00.000',
-      title: 'Hamburger menu for mobile', workflowSnapshot: 'name: Feature delivery\nsteps:\n  - id: review\n    type: agent\n    agent: checker\n', engineState: '{}',
+      projectId: 1, taskId: 3, workflow: 'delivery', currentStep: 'check:Reviewer', status: 'running', startedAt: '2026-11-25 13:44:00.000',
+      title: 'Hamburger menu for mobile', workflowSnapshot: '', engineState: JSON.stringify({ crew: { checkers: [{ name: 'Reviewer', role: 'reviewer' }] } }),
     }), upsert('chatRequest', 31, { projectId: 1, taskId: 3, runId: 3, kind: 'approval', title: 'Approve the hamburger menu', status: 'answered', createdAt: '2026-11-25 14:22:00.000' })])
     expect(await screen.findByRole('img', { name: 'In review' })).toBeInTheDocument()
     expect(useApp.getState().version).toBeGreaterThan(1)

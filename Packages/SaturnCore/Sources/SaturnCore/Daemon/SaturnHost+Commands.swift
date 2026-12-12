@@ -159,11 +159,6 @@ extension SaturnHost {
             let project = try requireProject(command.projectID)
             return try LegacyAgentNames.rewrite(in: project.filesRoot)
         }
-        router.register(ProjectCommands.InstallDefaults.self) { [unowned self] command in
-            let project = try requireProject(command.projectID)
-            try ProjectConfigLoader.installDefaults(repository: project.filesRoot)
-            return Done()
-        }
         router.register(ProjectCommands.CreateWorktree.self) { [unowned self] command in
             let project = try requireProject(command.projectID)
             try await worktreeManager(for: project).create(agent: command.agent, slug: command.slug)
@@ -226,7 +221,7 @@ extension SaturnHost {
         router.register(ChatCommands.Create.self) { [unowned self] command in
             let project = try requireProject(command.projectID)
             return try await chatSession.createRequest(
-                command.text, attachments: command.attachments, in: project, workflow: command.workflow,
+                command.text, attachments: command.attachments, in: project,
                 chatModel: command.chatModel, chatEffort: command.chatEffort
             )
         }
@@ -309,10 +304,6 @@ extension SaturnHost {
         }
         router.register(ChatCommands.SetChatModel.self) { [unowned self] command in
             try chatSession.setChatModel(model: command.model, effort: command.effort, for: try requireChat(command.chatID))
-            return Done()
-        }
-        router.register(ChatCommands.SetWorkflow.self) { [unowned self] command in
-            try database.setWorkflow(command.workflow, chatId: command.chatID)
             return Done()
         }
         router.register(ChatCommands.StartProposal.self) { [unowned self] command in
@@ -410,15 +401,7 @@ extension SaturnHost {
     private func registerRunCommands() {
         router.register(RunCommands.Start.self) { [unowned self] command in
             let chat = try requireChat(command.chatID)
-            let project = try requireProject(chat.projectId)
-            let config = ProjectConfigLoader.load(repository: project.filesRoot)
-            guard let workflow = config.workflow(command.workflow) else {
-                throw ChatSessionError.unknownWorkflow(command.workflow)
-            }
-            let adapted = await chatSession.capabilities.expectations(for: project, testing: config.testing)
-            let run = try engine.start(task: chat, workflow: workflow, project: project, title: command.title, brief: command.brief)
-            chatSession.record(adapted.expectations, problem: adapted.problem, on: run)
-            return run
+            return try await chatSession.startRun(on: chat, title: command.title, brief: command.brief, in: try requireProject(chat.projectId))
         }
         router.register(RunCommands.ResolveApproval.self) { [unowned self] command in
             let run = try requireRun(command.runID)

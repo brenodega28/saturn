@@ -24,7 +24,6 @@ extension AgentWorkflowDriver {
         }
         document.title = request.title
         document.workers = request.workers
-        if let workflow = request.workflow { document.workflow = workflow }
         if let owner = request.owner { document.owner = owner }
         document.summary = request.summary
         document.brief = request.brief
@@ -115,7 +114,7 @@ extension AgentWorkflowDriver {
     static func workersGuide(_ workers: [SpecWorker]) -> String {
         guard !workers.isEmpty else { return "" }
         let builders = workers.filter { $0.kind == .builder }.count
-        return " The approval covers the workers it lists (\(builders) builder\(builders == 1 ? "" : "s")) and its workflow: you proposed that agent count and the user confirmed it, so a plan within it goes straight to build; don’t ask again. Saturn rejects a plan with more builders or a new role; ask the user with `\(HandoffTool.askHuman.qualifiedName)` before going beyond it."
+        return " The approval covers the workers it lists (\(builders) builder\(builders == 1 ? "" : "s")) and its checkers: you proposed that agent count and the user confirmed it, so a plan within it goes straight to build; don’t ask again. Saturn rejects a plan with more builders or a new role; ask the user with `\(HandoffTool.askHuman.qualifiedName)` before going beyond it."
     }
 
     func criteriaGuide(for run: Run) -> String? {
@@ -130,16 +129,17 @@ extension AgentWorkflowDriver {
         return merged
     }
 
-    func criteriaVerdicts(_ outputs: [PreviousOutput], workflow: WorkflowDefinition?) -> [Verdict] {
+    func criteriaVerdicts(_ outputs: [PreviousOutput], pipeline: DeliveryPipeline) -> [Verdict] {
         outputs.compactMap { output in
-            guard let verdict = output.output.verdict, workflow?.step(output.stepId).map({ $0.type == .agent }) ?? true else { return nil }
+            guard let verdict = output.output.verdict, pipeline.step(output.stepId).map({ $0.kind == .check }) ?? true else { return nil }
             return verdict
         }
     }
 
     func criteriaGate(_ context: StepContext) -> (findings: [GateFinding], results: [CriterionResult]) {
         guard let criteria = runSpec(runId: context.run.id)?.acceptanceCriteria, !criteria.isEmpty else { return ([], []) }
-        let verdicts = criteriaVerdicts(context.inputs.previousOutputs, workflow: workflowSnapshot(context.run))
+        let crew = context.run.id.flatMap { try? runtime.database.engineState(runId: $0) }?.crew
+        let verdicts = criteriaVerdicts(context.inputs.previousOutputs, pipeline: RunEngine.pipeline(for: context.run, crew: crew))
         return (SpecCriteria.findings(criteria: criteria, verdicts: verdicts), SpecCriteria.report(criteria: criteria, verdicts: verdicts))
     }
 
@@ -200,7 +200,7 @@ extension AgentWorkflowDriver {
                   let output = try? JSONDecoder().decode(StepOutput.self, from: Data(text.utf8)) else { return nil }
             return PreviousOutput(stepId: step.stepId, iteration: step.iteration, outcome: step.outcome, output: output)
         }
-        var done = SpecCriteria.ticked(committed, verdicts: criteriaVerdicts(outputs, workflow: workflowSnapshot(run)))
+        var done = SpecCriteria.ticked(committed, verdicts: criteriaVerdicts(outputs, pipeline: runtime.database.pipeline(for: run)))
         done.status = .done
         if !done.linkedRuns.contains(runId) { done.linkedRuns.append(runId) }
         try await writeAndCommit(done, at: spec.link.path, in: worktree, message: "Update spec: \(done.title)", git: git)

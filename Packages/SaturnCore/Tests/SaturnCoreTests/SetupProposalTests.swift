@@ -17,18 +17,6 @@ import Testing
                 "description": .string("Reviews the API."), "instructions": .string("Check auth on every endpoint."),
             ]),
         ]),
-        "workflow": .object([
-            "id": .string("django-delivery"), "name": .string("Django delivery"), "description": .string("Plan, build, review."),
-            "steps": .array([
-                .object(["id": .string("plan"), "type": .string("agent"), "agent": .string("lead"), "next": .string("build")]),
-                .object(["id": .string("build"), "type": .string("spawn"), "agent": .string("developer"), "next": .string("review")]),
-                .object([
-                    "id": .string("review"), "type": .string("agent"), "agent": .string("api-reviewer"),
-                    "routes": .object(["approved": .string("end"), "changes_requested": .string("build")]),
-                ]),
-            ]),
-        ]),
-        "make_default": .bool(true),
         "agents_md": .object([
             "commands": .string("- Test: `pytest`\n- Lint: `ruff check .`"),
             "conventions": .string("- Keep views thin."),
@@ -62,24 +50,21 @@ import Testing
     func makeRepository() throws -> URL {
         let root = FileManager.default.temporaryDirectory.appending(path: "saturn-setup-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try ProjectConfigLoader.installDefaults(repository: root)
+        try FileManager.default.createDirectory(at: ProjectConfig.directory(in: root), withIntermediateDirectories: true)
         return root
     }
 
-    @Test func theToolArgumentsDecodeWithTheWorkflowID() throws {
+    @Test func theToolArgumentsDecode() throws {
         let proposal = try proposal()
         #expect(proposal.specFolder == ".saturn/specs")
         #expect(proposal.agents.map(\.id) == ["developer", "api-reviewer"])
         #expect(proposal.agents.first?.kind == .builder)
-        #expect(proposal.workflow.id == "django-delivery")
-        #expect(proposal.workflow.step("build")?.profile == "developer")
         #expect(proposal.agentsMd.commands == "- Test: `pytest`\n- Lint: `ruff check .`")
         #expect(proposal.areaDocs == [AreaDoc(path: "api/AGENTS.md", body: "# API\n\n- Use the service layer.")])
-        #expect(proposal.makeDefault)
         #expect(proposal.agentsMd.purpose == "A shared todo API for small teams.")
         #expect(proposal.testing.expectations == [.unit, .integration])
         #expect(SetupProposal.decode(json: proposal.json) == proposal)
-        let required = ["mission", "spec_folder", "agents", "workflow", "make_default", "agents_md", "testing"]
+        let required = ["mission", "spec_folder", "agents", "agents_md", "testing"]
         #expect(HandoffTool.proposeSetup.inputSchema["required"] == .array(required.map(JSONValue.string)))
         #expect(HandoffTool.proposeSetup.inputSchema["properties"]?["agents_md"]?["required"] == .array(["commands", "stack", "purpose", "testing"].map(JSONValue.string)))
     }
@@ -88,26 +73,18 @@ import Testing
         #expect(try proposal().validate(against: ProjectConfig()) == [])
     }
 
-    @Test func validationCatchesBadFoldersIDsAndWorkflows() throws {
+    @Test func validationCatchesBadFoldersAndIDs() throws {
         var bad = try proposal()
         bad.specFolder = "docs"
         bad.agents.append(bad.agents[0])
         bad.agents.append(AgentProfile(id: "builder", name: "B", kind: .builder, instructions: "x"))
         bad.agents.append(AgentProfile(id: "Big_Agent", name: "C", kind: .checker, instructions: "y"))
-        bad.workflow.steps[2].routes["changes_requested"] = WorkflowRoute(to: "nowhere")
-        bad.workflow.steps.append(WorkflowStep(id: "qa", type: .agent, profile: "ghost"))
 
         let errors = bad.validate(against: ProjectConfig())
         #expect(errors.contains("spec_folder must be “spec” or “.saturn/specs”, not “docs”"))
         #expect(errors.contains("agent id “developer” is used more than once"))
         #expect(errors.contains("agent “builder”: “builder” is reserved for the built-in agent kinds"))
         #expect(errors.contains("agent “Big_Agent”: “Big_Agent” must be lowercase kebab-case, like django-builder"))
-        #expect(errors.contains("workflow: steps.review: routes to unknown step “nowhere”"))
-        #expect(errors.contains("workflow: steps.qa: agent “ghost” isn’t pilot, builder, checker or an agent profile in .saturn/agents"))
-
-        var unnamed = try proposal()
-        unnamed.workflow.id = ""
-        #expect(unnamed.validate(against: ProjectConfig()) == ["workflow: needs an id in lowercase kebab-case, like django-delivery"])
     }
 
     @Test func missingAgentsMdOrTestingAreValidationErrors() throws {
@@ -133,22 +110,12 @@ import Testing
                 .object(["id": .string("django-builder"), "name": .string("Django"), "kind": .string("builder"), "description": .string("API"), "instructions": .string("i")]),
                 .object(["id": .string("react-builder"), "name": .string("React"), "kind": .string("builder"), "description": .string("UI"), "instructions": .string("i")]),
             ])
-            $0["workflow"] = .object([
-                "id": .string("django-delivery"), "name": .string("Django delivery"),
-                "steps": .array([.object(["id": .string("build"), "type": .string("spawn"), "agent": .string("django-builder")])]),
-            ])
         })
         #expect(perArea.contains("agents: propose exactly one builder profile, with the id developer (found “django-builder”, “react-builder”); put each area’s rules in area_docs instead of a builder per area"))
-        #expect(perArea.contains("workflow: steps.build: build steps must use agent developer, not django-builder"))
 
         var renamed = try proposal()
         renamed.agents[0].id = "engineer"
-        renamed.workflow.steps[1].agentChoice = "engineer"
         #expect(renamed.validate(against: ProjectConfig()).contains { $0.hasPrefix("agents: propose exactly one builder profile, with the id developer (found “engineer”)") })
-
-        var plainBuilder = try proposal()
-        plainBuilder.workflow.steps[1].agentChoice = "builder"
-        #expect(plainBuilder.validate(against: ProjectConfig()) == ["workflow: steps.build: build steps must use agent developer, not builder"])
 
         let valid = try proposal()
         #expect(valid.agents.filter { $0.kind == .builder }.map(\.id) == [SetupProposal.developerID])
@@ -229,7 +196,7 @@ import Testing
         let files = try proposal().files(in: repository, onboardingVersion: 1, now: Date(timeIntervalSince1970: 0))
         #expect(files.map(\.path) == [
             ".saturn/specs/mission.md", ".saturn/specs.yaml", ".saturn/agents/developer.yaml", ".saturn/agents/api-reviewer.yaml",
-            ".saturn/workflows/django-delivery.yaml", ".saturn/project.yaml", "AGENTS.md", "CLAUDE.md", "api/AGENTS.md", ".saturn/testing.yaml", ".saturn/onboarding.yaml",
+            "AGENTS.md", "CLAUDE.md", "api/AGENTS.md", ".saturn/testing.yaml", ".saturn/onboarding.yaml",
         ])
         #expect(files.filter(\.overwrites).map(\.path) == [])
         #expect(files[1].contents == "folder: .saturn/specs\n")
@@ -242,11 +209,10 @@ import Testing
         #expect(files.first { $0.path == "CLAUDE.md" }?.contents == "@AGENTS.md\n")
         #expect(files.first { $0.path == ".saturn/testing.yaml" }?.contents == "expectations:\n- unit\n- integration\n")
 
-        try ProjectConfigLoader.write(ProjectPreferences(defaultWorkflow: "feature-delivery"), repository: repository)
         try "# Rules\n\n- Be kind.\n".write(to: repository.appending(path: "AGENTS.md"), atomically: true, encoding: .utf8)
         try "@AGENTS.md\n".write(to: repository.appending(path: "CLAUDE.md"), atomically: true, encoding: .utf8)
         let again = try proposal().files(in: repository)
-        #expect(again.filter(\.overwrites).map(\.path) == [".saturn/project.yaml", "AGENTS.md"])
+        #expect(again.filter(\.overwrites).map(\.path) == ["AGENTS.md"])
         #expect(!again.contains { $0.path == "CLAUDE.md" })
         #expect(again.first { $0.path == "AGENTS.md" }?.contents.hasPrefix("# Rules\n\n- Be kind.\n\n## Commands\n\n- Test: `pytest`") == true)
         #expect(!FileManager.default.fileExists(atPath: repository.appending(path: ".saturn/specs/mission.md").path))
@@ -263,9 +229,7 @@ import Testing
         #expect(config.specs.folder == ".saturn/specs")
         #expect(config.agents.map(\.id) == ["api-reviewer", "developer"])
         #expect(try String(contentsOf: repository.appending(path: "api/AGENTS.md"), encoding: .utf8) == "# API\n\n- Use the service layer.\n")
-        #expect(config.workflow("django-delivery")?.step("review")?.profile == "api-reviewer")
-        #expect(config.workflow("feature-delivery") != nil)
-        #expect(config.preferences.defaultWorkflow == "django-delivery")
+        #expect(!FileManager.default.fileExists(atPath: repository.appending(path: ".saturn/workflows").path))
         #expect(config.testing == TestingExpectations(expectations: [.unit, .integration]))
         #expect(AgentInstructions.status(repository: repository).isSetUp)
         #expect(OnboardingRecord.recordedVersion(in: repository) == 2)
@@ -276,10 +240,8 @@ import Testing
 
         var repoFolder = proposal
         repoFolder.specFolder = "spec"
-        repoFolder.makeDefault = false
         let files = try repoFolder.apply(to: repository)
-        #expect(!files.contains { $0.path == ".saturn/project.yaml" })
-        #expect(files.first { $0.path == ".saturn/workflows/django-delivery.yaml" }?.overwrites == true)
+        #expect(!files.contains { $0.path.hasPrefix(".saturn/workflows/") })
         #expect(ProjectConfigLoader.load(repository: repository).specs.folder == "spec")
         #expect(FileManager.default.fileExists(atPath: repository.appending(path: "spec/mission.md").path))
     }
@@ -336,7 +298,6 @@ import Testing
         #expect(ProjectConfigLoader.load(repository: root).testing?.expectations == [.unit, .integration])
         #expect(try cards(setup, onboarding).last?.status == .applied)
         let config = ProjectConfigLoader.load(repository: root)
-        #expect(config.preferences.defaultWorkflow == "django-delivery")
         #expect(config.agents.count == 2)
         #expect(OnboardingRecord.recordedVersion(in: root) == OnboardingDefinition.bundled.version)
         let transcript = setup.harness.runtime.paths.transcript(owner.id!)

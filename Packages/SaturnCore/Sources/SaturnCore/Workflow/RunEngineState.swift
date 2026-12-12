@@ -1,5 +1,4 @@
 import Foundation
-import Yams
 
 public enum HoldReason: String, Sendable, Hashable, Codable, CaseIterable {
     case approval
@@ -120,11 +119,13 @@ public struct RunEngineState: Sendable, Hashable, Codable {
     public var feedback: Feedback?
     public var reviewNotes: [String]
     public var pilotAttempts: [String: Int]
+    public var crew: PipelineCrew?
 
     public init(
         cursor: RunCursor? = nil, hold: RunHold? = nil, loopCounts: [String: Int] = [:], extraLoops: [String: Int] = [:],
-        feedback: Feedback? = nil, reviewNotes: [String] = [], pilotAttempts: [String: Int] = [:]
+        feedback: Feedback? = nil, reviewNotes: [String] = [], pilotAttempts: [String: Int] = [:], crew: PipelineCrew? = nil
     ) {
+        self.crew = crew
         self.reviewNotes = reviewNotes
         self.pilotAttempts = pilotAttempts
         self.cursor = cursor
@@ -144,6 +145,7 @@ public struct RunEngineState: Sendable, Hashable, Codable {
         self.reviewNotes = try container.decodeIfPresent([String].self, forKey: .reviewNotes) ?? []
         self.pilotAttempts = try container.decodeIfPresent([String: Int].self, forKey: .pilotAttempts)
             ?? decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent([String: Int].self, forKey: .leadAttempts) ?? [:]
+        self.crew = try container.decodeIfPresent(PipelineCrew.self, forKey: .crew)
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -168,14 +170,8 @@ public struct RunEngineState: Sendable, Hashable, Codable {
     static func loopKey(from stepId: String, outcome: String) -> String { "\(stepId)->\(outcome)" }
 }
 
-extension Run {
-    public var snapshotWorkflow: WorkflowDefinition? {
-        try? YAMLDecoder().decode(WorkflowDefinition.self, from: workflowSnapshot)
-    }
-}
-
 extension RunHold {
-    public func isChecksExhausted(in workflow: WorkflowDefinition?) -> Bool {
-        reason == .stepFailed && !isPilotFixing && workflow?.step(stepId)?.type == .check
+    public func isChecksExhausted(in pipeline: DeliveryPipeline?) -> Bool {
+        reason == .stepFailed && !isPilotFixing && pipeline?.step(stepId)?.kind == .checks
     }
 }

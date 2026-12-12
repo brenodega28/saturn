@@ -16,7 +16,6 @@ export interface Chat {
   id: number
   projectId: number
   title: string
-  workflow: string | null
   status: string
   closedAt: Date | null
   closeReason: string | null
@@ -104,7 +103,6 @@ export interface ChatMessage {
   taskId: number
   kind: string
   text: string
-  workflow: string | null
   title: string | null
   status: string | null
   runId: number | null
@@ -149,17 +147,23 @@ export interface RunStep {
   endedAt: Date | null
 }
 
-export interface WorkflowStep {
+export type StepKind = 'plan' | 'build' | 'checks' | 'gates' | 'check' | 'approve' | 'merge'
+
+export interface PipelineStep {
   id: string
-  type: string
-  title?: string
+  kind: StepKind
+  title: string
   agent?: AgentKind
-  maxRounds?: number
 }
 
-export interface Workflow {
+export interface PipelineChecker {
   name: string
-  steps: WorkflowStep[]
+  role: string
+  model?: string
+}
+
+export interface Pipeline {
+  steps: PipelineStep[]
 }
 
 export interface RunHold {
@@ -214,7 +218,7 @@ export function toProject(row: Row): Project {
 
 export function toChat(row: Row): Chat {
   return {
-    id: row.rowid, projectId: num(row.projectId), title: text(row.title), workflow: optionalText(row.workflow), status: text(row.status),
+    id: row.rowid, projectId: num(row.projectId), title: text(row.title), status: text(row.status),
     closedAt: date(row.closedAt), closeReason: optionalText(row.closeReason), finishedAt: date(row.finishedAt), viewedAt: date(row.viewedAt),
     chatModel: optionalText(row.chatModel), chatEffort: optionalText(row.chatEffort),
     kind: optionalText(row.kind) === 'task' ? 'task' : 'chat', parentChatId: optionalNum(row.parentChatId), lastClearedAt: date(row.lastClearedAt),
@@ -249,7 +253,7 @@ function messageKind(kind: string): string {
 export function toChatMessage(row: Row): ChatMessage {
   return {
     id: row.rowid, projectId: num(row.projectId), taskId: num(row.taskId), kind: messageKind(text(row.kind)), text: text(row.text),
-    workflow: optionalText(row.workflow), title: optionalText(row.title), status: optionalText(row.status), runId: optionalNum(row.runId),
+    title: optionalText(row.title), status: optionalText(row.status), runId: optionalNum(row.runId),
     createdAt: date(row.createdAt) ?? new Date(0), permissionRequestId: optionalNum(row.permissionRequestId),
     permissionStatus: optionalText(row.permissionStatus), capability: optionalText(row.capability), clearedAt: date(row.clearedAt),
   }
@@ -285,34 +289,73 @@ export function guessKind(role: string): AgentKind {
   return 'builder'
 }
 
-const workflowCache = new Map<string, Workflow | null>()
+export const PIPELINE_MAX_ROUNDS = 3
 
-export function runWorkflow(run: Pick<Run, 'workflowSnapshot'>): Workflow | null {
-  const source = run.workflowSnapshot
-  if (!source) return null
-  if (workflowCache.has(source)) return workflowCache.get(source) ?? null
-  let workflow: Workflow | null = null
-  try {
-    const parsed = parseYAML(source) as { name?: string; steps?: Array<Record<string, unknown>> } | null
-    if (parsed && Array.isArray(parsed.steps)) {
-      workflow = {
-        name: String(parsed.name ?? ''),
-        steps: parsed.steps.map((step) => {
-          const named = typeof step.agent === 'string' ? step.agent.trim() : ''
-          const legacy = typeof step.role === 'string' ? step.role : undefined
-          const agent = named ? kindOf(named) : legacy ? guessKind(legacy) : undefined
-          return {
-            id: String(step.id ?? ''), type: String(step.type ?? 'agent'), title: typeof step.title === 'string' ? step.title : undefined,
-            agent, maxRounds: typeof step.max_rounds === 'number' ? step.max_rounds : undefined,
-          }
-        }),
-      }
-    }
-  } catch {
-    workflow = null
+const legacyCache = new Map<string, Pipeline | null>()
+
+export function runPipeline(run: Pick<Run, 'workflowSnapshot' | 'engineState'>): Pipeline {
+  return (run.workflowSnapshot ? cachedLegacyPipeline(run.workflowSnapshot) : null) ?? deliveryPipeline(runCrew(run.engineState))
+}
+
+function cachedLegacyPipeline(snapshot: string): Pipeline | null {
+  if (!legacyCache.has(snapshot)) legacyCache.set(snapshot, legacyPipeline(snapshot))
+  return legacyCache.get(snapshot) ?? null
+}
+
+export function deliveryPipeline(checkers: PipelineChecker[]): Pipeline {
+  return {
+    steps: [
+      { id: 'plan', kind: 'plan', title: 'Plan & split the task', agent: 'pilot' },
+      { id: 'build', kind: 'build', title: 'Build the plan', agent: 'builder' },
+      { id: 'checks', kind: 'checks', title: 'Checks' },
+      { id: 'gates', kind: 'gates', title: 'Gates' },
+      ...checkers.map((checker): PipelineStep => ({ id: `check:${checker.name}`, kind: 'check', title: checker.name, agent: 'checker' })),
+      { id: 'approve', kind: 'approve', title: 'You approve' },
+      { id: 'merge', kind: 'merge', title: 'Merge' },
+    ],
   }
-  workflowCache.set(source, workflow)
-  return workflow
+}
+
+function runCrew(engineState: string): PipelineChecker[] {
+  try {
+    const state = JSON.parse(engineState) as { crew?: { checkers?: PipelineChecker[] } }
+    return (state.crew?.checkers ?? []).filter((checker) => typeof checker?.name === 'string')
+  } catch {
+    return []
+  }
+}
+
+function legacyPipeline(snapshot: string): Pipeline | null {
+  try {
+    const parsed = parseYAML(snapshot) as { steps?: Array<Record<string, unknown>> } | null
+    if (!parsed || !Array.isArray(parsed.steps)) return null
+    let built = false
+    const steps: PipelineStep[] = []
+    for (const step of parsed.steps) {
+      const named = typeof step.agent === 'string' ? step.agent.trim() : typeof step.role === 'string' ? step.role : ''
+      const agent = named ? kindOf(named) : undefined
+      let kind = legacyKind(String(step.type ?? 'agent'), agent)
+      if (!kind) continue
+      if (kind === 'plan' && built) kind = 'check'
+      if (kind === 'build') built = true
+      const id = String(step.id ?? '')
+      steps.push({ id, kind, title: typeof step.title === 'string' ? step.title : id, agent: agent ?? (kind === 'check' ? 'checker' : undefined) })
+    }
+    return { steps: [...steps, { id: 'end', kind: 'merge', title: 'Merge' }] }
+  } catch {
+    return null
+  }
+}
+
+function legacyKind(type: string, agent: AgentKind | undefined): StepKind | null {
+  if (type === 'spawn') return 'build'
+  if (type === 'approval') return 'approve'
+  if (type === 'check') return 'checks'
+  if (type === 'gates') return 'gates'
+  if (type !== 'agent') return null
+  if (agent === 'pilot') return 'plan'
+  if (agent === 'builder') return 'build'
+  return 'check'
 }
 
 export function runHold(run: Pick<Run, 'engineState' | 'status'>): RunHold | null {

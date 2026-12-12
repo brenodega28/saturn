@@ -78,7 +78,6 @@ export const ICONS = {
   details: 'M4 5h16v14H4zM15 5v14',
   attach: 'M8 12.5l5.6-5.6a3 3 0 0 1 4.2 4.2L11 18a5 5 0 0 1-7-7l6.4-6.4',
   send: 'M12 19V5M6 11l6-6 6 6',
-  workflow: 'M6 4h5v5H6zM13 15h5v5h-5zM8.5 9v3a2 2 0 0 0 2 2h3a2 2 0 0 1 2 2',
   plus: 'M12 5v14M5 12h14',
   close: 'M6 6l12 12M18 6L6 18',
   search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M20 20l-4-4',

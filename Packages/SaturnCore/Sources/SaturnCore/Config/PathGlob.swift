@@ -1,42 +1,5 @@
 import Foundation
 
-public struct ConditionFacts: Sendable, Hashable {
-    public var labels: [String]
-    public var diff: DiffInfo?
-    public var outcomes: [String: String]
-
-    public init(labels: [String], diff: DiffInfo? = nil, outcomes: [String: String] = [:]) {
-        self.labels = labels
-        self.diff = diff
-        self.outcomes = outcomes
-    }
-}
-
-extension StepCondition {
-    public var needsDiff: Bool { pathsAny != nil || diffLinesOver != nil }
-
-    public func evaluate(_ facts: ConditionFacts) -> Bool {
-        var checks: [Bool] = []
-        if let labelsAny {
-            let taskLabels = Set(facts.labels.map { $0.lowercased() })
-            checks.append(labelsAny.contains { taskLabels.contains($0.lowercased()) })
-        }
-        if let pathsAny {
-            let paths = facts.diff?.paths ?? []
-            let globs = pathsAny.map(PathGlob.init)
-            checks.append(paths.contains { path in globs.contains { $0.matches(path) } })
-        }
-        if let diffLinesOver {
-            checks.append((facts.diff?.lines ?? 0) > diffLinesOver)
-        }
-        if let outcomeOf {
-            let actual = facts.outcomes[outcomeOf]
-            checks.append(equals.map { actual == $0 } ?? (actual != nil))
-        }
-        return !checks.isEmpty && checks.allSatisfy(\.self)
-    }
-}
-
 public struct PathGlob: Sendable, Hashable {
     public let pattern: String
     private let expression: String

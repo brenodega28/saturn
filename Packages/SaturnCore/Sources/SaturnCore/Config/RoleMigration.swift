@@ -41,9 +41,6 @@ public enum RoleMigration {
 
     public static func needsMigration(repository: URL) -> Bool {
         FileManager.default.fileExists(atPath: rolesDirectory(in: repository).path)
-            || workflowFiles(in: repository).contains { file in
-                (try? decodeWorkflow(file))?.steps.contains { $0.legacyRole != nil } == true
-            }
     }
 
     @discardableResult
@@ -51,7 +48,6 @@ public enum RoleMigration {
         guard needsMigration(repository: repository) else { return [] }
         var notices: [MigrationNotice] = []
         let roles = loadRoles(in: repository, notices: &notices)
-        try migrateWorkflows(in: repository, roles: roles, notices: &notices)
         try migrateDocs(in: repository, roles: roles, notices: &notices)
         try migratePermissions(in: repository, roles: roles, notices: &notices)
         for role in roles.values.sorted(by: { $0.id < $1.id }) where needsSkill(role) {
@@ -74,34 +70,6 @@ public enum RoleMigration {
             roles[id] = role
         }
         return roles
-    }
-
-    static func migrateWorkflows(in repository: URL, roles: [String: RoleDefinition], notices: inout [MigrationNotice]) throws {
-        for file in workflowFiles(in: repository) {
-            guard var workflow = try? decodeWorkflow(file), workflow.steps.contains(where: { $0.legacyRole != nil }) else { continue }
-            let name = relative(file, to: repository)
-            for index in workflow.steps.indices {
-                guard let roleID = workflow.steps[index].legacyRole else { continue }
-                var step = workflow.steps[index]
-                var kind: AgentKind
-                if let role = roles[roleID] {
-                    kind = role.kind
-                    if step.model == nil { step.model = role.model }
-                } else {
-                    kind = AgentKind.guessing(roleID: roleID)
-                    if AgentKind(id: roleID) == nil {
-                        notices.append(MigrationNotice(file: name, message: "steps.\(step.id): role “\(roleID)” has no file, so it became a \(kind.name) by its name"))
-                    }
-                }
-                if step.type == .spawn { kind = .builder }
-                step.agent = kind
-                step.legacyRole = nil
-                workflow.steps[index] = step
-                let model = step.model.map { " on \($0)" } ?? ""
-                notices.append(MigrationNotice(file: name, message: "steps.\(step.id): role “\(roleID)” is now agent \(kind.rawValue)\(model)"))
-            }
-            try ProjectConfigLoader.writeYAML(workflow, to: file)
-        }
     }
 
     static func migrateDocs(in repository: URL, roles: [String: RoleDefinition], notices: inout [MigrationNotice]) throws {
@@ -300,14 +268,6 @@ public enum RoleMigration {
             .split(whereSeparator: \.isNewline)
             .joined(separator: " ")
         return "\"\(escaped)\""
-    }
-
-    static func workflowFiles(in repository: URL) -> [URL] {
-        yamlFiles(in: ProjectConfigLoader.workflowsDirectory(in: repository))
-    }
-
-    static func decodeWorkflow(_ file: URL) throws -> WorkflowDefinition {
-        try YAMLDecoder().decode(WorkflowDefinition.self, from: String(contentsOf: file, encoding: .utf8))
     }
 
     private static func yamlFiles(in directory: URL) -> [URL] {

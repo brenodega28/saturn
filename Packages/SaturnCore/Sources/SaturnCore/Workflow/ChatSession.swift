@@ -4,7 +4,6 @@ public enum ChatSessionError: Error, LocalizedError, Equatable {
     case proposalClosed
     case setupClosed
     case runInProgress
-    case unknownWorkflow(String)
     case remoteOnboarding
     case onboardingDuringRun
     case archivedChat
@@ -15,7 +14,6 @@ public enum ChatSessionError: Error, LocalizedError, Equatable {
         case .proposalClosed: "This proposal was already started or dismissed."
         case .setupClosed: "This setup was already applied or dismissed."
         case .runInProgress: "A run for this request is still going. Wait for it to end, or cancel it first."
-        case .unknownWorkflow(let id): "The workflow “\(id)” no longer exists in .saturn/workflows."
         case .remoteOnboarding: "Remote projects can’t be onboarded with the Commander."
         case .onboardingDuringRun: "Onboarding can’t restart while a run in this chat is going. Wait for it to end, or cancel it first."
         case .clearOnlyMainChats: "/clear works only in a project’s Commander chat or a General chat, not in a task’s Pilot chat."
@@ -91,7 +89,7 @@ public final class ChatSession {
 
     @discardableResult
     public func createRequest(
-        _ text: String, attachments: [ChatAttachment] = [], in project: Project, workflow: String? = nil,
+        _ text: String, attachments: [ChatAttachment] = [], in project: Project,
         chatModel: String? = nil, chatEffort: ChatEffort? = nil, kind: RequestKind = .chat, now: Date = .now
     ) async throws -> Chat {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -101,7 +99,6 @@ public final class ChatSession {
             : try database.startNewMainChat(projectId: projectId, reusingEmpty: true, now: now)
         task.title = Self.title(text: typed, attachments: attachments)
         task.body = ChatAttachment.prompt(text: typed, attachments: attachments)
-        task.workflow = workflow
         task.chatModel = chatModel
         task.chatEffort = chatEffort
         task.createdAt = now
@@ -226,7 +223,7 @@ public final class ChatSession {
         let notes = [
             pendingUpdates,
             driver.rejectionNote(projectId: task.projectId, taskId: taskId),
-            try workflowNote(taskId: taskId), try statusNote(taskId: taskId),
+            try statusNote(taskId: taskId),
         ].compactMap(\.self)
         let status = notes.isEmpty ? "" : (prompt.isEmpty ? "" : "\n\n---\n") + notes.joined(separator: "\n\n---\n")
         session.send(prompt + status, images: attachments.filter(\.isImage), messageId: message.id)
@@ -323,8 +320,7 @@ public final class ChatSession {
     @discardableResult
     public func start(_ proposal: ChatMessage, in project: Project) async throws -> Run {
         let current = try openProposal(proposal)
-        guard let workflow = current.workflow else { throw ChatSessionError.proposalClosed }
-        let launch = RunLaunch(taskId: current.taskId, workflow: workflow, title: current.title, brief: current.text)
+        let launch = RunLaunch(taskId: current.taskId, title: current.title, brief: current.text)
         let run = try await start(launch, in: project) { _ = try self.openProposal(proposal) }
         var started = try database.chatMessage(id: current.id ?? -1) ?? current
         started.status = .started
@@ -346,13 +342,10 @@ public final class ChatSession {
         guard FileManager.default.fileExists(atPath: store.draftURL(projectId: task.projectId, taskId: taskId).path),
               let document = try store.draft(projectId: task.projectId, taskId: taskId) else { throw SpecReviewError.noDraft }
         guard document.status == .draft || document.status == .rejected || document.status == .approved else { throw SpecReviewError.committed }
-        if let proposal = try openProposal(taskId: taskId), document.workflow == nil || document.workflow == proposal.workflow {
+        if let proposal = try openProposal(taskId: taskId) {
             return try await approving(document, in: task) { try await start(proposal, in: project) }
         }
-        let config = ProjectConfigLoader.load(repository: project.filesRoot)
-        let workflow = document.workflow ?? [Self.specWorkflow, task.workflow, config.preferences.defaultWorkflow].compactMap(\.self).first { config.workflow($0) != nil }
-        guard let workflow else { throw ChatSessionError.unknownWorkflow(Self.specWorkflow) }
-        let launch = RunLaunch(taskId: taskId, workflow: workflow, title: document.title, brief: Self.brief(for: document))
+        let launch = RunLaunch(taskId: taskId, title: document.title, brief: Self.brief(for: document))
         return try await approving(document, in: task) { try await start(launch, in: project) {} }
     }
 
@@ -366,8 +359,6 @@ public final class ChatSession {
         }
     }
 
-    nonisolated static let specWorkflow = "feature-delivery"
-
     static func brief(for document: SpecDocument) -> String {
         var parts = [document.summary.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }
         if !document.acceptanceCriteria.isEmpty {
@@ -378,9 +369,13 @@ public final class ChatSession {
 
     struct RunLaunch {
         var taskId: Int64
-        var workflow: String
         var title: String?
         var brief: String
+    }
+
+    public func startRun(on chat: Chat, title: String?, brief: String?, in project: Project) async throws -> Run {
+        guard let taskId = chat.id else { throw RunEngineError.invalidState("The request is gone.") }
+        return try await start(RunLaunch(taskId: taskId, title: title, brief: brief ?? chat.body), in: project) {}
     }
 
     func start(_ launch: RunLaunch, in project: Project, recheck: () throws -> Void) async throws -> Run {
@@ -388,7 +383,6 @@ public final class ChatSession {
         guard try database.task(id: taskId) != nil else { throw RunEngineError.invalidState("The request is gone.") }
         guard try !database.runs(taskId: taskId).contains(where: \.isActive) else { throw ChatSessionError.runInProgress }
         let config = ProjectConfigLoader.load(repository: project.filesRoot)
-        guard let workflow = config.workflow(launch.workflow) else { throw ChatSessionError.unknownWorkflow(launch.workflow) }
         try await clearPreviousRunAgents(taskId: taskId, in: project)
         let adapted = await capabilities.expectations(for: project, testing: config.testing)
         try recheck()
@@ -399,7 +393,8 @@ public final class ChatSession {
         if task.isClosed || task.isFinished {
             try database.setClosed(taskId: taskId, reason: nil, at: .now)
         }
-        let run = try engine.start(task: task, workflow: workflow, project: project, title: launch.title, brief: launch.brief)
+        let crew = spec.map { PipelineCrew(workers: $0.workers, config: config) } ?? .standard
+        let run = try engine.start(task: task, project: project, crew: crew, title: launch.title, brief: launch.brief)
         record(adapted.expectations, problem: adapted.problem, on: run)
         if let spec {
             try attachSpec(to: run, taskId: taskId, document: spec, project: project, config: config)
@@ -499,16 +494,10 @@ public final class ChatSession {
         return "Saturn task updates since your last turn (not written by the user):\n" + updates.reversed().joined(separator: "\n")
     }
 
-    func workflowNote(taskId: Int64) throws -> String? {
-        guard let workflow = try database.task(id: taskId)?.workflow else { return nil }
-        return "Saturn note (not written by the user): the user picked the `\(workflow)` workflow for this chat. Propose runs with it unless they ask for another."
-    }
-
     func statusNote(taskId: Int64) throws -> String? {
         let runs = try database.runs(taskId: taskId).map { engine.runs[$0.id ?? -1] ?? $0 }
         guard let run = runs.last(where: \.isActive) ?? runs.last, let runID = run.id else { return nil }
-        let workflow = try? engine.workflow(for: run)
-        let step = run.currentStep.map { id in workflow.map { RunTimeline.title(ofStep: id, in: $0) } ?? id }
+        let step = run.currentStep.map { RunTimeline.title(ofStep: $0, in: engine.pipeline(for: run)) }
         var lines = ["Saturn status (not written by the user): run “\(run.title)” is \(Self.describe(run.status))\(step.map { run.isActive ? " at “\($0)”" : "" } ?? ""), \(run.costUSD.formatted(.currency(code: "USD"))) spent."]
         if run.isActive {
             let agents = try database.agents(inProject: run.projectId).filter { $0.runId == runID && $0.taskId != taskId && $0.archivedAt == nil }

@@ -1,7 +1,7 @@
 import type { LiveState, MergeQueueEntry, MergeReportState } from './protocol'
 import { MERGE_QUEUE_GROUP_STATES, MERGE_REPORT_MARKER } from './protocol'
-import type { Agent, AgentKind, Chat, Project, Records, Run, RunHold, WorkflowStep } from './records'
-import { agentKind, isActiveRun, KIND_NAMES, ownsChat, runHold, runWorkflow } from './records'
+import type { Agent, AgentKind, Chat, PipelineStep, Project, Records, Run, RunHold } from './records'
+import { agentKind, isActiveRun, KIND_NAMES, ownsChat, runHold, runPipeline } from './records'
 
 export type ChatStage = 'readyToMerge' | 'queuedToMerge' | 'needsYou' | 'stuck' | 'building' | 'inReview' | 'finished' | 'done' | 'dropped' | 'idle'
 export type ChatGroup = 'mergeQueue' | 'readyToMerge' | 'needsYou' | 'inProgress' | 'notStarted' | 'finished'
@@ -25,7 +25,7 @@ export interface StageFacts {
   isClosed?: boolean
   isFinished?: boolean
   latestRun?: Pick<Run, 'status'> | null
-  currentStep?: Pick<WorkflowStep, 'agent' | 'type'> | null
+  currentStep?: Pick<PipelineStep, 'kind'> | null
   hold?: Pick<RunHold, 'reason'> | null
   openRequests?: string[]
   pendingPermissions?: number
@@ -49,7 +49,7 @@ export function chatStage(facts: StageFacts): ChatStage {
   if (requests.some((kind) => kind !== 'notice' && kind !== 'pin_review')) return 'needsYou'
   if (run?.status === 'queuedToMerge') return 'queuedToMerge'
   if (run && isActiveRun(run)) {
-    return facts.currentStep?.agent === 'checker' || facts.currentStep?.type === 'gates' ? 'inReview' : 'building'
+    return facts.currentStep?.kind === 'check' || facts.currentStep?.kind === 'gates' ? 'inReview' : 'building'
   }
   if (facts.commanderIsWorking) return 'building'
   if (facts.isFinished) return 'finished'
@@ -248,7 +248,7 @@ export function chatSummaries(records: Records, live: LiveState): { open: ChatSu
     const hold = latest ? runHold(latest) : null
     const owner = owners.get(chat.id)
     const liveOwner = owner ? live.agents.get(owner.id) : undefined
-    const step = latest?.currentStep ? runWorkflow(latest)?.steps.find((candidate) => candidate.id === latest.currentStep) : undefined
+    const step = latest?.currentStep ? runPipeline(latest).steps.find((candidate) => candidate.id === latest.currentStep) : undefined
     const stage = chatStage({
       closeReason: chat.closeReason, isClosed: chat.closedAt !== null, isFinished: chat.finishedAt !== null && chat.closedAt === null,
       latestRun: latest, currentStep: step, hold, openRequests: openRequests.get(chat.id) ?? [],

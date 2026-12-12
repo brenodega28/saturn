@@ -173,7 +173,7 @@ struct PinCard: View {
             }
             Button(requestTitle) { toggle(.requestChange) }
                 .buttonStyle(PillButtonStyle(height: 30))
-                .help("Sends this back to the author’s step in the workflow when the run reaches your approval")
+                .help("Sends this back to the builders when the run reaches your approval")
             if !compact {
                 Button("Ask \(authorName)") { toggle(.ask) }
                     .buttonStyle(PillButtonStyle(height: 30))

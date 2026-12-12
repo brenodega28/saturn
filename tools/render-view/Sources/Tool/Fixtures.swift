@@ -111,7 +111,7 @@ enum FixtureCatalog {
             .padding(16)
         },
         ViewFixture(view: "LegacyAgentNamesHint", name: "default", size: CGSize(width: 460, height: 90)) {
-            LegacyAgentNamesHint(files: ["workflows/feature-delivery.yaml", "agents/lead.md"]) {}
+            LegacyAgentNamesHint(files: ["agents/lead.md"]) {}
                 .padding(16)
         },
         ViewFixture(view: "SpecWorkerTable", name: "default", size: CGSize(width: 560, height: 230)) {
@@ -210,6 +210,12 @@ enum FixtureCatalog {
         ViewFixture(view: "MachinePageView", name: "done-with-warnings", size: MachinePageFixtures.size) {
             MachinePageView(state: MachinePageFixtures.doneWithWarnings)
         },
+        ViewFixture(view: "RunGraphCard", name: "rework-round", size: CGSize(width: 960, height: 260)) {
+            RunGraphCard(graph: PipelineFixtures.reworkGraph, roles: [], isLegacy: false).padding(16)
+        },
+        ViewFixture(view: "RunGraphCard", name: "older-workflow", size: CGSize(width: 960, height: 240)) {
+            RunGraphCard(graph: PipelineFixtures.legacyGraph, roles: [], isLegacy: true).padding(16)
+        },
     ]
 
     static func approvalCard(_ progress: FinishProgress?) -> some View {
@@ -235,14 +241,13 @@ enum PendingFixtures {
 
     static let proposal = ChatMessage(
         id: 11, projectId: 1, taskId: 4, kind: .proposal, text: "Add a refunds endpoint with tests.",
-        workflow: "feature-delivery", title: "Refunds endpoint", status: .open, createdAt: .now
+        title: "Refunds endpoint", status: .open, createdAt: .now
     )
 
     static var proposalCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("Proposed run").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tokens.text2)
-                Text("Feature delivery").font(.system(size: 12)).foregroundStyle(Tokens.link)
             }
             Text(proposal.title ?? "").font(.system(size: 14, weight: .semibold))
             ProposalActions(proposal: proposal, canStart: true, startHelp: "", dismiss: {}, start: {})
@@ -689,5 +694,64 @@ enum MachinePageFixtures {
             detail: detail, topApps: [MachineApp(name: "Xcode", bytes: 6_100_000_000), MachineApp(name: "Safari", bytes: 2_300_000_000), MachineApp(name: "Slack", bytes: 900_000_000)],
             canRunDiagnostics: true, diagnosticsButtonTitle: "Run again", isConnected: true, now: now
         )
+    }
+}
+
+@MainActor
+enum PipelineFixtures {
+    static let crew = PipelineCrew(checkers: [
+        PipelineChecker(name: "Code Reviewer", role: "code-reviewer"),
+        PipelineChecker(name: "QA", role: "qa-tester"),
+    ])
+    static let review = DeliveryPipeline.checkID("Code Reviewer")
+    static let qa = DeliveryPipeline.checkID("QA")
+
+    static func step(_ id: Int64, _ stepId: String, _ outcome: String?, running: Bool = false) -> RunStep {
+        RunStep(
+            id: id, runId: 7, stepId: stepId, status: running ? .running : .succeeded, outcome: outcome,
+            startedAt: .now.addingTimeInterval(Double(id) * 60), endedAt: running ? nil : .now.addingTimeInterval(Double(id) * 60 + 50)
+        )
+    }
+
+    static var reworkGraph: RunGraph {
+        let run = Run(id: 7, projectId: 1, taskId: 4, currentStep: "build", status: .running, startedAt: .now, title: "Refunds endpoint")
+        let steps = [
+            step(1, DeliveryPipeline.planID, StepOutcome.done),
+            step(2, DeliveryPipeline.buildID, StepOutcome.done),
+            step(3, review, StepOutcome.changesRequested),
+            step(4, DeliveryPipeline.buildID, nil, running: true),
+        ]
+        return RunGraph(pipeline: DeliveryPipeline(crew: crew), run: run, steps: steps, hold: nil)
+    }
+
+    static let legacySnapshot = """
+    name: Feature delivery
+    steps:
+    - id: plan
+      type: agent
+      agent: pilot
+    - id: build
+      type: spawn
+      agent: builder
+    - id: review
+      type: agent
+      agent: pilot
+      routes: {approved: qa, changes_requested: build}
+    - id: qa
+      type: agent
+      agent: checker
+      routes: {passed: approve, failed: build}
+    - id: approve
+      type: approval
+    """
+
+    static var legacyGraph: RunGraph {
+        let run = Run(
+            id: 3, projectId: 1, taskId: 2, workflow: "feature-delivery", currentStep: "end", status: .succeeded,
+            startedAt: .now, title: "Old run", workflowSnapshot: legacySnapshot
+        )
+        let pipeline = DeliveryPipeline.legacy(snapshot: legacySnapshot) ?? DeliveryPipeline()
+        let steps = ["plan", "build", "review", "qa", "approve", "end"].enumerated().map { step(Int64($0.offset + 1), $0.element, StepOutcome.done) }
+        return RunGraph(pipeline: pipeline, run: run, steps: steps, hold: nil)
     }
 }

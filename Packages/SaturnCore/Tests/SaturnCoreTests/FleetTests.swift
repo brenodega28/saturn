@@ -16,7 +16,7 @@ struct FleetPair {
     static func make(remoteMode: String = "slow") async throws -> FleetPair {
         let local = try await DaemonHarness.make(mode: "normal")
         let remote = try await DaemonHarness.make(mode: remoteMode)
-        try await remote.installWorkflows()
+        try await remote.installLegacyWorkflows()
         let localProject = try local.host.database.openProject(at: local.repo.root)
         let remoteProject = try remote.host.database.openProject(at: remote.repo.root)
         let originChat = try local.host.database.ensureMainChat(projectId: localProject.id!)
@@ -139,7 +139,7 @@ extension DaemonHarness {
         try await pair.register()
 
         let ref = try await pair.local.host.remoteTasks.createTask(
-            spec: pair.spec("Hello line"), workflow: nil, workers: [SpecWorker(role: "builder", name: "Builder")],
+            spec: pair.spec("Hello line"), workers: [SpecWorker(role: "builder", name: "Builder")],
             projectId: pair.remoteProject.id!, projectName: pair.remoteProject.name, destination: FleetPair.destination, originChat: pair.originChat
         )
 
@@ -169,7 +169,7 @@ extension DaemonHarness {
 
         do {
             _ = try await pair.local.host.remoteTasks.createTask(
-                spec: pair.spec("Nope"), workflow: nil, workers: nil, projectId: pair.remoteProject.id!, projectName: pair.remoteProject.name,
+                spec: pair.spec("Nope"), workers: nil, projectId: pair.remoteProject.id!, projectName: pair.remoteProject.name,
                 destination: FleetPair.destination, originChat: pair.originChat
             )
             Issue.record("Expected the host to be unreachable")

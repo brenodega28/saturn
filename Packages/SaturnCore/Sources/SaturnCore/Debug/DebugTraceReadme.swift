@@ -3,7 +3,7 @@ enum DebugTraceReadme {
     static let text = #"""
     # Saturn debug logs
 
-    Written only by DEBUG builds of Saturn, for an agent that studies how Saturn's agents and workflow runs behave
+    Written only by DEBUG builds of Saturn, for an agent that studies how Saturn's agents and delivery runs behave
     and suggests changes to its UI, permissions, prompts and context that make runs cheaper and better.
     Release builds never write here. Nothing in this folder is read back by the app.
 
@@ -35,7 +35,7 @@ enum DebugTraceReadme {
     - `type`: the event type, listed below.
     - `at`: ISO-8601 timestamp with milliseconds.
     - `runId`: the run, when known.
-    - `stepId`: the workflow step id (for example `plan`, `build`, `review`, `_end`), when known. `runStepId` is the
+    - `stepId`: the pipeline step id (`plan`, `build`, `check:<worker name>`, `approve`, `merge`), when known. `runStepId` is the
       database row of that step attempt; each iteration or retry of a step gets a new row.
     - `agentId`, `agentName`: on every agent event, and on run events caused by one agent. `taskId` is the request
       an agent owns.
@@ -71,9 +71,9 @@ enum DebugTraceReadme {
 
     ## Run events (runs/*/trace.jsonl)
 
-    - `run_started`: `workflow`, `workflowVersion`, `title`, `taskId`, `projectId`, `endAction`,
+    - `run_started`: `workflow` (always `delivery`), `title`, `taskId`, `projectId`,
       `steps`, `firstStep`, `briefHash`, `briefPreview`.
-    - `step_started`: `kind` (agent, spawn, condition, approval, notify, end), `role`, `iteration`, `attempt`,
+    - `step_started`: `kind` (plan, build, check, approve, merge), `role`, `iteration`, `attempt`,
       `start` (fresh, retry, resume), `status`, and `input` (inline JSON) or `inputHash` + `inputLength`. The input
       holds the task, the plan, the latest verdict, loop-back feedback and earlier steps' outputs: the handoff payload.
     - `agent_assigned`: an agent was given work for the step. `agentName`, `role`, `model`, `readOnly`, `branch`,
@@ -83,14 +83,11 @@ enum DebugTraceReadme {
       ask_human, message_agent, propose_run, ...), `payload`.
     - `step_finished`: `status` (succeeded, failed, cancelled), `outcome`, `costUSD`, `iteration`, `durationMS`,
       `outputPreview`, and `output` (inline JSON) or `outputHash` + `outputLength`.
-    - `condition_evaluated`: `expression` (the step's condition), `labels`, `diff`, `outcomes` (latest outcome per
-      step), `result`.
-    - `routed`: `from`, `to`, `outcome`, `isLoopBack`, `loopCount` (times this route was taken), `maxLoops`,
+    - `routed`: `from`, `to`, `outcome`, `isLoopBack`, `loopCount` (failed check rounds so far), `maxLoops`,
       `nextIteration`, `feedback` (what a loop-back sends to the earlier step).
     - `hold`: the run waits for the user and a chat request was created. `reason` (approval, gates,
       loop_limit, step_failed, timed_out), `requestKind`, `requestId`, `outcome`, `title`,
       `body`.
-    - `chat_request`: a chat request created without holding the run (notify steps). `kind`, `title`, `body`.
     - `hold_resolved`: the user answered a hold. `reason`, `decision` (approved, rejected, changes_requested,
       continue, retry, fail), `response` (the user's text, such as a rejection note or change request), `waitMS`
       (since the inbox item was created), `requestId`.

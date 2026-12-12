@@ -4,26 +4,6 @@ import Testing
 @testable import SaturnCore
 
 @MainActor
-final class SpecGateDriver: WorkflowDriver {
-    let scripted = ScriptedWorkflowDriver()
-    let real: AgentWorkflowDriver
-
-    init(real: AgentWorkflowDriver) {
-        self.real = real
-    }
-
-    func runAgentStep(_ context: StepContext) async throws -> StepResult { try await scripted.runAgentStep(context) }
-    func runSpawnStep(_ context: SpawnContext) async throws -> StepResult { try await scripted.runSpawnStep(context) }
-    func runCheckStep(_ context: StepContext) async throws -> StepResult { try await scripted.runCheckStep(context) }
-    func runGateStep(_ context: StepContext) async throws -> StepResult { try await real.runGateStep(context) }
-    func diffInfo(_ run: Run) async -> DiffInfo { await scripted.diffInfo(run) }
-    func finish(_ run: Run, end: WorkflowEnd) async throws -> FinishResult { try await scripted.finish(run, end: end) }
-    func cancel(_ run: Run) async { await scripted.cancel(run) }
-    func mergeDelivery(_ run: Run, method: MergeMethod) async throws -> String { try await scripted.mergeDelivery(run, method: method) }
-    func pushBase(_ run: Run) async throws -> String { try await scripted.pushBase(run) }
-}
-
-@MainActor
 @Suite(.serialized) struct SpecLifecycleTests {
     typealias Setup = WorkflowDriverTests.Setup
 
@@ -117,7 +97,7 @@ final class SpecGateDriver: WorkflowDriver {
         let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
         _ = try await setup.driver.receive(.draftSpec(request), from: chatOwner.id!)
         let proposal = try setup.harness.database.insert(ChatMessage(
-            projectId: setup.project.id!, taskId: task.id!, kind: .proposal, text: "Brief", workflow: "feature-delivery", title: "Alpha", status: .open, createdAt: .now
+            projectId: setup.project.id!, taskId: task.id!, kind: .proposal, text: "Brief", title: "Alpha", status: .open, createdAt: .now
         ))
 
         try chat.reject(proposal)
@@ -231,66 +211,27 @@ final class SpecGateDriver: WorkflowDriver {
         #expect(schema.contains("\"criteria\"") && schema.contains("not_verified"))
     }
 
-    @Test func theGateStepTurnsCriteriaIntoFindingsForSpecRunsOnly() async throws {
-        let (setup, chat) = try await makeChat()
-        defer { setup.harness.cleanUp() }
-        let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
-        try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
-        let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
-        _ = try await setup.driver.receive(.draftSpec(request), from: chatOwner.id!)
-        let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
-        try await WorkflowDriverTests().waitForStep(setup, run: run, "build")
-
-        func gate(_ run: Run, _ verdicts: [(String, Verdict)]) async throws -> StepResult {
-            let outputs = verdicts.enumerated().map { PreviousOutput(stepId: $0.element.0, iteration: $0.offset + 1, outcome: $0.element.1.outcome, output: StepOutput(verdict: $0.element.1)) }
-            let context = StepContext(
-                run: run, task: task, project: setup.project, step: WorkflowStep(id: "gates", type: .gates), kind: nil, iteration: 1, attempt: 1,
-                runStepID: 0, start: .fresh, inputs: StepInputs(taskTitle: run.title, taskBody: "", previousOutputs: outputs)
-            )
-            return try await setup.driver.runGateStep(context)
-        }
-        let failing = Verdict(outcome: "approved", summary: "", criteria: [
-            CriterionResult(criterion: "alpha.txt exists", status: .fail, evidence: "missing"),
-            CriterionResult(criterion: "beta.txt exists", status: .notVerified, evidence: "no shell"),
-        ])
-        let blocked = try await gate(run, [("review", failing)])
-        #expect(blocked.outcome == AgentWorkflowDriver.needsDecision)
-        #expect(blocked.output.gates?.blocking.map(\.title) == ["Criterion 1 failed: alpha.txt exists"])
-        #expect(blocked.output.gates?.warnings.map(\.title) == ["Criterion 2 not verified: beta.txt exists"])
-        #expect(blocked.output.gates?.criteria.map(\.status) == [.fail, .notVerified])
-
-        let passing = Verdict(outcome: "passed", summary: "", criteria: [
-            CriterionResult(criterion: "1", status: .pass, evidence: "alpha.txt:1"),
-            CriterionResult(criterion: "2", status: .pass, evidence: "beta.txt:1"),
-        ])
-        let cleared = try await gate(run, [("review", failing), ("qa", passing)])
-        #expect(cleared.outcome == StepOutcome.passed)
-        #expect(cleared.output.gates?.criteria.map(\.status) == [.pass, .pass])
-
-        var other = run
-        other.id = 999_999
-        let unrelated = try await gate(other, [("review", failing)])
-        #expect(unrelated.outcome == StepOutcome.passed)
-        #expect(unrelated.output.gates?.findings.isEmpty == true)
-        #expect(unrelated.output.gates?.criteria.isEmpty == true)
-        try await setup.engine.cancel(try #require(setup.engine.runs[run.id!]))
-    }
-
     @Test func approvalTicksPassingCriteriaAndMarksTheSpecDone() async throws {
         let (setup, chat) = try await makeChat()
         defer { setup.harness.cleanUp() }
         let task = try await chat.createRequest("CHAT-PROPOSE alpha and beta", in: setup.project, kind: .task)
         try await waitUntil { messages(setup, task).contains { $0.kind == .proposal } }
         let chatOwner = try #require(try setup.harness.database.chatOwner(taskId: task.id!))
-        _ = try await setup.driver.receive(.draftSpec(request), from: chatOwner.id!)
+        var crewed = request
+        crewed.workers = [
+            SpecWorker(role: "builder", name: "Dev 1"), SpecWorker(role: "builder", name: "Dev 2"),
+            SpecWorker(role: "checker", name: "Reviewer"), SpecWorker(role: "checker", name: "QA"),
+        ]
+        _ = try await setup.driver.receive(.draftSpec(crewed), from: chatOwner.id!)
         let run = try await chat.start(try #require(messages(setup, task).first { $0.kind == .proposal }), in: setup.project)
         let runID = try #require(run.id)
         try await WorkflowDriverTests().waitForHold(setup, run: run, .approval, timeout: .seconds(60))
+        let steps = try setup.harness.database.runSteps(runId: runID).map(\.stepId)
+        #expect(steps == ["plan", "build", "checks", "gates", "check:Reviewer", "check:QA", "approve"])
 
-        let runAgents = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == runID }
-        let reviewer = try #require(runAgents.first { $0.ownsChat && $0.taskId == nil })
-        let qa = try #require(runAgents.first { $0.kind == .checker })
-        for agent in [reviewer, qa] {
+        let checkers = try setup.harness.database.agents(inProject: setup.project.id!).filter { $0.runId == runID && $0.kind == .checker }
+        #expect(checkers.count == 2)
+        for agent in checkers {
             let transcript = try String(contentsOf: setup.harness.runtime.paths.transcript(agent.id!), encoding: .utf8)
             #expect(transcript.contains(#"## Acceptance criteria to check\n1. alpha.txt exists\n2. beta.txt exists"#), "\(agent.role)")
         }
@@ -304,7 +245,7 @@ final class SpecGateDriver: WorkflowDriver {
         try await setup.harness.database.writer.write { db in
             for (index, verdict) in verdicts.enumerated() {
                 var step = RunStep(
-                    runId: runID, stepId: index == 0 ? "review" : "qa", iteration: 10 + index, status: .succeeded, outcome: verdict.outcome,
+                    runId: runID, stepId: index == 0 ? "check:Reviewer" : "check:QA", iteration: 10 + index, status: .succeeded, outcome: verdict.outcome,
                     output: String(decoding: try encoder.encode(StepOutput(verdict: verdict)), as: UTF8.self), startedAt: .now, endedAt: .now
                 )
                 try step.insert(db)
@@ -337,56 +278,6 @@ final class SpecGateDriver: WorkflowDriver {
         #expect(GateReport.undecided([size, secret, newSecret, criterion], after: [earlier], stepId: "criteria") == [newSecret, criterion])
         #expect(GateReport.undecided([size, secret], after: [earlier], stepId: "gates") == [size, secret])
         #expect(GateReport.undecided([size], after: [], stepId: "criteria") == [size])
-    }
-
-    @Test func aReviewersFailedCriterionBlocksAtThePostReviewGateOnTheDefaultWorkflow() async throws {
-        let setup = try await WorkflowDriverTests().makeSetup()
-        defer { setup.harness.cleanUp() }
-        let root = setup.harness.repo.root
-        try FileManager.default.removeItem(at: ProjectConfig.directory(in: root).appending(path: "workflows/feature-delivery.yaml"))
-        try ProjectConfigLoader.installDefaults(repository: root)
-        let workflow = try #require(ProjectConfigLoader.load(repository: root).workflow("feature-delivery"))
-        #expect(workflow.steps.map(\.id) == ["plan", "build", "checks", "gates", "review", "criteria", "approve"])
-        #expect(workflow.step("review")?.routes[StepOutcome.approved]?.to == "criteria")
-
-        let driver = SpecGateDriver(real: setup.driver)
-        let engine = RunEngine(database: setup.harness.database, driver: driver)
-        driver.scripted.script("plan", .result(.plan(WorkflowHarness.plan)))
-        driver.scripted.script("build", WorkflowHarness.done())
-        driver.scripted.script("checks", WorkflowHarness.done())
-        driver.scripted.script("review", .result(.verdict(Verdict(outcome: StepOutcome.approved, summary: "Looks fine", criteria: [
-            CriterionResult(criterion: "1. alpha.txt exists", status: .fail, evidence: "ls shows no alpha.txt"),
-            CriterionResult(criterion: "2. beta.txt exists", status: .pass, evidence: "beta.txt:1"),
-        ]))))
-
-        let task = try setup.harness.database.insert(Chat(
-            projectId: setup.project.id!, title: "Alpha and beta", body: "", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now
-        ))
-        let run = try engine.start(task: task, workflow: workflow, project: setup.project)
-        let runID = try #require(run.id)
-        let store = SpecStore(paths: setup.harness.runtime.paths)
-        let spec = SpecDocument(title: "Alpha and beta", status: .inProgress, linkedRuns: [runID], acceptanceCriteria: [SpecCriterion(text: "alpha.txt exists"), SpecCriterion(text: "beta.txt exists")])
-        try store.write(spec, to: store.draftURL(projectId: setup.project.id!, taskId: task.id!))
-        try store.save(RunSpecLink(projectId: setup.project.id!, taskId: task.id!, path: "spec/alpha-and-beta.md", branch: RunSpecLink.branch(runId: runID)), runId: runID)
-
-        try await waitUntil(timeout: .seconds(30)) { engine.holds[runID]?.reason == .gates }
-
-        let hold = try #require(engine.holds[runID])
-        #expect(hold.stepId == "criteria")
-        let steps = try setup.harness.database.runSteps(runId: runID)
-        #expect(steps.map(\.stepId) == ["plan", "build", "checks", "gates", "review", "criteria"])
-        #expect(steps.first { $0.stepId == "gates" }?.outcome == StepOutcome.passed)
-        let item = try #require(try setup.harness.database.chatRequests(runId: runID).last)
-        #expect(item.body.contains("Decide: Criterion 1 failed: alpha.txt exists"))
-        #expect(!item.body.contains("beta.txt exists"))
-
-        try engine.resolveGates(try #require(try setup.harness.database.run(id: runID)), proceed: true, note: "Accept it for now")
-        try await waitUntil(timeout: .seconds(30)) { engine.holds[runID]?.reason == .approval }
-        let decided = try #require(try setup.harness.database.runSteps(runId: runID).last { $0.stepId == "criteria" })
-        #expect(decided.outcome == StepOutcome.passed)
-        #expect(decided.output?.contains("You continued past them.") == true)
-        #expect(try setup.harness.database.chatRequests(runId: runID).first { $0.id == item.id }?.response == "Accept it for now")
-        try await engine.cancel(try #require(engine.runs[runID]))
     }
 
     @Test func requestsWithoutASpecStartExactlyAsBefore() async throws {

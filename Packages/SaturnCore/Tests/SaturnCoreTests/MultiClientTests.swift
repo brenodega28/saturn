@@ -7,7 +7,7 @@ import Testing
 @Suite(.serialized) struct MultiClientTests {
     @Test func twoClientsSeeTheSameChatsAndRunsAndOnlyTheFirstAnswerWins() async throws {
         let h = try await DaemonHarness.make()
-        try await h.installWorkflows()
+        try await h.installLegacyWorkflows()
         let first = try await h.connectedClient("first")
         let second = try await h.connectedClient("second")
         defer {
@@ -22,7 +22,7 @@ import Testing
         let chat = try await second.send(ChatCommands.CreateEmpty(projectID: projectID, title: "Add alpha and beta", body: "Two files."))
         try await waitUntil(timeout: .seconds(1)) { (try? first.database?.task(id: chat.id!))??.title == "Add alpha and beta" }
 
-        let run = try await first.send(RunCommands.Start(chatID: chat.id!, workflow: "feature-delivery"))
+        let run = try await first.send(RunCommands.Start(chatID: chat.id!))
         let runID = try #require(run.id)
         try await waitUntil(timeout: .seconds(60)) { first.database.flatMap { try? $0.engineState(runId: runID).hold?.reason } == .approval }
         let owner = try #require(try first.database?.agents(inProject: projectID).first { $0.role == "pilot" && $0.runId == runID })

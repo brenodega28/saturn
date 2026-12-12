@@ -12,7 +12,7 @@ import {
 } from '../thread'
 import type { ICONS } from '../ui'
 import { Avatar, Icon, IconButton, ProjectTile, usePendingAction } from '../ui'
-import { DiffCounts } from './Chat'
+import { DiffCounts } from '../components/ThreadRow'
 
 const TABS: Array<{ id: DetailsTab; name: string; icon: keyof typeof ICONS }> = [
   { id: 'task', name: 'Task', icon: 'task' }, { id: 'project', name: 'Project', icon: 'project' }, { id: 'log', name: 'Log', icon: 'log' },

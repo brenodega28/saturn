@@ -1,6 +1,6 @@
 import type { RepoRatingCategory, RepoRatingFix, RepoRatingPayload } from './protocol'
 
-export type BandTone = 'done' | 'accent' | 'build' | 'stuck'
+type BandTone = 'done' | 'accent' | 'build' | 'stuck'
 
 export interface Band {
   name: string

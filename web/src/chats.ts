@@ -6,11 +6,6 @@ import { agentKind, isActiveRun, KIND_NAMES, ownsChat, runHold, runPipeline } fr
 export type ChatStage = 'readyToMerge' | 'queuedToMerge' | 'needsYou' | 'stuck' | 'building' | 'inReview' | 'finished' | 'done' | 'dropped' | 'idle'
 export type ChatGroup = 'mergeQueue' | 'readyToMerge' | 'needsYou' | 'inProgress' | 'notStarted' | 'finished'
 
-export const GROUPS: ChatGroup[] = ['mergeQueue', 'readyToMerge', 'needsYou', 'inProgress', 'notStarted', 'finished']
-export const GROUP_TITLES: Record<ChatGroup, string> = {
-  mergeQueue: 'Merge Queue', readyToMerge: 'Ready to merge', needsYou: 'Needs you', inProgress: 'In progress', notStarted: 'Not started', finished: 'Finished',
-}
-
 export const STAGE_TITLES: Record<ChatStage, string> = {
   readyToMerge: 'Ready to merge', queuedToMerge: 'Queued to merge', needsYou: 'Needs you', stuck: 'Stuck · needs you', building: 'Building', inReview: 'In review',
   finished: 'Finished', done: 'Resolved', dropped: 'Closed', idle: 'Open',
@@ -65,7 +60,7 @@ export function needsAttention(stage: ChatStage): boolean {
   return stage === 'needsYou' || stage === 'stuck'
 }
 
-export function groupOf(stage: ChatStage): ChatGroup | null {
+function groupOf(stage: ChatStage): ChatGroup | null {
   switch (stage) {
     case 'readyToMerge':
       return 'readyToMerge'
@@ -87,7 +82,7 @@ export function groupOf(stage: ChatStage): ChatGroup | null {
 
 const GROUP_RANK: Record<ChatStage, number> = { readyToMerge: 0, needsYou: 1, stuck: 2, queuedToMerge: 3, inReview: 3, building: 4, idle: 5, finished: 6, done: 7, dropped: 8 }
 
-export function isInMergeQueue(entry: Pick<MergeQueueEntry, 'state'> | null | undefined): boolean {
+function isInMergeQueue(entry: Pick<MergeQueueEntry, 'state'> | null | undefined): boolean {
   return !!entry && MERGE_QUEUE_GROUP_STATES.includes(entry.state)
 }
 
@@ -151,7 +146,7 @@ function later(left: Date | undefined, right: Date): Date {
   return left && left > right ? left : right
 }
 
-export function latestRun(runs: Run[]): Run | null {
+function latestRun(runs: Run[]): Run | null {
   let best: Run | null = null
   for (const run of runs) {
     if (!best || run.startedAt > best.startedAt || (run.startedAt.getTime() === best.startedAt.getTime() && run.id > best.id)) best = run
@@ -159,7 +154,7 @@ export function latestRun(runs: Run[]): Run | null {
   return best
 }
 
-export function chatSpend(records: Records): Map<number, number> {
+function chatSpend(records: Records): Map<number, number> {
   const runs = new Map(records.runs.map((run) => [run.id, run]))
   const agents = new Map(records.agents.map((agent) => [agent.id, agent]))
   const spend = new Map<number, number>()
@@ -270,7 +265,7 @@ export function chatSummaries(records: Records, live: LiveState): { open: ChatSu
   return { open, closed }
 }
 
-export function isGlobalProject(project: Pick<Project, 'kind'>): boolean {
+function isGlobalProject(project: Pick<Project, 'kind'>): boolean {
   return project.kind === 'global'
 }
 

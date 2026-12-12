@@ -6,7 +6,7 @@ export type ISODate = string
 
 export type DBValue = null | { i: number } | { r: number } | { t: string } | { b: Base64 }
 
-export type ChangeOperation = 'upsert' | 'delete'
+type ChangeOperation = 'upsert' | 'delete'
 
 export interface RowChange {
   seq: number
@@ -16,7 +16,7 @@ export interface RowChange {
   row?: Record<string, DBValue>
 }
 
-export interface DaemonIdentity {
+interface DaemonIdentity {
   id: UUID
   name: string
   protocolVersion: number
@@ -35,9 +35,9 @@ export interface Welcome {
   buildVersion: string
 }
 
-export type RefusalCode = 'daemonTooOld' | 'clientTooOld' | 'badRequest'
+type RefusalCode = 'daemonTooOld' | 'clientTooOld' | 'badRequest'
 
-export interface Refusal {
+interface Refusal {
   code: RefusalCode
   message: string
   daemonProtocolVersion: number
@@ -45,7 +45,7 @@ export interface Refusal {
 
 export type FileKind = 'transcript' | 'evidence' | 'specDraft' | 'attachment' | 'agentFile'
 
-export interface FileRequest {
+interface FileRequest {
   requestID: UUID
   kind: FileKind
   id: string
@@ -53,7 +53,7 @@ export interface FileRequest {
   follow: boolean
 }
 
-export interface FileChunk {
+interface FileChunk {
   requestID: UUID
   offset: number
   data: Base64
@@ -98,7 +98,7 @@ export const CHAT_ACTIVITY = 'chat.activity'
 
 export interface ChatActivityArgs { chatID: number }
 
-export type ActivityKind = 'edited' | 'ranTests' | 'ranE2ETests' | 'builtApp' | 'tookScreenshots' | 'checkedScreenshots'
+type ActivityKind = 'edited' | 'ranTests' | 'ranE2ETests' | 'builtApp' | 'tookScreenshots' | 'checkedScreenshots'
   | 'ranCommands' | 'read' | 'searched' | 'fetchedWeb' | 'other'
 
 export interface ActivityAction {
@@ -110,7 +110,7 @@ export interface ActivityAction {
   name?: string
 }
 
-export interface ActivityToolCall {
+interface ActivityToolCall {
   id: string
   name: string
   target: string
@@ -186,30 +186,28 @@ export interface RepoRatingDetail extends Omit<RepoRatingPayload, 'fixes'> {
   fixes: Array<RepoRatingFix & { prompt: string }>
 }
 
-export const FLEET_REGISTER = 'fleet.register'
-export const FLEET_UNREGISTER = 'fleet.unregister'
+const FLEET_REGISTER = 'fleet.register'
+const FLEET_UNREGISTER = 'fleet.unregister'
 export const FLEET_LIST = 'fleet.list'
 
 export const UNAUTHORIZED_CLOSE = 4401
 export const UNKNOWN_MACHINE_CLOSE = 4404
 export const UNREACHABLE_CLOSE = 4502
-export const CREATE_TASK_FROM_SPEC = 'chat.createTaskFromSpec'
-export const TASK_SUMMARIES = 'chat.taskSummaries'
-export const MESSAGE_TASK = 'chat.messageTask'
+const CREATE_TASK_FROM_SPEC = 'chat.createTaskFromSpec'
+const MESSAGE_TASK = 'chat.messageTask'
 
 export const REMOTE_DEVICE_DENIED_COMMANDS = [CREATE_TASK_FROM_SPEC, MESSAGE_TASK, FLEET_REGISTER, FLEET_UNREGISTER]
 
 export const MACHINE_DETAIL = 'machine.detail'
 export const MACHINE_RUN_DIAGNOSTICS = 'machine.runDiagnostics'
-export const MACHINE_DIAGNOSTICS = 'machine.diagnostics'
 export const MACHINE_FIX = 'machine.fix'
 export const MACHINE_REPORT = 'machine.report'
 
-export type MachineKind = 'laptop' | 'desktop' | 'server'
-export type MachineLevel = 'green' | 'amber' | 'red' | 'offline'
+type MachineKind = 'laptop' | 'desktop' | 'server'
+type MachineLevel = 'green' | 'amber' | 'red' | 'offline'
 export type MachineFixID = 'showTopApps' | 'openDocker'
-export type DiagnosticState = 'waiting' | 'running' | 'ok' | 'warn' | 'fail'
-export type ToolState = 'ok' | 'missing' | 'notRunning'
+type DiagnosticState = 'waiting' | 'running' | 'ok' | 'warn' | 'fail'
+type ToolState = 'ok' | 'missing' | 'notRunning'
 
 export interface MachineApp { name: string; bytes: number }
 
@@ -284,8 +282,6 @@ export function diagnosticsFromEvent(event: DaemonEvent): DiagnosticsReport | nu
   return '_0' in value ? value._0 : value
 }
 
-export interface FleetDestinationArgs { destination: string }
-
 export interface FleetHostStatus {
   destination: string
   name?: string
@@ -293,8 +289,6 @@ export interface FleetHostStatus {
   state: 'connecting' | 'connected' | 'disconnected'
   error?: string
 }
-
-export interface TaskOriginRef { daemon: UUID; chatId: number; name?: string }
 
 export interface SpecWorkerArgs {
   role: string
@@ -304,32 +298,6 @@ export interface SpecWorkerArgs {
   model?: string
   model_reason?: string
 }
-
-export interface CreateTaskFromSpecArgs {
-  projectId: number
-  spec: string
-  workers?: SpecWorkerArgs[]
-  origin: TaskOriginRef
-}
-
-export interface CreatedTask { taskId: number; title?: string }
-
-export interface TaskSummariesArgs { taskIds: number[] }
-
-export interface RemoteTaskSummary {
-  taskId: number
-  projectId: number
-  title: string
-  status: string
-  stage: string
-  step?: string
-  report?: 'ready-to-merge' | 'needs-you' | 'finished' | 'failed'
-  cost: number
-}
-
-export interface MessageTaskArgs { taskId: number; message: string }
-
-export const RECHECK_HOST_CAPABILITIES = 'project.recheckHostCapabilities'
 
 export interface SpecDraftInfo {
   version: number
@@ -345,75 +313,11 @@ export interface SpecDraftInfo {
   workers?: SpecWorkerArgs[]
 }
 
-export interface RecheckHostCapabilitiesArgs { projectID: number }
-
-export type HostCapability = 'display' | 'headless_browser' | 'xcodebuild' | 'docker' | 'network_egress' | 'sudo'
-
-export interface HostCapabilities {
-  host?: string
-  available: HostCapability[]
-  details: Partial<Record<HostCapability, string>>
-  checkedAt: ISODate
-}
-
-export interface HostCapabilitiesResult {
-  capabilities: HostCapabilities
-}
-
-export interface ProjectStatus {
-  branch?: string
-  worktrees: Array<{ path: string; head?: string; branch?: string; isLocked: boolean; isPrunable: boolean }>
-  pruned: Array<{ path: string; head?: string; branch?: string; isLocked: boolean; isPrunable: boolean }>
-  orphanedDirectories: string[]
-  missing: boolean
-  hostCapabilities?: HostCapabilities
-}
-
-export type TestingExpectation = 'unit' | 'integration' | 'e2e' | 'screenshots' | 'use_app'
-
-export interface EffectiveExpectationEntry {
-  expectation: TestingExpectation
-  status: 'kept' | 'fallback' | 'dropped'
-  detail?: string
-  instruction?: string
-}
-
-export interface EffectiveExpectations {
-  testing: { expectations: TestingExpectation[]; notes?: string }
-  entries: EffectiveExpectationEntry[]
-  capabilitiesCheckedAt?: ISODate
-  note?: string
-}
-
 export const GENERAL_CHAT = 'chat.generalChat'
 export const MAIN_CHAT = 'chat.mainChat'
 export const NEW_GENERAL_CHAT = 'chat.newGeneralChat'
 
 export type ProjectKind = 'project' | 'global'
-
-export interface PlanTask {
-  id: string
-  title: string
-  details?: string
-  agent?: string
-  skills?: string[]
-  files?: string[]
-  model?: string
-  model_reason?: string
-}
-
-export interface PlanChecker {
-  step: string
-  model?: string
-  model_reason?: string
-}
-
-export interface Plan {
-  summary: string
-  tasks: PlanTask[]
-  spec?: Record<string, unknown>
-  checkers?: PlanChecker[]
-}
 
 export interface ApproveSpecArgs {
   chatID: number
@@ -429,7 +333,7 @@ export interface ChatReply {
   lastClearedAt?: ISODate | null
 }
 
-export type CommandErrorCode = 'alreadyAnswered' | 'notFound' | 'unknownCommand' | 'invalidArguments' | 'failed' | 'forbidden'
+type CommandErrorCode = 'alreadyAnswered' | 'notFound' | 'unknownCommand' | 'invalidArguments' | 'failed' | 'forbidden'
 
 export interface CommandFailure {
   code: CommandErrorCode
@@ -442,16 +346,16 @@ export interface ResultEnvelope {
   error?: CommandFailure
 }
 
-export interface SnapshotHeader {
+interface SnapshotHeader {
   seq: number
   size: number
 }
 
-export interface SnapshotChunk {
+interface SnapshotChunk {
   data: Base64
 }
 
-export interface ResyncNotice {
+interface ResyncNotice {
   oldestSeq: number
 }
 
@@ -460,7 +364,7 @@ export interface ChangeBatch {
   seq: number
 }
 
-export interface LiveRetry {
+interface LiveRetry {
   attempt: number
   maxRetries: number
   delayMS: number
@@ -468,7 +372,7 @@ export interface LiveRetry {
   error?: string
 }
 
-export interface LiveAgent {
+interface LiveAgent {
   isRunning: boolean
   isStopping: boolean
   isQueued: boolean
@@ -490,7 +394,7 @@ export interface ModelOption {
   providerID: string
 }
 
-export interface DaemonEnvironment {
+interface DaemonEnvironment {
   hostName: string
   homeDirectory: string
   providerReady: boolean
@@ -535,7 +439,7 @@ export interface HostHealth {
   sampledAt: ISODate
 }
 
-export type FinishPhase = 'preparingDelivery' | 'queueing' | 'queued' | 'failed'
+type FinishPhase = 'preparingDelivery' | 'queueing' | 'queued' | 'failed'
 
 export interface FinishProgress {
   runId: number
@@ -544,7 +448,7 @@ export interface FinishProgress {
   error?: string
 }
 
-export interface SpendSummary {
+interface SpendSummary {
   weekUSD: number
   monthUSD: number
 }
@@ -561,7 +465,7 @@ export interface ClaudeLimits {
   needsKeychainAccess?: boolean
 }
 
-export type AntigravityWindow = 'fiveHour' | 'weekly'
+type AntigravityWindow = 'fiveHour' | 'weekly'
 
 export interface AntigravityQuota {
   group: string
@@ -661,26 +565,6 @@ export type DaemonEvent =
   | { taskActivity: { taskId: number; lines: TaskActivityLineWire[] } }
   | { machineDiagnostics: DiagnosticsReport | { _0: DiagnosticsReport } }
   | { shuttingDown: Record<string, never> }
-
-type Payload<T> = { _0: T }
-
-export type ProtocolMessage =
-  | { event: Payload<DaemonEvent> }
-  | { hello: Payload<Hello> }
-  | { welcome: Payload<Welcome> }
-  | { refused: Payload<Refusal> }
-  | { resync: Payload<ResyncNotice> }
-  | { snapshotBegin: Payload<SnapshotHeader> }
-  | { snapshotChunk: Payload<SnapshotChunk> }
-  | { snapshotEnd: Payload<SnapshotHeader> }
-  | { changes: Payload<ChangeBatch> }
-  | { live: Payload<LiveStateWire> }
-  | { command: Payload<CommandEnvelope> }
-  | { result: Payload<ResultEnvelope> }
-  | { file: Payload<FileRequest> }
-  | { fileCancel: Payload<FileRequest> }
-  | { fileChunk: Payload<FileChunk> }
-  | { bye: Record<string, never> }
 
 export type MessageKind = 'event' | 'hello' | 'welcome' | 'refused' | 'resync' | 'snapshotBegin' | 'snapshotChunk'
   | 'snapshotEnd' | 'changes' | 'live' | 'command' | 'result' | 'file' | 'fileCancel' | 'fileChunk' | 'bye'

@@ -61,7 +61,7 @@ export interface Run {
   filesChanged: number | null
 }
 
-export type RunStatus = 'pending' | 'running' | 'waitingOnYou' | 'paused' | 'interrupted' | 'queuedToMerge' | 'succeeded' | 'failed' | 'cancelled'
+type RunStatus = 'pending' | 'running' | 'waitingOnYou' | 'paused' | 'interrupted' | 'queuedToMerge' | 'succeeded' | 'failed' | 'cancelled'
 export type AgentKind = 'general' | 'commander' | 'pilot' | 'builder' | 'checker'
 
 export const KIND_NAMES: Record<AgentKind, string> = { general: 'General', commander: 'Commander', pilot: 'Pilot', builder: 'Builder', checker: 'Checker' }
@@ -73,7 +73,7 @@ export function ownsChat(kind: AgentKind): boolean {
   return kind === 'general' || kind === 'commander' || kind === 'pilot'
 }
 
-export function kindOf(id: string): AgentKind | undefined {
+function kindOf(id: string): AgentKind | undefined {
   return (KINDS as string[]).includes(id) ? id as AgentKind : LEGACY_KINDS[id]
 }
 
@@ -95,7 +95,7 @@ export interface Agent {
   createdAt: Date
 }
 
-export type PermissionMode = 'supervised' | 'auto_accept_edits' | 'auto' | 'full_access'
+type PermissionMode = 'supervised' | 'auto_accept_edits' | 'auto' | 'full_access'
 
 export interface ChatMessage {
   id: number
@@ -113,7 +113,7 @@ export interface ChatMessage {
   clearedAt?: Date | null
 }
 
-export interface HumanQuestion {
+interface HumanQuestion {
   question: string
   options: string[]
 }
@@ -147,7 +147,7 @@ export interface RunStep {
   endedAt: Date | null
 }
 
-export type StepKind = 'plan' | 'build' | 'checks' | 'gates' | 'check' | 'approve' | 'merge'
+type StepKind = 'plan' | 'build' | 'checks' | 'gates' | 'check' | 'approve' | 'merge'
 
 export interface PipelineStep {
   id: string
@@ -156,7 +156,7 @@ export interface PipelineStep {
   agent?: AgentKind
 }
 
-export interface PipelineChecker {
+interface PipelineChecker {
   name: string
   role: string
   model?: string
@@ -173,7 +173,7 @@ export interface RunHold {
   message: string
 }
 
-export function date(value: Value | undefined): Date | null {
+function date(value: Value | undefined): Date | null {
   if (value === null || value === undefined) return null
   if (typeof value === 'number') return new Date(value * 1000)
   const text = String(value)
@@ -208,7 +208,7 @@ function json<T>(value: Value | undefined, fallback: T): T {
   }
 }
 
-export function toProject(row: Row): Project {
+function toProject(row: Row): Project {
   const settings = json<{ runCommand?: string }>(row.settings, {})
   return {
     id: row.rowid, name: text(row.name), path: text(row.path), host: optionalText(row.host),
@@ -216,7 +216,7 @@ export function toProject(row: Row): Project {
   }
 }
 
-export function toChat(row: Row): Chat {
+function toChat(row: Row): Chat {
   return {
     id: row.rowid, projectId: num(row.projectId), title: text(row.title), status: text(row.status),
     closedAt: date(row.closedAt), closeReason: optionalText(row.closeReason), finishedAt: date(row.finishedAt), viewedAt: date(row.viewedAt),
@@ -226,7 +226,7 @@ export function toChat(row: Row): Chat {
   }
 }
 
-export function toRun(row: Row): Run {
+function toRun(row: Row): Run {
   return {
     id: row.rowid, projectId: num(row.projectId), taskId: num(row.taskId), workflow: text(row.workflow), currentStep: optionalText(row.currentStep),
     status: text(row.status) as RunStatus, outcome: optionalText(row.outcome), costUSD: num(row.costUSD),
@@ -237,7 +237,7 @@ export function toRun(row: Row): Run {
   }
 }
 
-export function toAgent(row: Row): Agent {
+function toAgent(row: Row): Agent {
   return {
     id: row.rowid, projectId: num(row.projectId), runId: optionalNum(row.runId), taskId: optionalNum(row.taskId), runStepId: optionalNum(row.runStepId),
     role: text(row.role), name: text(row.name), branch: optionalText(row.branch), baseBranch: optionalText(row.baseBranch),
@@ -259,7 +259,7 @@ export function toChatMessage(row: Row): ChatMessage {
   }
 }
 
-export function toChatRequest(row: Row): ChatRequest {
+function toChatRequest(row: Row): ChatRequest {
   const questions = json<Array<{ question: string; options?: string[] }>>(row.questions, [])
   return {
     id: row.rowid, projectId: num(row.projectId), taskId: optionalNum(row.taskId), runId: optionalNum(row.runId), agentId: optionalNum(row.agentId),
@@ -269,7 +269,7 @@ export function toChatRequest(row: Row): ChatRequest {
   }
 }
 
-export function toRunStep(row: Row): RunStep {
+function toRunStep(row: Row): RunStep {
   return {
     id: row.rowid, runId: num(row.runId), stepId: text(row.stepId), iteration: num(row.iteration) || 1, status: text(row.status),
     outcome: optionalText(row.outcome), output: optionalText(row.output), costUSD: num(row.costUSD),
@@ -302,7 +302,7 @@ function cachedLegacyPipeline(snapshot: string): Pipeline | null {
   return legacyCache.get(snapshot) ?? null
 }
 
-export function deliveryPipeline(checkers: PipelineChecker[]): Pipeline {
+function deliveryPipeline(checkers: PipelineChecker[]): Pipeline {
   return {
     steps: [
       { id: 'plan', kind: 'plan', title: 'Plan & split the task', agent: 'pilot' },

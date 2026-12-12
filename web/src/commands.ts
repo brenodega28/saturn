@@ -20,9 +20,9 @@ export interface SlashCommand {
   description: string
 }
 
-export const ONBOARDING_COMMAND: SlashCommand = { id: 'onboarding', title: '/onboarding', description: 'Rerun project onboarding with the Commander' }
+const ONBOARDING_COMMAND: SlashCommand = { id: 'onboarding', title: '/onboarding', description: 'Rerun project onboarding with the Commander' }
 export const CLEAR_COMMAND: SlashCommand = { id: 'clear', title: '/clear', description: 'Start this chat fresh; old messages move to Cleared history' }
-export const SLASH_COMMANDS: SlashCommand[] = [ONBOARDING_COMMAND, CLEAR_COMMAND]
+const SLASH_COMMANDS: SlashCommand[] = [ONBOARDING_COMMAND, CLEAR_COMMAND]
 
 export function slashSuggestions(text: string, canClear = false): SlashCommand[] {
   if (!text.startsWith('/') || /\s/.test(text)) return []

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import type { ChatGroup, ChatSummary } from './chats'
-import { chatSummaries, filterChats, groupChats, isHiddenAgent, withoutGlobal } from './chats'
+import type { ChatSummary } from './chats'
+import { chatSummaries, groupChats, isHiddenAgent, withoutGlobal } from './chats'
 import type { Commands, DiffInfo } from './commands'
 import { commands } from './commands'
 import type { ConnectionStatus } from './connection'
@@ -15,12 +15,12 @@ import type { SnapshotReader } from './replica'
 import { Replica } from './replica'
 import { TOKEN_KEY, readStored, writeStored } from './storage'
 
-export type Drawer = 'none' | 'left' | 'right'
+type Drawer = 'none' | 'left' | 'right'
 export type DetailsTab = 'task' | 'project' | 'log'
 
-export const FLEET_REFRESH_MS = 30000
+const FLEET_REFRESH_MS = 30000
 
-export interface Session {
+interface Session {
   connection: Connection
   replica: Replica
   commands: Commands
@@ -52,7 +52,7 @@ export interface MachineView {
   live: LiveState
 }
 
-export interface SessionOptions {
+interface SessionOptions {
   url: string
   fleetURL?: (daemonID: string) => string
   token: string
@@ -62,7 +62,7 @@ export interface SessionOptions {
   fleetRefreshMs?: number
 }
 
-export type MachineState =
+type MachineState =
   | { status: 'loading' }
   | { status: 'ready'; detail: MachineDetail; topApps?: MachineApp[]; copied?: boolean }
   | { status: 'error'; message: string }
@@ -399,7 +399,7 @@ export function selectFocus(state: AppState): MachineSession | null {
   return (state.chatDaemonID !== null ? state.sessions[state.chatDaemonID] : undefined) ?? state.sessions[state.daemonID] ?? null
 }
 
-export function selectFocusID(state: AppState): string {
+function selectFocusID(state: AppState): string {
   return selectFocus(state)?.daemonID ?? state.daemonID
 }
 
@@ -453,7 +453,7 @@ export function selectMachines(state: AppState): MachineView[] {
 const emptyReplica = new Replica(async () => new Map())
 const recordsCache = new WeakMap<Replica, { version: number; records: Records }>()
 
-export function sessionRecords(session: Pick<MachineSession, 'replica' | 'version'> | null): Records {
+function sessionRecords(session: Pick<MachineSession, 'replica' | 'version'> | null): Records {
   const replica = session?.replica ?? emptyReplica
   const version = session?.version ?? 0
   const cached = recordsCache.get(replica)
@@ -482,7 +482,7 @@ function tagged(records: Records, live: LiveState, daemonID: string, machine?: s
   return value
 }
 
-export function sessionSummaries(state: AppState, session: MachineSession | null): Summaries {
+function sessionSummaries(state: AppState, session: MachineSession | null): Summaries {
   if (!session || session.primary) {
     const records = sessionRecords(session ? { replica: session.replica, version: state.version } : null)
     return tagged(records, state.live, state.daemonID)
@@ -494,7 +494,7 @@ export function selectSummaries(state: AppState): Summaries {
   return sessionSummaries(state, selectFocus(state))
 }
 
-export function selectFleetSessions(state: AppState): MachineSession[] {
+function selectFleetSessions(state: AppState): MachineSession[] {
   return Object.values(state.sessions).filter((session) => !session.primary).sort((left, right) => viewName(left).localeCompare(viewName(right)))
 }
 
@@ -509,15 +509,6 @@ export function selectAllSummaries(state: AppState): Summaries {
   }
   allCache = { parts, value }
   return value
-}
-
-export function selectGroups(state: AppState): Record<ChatGroup, ChatSummary[]> {
-  const summaries = selectAllSummaries(state)
-  const open = filterChats(withoutGlobal(summaries.open), state.projectFilter, state.search)
-  const closed = filterChats(withoutGlobal(summaries.closed), state.projectFilter, state.search)
-  const groups = groupChats(open)
-  groups.finished = [...groups.finished, ...closed]
-  return groups
 }
 
 export function isSameChat(left: ChatSummary | null | undefined, right: ChatSummary): boolean {

@@ -33,13 +33,15 @@ export function ProjectRow({ entry, open, current, onToggle, onOpenCommander, on
     <div className={`project ${entry.offline ? 'offline' : ''}`}>
       <div className={`project-row ${entry.commander && isSameChat(current, entry.commander) ? 'current' : ''}`}>
         <button type="button" className="project-open hover" aria-label={label} onClick={onOpenCommander}>
-          <span className="global-glyph" aria-hidden="true"><Icon name="sparkles" size={14} /></span>
+          <span className="global-glyph" aria-hidden="true">
+            <Icon name="sparkles" size={14} />
+            {needsYouCount > 0 && <span className="glyph-badge need" aria-hidden="true">{needsYouCount}</span>}
+            {needsYouCount === 0 && runningCount > 0 && <span className="glyph-badge run" aria-hidden="true">{runningCount}</span>}
+          </span>
           <span className="project-text" aria-hidden="true">
             <span className="project-name">{project.name}</span>
             <span className="project-sub"><Icon name={remote ? 'server' : 'laptop'} size={11} /><span>{subtitle}</span></span>
           </span>
-          {needsYouCount > 0 && <span className="pill need" aria-hidden="true">{needsYouCount}</span>}
-          {runningCount > 0 && <span className="pill run" aria-hidden="true">{runningCount}</span>}
           {!open && queuedCount > 0 && <MergeBadge count={queuedCount} />}
         </button>
         <button type="button" className="project-chevron hover" aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} ${project.name}`} onClick={onToggle}>

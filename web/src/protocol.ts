@@ -33,6 +33,7 @@ export interface Welcome {
   daemon: DaemonIdentity
   protocolVersion: number
   buildVersion: string
+  daemonVersion?: string
 }
 
 type RefusalCode = 'daemonTooOld' | 'clientTooOld' | 'badRequest'
@@ -270,6 +271,8 @@ export interface MachineDetail {
   os: string
   uptimeSeconds: number
   saturnVersion: string
+  daemonVersion?: string
+  daemonUpdateAvailable?: boolean | null
   latencyMs?: number
   health: HostHealth
   network: { interface: string; inBytesPerSec: number; outBytesPerSec: number }

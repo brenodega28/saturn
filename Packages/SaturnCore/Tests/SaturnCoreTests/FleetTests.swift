@@ -228,6 +228,29 @@ extension DaemonHarness {
         await pair.cleanUp()
     }
 
+    @Test func aRemoteTaskThatFinishesWakesItsCommanderWithTheFollowUpPrompt() async throws {
+        let pair = try await FleetPair.make()
+        let task = try pair.remoteTask("Shipped")
+        try await pair.register()
+
+        _ = try pair.remote.host.database.setFinished(taskId: task.id!, at: .now)
+        try await waitUntil(timeout: .seconds(15)) { pair.reports().count == 1 }
+        #expect(pair.reports().first?.title == "task-report:remote:\(pair.remoteID.uuidString.lowercased()):\(task.id!):finished")
+
+        let ref = try #require(try pair.local.host.database.remoteTasks(originChatId: pair.originChat.id!).first)
+        let prompt = RemoteTaskReports.commanderPrompt(ref, state: .finished)
+        #expect(prompt.contains("pass daemon \(pair.remoteID.uuidString.lowercased())") && prompt.contains("Always end with a short message to the user"))
+        let owner = try #require(try pair.local.host.database.chatOwner(taskId: pair.originChat.id!))
+        try await waitUntil(timeout: .seconds(15)) {
+            let entries = pair.local.host.runtime.session(for: owner)?.transcript.entries ?? []
+            return entries.contains { entry in
+                if case .user(let text) = entry.content { return text == prompt }
+                return false
+            }
+        }
+        await pair.cleanUp()
+    }
+
     @Test func aFinishWhileDisconnectedIsReportedOnceAfterReconnect() async throws {
         var pair = try await FleetPair.make()
         let task = try pair.remoteTask("Overnight")

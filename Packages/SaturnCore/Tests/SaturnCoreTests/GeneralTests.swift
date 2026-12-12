@@ -248,10 +248,12 @@ import Testing
         try await waitUntil { helper.messages(setup, main).contains { $0.title == "task-report:\(task.id!):finished" } }
         let report = try #require(helper.messages(setup, main).first { $0.title == "task-report:\(task.id!):finished" })
         #expect(report.projectId == global.id && report.text == "Task “Elsewhere” finished — saturn://chat/\(task.id!)")
+        let finishedPrompt = TaskReport.chatOwnerPrompt(task, state: .finished)
+        try await waitUntil { helper.sent(setup, to: owner).contains(finishedPrompt) }
         try await Task.sleep(for: .milliseconds(80))
-        #expect(!helper.sent(setup, to: owner).contains { $0.contains("Saturn task update") && $0.contains("finished") })
+        #expect(helper.sent(setup, to: owner).filter { $0 == finishedPrompt }.count == 1)
+        #expect(try chat.pendingTaskUpdatesNote(taskId: main.id!)?.contains("Elsewhere") != true)
 
-        // Actionable failures still wake the General immediately.
         let failed = try database.insert(Chat(
             projectId: setup.project.id!, title: "Broken", body: "Fix it.", source: .chat, status: .incoming,
             kind: .task, parentChatId: main.id, createdAt: .now, updatedAt: .now

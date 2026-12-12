@@ -8,6 +8,7 @@ public enum ChatCommand: String, CaseIterable, Sendable, Identifiable {
     case budget
     case compact
     case rateRepo = "rate-repo"
+    case setupTailscale = "setup-tailscale"
 
     public var id: Self { self }
     public var name: String { "/" + rawValue }
@@ -21,6 +22,7 @@ public enum ChatCommand: String, CaseIterable, Sendable, Identifiable {
         case .budget: "What this chat has spent so far"
         case .compact: "Shorten the agent’s context to save tokens"
         case .rateRepo: "Rate how ready this repo is for agents"
+        case .setupTailscale: "Install and sign in Tailscale on this chat's machine"
         }
     }
 

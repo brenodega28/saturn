@@ -1,6 +1,6 @@
 ---
 title: Remove the Agents section from the chat side bar
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: App Dev, reason: Removes the section and its two now-unused views from one file and captures screenshots, model: sonnet, model_reason: "Tiny, one-file UI removal"}
@@ -26,11 +26,11 @@ The right-hand chat side bar's Project tab (`ProjectPane` in Saturn/Views/MainWi
 
 ## Acceptance criteria
 
-- [ ] The chat side bar's Project tab no longer shows an Agents heading, count, Manage link or agent rows
-- [ ] Project identity, the four stat tiles and the Repository card still render in the same order, with the same spacing
-- [ ] `ProjectAgents` and `DefinedAgentRow` no longer exist in the codebase; `definedAgents(in:)` and the Agents page are unchanged
-- [ ] Light and dark render-view screenshots of the side bar's Project tab show the section gone and nothing else changed
-- [ ] The unsigned agent build succeeds with no new warnings
+- [x] The chat side bar's Project tab no longer shows an Agents heading, count, Manage link or agent rows
+- [x] Project identity, the four stat tiles and the Repository card still render in the same order, with the same spacing
+- [x] `ProjectAgents` and `DefinedAgentRow` no longer exist in the codebase; `definedAgents(in:)` and the Agents page are unchanged
+- [x] Light and dark render-view screenshots of the side bar's Project tab show the section gone and nothing else changed
+- [x] The unsigned agent build succeeds with no new warnings
 
 ## Verification
 

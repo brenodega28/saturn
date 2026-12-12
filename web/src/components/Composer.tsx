@@ -4,7 +4,9 @@ import { ownerTitle, visibleProjects } from '../chats'
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
 import { CLEAR_COMMAND, slashCommand, slashSuggestions } from '../commands'
 import { effortTitle, modelSupportsEffort, modelTitle } from '../format'
+import type { GrillLevel, PlanMode, SetPlanOptionsArgs } from '../protocol'
 import { newUUID, toBase64 } from '../protocol'
+import type { Chat } from '../records'
 import { KIND_NAMES, canClear } from '../records'
 import { selectFocus, selectFocusOffline, selectLive, selectRecords, useApp } from '../store'
 import { Icon, IconButton } from '../ui'
@@ -148,6 +150,7 @@ export function Composer({ summary, onComposed }: { summary: ChatSummary | null;
           <button type="submit" className="send-button" aria-label="Send" disabled={!canSend}><Icon name="send" stroke={2.2} /></button>
         </form>
         <div className="composer-meta">
+          {chat && chat.kind === 'chat' && <PlanPickers chat={chat} />}
           <span>
             {modelTitle(chat?.chatModel, selectLive(state).agyModels)}
             {modelSupportsEffort(chat?.chatModel) && <> · {effortTitle(chat?.chatEffort)}</>}
@@ -155,6 +158,32 @@ export function Composer({ summary, onComposed }: { summary: ChatSummary | null;
         </div>
       </div>
     </div>
+  )
+}
+
+const GRILL_OPTIONS: { value: GrillLevel; label: string }[] = [
+  { value: 'low', label: 'Grill: Low' }, { value: 'default', label: 'Grill: Default' }, { value: 'high', label: 'Grill: High' },
+]
+const MODE_OPTIONS: { value: PlanMode; label: string }[] = [{ value: 'spec', label: 'Spec' }, { value: 'vibe', label: 'Vibe' }]
+
+function PlanPickers({ chat }: { chat: Chat }) {
+  const run = useApp((state) => state.run)
+  const set = (change: Partial<Pick<SetPlanOptionsArgs, 'planMode' | 'grillLevel'>>) =>
+    run(async (commands) => {
+      await commands.setPlanOptions({ chatID: chat.id, planMode: null, grillLevel: null, ...change })
+      return true
+    }, 'Couldn’t change the plan options')
+  return (
+    <>
+      <select className="plan-picker" aria-label="Grill level" value={chat.grillLevel ?? 'default'}
+        onChange={(event) => void set({ grillLevel: event.target.value as GrillLevel })}>
+        {GRILL_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+      <select className="plan-picker" aria-label="Mode" value={chat.planMode ?? 'spec'}
+        onChange={(event) => void set({ planMode: event.target.value as PlanMode })}>
+        {MODE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </>
   )
 }
 

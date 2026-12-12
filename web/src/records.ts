@@ -1,5 +1,5 @@
 import { parse as parseYAML } from 'yaml'
-import type { ProjectKind } from './protocol'
+import type { GrillLevel, PlanMode, ProjectKind } from './protocol'
 import type { Replica, Row, Value } from './replica'
 
 export interface Project {
@@ -23,6 +23,9 @@ export interface Chat {
   viewedAt: Date | null
   chatModel: string | null
   chatEffort: string | null
+  planMode: PlanMode | null
+  grillLevel: GrillLevel | null
+  autoMerge: boolean
   kind: 'chat' | 'task'
   parentChatId: number | null
   lastClearedAt?: Date | null
@@ -216,11 +219,22 @@ function toProject(row: Row): Project {
   }
 }
 
+function planModeOf(value: Value | undefined): PlanMode | null {
+  const mode = optionalText(value)
+  return mode === 'spec' || mode === 'vibe' ? mode : null
+}
+
+function grillLevelOf(value: Value | undefined): GrillLevel | null {
+  const level = optionalText(value)
+  return level === 'low' || level === 'default' || level === 'high' ? level : null
+}
+
 function toChat(row: Row): Chat {
   return {
     id: row.rowid, projectId: num(row.projectId), title: text(row.title), status: text(row.status),
     closedAt: date(row.closedAt), closeReason: optionalText(row.closeReason), finishedAt: date(row.finishedAt), viewedAt: date(row.viewedAt),
     chatModel: optionalText(row.chatModel), chatEffort: optionalText(row.chatEffort),
+    planMode: planModeOf(row.planMode), grillLevel: grillLevelOf(row.grillLevel), autoMerge: num(row.autoMerge) === 1,
     kind: optionalText(row.kind) === 'task' ? 'task' : 'chat', parentChatId: optionalNum(row.parentChatId), lastClearedAt: date(row.lastClearedAt),
     createdAt: date(row.createdAt) ?? new Date(0), updatedAt: date(row.updatedAt) ?? new Date(0),
   }

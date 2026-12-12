@@ -64,6 +64,8 @@ export function commands(sender: Sender) {
       sender.send<Record<string, never>>('run.resolveApproval', {
         runID, approved, ...(note ? { note } : {}), ...(requestID !== undefined ? { requestID } : {}),
       }),
+    resolveGates: (runID: number, proceed: boolean, requestID?: number) =>
+      sender.send<Record<string, never>>('run.resolveGates', { runID, proceed, ...(requestID !== undefined ? { requestID } : {}) }),
     merge: (runID: number, method: MergeMethod = 'mergeCommit') => sender.send<Record<string, never>>('run.merge', { runID, method }),
     push: (runID: number) => sender.send<string>('run.push', { runID }),
     diffSummary: (runID: number) => sender.send<DiffInfo>('run.diffSummary', { runID }),

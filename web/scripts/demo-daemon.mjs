@@ -75,6 +75,7 @@ function demoBatch(seq) {
       text: JSON.stringify({ version: 1, criteria: 2, brief: 'Footer links come from the engine; the app shows them in a card.', criteriaText: ['The footer lists every link', 'The card fits a phone'], workers: SPEC_WORKERS }),
     }),
     ...mergeApprovalRows(),
+    ...gateRows(),
     ...clearedChatRows(),
   ].map((change, index) => ({ ...change, seq: seq + index + 1 }))
   return JSON.stringify({ changes: { _0: { changes, seq: seq + changes.length } } })
@@ -112,6 +113,30 @@ function mergeApprovalRows() {
     row('chatMessage', 300, {
       projectId: 1, taskId: 11, kind: 'note', text: 'Task “Hamburger menu for mobile” is ready to merge — saturn://chat/3', title: 'task-report:3:ready-to-merge:3:33', createdAt: '2026-11-25 14:22:01.000',
     }),
+  ]
+}
+
+function gateRows() {
+  const runRow = (id, taskId, title, status, engineState) => row('run', id, {
+    projectId: 1, taskId, workflow: 'delivery', currentStep: 'gates', status, startedAt: '2026-11-25 14:00:00.000', title,
+    workflowSnapshot: '', engineState, baseBranch: 'main', costUSD: 0,
+  })
+  const gateStep = (id, runId, status, outcome) => row('runStep', id, { runId, stepId: 'gates', iteration: 1, status, outcome, costUSD: 0, startedAt: '2026-11-25 14:10:00.000' })
+  const note = (id, taskId, runId, stepId, title, at) => row('chatMessage', id, {
+    projectId: 1, taskId: 11, kind: 'note', text: `Task “${title}” needs your decision on gate findings — saturn://chat/${taskId}`,
+    title: `task-report:${taskId}:gate-decision:${runId}:${stepId}`, createdAt: at,
+  })
+  const hold = JSON.stringify({ hold: { reason: 'gates', stepId: 'gates', runStepId: 81, requestId: 82, message: 'Gates found blocking issues', handledBy: 'user' } })
+  return [
+    row('task', 60, { projectId: 1, title: 'Add the nav tests', body: '', source: 'chat', status: 'running', kind: 'task', parentChatId: 11, createdAt: '2026-11-25 13:50:00.000', updatedAt: '2026-11-25 14:12:00.000' }),
+    runRow(60, 60, 'Add the nav tests', 'waitingOnYou', hold),
+    gateStep(81, 60, 'waitingOnYou', null),
+    row('chatRequest', 82, { projectId: 1, taskId: 60, runId: 60, kind: 'gate', title: 'Gate findings', body: '2 blocking findings\n• Unused import in nav.tsx\n• Missing aria-label on the menu button', status: 'open', createdAt: '2026-11-25 14:12:00.000' }),
+    note(310, 60, 60, 81, 'Add the nav tests', '2026-11-25 14:12:01.000'),
+    row('task', 61, { projectId: 1, title: 'Fix the login redirect', body: '', source: 'chat', status: 'running', kind: 'task', parentChatId: 11, createdAt: '2026-11-25 13:40:00.000', updatedAt: '2026-11-25 14:05:00.000' }),
+    runRow(61, 61, 'Fix the login redirect', 'running', '{}'),
+    gateStep(83, 61, 'succeeded', 'passed'),
+    note(311, 61, 61, 83, 'Fix the login redirect', '2026-11-25 14:05:01.000'),
   ]
 }
 

@@ -223,6 +223,8 @@ struct RequestChat: View {
             ActivityLineRow(line: line, appearance: activityAppearance(line))
         case .taskApproval(let taskId, let runId, let stepId):
             TaskApprovalCard(taskId: taskId, runId: runId, stepId: stepId)
+        case .taskGate(let taskId, let runId, let stepId):
+            TaskGateCard(taskId: taskId, runId: runId, stepId: stepId)
         }
     }
 

@@ -173,7 +173,25 @@ enum FixtureCatalog {
             }
             .padding(16)
         },
-        ViewFixture(view: "TaskApprovalCard", name: "failed", size: CGSize(width: 640, height: 200)) {
+        ViewFixture(view: "TaskGateCard", name: "live", size: CGSize(width: 640, height: 200)) {
+            TaskApprovalFrame(taskTitle: "Refunds via Stripe", openTask: {}) {
+                TaskGateCardContent(
+                    title: "Gate findings need your decision",
+                    detail: "New dependency: stripe@14.2.0 (npm). Not on the allowlist.",
+                    run: Run(id: 7, projectId: 1, taskId: 5, workflow: "delivery", status: .waitingOnYou, startedAt: .now, title: "Refunds via Stripe", baseBranch: "main"),
+                    resolve: { _ in }
+                )
+            }
+            .padding(16)
+        },
+        ViewFixture(view: "TaskGateCard", name: "outcome", size: CGSize(width: 640, height: 130)) {
+            VStack(spacing: 10) {
+                TaskGateOutcomeRow(title: "Refunds via Stripe", state: .accepted, openTask: {})
+                TaskGateOutcomeRow(title: "Refunds via Stripe", state: .sentBack, openTask: {})
+            }
+            .padding(16)
+        },
+        ViewFixture(view: "TaskApprovalCard", name: "failed",size: CGSize(width: 640, height: 200)) {
             TaskApprovalFrame(taskTitle: "Refunds via Stripe", openTask: {}) {
                 ApprovalCardContent(
                     title: "Approve “Refunds via Stripe”", detail: nil, baseBranch: "main",

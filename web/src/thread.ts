@@ -2,7 +2,7 @@ import type { FinishProgress, LiveState, SpecDraftInfo, SpecWorkerArgs, TaskActi
 import type { ChatStage, ChatSummary } from './chats'
 import { chatOfAgent, chatOwner, needsAttention, ownerKind, ownerTitle } from './chats'
 import type { Agent, ChatRequest, ChatMessage, Pipeline, Records, Run, RunHold, RunStep } from './records'
-import { agentKind, isActiveRun, ownsChat, PIPELINE_MAX_ROUNDS, runPipeline } from './records'
+import { agentKind, isActiveRun, ownsChat, PIPELINE_MAX_ROUNDS, runHold, runPipeline } from './records'
 
 export type Tone = 'need' | 'stuck' | 'build' | 'review' | 'done' | 'idle'
 
@@ -22,6 +22,7 @@ export type ThreadItem =
   | { type: 'events'; id: string; at: Date; run: Run; events: RunEvent[] }
   | { type: 'activity'; id: string; at: Date; line: TaskActivityLine }
   | { type: 'taskApproval'; id: string; at: Date; approval: TaskApprovalRef }
+  | { type: 'taskGate'; id: string; at: Date; gate: TaskGateRef }
 
 export interface TaskApprovalRef {
   taskId: number
@@ -52,6 +53,30 @@ export function taskApprovalState(run: Run, steps: RunStep[], stepId: number): T
     return { kind: 'approved', merged: false, error: (finish && stepSummary(finish)) ?? run.lastError ?? 'The run stopped before merging.' }
   }
   return { kind: 'approved', merged: false, error: null }
+}
+
+export interface TaskGateRef {
+  taskId: number
+  runId: number
+  stepId: number
+}
+
+export type TaskGateState = 'waiting' | 'accepted' | 'sentBack'
+
+export function taskReportGate(title: string | null): TaskGateRef | null {
+  const parts = (title ?? '').split(':')
+  if (parts.length !== 5 || parts[0] !== 'task-report' || parts[2] !== 'gate-decision') return null
+  const [taskId, runId, stepId] = [parts[1], parts[3], parts[4]].map(Number)
+  if (![taskId, runId, stepId].every(Number.isInteger)) return null
+  return { taskId, runId, stepId }
+}
+
+export function taskGateState(run: Run, steps: RunStep[], stepId: number): TaskGateState {
+  const step = steps.find((candidate) => candidate.id === stepId)
+  const hold = runHold(run)
+  const holdsGate = hold?.reason === 'gates' && hold.runStepId === stepId
+  if (isActiveRun(run) && (holdsGate || !step || step.status === 'waitingOnYou')) return 'waiting'
+  return step?.outcome === 'changes_requested' ? 'sentBack' : 'accepted'
 }
 
 function isSentBackAfterApproval(run: Run, step: RunStep): boolean {
@@ -220,6 +245,8 @@ export function chatThread(records: Records, chatID: number, activity: TaskActiv
         items.push({ type: 'note', id: base.id, at: base.at, text: message.text })
         const approval = message.kind === 'note' ? taskReportApproval(message.title) : null
         if (approval) items.push({ type: 'taskApproval', id: `task-approval-${approval.runId}-${approval.stepId}`, at: base.at, approval })
+        const gate = message.kind === 'note' ? taskReportGate(message.title) : null
+        if (gate) items.push({ type: 'taskGate', id: `task-gate-${gate.runId}-${gate.stepId}`, at: base.at, gate })
         break
       }
       default: break

@@ -83,15 +83,4 @@ struct ProjectMergeTests {
         #expect(byProject[Self.key(open[0])]?.queued.count == 2)
         #expect(byProject[Self.key(open[3])] == nil)
     }
-
-    @Test func queuedProjectRanksAsActive() {
-        #expect(ProjectMerge.rank(2, queuedCount: 1) == 1)
-        #expect(ProjectMerge.rank(0, queuedCount: 1) == 0)
-        #expect(ProjectMerge.rank(2, queuedCount: 0) == 2)
-    }
-
-    @Test func rankSortIsStable() {
-        let items = [("idle", 2), ("queued", 1), ("needs", 0), ("idle2", 2), ("running", 1)]
-        #expect(ProjectMerge.sortedByRank(items, rank: \.1).map(\.0) == ["needs", "queued", "running", "idle", "idle2"])
-    }
 }

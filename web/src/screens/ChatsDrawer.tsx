@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { CommanderBadge } from '../chats'
-import { commanderBadge, filterChats, generalChat, historyCounts, withoutGlobal } from '../chats'
+import { commanderBadge, filterChats, generalChat, historyCounts, opensByDefault, withoutGlobal } from '../chats'
 import { MachinesStrip } from '../components/MachinesStrip'
 import { NeedsYouToggle } from '../components/NeedsYouToggle'
 import { ProjectRow, TaskChatRow } from '../components/ProjectRow'
@@ -50,7 +50,7 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
   const isOpen = (entry: MachineProjectEntry) => {
     if (needsYouOnly || search) return true
     const key = openKey(entry)
-    return openOverrides[key] ?? readOpen(key) ?? entry.rank < 2
+    return openOverrides[key] ?? readOpen(key) ?? opensByDefault(entry)
   }
   const toggleOpen = (entry: MachineProjectEntry) => {
     const key = openKey(entry)

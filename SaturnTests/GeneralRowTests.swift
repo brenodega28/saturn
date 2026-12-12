@@ -21,6 +21,17 @@ struct GeneralRowTests {
         #expect(GeneralRow.subtitle == "All projects")
     }
 
+    @Test func ensuresTheGeneralOnlyForAReadyLocalWorkspaceWithoutOne() {
+        func decide(remote: Bool = false, connected: Bool = true, upgrade: Bool = false, has: Bool = false) -> Bool {
+            DaemonWorkspace.shouldEnsureGeneralChat(isRemote: remote, isConnected: connected, needsUpgrade: upgrade, hasGlobalProject: has)
+        }
+        #expect(decide())
+        #expect(!decide(remote: true))
+        #expect(!decide(connected: false))
+        #expect(!decide(upgrade: true))
+        #expect(!decide(has: true))
+    }
+
     @Test func taskParentLinkNamesTheGeneral() {
         #expect(TaskParentLink.label(of: chat(archived: false), global: true) == "General · All projects")
         #expect(TaskParentLink.label(of: chat(archived: true), global: true) == "General · All projects (history)")

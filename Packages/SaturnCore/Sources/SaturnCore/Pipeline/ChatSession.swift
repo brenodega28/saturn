@@ -26,13 +26,13 @@ public enum ChatSessionError: Error, LocalizedError, Equatable {
 public final class ChatSession {
     public let runtime: AgentRuntime
     public let engine: RunEngine
-    public let driver: AgentWorkflowDriver
+    public let driver: AgentRunDriver
     public let titler: ChatTitler
     public let capabilities: HostCapabilityMonitor
     public private(set) lazy var taskReport = TaskReport(chat: self)
     var database: AppDatabase { runtime.database }
 
-    public init(runtime: AgentRuntime, engine: RunEngine, driver: AgentWorkflowDriver, titler: ChatTitler? = nil) {
+    public init(runtime: AgentRuntime, engine: RunEngine, driver: AgentRunDriver, titler: ChatTitler? = nil) {
         self.runtime = runtime
         self.engine = engine
         self.driver = driver

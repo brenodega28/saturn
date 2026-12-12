@@ -4,7 +4,7 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct SpecCardTests {
-    typealias Setup = WorkflowDriverTests.Setup
+    typealias Setup = RunDriverTests.Setup
 
     let request = SpecDraftRequest(
         title: "Alpha and beta files", summary: "Add two text files.",
@@ -13,7 +13,7 @@ import Testing
     )
 
     func make() async throws -> (Setup, ChatSession, SpecReviews, FakeLavish) {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         let chat = ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
         let fake = FakeLavish()
         let paths = setup.harness.runtime.paths
@@ -99,7 +99,7 @@ import Testing
         _ = try await setup.driver.receive(.draftSpec(request), from: owner.id!)
 
         let run = try await chat.approveSpec(taskId: task.id!, in: setup.project)
-        #expect(run.workflow == Pipeline.workflowID && run.title == "Alpha and beta files")
+        #expect(run.workflow == Pipeline.id && run.title == "Alpha and beta files")
         #expect(run.brief?.contains("Add two text files.") == true && run.brief?.contains("- beta.txt exists") == true)
         let link = try #require(SpecStore(paths: setup.harness.runtime.paths).runSpec(runId: run.id!))
         #expect(link.link.branch == RunSpecLink.branch(runId: run.id!))
@@ -109,7 +109,7 @@ import Testing
         try await waitUntil { fake.commands("end").count == 1 }
 
         await #expect(throws: ChatSessionError.runInProgress) { try await chat.approveSpec(taskId: task.id!, in: setup.project) }
-        try await WorkflowDriverTests().waitForStep(setup, run: run, "plan")
+        try await RunDriverTests().waitForStep(setup, run: run, "plan")
     }
 
     @Test func approvingUsesTheOpenProposalAndRefusesACommittedSpec() async throws {
@@ -123,7 +123,7 @@ import Testing
         #expect(proposal.status == .started && proposal.runId == run.id)
         #expect(SpecStore(paths: setup.harness.runtime.paths).runSpec(runId: run.id!) != nil)
         #expect(cards(setup, task).last?.status == .started)
-        try await WorkflowDriverTests().waitForStep(setup, run: run, "plan")
+        try await RunDriverTests().waitForStep(setup, run: run, "plan")
         try await setup.engine.cancel(run)
         try await waitUntil { (try? setup.harness.database.run(id: run.id!))??.isActive == false }
 
@@ -161,7 +161,7 @@ final class FakeChatRouting: ChatRouting {
     }
 
     @Test func localOrMissingDaemonReadsThisDatabaseAndOthersGoToTheRouter() async throws {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         defer { setup.harness.cleanUp() }
         let now = Date()
         let task = try setup.harness.database.insert(Chat(projectId: setup.project.id!, title: "Local chat", body: "", source: .chat, status: .incoming, createdAt: now, updatedAt: now))

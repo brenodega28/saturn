@@ -43,12 +43,6 @@ final class QuestionRelay {
         deliver(runId, batch)
     }
 
-    func flushAll() {
-        for runId in Set(batches.keys).union(timers.keys) {
-            flush(runId: runId)
-        }
-    }
-
     static func message(for batch: [RelayedQuestion]) -> String {
         var parts = ["Questions from your run’s agents (sent by Saturn, not the user):"]
         for question in batch {

@@ -194,7 +194,7 @@ struct ProviderFailoverEndToEndTests {
         harness.runtime.agyExecutable = try installFakeAgy(in: harness.bin, mode: "ok", reply: "AGY_SAVED_THE_DAY")
         harness.runtime.autoFailover = true
 
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.pollInterval = .milliseconds(15)
         let engine = RunEngine(database: harness.database, driver: driver)
         let chat = ChatSession(runtime: harness.runtime, engine: engine, driver: driver)
@@ -231,7 +231,7 @@ struct ProviderFailoverEndToEndTests {
         harness.runtime.claudeExecutable = try installFakeClaude(in: harness.bin, mode: "ok", reply: "CLAUDE_SAVED_THE_DAY")
         harness.runtime.autoFailover = true
 
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.pollInterval = .milliseconds(15)
         let engine = RunEngine(database: harness.database, driver: driver)
         let chat = ChatSession(runtime: harness.runtime, engine: engine, driver: driver)
@@ -260,7 +260,7 @@ struct ProviderFailoverEndToEndTests {
         harness.runtime.autoFailover = true
         harness.runtime.markProviderLimited(.claude, until: Date.now.addingTimeInterval(600), reason: "Plan at 100%")
 
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.pollInterval = .milliseconds(15)
         let engine = RunEngine(database: harness.database, driver: driver)
         let chat = ChatSession(runtime: harness.runtime, engine: engine, driver: driver)
@@ -286,7 +286,7 @@ struct ProviderFailoverEndToEndTests {
         harness.runtime.agyExecutable = try installFakeAgy(in: harness.bin, mode: "ok", reply: "CONTINUED_ON_AGY")
         harness.runtime.autoFailover = true
 
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.pollInterval = .milliseconds(15)
         let engine = RunEngine(database: harness.database, driver: driver)
         let chat = ChatSession(runtime: harness.runtime, engine: engine, driver: driver)

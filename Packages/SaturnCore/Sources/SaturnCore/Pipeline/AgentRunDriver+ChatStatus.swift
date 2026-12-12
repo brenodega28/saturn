@@ -1,6 +1,6 @@
 import Foundation
 
-extension AgentWorkflowDriver {
+extension AgentRunDriver {
     func setChatStatus(_ status: ChatStatusTarget, reason: String?, from agent: Agent) throws -> String {
         guard agent.ownsChat, let taskId = agent.taskId else {
             throw HandoffError.notAllowed("Only a chat’s Commander or Pilot can set its chat status.")

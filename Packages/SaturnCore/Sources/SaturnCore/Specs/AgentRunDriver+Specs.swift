@@ -1,6 +1,6 @@
 import Foundation
 
-extension AgentWorkflowDriver {
+extension AgentRunDriver {
     var specStore: SpecStore { SpecStore(paths: runtime.paths, database: runtime.database) }
 
     func draftSpec(_ request: SpecDraftRequest, from agent: Agent) throws -> SpecDocument {

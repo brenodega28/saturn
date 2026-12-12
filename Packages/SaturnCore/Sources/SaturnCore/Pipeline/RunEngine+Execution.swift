@@ -300,7 +300,7 @@ extension RunEngine {
             "Saturn note (not written by the user): run \(runID) “\(run.title)” stopped at “\(step)” because \(Self.cause(of: hold.reason)). Saturn sent it to you instead of the user.",
             "## What happened\n\(hold.message)\n\(hold.body ?? "")",
         ]
-        switch error as? WorkflowDriverError {
+        switch error as? RunDriverError {
         case .mergeConflict(let branch, let files)?:
             parts.append("## Merge conflict\nBranch: \(branch)\nBase: \(run.baseBranch ?? "the base branch")\nConflicting files:\n" + files.map { "- \($0)" }.joined(separator: "\n"))
         case .unsafeMerge(let reason)?:

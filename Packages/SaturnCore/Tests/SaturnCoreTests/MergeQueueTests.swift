@@ -7,7 +7,7 @@ import Testing
 @Suite(.serialized) struct MergeQueueTests {
     @MainActor final class Fixture {
         let harness: AgentHarness
-        let driver: AgentWorkflowDriver
+        let driver: AgentRunDriver
         let engine: RunEngine
         var queue: MergeQueue
         let mainChat: Chat
@@ -16,7 +16,7 @@ import Testing
 
         init(harness: AgentHarness) throws {
             self.harness = harness
-            driver = AgentWorkflowDriver(runtime: harness.runtime)
+            driver = AgentRunDriver(runtime: harness.runtime)
             driver.gitProvider = { harness.repo.git }
             engine = RunEngine(database: harness.database, driver: driver)
             driver.engine = engine
@@ -419,7 +419,7 @@ import Testing
         let generalTools = fixture.driver.tools(for: general)
         #expect(HandoffTool.mergeQueueTools.isSubset(of: generalTools))
         #expect(!generalTools.contains(.takeMergeConflict) && !generalTools.contains(.requeueMerge) && !generalTools.contains(.messageMergeAgent))
-        await #expect(throws: HandoffError.notAllowed(AgentWorkflowDriver.mergeAgentOnly)) {
+        await #expect(throws: HandoffError.notAllowed(AgentRunDriver.mergeAgentOnly)) {
             _ = try await fixture.driver.receive(.takeMergeConflict(taskID: theirs.taskId), from: general.id!)
         }
         let taken = try await fixture.driver.receive(.takeMergeConflict(taskID: theirs.taskId), from: fixture.merger!.id!)

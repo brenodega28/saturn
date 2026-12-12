@@ -86,8 +86,6 @@ public struct ChatMessage: Codable, Sendable, Hashable, Identifiable, FetchableR
 
     public var storedAttachments: [StoredChatAttachment] { attachments ?? [] }
 
-    public var chatAttachments: [ChatAttachment] { storedAttachments.attachments }
-
     public var setupProposal: SetupProposal? {
         guard kind == .setupProposal else { return nil }
         return SetupProposal.decode(json: text)
@@ -207,15 +205,6 @@ extension AppDatabase {
             try message.insert(db)
             try db.execute(sql: "UPDATE task SET updatedAt = ? WHERE id = ?", arguments: [date, taskId])
             return message
-        }
-    }
-
-    public func openSpecDraft(taskId: Int64) throws -> ChatMessage? {
-        try writer.read { db in
-            try ChatMessage
-                .filter(ChatMessage.Columns.taskId == taskId && Column("kind") == ChatMessageKind.specDraft.rawValue && Column("status") == ProposalStatus.open.rawValue)
-                .order(Column("id").desc)
-                .fetchOne(db)
         }
     }
 
@@ -353,16 +342,6 @@ extension AppDatabase {
     public func runs(taskId: Int64) throws -> [Run] {
         try writer.read { db in
             try Run.filter(Column("taskId") == taskId).order(Column("startedAt"), Column("id")).fetchAll(db)
-        }
-    }
-
-    public func requestQuestions(taskId: Int64) throws -> [ChatRequest] {
-        try writer.read { db in
-            try ChatRequest
-                .filter(ChatRequest.Columns.taskId == taskId)
-                .filter(Column("kind") == ChatRequestKind.question.rawValue)
-                .order(ChatRequest.Columns.createdAt, Column("id"))
-                .fetchAll(db)
         }
     }
 

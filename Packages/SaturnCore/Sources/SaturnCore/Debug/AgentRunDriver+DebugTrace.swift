@@ -1,7 +1,7 @@
 #if DEBUG
 import Foundation
 
-extension AgentWorkflowDriver {
+extension AgentRunDriver {
     func traceRequestAnswer(for session: AgentSession, since start: Date) {
         guard let trace = runtime.debugTrace, let runId = session.agent.runId,
               let items = try? runtime.database.chatRequests(runId: runId) else { return }

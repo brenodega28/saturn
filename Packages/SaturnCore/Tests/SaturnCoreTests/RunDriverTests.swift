@@ -55,12 +55,12 @@ private actor WorkflowRepoTemplate {
                 try "hello\nfrom the builder\n".write(to: root.appending(path: "README.md"), atomically: true, encoding: .utf8)
                 try "one\ntwo\n".write(to: root.appending(path: "delivery.txt"), atomically: true, encoding: .utf8)
                 try await git.run(["commit", "-am", "Extend delivery notes"], in: root)
-                try await git.run(["checkout", "-b", WorkflowDriverTests.MergeSetup.branch, "main"], in: root)
+                try await git.run(["checkout", "-b", RunDriverTests.MergeSetup.branch, "main"], in: root)
                 try await git.run(["merge", "--no-ff", "--no-edit", "crew/builder/notes"], in: root)
                 try await git.run(["checkout", "main"], in: root)
                 try await git.run(["branch", "-D", "crew/builder/notes"], in: root)
                 if pushDelivery {
-                    try await git.run(["push", "-u", "origin", WorkflowDriverTests.MergeSetup.branch], in: root)
+                    try await git.run(["push", "-u", "origin", RunDriverTests.MergeSetup.branch], in: root)
                 }
                 return (root, origin)
             }
@@ -79,10 +79,10 @@ private actor WorkflowRepoTemplate {
 }
 
 @MainActor
-@Suite(.serialized) struct WorkflowDriverTests {
+@Suite(.serialized) struct RunDriverTests {
     struct Setup {
         let harness: AgentHarness
-        let driver: AgentWorkflowDriver
+        let driver: AgentRunDriver
         let engine: RunEngine
         let project: Project
 
@@ -93,7 +93,7 @@ private actor WorkflowRepoTemplate {
         let repo = try await WorkflowRepoTemplate.shared.cloneWorkflow()
         let harness = try await AgentHarness.make(mode: "workflow", repo: repo)
 
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         driver.pollInterval = .milliseconds(20)
         let engine = RunEngine(database: harness.database, driver: driver)
@@ -203,7 +203,7 @@ private actor WorkflowRepoTemplate {
         #expect(builder.status == .idle)
         let transcript = try String(contentsOf: setup.harness.runtime.paths.transcript(builder.id!), encoding: .utf8)
         #expect(transcript.contains("background tasks"))
-        #expect(transcript.contains(AgentWorkflowDriver.stopBackgroundTasksGuide))
+        #expect(transcript.contains(AgentRunDriver.stopBackgroundTasksGuide))
         #expect(!transcript.contains("\"notice\":\"retrying\""))
     }
 
@@ -306,7 +306,7 @@ private actor WorkflowRepoTemplate {
 
     struct MergeSetup {
         let harness: AgentHarness
-        let driver: AgentWorkflowDriver
+        let driver: AgentRunDriver
         let engine: RunEngine
         let origin: URL
         let run: Run
@@ -349,7 +349,7 @@ private actor WorkflowRepoTemplate {
         let origin = data.appending(path: "origin.git", directoryHint: .isDirectory)
         let repo = try await WorkflowRepoTemplate.shared.cloneMerge(pushDelivery: pushDelivery, originDestination: origin)
         let harness = try await AgentHarness.make(repo: repo, data: data)
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         let engine = RunEngine(database: harness.database, driver: driver)
         let projectId = try #require(harness.project.id)
@@ -368,11 +368,11 @@ private actor WorkflowRepoTemplate {
 }
 
 @MainActor
-@Suite(.serialized) struct WorkflowDriverMergeTests {
-    typealias MergeSetup = WorkflowDriverTests.MergeSetup
+@Suite(.serialized) struct RunDriverMergeTests {
+    typealias MergeSetup = RunDriverTests.MergeSetup
 
     func makeMergeSetup(pushDelivery: Bool = true) async throws -> MergeSetup {
-        try await WorkflowDriverTests().makeMergeSetup(pushDelivery: pushDelivery)
+        try await RunDriverTests().makeMergeSetup(pushDelivery: pushDelivery)
     }
 
     @Test(arguments: MergeMethod.allCases)
@@ -434,7 +434,7 @@ private actor WorkflowRepoTemplate {
         let before = try await setup.head()
         let originBefore = try await setup.originHead()
 
-        await #expect(throws: WorkflowDriverError.self) { _ = try await setup.driver.mergeDelivery(setup.run, method: .mergeCommit) }
+        await #expect(throws: RunDriverError.self) { _ = try await setup.driver.mergeDelivery(setup.run, method: .mergeCommit) }
 
         #expect(try await setup.git.currentBranch(in: setup.root) == "elsewhere")
         #expect(try await setup.head() == before)
@@ -451,7 +451,7 @@ private actor WorkflowRepoTemplate {
         let before = try await setup.head()
         let originBefore = try await setup.originHead()
 
-        await #expect(throws: WorkflowDriverError.self) { try await setup.engine.mergeDelivery(setup.run, method: .squash) }
+        await #expect(throws: RunDriverError.self) { try await setup.engine.mergeDelivery(setup.run, method: .squash) }
 
         #expect(try await setup.head() == before)
         #expect(try await setup.originHead() == originBefore)
@@ -468,7 +468,7 @@ private actor WorkflowRepoTemplate {
         let elsewhere = try await setup.pushFromAnotherClone(file: "README.md", contents: "hello\nfrom elsewhere\n")
         let before = try await setup.head()
 
-        await #expect(throws: WorkflowDriverError.self) { _ = try await setup.driver.mergeDelivery(setup.run, method: method) }
+        await #expect(throws: RunDriverError.self) { _ = try await setup.driver.mergeDelivery(setup.run, method: method) }
 
         #expect(try await setup.head() == before)
         #expect(try await setup.originHead() == elsewhere)

@@ -1,6 +1,6 @@
 import Foundation
 
-extension AgentWorkflowDriver {
+extension AgentRunDriver {
     func runMergeQueueTool(_ message: HandoffMessage, from agent: Agent) async throws -> String {
         if agent.kind == .merger { return try await runMergerTool(message, from: agent) }
         switch message {

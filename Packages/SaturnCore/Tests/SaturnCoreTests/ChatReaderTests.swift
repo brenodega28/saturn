@@ -7,7 +7,7 @@ import Testing
     @MainActor
     struct Fixture {
         let harness: AgentHarness
-        let driver: AgentWorkflowDriver
+        let driver: AgentRunDriver
         let otherProjectFolder: URL
         let task: Chat
         let messages: [ChatMessage]
@@ -96,7 +96,7 @@ import Testing
         let outsider = try database.insert(Agent(
             projectId: projectB, role: "claude-code", name: "Outsider", worktreePath: otherProjectFolder.path, status: .idle, createdAt: base, updatedAt: base
         ))
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         return Fixture(
             harness: harness, driver: driver, otherProjectFolder: otherProjectFolder, task: task, messages: messages,
             owner: owner, run: run, builder: builder, outsider: outsider

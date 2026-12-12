@@ -23,7 +23,7 @@ struct RealClaudePermissionModeTests {
         let log = FileManager.default.temporaryDirectory.appending(path: "mode-model-\(UUID().uuidString).log")
         let (model, port) = try await RealClaudePermissionTests().startModel(log: log, command: command)
         let harness = try await RealClaudeAPIErrorTests().makeHarness(stubURL: "http://127.0.0.1:\(port)")
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         try await driver.ensureServer()
         return Setup(harness: harness, model: model, log: log)

@@ -23,9 +23,9 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct ConflictResolutionTests {
-    func makeConflict() async throws -> (AgentHarness, AgentWorkflowDriver, Run, AgentSession, AgentSession) {
+    func makeConflict() async throws -> (AgentHarness, AgentRunDriver, Run, AgentSession, AgentSession) {
         let harness = try await AgentHarness.make()
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         driver.pollInterval = .milliseconds(15)
         let projectId = try #require(harness.project.id)

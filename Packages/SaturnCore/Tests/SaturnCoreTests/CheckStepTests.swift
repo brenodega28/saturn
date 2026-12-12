@@ -5,15 +5,15 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct CheckStepTests {
-    let workflows = WorkflowDriverTests()
+    let workflows = RunDriverTests()
 
-    func makeSetup(checks: ChecksConfig) async throws -> WorkflowDriverTests.Setup {
+    func makeSetup(checks: ChecksConfig) async throws -> RunDriverTests.Setup {
         let setup = try await workflows.makeSetup()
         try ProjectConfigLoader.write(checks, repository: setup.harness.repo.root)
         return setup
     }
 
-    func start(_ setup: WorkflowDriverTests.Setup) throws -> Run {
+    func start(_ setup: RunDriverTests.Setup) throws -> Run {
         let now = Date()
         let task = try setup.harness.database.insert(Chat(
             projectId: setup.project.id!, title: "Fix refunds", body: "Refunds can exceed the captured total.", source: .chat,
@@ -22,14 +22,14 @@ import Testing
         return try setup.engine.start(task: task, project: setup.project, crew: WorkflowHarness.buildersOnly)
     }
 
-    func waitForHold(_ setup: WorkflowDriverTests.Setup, run: Run) async throws -> RunHold {
+    func waitForHold(_ setup: RunDriverTests.Setup, run: Run) async throws -> RunHold {
         try await waitUntil(timeout: .seconds(60)) {
             setup.engine.holds[run.id!] != nil
         }
         return try #require(setup.engine.holds[run.id!])
     }
 
-    func checkOutput(_ setup: WorkflowDriverTests.Setup, run: Run) throws -> StepOutput? {
+    func checkOutput(_ setup: RunDriverTests.Setup, run: Run) throws -> StepOutput? {
         try setup.harness.database.runSteps(runId: run.id!).last { $0.stepId == DeliveryPipeline.checksID && $0.status == .succeeded }?
             .output.flatMap { try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) }
     }
@@ -57,7 +57,7 @@ import Testing
         #expect(!correction.contains("previous session was closed"))
 
         let pins = try await setup.harness.database.writer.read { db in try Pin.fetchAll(db) }
-        let testChange = try #require(pins.first { $0.tags == [AgentWorkflowDriver.testChangeTag] })
+        let testChange = try #require(pins.first { $0.tags == [AgentRunDriver.testChangeTag] })
         #expect(testChange.file == "README.md")
         #expect(testChange.title == "Test changed: README.md")
         #expect(testChange.startLine == 2)
@@ -158,7 +158,7 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct ProtectedChangePinTests {
-    let workflows = WorkflowDriverTests()
+    let workflows = RunDriverTests()
 
     @Test func aBuilderThatChangesAProtectedFileGetsATestChangePin() async throws {
         let setup = try await workflows.makeSetup()
@@ -170,21 +170,21 @@ import Testing
         try await workflows.waitForHold(setup, run: run, .approval, timeout: .seconds(60))
 
         let pins = try await setup.harness.database.writer.read { db in try Pin.fetchAll(db) }
-        let testChange = try #require(pins.first { $0.tags == [AgentWorkflowDriver.testChangeTag] })
+        let testChange = try #require(pins.first { $0.tags == [AgentRunDriver.testChangeTag] })
         #expect(testChange.file == "README.md")
         #expect(testChange.title == "Test changed: README.md")
         #expect(testChange.runId == run.id)
-        #expect(pins.filter { $0.tags == [AgentWorkflowDriver.testChangeTag] }.count == 1)
+        #expect(pins.filter { $0.tags == [AgentRunDriver.testChangeTag] }.count == 1)
     }
 }
 
 @MainActor
 @Suite(.serialized) struct AgentHookTests {
-    func makeAgent(checks: ChecksConfig) async throws -> (AgentHarness, AgentSession, AgentWorkflowDriver) {
+    func makeAgent(checks: ChecksConfig) async throws -> (AgentHarness, AgentSession, AgentRunDriver) {
         let harness = try await AgentHarness.make()
         harness.runtime.gitProvider = { harness.repo.git }
         try ProjectConfigLoader.write(checks, repository: harness.repo.root)
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         try await driver.ensureServer()
         let session = try await harness.spawn()

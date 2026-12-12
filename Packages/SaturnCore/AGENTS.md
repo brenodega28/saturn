@@ -14,7 +14,7 @@ The UI-free engine and the `saturnd` daemon: protocol, SSH, git, worktrees, the 
 - Protocol changes (commands in `Daemon/Commands.swift`, JSON stored in `ChatMessage.text`) stay backward compatible with older daemons and app builds where possible and are mirrored in `web/src/protocol.ts`. Call out every protocol change in your report.
 - Commands the web client sends need a `chat.`, `run.` or `approval.` name, or an entry in `Remote/RemoteAccessPolicy.swift`.
 - Add tests in `Packages/SaturnCore/Tests` for every new behavior. `FakeClaude.swift` scripts the `claude` CLI: teach it a new trigger when a flow needs the model to call a Saturn tool.
-- Tools for the General, Commander and Pilot live in `Handoff/Handoff.swift` (schema, description, decode) and are granted in `AgentWorkflowDriver.tools(for:)`; validate input in the driver and throw `HandoffError.notAllowed` with readable lines.
+- Tools for the General, Commander and Pilot live in `Handoff/` (schema, description, decode) and are granted in `AgentRunDriver.tools(for:)`; validate input in the driver and throw `HandoffError.notAllowed` with readable lines.
 - Files under `Sources/SaturnCore/Resources` ship inside `SaturnCore_SaturnCore.bundle` next to saturnd, so they also reach remote daemons. Add new resource folders to `Package.swift`.
 - When the change is user-visible, build and run the app and use the feature end to end.
 - Short, well-named types and functions; comment only when really necessary.

@@ -1,7 +1,7 @@
 import Foundation
 
 @MainActor
-public protocol WorkflowDriver: AnyObject, Sendable {
+public protocol RunDriver: AnyObject, Sendable {
     func runAgentStep(_ context: StepContext) async throws -> StepResult
     func runSpawnStep(_ context: SpawnContext) async throws -> StepResult
     func runCheckStep(_ context: StepContext) async throws -> StepResult
@@ -14,7 +14,7 @@ public protocol WorkflowDriver: AnyObject, Sendable {
     func settleFinish(runId: Int64)
 }
 
-extension WorkflowDriver {
+extension RunDriver {
     public func settleFinish(runId: Int64) {}
 }
 

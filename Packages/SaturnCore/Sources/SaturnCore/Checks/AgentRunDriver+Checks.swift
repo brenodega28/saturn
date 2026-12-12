@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-extension AgentWorkflowDriver {
+extension AgentRunDriver {
     nonisolated static let reproductionPrefix = "Reproduce:"
     nonisolated static let testChangeTag = "test-change"
     nonisolated static let freshSessionAfterFailedCorrections = 2
@@ -54,7 +54,7 @@ extension AgentWorkflowDriver {
             if pending.isEmpty { break }
             guard round < maxRounds else {
                 let failing = pending.compactMap { latest[$0.id] }
-                throw WorkflowDriverError.checksFailed(rounds: round, details: failing.map { "## \($0.summary)\n\n\($0.failureDetails(outputLines: 20))" }.joined(separator: "\n\n"))
+                throw RunDriverError.checksFailed(rounds: round, details: failing.map { "## \($0.summary)\n\n\($0.failureDetails(outputLines: 20))" }.joined(separator: "\n\n"))
             }
             let activeIDs = pending.map(\.id)
             try await withTaskCancellationHandler {

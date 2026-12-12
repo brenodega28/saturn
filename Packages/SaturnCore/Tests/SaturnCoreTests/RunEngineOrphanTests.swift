@@ -21,7 +21,7 @@ import Testing
         try await waitUntil { h.driver.calls.count == 2 }
 
         let intruderGate = ReplyGate()
-        let intruderDriver = ScriptedWorkflowDriver()
+        let intruderDriver = ScriptedRunDriver()
         intruderDriver.script("build", .gated(intruderGate))
         let intruder = RunEngine(database: h.database, driver: intruderDriver)
         try intruder.recover()

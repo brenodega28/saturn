@@ -7,7 +7,7 @@ import Testing
 @Suite(.serialized) struct PermissionRoutingTests {
     @MainActor struct PilotRun {
         let harness: AgentHarness
-        let driver: AgentWorkflowDriver
+        let driver: AgentRunDriver
         let run: Run
         let owner: AgentSession
         let builders: [AgentSession]
@@ -67,7 +67,7 @@ import Testing
             try LegacyWorkflows.install(repository: harness.repo.root)
             try harness.supervise()
         }
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         driver.pollInterval = .milliseconds(15)
         let projectId = try #require(harness.project.id)

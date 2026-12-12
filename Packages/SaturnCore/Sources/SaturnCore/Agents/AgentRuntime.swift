@@ -181,10 +181,6 @@ public final class AgentRuntime {
         try database.agents(inProject: projectId).compactMap { session(for: $0) }
     }
 
-    public var hasRunningAgents: Bool {
-        sessions.values.contains { $0.isRunning }
-    }
-
     @discardableResult
     public func spawn(
         in project: Project,
@@ -957,18 +953,6 @@ extension AgentRuntime {
         return paused
     }
 
-    public func pinnedAgentToReuse(kind: AgentKind, inProject projectId: Int64, excluding: Set<Int64>, activeRunIDs: Set<Int64>) throws -> AgentSession? {
-        try database.agents(inProject: projectId)
-            .filter { agent in
-                guard let id = agent.id, agent.isPinned, agent.kind == kind, !agent.readOnly, agent.archivedAt == nil, agent.taskId == nil,
-                      !excluding.contains(id), !(agent.runId.map(activeRunIDs.contains) ?? false) else { return false }
-                return [.idle, .stopped, .interrupted].contains(agent.status)
-            }
-            .sorted { $0.updatedAt > $1.updatedAt }
-            .lazy.compactMap { self.session(for: $0) }
-            .first { !$0.isRunning && !$0.isQueued }
-    }
-
     public func reassign(
         _ session: AgentSession, toRun runId: Int64, runStepId: Int64?, planTaskId: String, task: String, skills: [String] = [], in project: Project, git: GitClient
     ) async throws {
@@ -983,7 +967,7 @@ extension AgentRuntime {
         if let existing = agent.worktreeURL, (try? await project.fileSystem.fileExists(existing)) == true {
             let status = try await git.run(["status", "--porcelain"], in: existing)
             guard status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw WorkflowDriverError.notReady("\(agent.name) has uncommitted changes in its worktree, so it can’t take a new task.")
+                throw RunDriverError.notReady("\(agent.name) has uncommitted changes in its worktree, so it can’t take a new task.")
             }
             try await git.run(["switch", "-c", branch, base], in: existing)
             worktree = existing

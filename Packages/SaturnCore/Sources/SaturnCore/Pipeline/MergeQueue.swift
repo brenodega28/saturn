@@ -156,7 +156,7 @@ public final class MergeQueue {
     nonisolated static let identity = ["-c", "user.name=Saturn", "-c", "user.email=saturn@localhost"]
 
     let database: AppDatabase
-    private weak var driver: AgentWorkflowDriver?
+    private weak var driver: AgentRunDriver?
     private weak var engine: RunEngine?
     public var wakeCommander: Wake?
     public let mergeAgents: MergeAgents
@@ -165,7 +165,7 @@ public final class MergeQueue {
     private var drains: [Int64: Task<Void, Never>] = [:]
     var clock: @MainActor () -> Date = { .now }
 
-    public init(driver: AgentWorkflowDriver, engine: RunEngine) {
+    public init(driver: AgentRunDriver, engine: RunEngine) {
         self.database = driver.runtime.database
         self.driver = driver
         self.engine = engine
@@ -384,7 +384,7 @@ public final class MergeQueue {
         item.error = nil
         try save([item])
         do {
-            try await AgentWorkflowDriver.requireSafeMerge(into: target.base, project: target.project, git: target.git)
+            try await AgentRunDriver.requireSafeMerge(into: target.base, project: target.project, git: target.git)
         } catch {
             return try block(item, reason: error.localizedDescription)
         }
@@ -400,7 +400,7 @@ public final class MergeQueue {
         case .conflict(let files):
             return try conflict(item, files: files)
         case .clean(let sha):
-            try await AgentWorkflowDriver.requireSafeMerge(into: target.base, project: target.project, git: target.git)
+            try await AgentRunDriver.requireSafeMerge(into: target.base, project: target.project, git: target.git)
             try await target.git.run(["merge", "--ff-only", sha], in: repository)
             item.state = .merged
             try save([item])
@@ -531,7 +531,7 @@ public final class MergeQueue {
     }
 
     func mergeTarget(_ item: MergeQueueItem) async throws -> Target {
-        guard let driver else { throw MergeQueueError.invalid("Saturn’s workflow driver is gone.") }
+        guard let driver else { throw MergeQueueError.invalid("Saturn’s run driver is gone.") }
         guard let project = try database.project(id: item.projectId) else { throw MergeQueueError.invalid("The project is gone.") }
         guard let run = try database.run(id: item.runId), let branch = run.deliveryBranch else {
             throw MergeQueueError.invalid("The run has no delivery branch to merge.")

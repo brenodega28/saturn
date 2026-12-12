@@ -1,6 +1,6 @@
 import Foundation
 
-extension AgentWorkflowDriver {
+extension AgentRunDriver {
     nonisolated static let maxEvidenceBytes = 200 * 1024 * 1024
     nonisolated static let maxRemoteEvidenceBytes = 50 * 1024 * 1024
 

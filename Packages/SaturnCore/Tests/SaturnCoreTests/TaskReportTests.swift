@@ -4,7 +4,7 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct TaskReportTests {
-    typealias Setup = WorkflowDriverTests.Setup
+    typealias Setup = RunDriverTests.Setup
     let helper = MainChatTaskTests()
 
     func reports(_ setup: Setup, in chat: Chat) -> [ChatMessage] {

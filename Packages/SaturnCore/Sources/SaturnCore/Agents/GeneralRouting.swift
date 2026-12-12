@@ -53,7 +53,7 @@ public enum GlobalTargets {
     }
 }
 
-extension AgentWorkflowDriver {
+extension AgentRunDriver {
     func isGlobal(_ chat: Chat) -> Bool {
         (try? runtime.database.project(id: chat.projectId))??.isGlobal == true
     }

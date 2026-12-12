@@ -3,7 +3,7 @@ import Yams
 
 public enum Pipeline {
     public static let maxRounds = 3
-    public static let workflowID = "delivery"
+    public static let id = "delivery"
     static let roundsKey = "check->changes_requested"
 }
 
@@ -177,7 +177,7 @@ public struct DeliveryPipeline: Sendable, Hashable {
 
 extension DeliveryPipeline {
     public static func legacy(snapshot: String) -> DeliveryPipeline? {
-        guard !snapshot.isEmpty, let legacy = try? YAMLDecoder().decode(LegacyWorkflow.self, from: snapshot) else { return nil }
+        guard !snapshot.isEmpty, let legacy = try? YAMLDecoder().decode(LegacySnapshot.self, from: snapshot) else { return nil }
         var built = false
         var steps: [PipelineStep] = legacy.steps.compactMap { step in
             guard var kind = step.kind else { return nil }
@@ -193,7 +193,7 @@ extension DeliveryPipeline {
         return DeliveryPipeline(steps: steps)
     }
 
-    private struct LegacyWorkflow: Decodable {
+    private struct LegacySnapshot: Decodable {
         var steps: [LegacyStep]
     }
 

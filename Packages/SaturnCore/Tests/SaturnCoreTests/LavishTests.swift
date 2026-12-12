@@ -253,7 +253,7 @@ final class DraftLog {
 
 @MainActor
 @Suite(.serialized) struct SpecReviewTests {
-    typealias Setup = WorkflowDriverTests.Setup
+    typealias Setup = RunDriverTests.Setup
 
     let request = SpecDraftRequest(
         title: "Alpha and beta files", summary: "Add two text files.",
@@ -262,7 +262,7 @@ final class DraftLog {
     )
 
     func make() async throws -> (Setup, ChatSession, SpecReviews, FakeLavish) {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         let chat = ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
         let fake = FakeLavish()
         let paths = setup.harness.runtime.paths
@@ -385,7 +385,7 @@ final class DraftLog {
         #expect(restarted.session(taskId: task.id!) == nil)
         let status = await restarted.status(taskId: task.id!)
         #expect(status.url == nil && status.reason == SpecReviewError.committed.localizedDescription)
-        try await WorkflowDriverTests().waitForStep(setup, run: run, "plan")
+        try await RunDriverTests().waitForStep(setup, run: run, "plan")
     }
 
     @Test func remoteProjectsAndMissingNodeFallBackWithAReason() async throws {

@@ -11,20 +11,6 @@ extension AppDatabase {
             ORDER BY chatRequest.createdAt DESC, chatRequest.id DESC
             """, arguments: [ChatRequestState.open.rawValue])
     }
-
-    public func openChatRequestsInOpenProjects() throws -> [ChatRequest] {
-        try writer.read(Self.fetchOpenChatRequestsInOpenProjects)
-    }
-
-    public func openChatRequestCount() throws -> Int {
-        try writer.read { db in
-            try Int.fetchOne(db, sql: """
-                SELECT COUNT(*) FROM chatRequest
-                JOIN project ON project.id = chatRequest.projectId
-                WHERE project.isOpen = 1 AND chatRequest.status = ?
-                """, arguments: [ChatRequestState.open.rawValue]) ?? 0
-        }
-    }
 }
 
 @MainActor

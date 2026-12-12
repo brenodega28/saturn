@@ -58,10 +58,6 @@ public struct RunTimeline: Sendable, Hashable {
         self.pilotFixing = hold?.pilotFixingTitle
     }
 
-    public var approvedPlan: Plan? {
-        entries.last { $0.status == .succeeded && $0.plan != nil }?.plan
-    }
-
     public static func title(ofStep stepId: String, in pipeline: DeliveryPipeline) -> String {
         if let step = pipeline.step(stepId) { return step.displayTitle }
         if DeliveryPipeline.isMerge(stepId) { return "Merge" }

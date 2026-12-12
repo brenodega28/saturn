@@ -1,6 +1,6 @@
 import Foundation
 
-extension AgentWorkflowDriver {
+extension AgentRunDriver {
     public func ratingStarted(taskId: Int64, at date: Date = .now) {
         ratingStarts[taskId] = date
     }

@@ -5,7 +5,7 @@ struct AgentHookState {
     var stopBlocks = 0
 }
 
-extension AgentWorkflowDriver: AgentHookSink {
+extension AgentRunDriver: AgentHookSink {
     public func handleHook(_ input: JSONValue, from agentID: Int64) async -> JSONValue {
         await runtime.handleHook(input, agentID: agentID)
     }

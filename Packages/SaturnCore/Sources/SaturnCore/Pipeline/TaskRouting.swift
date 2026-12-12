@@ -6,7 +6,7 @@ public protocol TaskHost: AnyObject {
     func deliverToTask(_ task: Chat, message: String) async throws
 }
 
-extension AgentWorkflowDriver {
+extension AgentRunDriver {
     func mainChat(of agent: Agent) -> Chat? {
         guard agent.ownsChat, let chatId = agent.taskId, let chat = try? runtime.database.task(id: chatId), chat.isMainChat else { return nil }
         return chat

@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-public enum WorkflowDriverError: Error, LocalizedError, Equatable {
+public enum RunDriverError: Error, LocalizedError, Equatable {
     case notReady(String)
     case missingAgent(String)
     case agentFailed(agent: String, message: String)
@@ -51,7 +51,7 @@ enum ExpectedHandoff: Equatable {
 }
 
 @MainActor
-public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
+public final class AgentRunDriver: RunDriver, HandoffSink {
     public let runtime: AgentRuntime
     public var gitProvider: @MainActor () -> GitClient? = { nil }
     public var willRemoveWorktree: @MainActor (URL) async -> Void = { _ in }
@@ -59,7 +59,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     public var memoryUpdater: (any MemoryUpdating)?
     public var onFinishProgress: (@MainActor () -> Void)?
     public private(set) var finishProgress: [Int64: FinishProgress] = [:]
-    private var memoryUpdates: [Int64: Task<Void, Never>] = [:]
+    var memoryUpdates: [Int64: Task<Void, Never>] = [:]
 
     private var plans: [Int64: Plan] = [:]
     private var verdicts: [Int64: Verdict] = [:]
@@ -79,11 +79,6 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     public weak var mergeQueue: MergeQueue?
     public var daemonID: DaemonID?
     private(set) lazy var questionRelay = QuestionRelay { [weak self] runId, batch in self?.deliverQuestions(batch, runId: runId) }
-
-    public var questionWindow: Duration {
-        get { questionRelay.window }
-        set { questionRelay.window = newValue }
-    }
 
     public init(runtime: AgentRuntime) {
         self.runtime = runtime
@@ -501,7 +496,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         let git = try requireGit(for: context.project)
         let config = ProjectConfigLoader.load(repository: context.project.filesRoot)
         let context = context.resolvingProfile(in: config)
-        guard let kind = context.kind else { throw WorkflowDriverError.missingAgent(context.step.id) }
+        guard let kind = context.kind else { throw RunDriverError.missingAgent(context.step.id) }
         let expected = expectedHandoff(for: context.step, kind: kind)
         let isQAStep = !kind.editsCode && expected == .verdict && context.step.tests
         if isQAStep, config.testing?.isYolo == true {
@@ -560,10 +555,10 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
 
         switch expected {
         case .plan:
-            guard let plan = plans[session.id] else { throw WorkflowDriverError.missingHandoff(agent: displayName(of: session.agent), tool: expected.tool.qualifiedName) }
+            guard let plan = plans[session.id] else { throw RunDriverError.missingHandoff(agent: displayName(of: session.agent), tool: expected.tool.qualifiedName) }
             return .plan(plan, costUSD: cost)
         case .verdict:
-            guard let verdict = verdicts[session.id] else { throw WorkflowDriverError.missingHandoff(agent: displayName(of: session.agent), tool: expected.tool.qualifiedName) }
+            guard let verdict = verdicts[session.id] else { throw RunDriverError.missingHandoff(agent: displayName(of: session.agent), tool: expected.tool.qualifiedName) }
             return .verdict(verdict, costUSD: cost)
         case .result:
             let heads = await branchHeads(of: [session], in: context.project, git: git)
@@ -716,7 +711,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
 
     private func deliver(_ run: Run, runId: Int64) async throws -> FinishResult {
         let git = try requireGit(forRun: run)
-        guard let project = try runtime.database.project(id: run.projectId) else { throw WorkflowDriverError.notReady("The project is gone.") }
+        guard let project = try runtime.database.project(id: run.projectId) else { throw RunDriverError.notReady("The project is gone.") }
         let branches = try builderBranches(runId: runId, projectId: run.projectId)
         let base = try await baseBranch(runId: runId, project: project, git: git)
         var result = FinishResult(summary: "No branches to deliver.")
@@ -725,9 +720,9 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             let integration: (path: URL, branch: String?)
             switch try await prepareIntegrationWorktree(for: run, project: project, git: git, purpose: "delivery") {
             case .ready(let path, let branch): integration = (path, branch)
-            case .conflict(let branch, let files): throw WorkflowDriverError.mergeConflict(branch: branch, files: files)
+            case .conflict(let branch, let files): throw RunDriverError.mergeConflict(branch: branch, files: files)
             }
-            guard let deliveryBranch = integration.branch else { throw WorkflowDriverError.notReady("The integration worktree has no branch.") }
+            guard let deliveryBranch = integration.branch else { throw RunDriverError.notReady("The integration worktree has no branch.") }
             try await completeSpec(for: run, in: integration.path, git: git)
 
             report(FinishProgress(runId: runId, phase: .queueing))
@@ -774,10 +769,6 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             await task.value
             if self?.memoryUpdates[runId] == task { self?.memoryUpdates[runId] = nil }
         }
-    }
-
-    public func backgroundWork(runId: Int64) async {
-        await memoryUpdates[runId]?.value
     }
 
     func report(_ progress: FinishProgress) {
@@ -833,7 +824,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         while true {
             try await waitForTurnEnd(session)
             if session.agent.status == .failed {
-                throw WorkflowDriverError.agentFailed(agent: displayName(of: session.agent), message: session.agent.lastError ?? "unknown error")
+                throw RunDriverError.agentFailed(agent: displayName(of: session.agent), message: session.agent.lastError ?? "unknown error")
             }
             if hasHandoff(session.id, expected: expected) { return }
             if try hasOpenQuestion(session) {
@@ -847,7 +838,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             }
             if expected == .result, nudged || results[session.id] != nil { return }
             guard !nudged else {
-                throw WorkflowDriverError.missingHandoff(agent: displayName(of: session.agent), tool: expected.tool.qualifiedName)
+                throw RunDriverError.missingHandoff(agent: displayName(of: session.agent), tool: expected.tool.qualifiedName)
             }
             nudged = true
             session.send("You ended your turn without calling `\(expected.tool.qualifiedName)`. Call it now with your \(expected == .plan ? "plan" : expected == .verdict ? "verdict" : "summary"), then end your turn.")
@@ -930,7 +921,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             return try await operation()
         } catch let error as SetupScriptError {
             let failed = (try? runtime.runSessions(runId: runId, projectId: projectId ?? -1))?.last { runtime.setupFailed($0) }
-            throw WorkflowDriverError.setupFailed(agent: failed.map { displayName(of: $0.agent) } ?? "a new agent", message: error.localizedDescription)
+            throw RunDriverError.setupFailed(agent: failed.map { displayName(of: $0.agent) } ?? "a new agent", message: error.localizedDescription)
         }
     }
 
@@ -1236,17 +1227,17 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     }
 
     func requireGit(for project: Project) throws -> GitClient {
-        guard !project.isRemote, let git = gitProvider() else { throw WorkflowDriverError.notReady("git isn’t available.") }
+        guard !project.isRemote, let git = gitProvider() else { throw RunDriverError.notReady("git isn’t available.") }
         return git
     }
 
     func requireGit(forRun run: Run) throws -> GitClient {
-        guard let project = try runtime.database.project(id: run.projectId) else { throw WorkflowDriverError.notReady("The project is gone.") }
+        guard let project = try runtime.database.project(id: run.projectId) else { throw RunDriverError.notReady("The project is gone.") }
         return try requireGit(for: project)
     }
 
     func requireRunID(_ run: Run) throws -> Int64 {
-        guard let id = run.id else { throw WorkflowDriverError.notReady("The run hasn’t been saved.") }
+        guard let id = run.id else { throw RunDriverError.notReady("The run hasn’t been saved.") }
         return id
     }
 
@@ -1367,19 +1358,19 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
     nonisolated static func requireSafeMerge(into base: String, project: Project, git: GitClient) async throws {
         let current = try await git.currentBranch(in: project.url)
         guard current == base else {
-            throw WorkflowDriverError.unsafeMerge("\(project.name) has \(current ?? "a detached HEAD") checked out, not \(base). Check out \(base) and retry.")
+            throw RunDriverError.unsafeMerge("\(project.name) has \(current ?? "a detached HEAD") checked out, not \(base). Check out \(base) and retry.")
         }
         let status = try await git.run(["status", "--porcelain", "--untracked-files=no"], in: project.url)
         guard status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw WorkflowDriverError.unsafeMerge("\(project.name) has uncommitted changes on \(base). Commit or stash them and retry.")
+            throw RunDriverError.unsafeMerge("\(project.name) has uncommitted changes on \(base). Commit or stash them and retry.")
         }
     }
 
     public func mergeDelivery(_ run: Run, method: MergeMethod) async throws -> String {
         let git = try requireGit(forRun: run)
-        guard let project = try runtime.database.project(id: run.projectId) else { throw WorkflowDriverError.notReady("The project is gone.") }
+        guard let project = try runtime.database.project(id: run.projectId) else { throw RunDriverError.notReady("The project is gone.") }
         guard let branch = run.deliveryBranch, let base = run.baseBranch else {
-            throw WorkflowDriverError.notReady("This run has no delivery branch to merge.")
+            throw RunDriverError.notReady("This run has no delivery branch to merge.")
         }
         try await Self.requireSafeMerge(into: base, project: project, git: git)
         let repository = project.url
@@ -1393,7 +1384,7 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         let remoteBranch = try await git.hasCommit("refs/remotes/origin/\(branch)", in: repository)
         guard localBranch || remoteBranch else {
             try await restore(repository, to: original, git: git)
-            throw WorkflowDriverError.notReady("\(branch) no longer exists locally or on origin.")
+            throw RunDriverError.notReady("\(branch) no longer exists locally or on origin.")
         }
         let identity = try await commitIdentity(in: repository, git: git)
 
@@ -1419,10 +1410,10 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
 
     public func pushBase(_ run: Run) async throws -> String {
         let git = try requireGit(forRun: run)
-        guard let project = try runtime.database.project(id: run.projectId) else { throw WorkflowDriverError.notReady("The project is gone.") }
-        guard let base = run.baseBranch else { throw WorkflowDriverError.notReady("This run has no base branch to push.") }
+        guard let project = try runtime.database.project(id: run.projectId) else { throw RunDriverError.notReady("The project is gone.") }
+        guard let base = run.baseBranch else { throw RunDriverError.notReady("This run has no base branch to push.") }
         let remote = try await git.execute(["remote", "get-url", "origin"], in: project.url)
-        guard remote.succeeded else { throw WorkflowDriverError.noRemote("\(project.name) has no origin remote to push \(base) to.") }
+        guard remote.succeeded else { throw RunDriverError.noRemote("\(project.name) has no origin remote to push \(base) to.") }
         try await git.run(["push", "origin", base], in: project.url)
         let commit = try await git.run(["rev-parse", "--short", base], in: project.url).trimmed
         return "Pushed \(base) to origin · \(commit)"
@@ -1444,9 +1435,9 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
             .split(separator: "\n").map(String.init) ?? []
         _ = try? await git.run(["merge", "--abort"], in: repository)
         if conflicted.isEmpty {
-            throw WorkflowDriverError.unsafeMerge("Merging \(branch) failed: \(result.standardError.trimmed).")
+            throw RunDriverError.unsafeMerge("Merging \(branch) failed: \(result.standardError.trimmed).")
         }
-        throw WorkflowDriverError.mergeConflict(branch: branch, files: conflicted)
+        throw RunDriverError.mergeConflict(branch: branch, files: conflicted)
     }
 
     private func rebase(_ ref: String, onto base: String, branch: String, run: Run, repository: URL, identity: [String], git: GitClient) async throws -> String {
@@ -1470,8 +1461,8 @@ public final class AgentWorkflowDriver: WorkflowDriver, HandoffSink {
         }
         _ = try? await git.run(["worktree", "remove", "--force", path.path], in: repository)
         if let head { return head }
-        if !conflicted.isEmpty { throw WorkflowDriverError.mergeConflict(branch: branch, files: conflicted) }
-        throw WorkflowDriverError.unsafeMerge("Rebasing \(branch) onto \(base) failed: \(result?.standardError.trimmed ?? "git didn’t run").")
+        if !conflicted.isEmpty { throw RunDriverError.mergeConflict(branch: branch, files: conflicted) }
+        throw RunDriverError.unsafeMerge("Rebasing \(branch) onto \(base) failed: \(result?.standardError.trimmed ?? "git didn’t run").")
     }
 
     private func restore(_ repository: URL, to commit: String, git: GitClient) async throws {

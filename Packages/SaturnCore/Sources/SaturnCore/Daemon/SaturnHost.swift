@@ -71,7 +71,7 @@ public final class SaturnHost {
     public let database: AppDatabase
     public let changeLog: ChangeLog
     public let runtime: AgentRuntime
-    public let driver: AgentWorkflowDriver
+    public let driver: AgentRunDriver
     public let engine: RunEngine
     public let chatSession: ChatSession
     public let mergeQueue: MergeQueue
@@ -158,7 +158,7 @@ public final class SaturnHost {
             processEnvironment: environment, stopGracePeriod: options.stopGracePeriod
         )
         self.runtime.autoFailover = settings.isAutoFailoverEnabled
-        self.driver = AgentWorkflowDriver(runtime: runtime)
+        self.driver = AgentRunDriver(runtime: runtime)
         if let pollInterval = options.pollInterval { driver.pollInterval = pollInterval }
         self.engine = RunEngine(database: database, driver: driver)
         self.chatSession = ChatSession(runtime: runtime, engine: engine, driver: driver)

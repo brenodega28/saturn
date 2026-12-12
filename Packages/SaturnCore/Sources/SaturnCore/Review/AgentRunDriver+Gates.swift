@@ -1,6 +1,6 @@
 import Foundation
 
-extension AgentWorkflowDriver {
+extension AgentRunDriver {
     nonisolated static let needsDecision = "needs_decision"
 
     public func runGateStep(_ context: StepContext) async throws -> StepResult {

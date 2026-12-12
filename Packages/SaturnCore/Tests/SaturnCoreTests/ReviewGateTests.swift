@@ -106,9 +106,9 @@ import Testing
 @Suite(.serialized) struct GateStepEngineTests {
     typealias H = WorkflowHarness
 
-    static func gates(_ findings: [GateFinding]) -> ScriptedWorkflowDriver.Reply {
+    static func gates(_ findings: [GateFinding]) -> ScriptedRunDriver.Reply {
         let report = GateReport(findings: findings)
-        return .result(StepResult(outcome: report.passed ? StepOutcome.passed : AgentWorkflowDriver.needsDecision, output: StepOutput(summary: report.summary, gates: report)))
+        return .result(StepResult(outcome: report.passed ? StepOutcome.passed : AgentRunDriver.needsDecision, output: StepOutput(summary: report.summary, gates: report)))
     }
 
     static let dependency = GateFinding(kind: .dependency, severity: .blocking, title: "New dependency: left-padder", detail: "Approve it.", file: "package.json", agentName: "Dev 1")
@@ -168,9 +168,9 @@ struct StubRegistry: PackageRegistry {
 
 @MainActor
 @Suite(.serialized) struct GateRunnerTests {
-    func makeBuilder() async throws -> (AgentHarness, AgentWorkflowDriver, AgentSession, Run, Chat) {
+    func makeBuilder() async throws -> (AgentHarness, AgentRunDriver, AgentSession, Run, Chat) {
         let harness = try await AgentHarness.make()
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         driver.packageRegistry = StubRegistry(known: ["react", "left-pad"])
         let projectId = try #require(harness.project.id)
@@ -180,7 +180,7 @@ struct StubRegistry: PackageRegistry {
         try await harness.repo.git.run(["add", "-A"], in: harness.repo.root)
         try await harness.repo.git.run(["-c", "user.name=T", "-c", "user.email=t@x", "commit", "-qm", "Base"], in: harness.repo.root)
         let task = try harness.database.insert(Chat(projectId: projectId, title: "Refund button", body: "", source: .chat, status: .running, labels: ["performance"], createdAt: .now, updatedAt: .now))
-        let run = try harness.database.insert(Run(projectId: projectId, taskId: try #require(task.id), workflow: Pipeline.workflowID, status: .running, startedAt: .now, title: "Refund button"), state: RunEngineState())
+        let run = try harness.database.insert(Run(projectId: projectId, taskId: try #require(task.id), workflow: Pipeline.id, status: .running, startedAt: .now, title: "Refund button"), state: RunEngineState())
         let session = try await harness.runtime.createRunAgent(
             in: harness.project, kind: .builder, runId: try #require(run.id), runStepId: nil, task: "Build it", git: harness.repo.git
         )
@@ -208,7 +208,7 @@ struct StubRegistry: PackageRegistry {
 
         let result = try await driver.runGateStep(context(run: run, task: task, project: harness.project))
         let report = try #require(result.output.gates)
-        #expect(result.outcome == AgentWorkflowDriver.needsDecision)
+        #expect(result.outcome == AgentRunDriver.needsDecision)
         #expect(Set(report.blocking.map(\.kind)) == [.size, .secret, .dependency])
         #expect(report.blocking.first { $0.kind == .dependency }?.title == "Unknown package: left-padder")
         #expect(report.blocking.first { $0.kind == .secret }?.file == "Button.tsx")
@@ -279,7 +279,7 @@ struct StubRegistry: PackageRegistry {
         try ProjectConfigLoader.write(ChecksConfig(checks: [CheckDefinition(name: "files", kind: .test, command: "ls *.txt")]), repository: harness.repo.root)
         try await harness.repo.git.run(["add", ".saturn"], in: harness.repo.root)
         try await harness.repo.git.run(["-c", "user.name=T", "-c", "user.email=t@x", "commit", "-qm", "Config"], in: harness.repo.root)
-        let driver = AgentWorkflowDriver(runtime: harness.runtime)
+        let driver = AgentRunDriver(runtime: harness.runtime)
         driver.gitProvider = { harness.repo.git }
         driver.pollInterval = .milliseconds(20)
         let engine = RunEngine(database: harness.database, driver: driver)

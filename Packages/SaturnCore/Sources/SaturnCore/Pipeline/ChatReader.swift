@@ -444,7 +444,7 @@ public struct RelayedChat: Codable, Sendable, Hashable {
     }
 }
 
-extension AgentWorkflowDriver {
+extension AgentRunDriver {
     func readChat(_ request: ChatReadRequest) async throws -> String {
         if let daemon = request.daemon, daemon != daemonID {
             guard let chatRouting else { throw ChatReaderError.daemonNotConnected(daemon, connected: []) }

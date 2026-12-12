@@ -8,7 +8,7 @@ struct ScriptedFailure: Error, LocalizedError {
 }
 
 @MainActor
-final class ScriptedWorkflowDriver: WorkflowDriver {
+final class ScriptedRunDriver: RunDriver {
     enum Reply {
         case result(StepResult)
         case failure(String)
@@ -137,7 +137,7 @@ final class ReplyGate {
 @MainActor
 struct WorkflowHarness {
     let database: AppDatabase
-    let driver: ScriptedWorkflowDriver
+    let driver: ScriptedRunDriver
     let engine: RunEngine
     let project: Project
     let repository: URL
@@ -148,7 +148,7 @@ struct WorkflowHarness {
         try LegacyWorkflows.install(repository: repository)
         let database = try AppDatabase.inMemory()
         let project = try database.openProject(at: repository)
-        let driver = ScriptedWorkflowDriver()
+        let driver = ScriptedRunDriver()
         let engine = RunEngine(database: database, driver: driver, minute: minute)
         return WorkflowHarness(database: database, driver: driver, engine: engine, project: project, repository: repository)
     }
@@ -213,11 +213,11 @@ struct WorkflowHarness {
         PlanTask(id: "ui", title: "Refund button"),
     ])
 
-    static func verdict(_ outcome: String, _ summary: String = "", issues: [ReviewIssue] = [], cost: Double = 0) -> ScriptedWorkflowDriver.Reply {
+    static func verdict(_ outcome: String, _ summary: String = "", issues: [ReviewIssue] = [], cost: Double = 0) -> ScriptedRunDriver.Reply {
         .result(.verdict(Verdict(outcome: outcome, summary: summary, issues: issues), costUSD: cost))
     }
 
-    static func done(_ summary: String = "Built it", heads: [String: String] = [:], cost: Double = 0) -> ScriptedWorkflowDriver.Reply {
+    static func done(_ summary: String = "Built it", heads: [String: String] = [:], cost: Double = 0) -> ScriptedRunDriver.Reply {
         .result(.done(summary, branchHeads: heads, costUSD: cost))
     }
 }

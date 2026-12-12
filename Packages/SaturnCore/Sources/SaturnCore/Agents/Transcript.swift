@@ -158,14 +158,6 @@ public struct Transcript: Sendable, Hashable {
         return entries[liveIndex]
     }
 
-    public var activeTool: ToolActivity? {
-        for entry in entries.reversed() {
-            if case .tool(let tool) = entry.content, !tool.isFinished { return tool }
-            if case .turnFinished = entry.content { return nil }
-        }
-        return nil
-    }
-
     public mutating func apply(_ event: ClaudeEvent, now: Date = .now) {
         apply(event, at: now)
     }

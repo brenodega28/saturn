@@ -36,7 +36,7 @@ public final class RunEngine {
     @ObservationIgnored public var mergeFailed: (@MainActor (_ run: Run, _ error: String) -> Void)?
     @ObservationIgnored public var queuedToMerge: (@MainActor (_ run: Run) -> Void)?
 
-    @ObservationIgnored let driver: any WorkflowDriver
+    @ObservationIgnored let driver: any RunDriver
     @ObservationIgnored let minute: Duration
     @ObservationIgnored let clock: @MainActor () -> Date
     @ObservationIgnored private var drivers: [Int64: (token: UUID, task: Task<Void, Never>)] = [:]
@@ -49,13 +49,13 @@ public final class RunEngine {
     @ObservationIgnored var debugTrace: DebugTrace?
     #endif
 
-    public init(database: AppDatabase, driver: any WorkflowDriver, minute: Duration = .seconds(60), clock: @escaping @MainActor () -> Date = { .now }) {
+    public init(database: AppDatabase, driver: any RunDriver, minute: Duration = .seconds(60), clock: @escaping @MainActor () -> Date = { .now }) {
         self.database = database
         self.driver = driver
         self.minute = minute
         self.clock = clock
         #if DEBUG
-        self.debugTrace = (driver as? AgentWorkflowDriver)?.runtime.debugTrace
+        self.debugTrace = (driver as? AgentRunDriver)?.runtime.debugTrace
         #endif
     }
 
@@ -93,7 +93,7 @@ public final class RunEngine {
         let first = DeliveryPipeline.planID
         let now = clock()
         let draft = Run(
-            projectId: projectId, taskId: taskId, workflow: Pipeline.workflowID,
+            projectId: projectId, taskId: taskId, workflow: Pipeline.id,
             currentStep: first, status: .running, startedAt: now, title: title ?? task.title, brief: brief
         )
         let state = RunEngineState(cursor: RunCursor(stepId: first, iteration: 1), crew: crew)

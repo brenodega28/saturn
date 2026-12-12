@@ -4,10 +4,10 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct SpecCardReplyTests {
-    typealias Setup = WorkflowDriverTests.Setup
+    typealias Setup = RunDriverTests.Setup
 
     func makeChat() async throws -> (Setup, ChatSession) {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         return (setup, ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver))
     }
 
@@ -25,14 +25,14 @@ import Testing
     }
 
     @Test func theCardIsTheReplyWhenDraftSpecIsTheLastStep() async throws {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         defer { setup.harness.cleanUp() }
         let thread = try await settledMessages(setup, "SPEC-CLOSE", until: { $0.kind == .specDraft })
         #expect(thread.map(\.kind) == [.user, .specDraft])
     }
 
     @Test func textBeforeDraftSpecStaysWhenTheClosingTextIsDropped() async throws {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         defer { setup.harness.cleanUp() }
         let thread = try await settledMessages(setup, "SPEC-BEFORE", until: { $0.kind == .agent })
         #expect(thread.map(\.kind) == [.user, .specDraft, .agent])
@@ -40,14 +40,14 @@ import Testing
     }
 
     @Test func aFailedDraftSpecKeepsItsText() async throws {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         defer { setup.harness.cleanUp() }
         let thread = try await settledMessages(setup, "SPEC-FAIL", until: { $0.kind == .agent })
         #expect(thread.last?.text == "FAILED to draft.")
     }
 
     @Test func askHumanAfterDraftSpecShowsTheCardAndTheQuestionOnly() async throws {
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         defer { setup.harness.cleanUp() }
         let chat = ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
         let task = try await chat.createRequest("SPEC-ASK", in: setup.project, kind: .task)
@@ -77,7 +77,7 @@ import Testing
         #expect(rule.contains("don't summarise the spec in the chat") && rule.contains("ask_human"))
         #expect(HandoffTool.draftSpec.description.contains(rule))
         #expect(General.prompt.contains(rule))
-        let setup = try await WorkflowDriverTests().makeSetup()
+        let setup = try await RunDriverTests().makeSetup()
         defer { setup.harness.cleanUp() }
         let chat = ChatSession(runtime: setup.harness.runtime, engine: setup.engine, driver: setup.driver)
         let task = try await chat.createRequest("CHAT hi", in: setup.project, kind: .task)

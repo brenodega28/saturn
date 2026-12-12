@@ -9,8 +9,8 @@ struct ChatSidebar: View {
     var body: some View {
         let summaries = model.chatSummaries()
         let groups = ChatGroup.groupedTasks(summaries.open, chat: \.chat, stage: \.stage, lastActivity: \.lastActivity, queueEntry: \.queueEntry)
-        let queued = Set((groups[.mergeQueue] ?? []).map(\.id))
-        let sections = sidebarSections(summaries.open.filter { !queued.contains($0.id) })
+        let split = ProjectMerge.split(summaries.open) { Self.key($0.daemon, $0.project.id) }
+        let sections = sidebarSections(split.rest, merge: split.byProject)
         VStack(alignment: .leading, spacing: 0) {
             SidebarHeader()
             HStack(spacing: 6) {
@@ -19,8 +19,6 @@ struct ChatSidebar: View {
             }
             .padding(.bottom, 8)
             GeneralRow()
-            StatusGroup(group: .mergeQueue, summaries: groups[.mergeQueue] ?? []).padding(.top, 4)
-            StatusGroup(group: .readyToMerge, summaries: groups[.readyToMerge] ?? []).padding(.top, 4)
             if model.hasOpenProjects {
                 ProjectsHead(needsYouOnly: needsYouOnly, count: sections.projects.count)
                 ScrollView {
@@ -52,7 +50,7 @@ struct ChatSidebar: View {
         .onChange(of: model.attentionCount(summaries.open), initial: true) { _, count in model.updateDockBadge(attention: count) }
     }
 
-    private func sidebarSections(_ open: [ChatSummary]) -> (projects: [SidebarProject], needsYouTotal: Int) {
+    private func sidebarSections(_ open: [ChatSummary], merge: [String: ProjectMerge]) -> (projects: [SidebarProject], needsYouTotal: Int) {
         let projects = model.allOpenProjects
         let result = ProjectSidebar.sections(
             projects: projects, chats: open, needsYouOnly: needsYouOnly,
@@ -70,10 +68,11 @@ struct ChatSidebar: View {
                 badge: workspace.commanderBadge(in: project),
                 isSelected: main?.id.map { model.activePage?.kind.shows(chat: $0, on: workspace.id) == true } ?? false,
                 entry: entry,
-                drafts: (drafts[entry.projectId] ?? []).sorted { ($0.draft.updatedAt, $0.id) > ($1.draft.updatedAt, $1.id) }
+                drafts: (drafts[entry.projectId] ?? []).sorted { ($0.draft.updatedAt, $0.id) > ($1.draft.updatedAt, $1.id) },
+                merge: merge[entry.projectId] ?? ProjectMerge()
             )
         }
-        return (rows, result.needsYouTotal)
+        return (ProjectMerge.sortedByRank(rows, rank: \.rank), result.needsYouTotal)
     }
 
     private static func key(_ daemon: DaemonID, _ projectID: Int64?) -> String {
@@ -93,6 +92,7 @@ private struct LiveProjectSection: View {
                 openCommander: { workspace.openMainChat(in: project.project) },
                 newChat: { workspace.startNewDraft(in: project.project) }
             ) {
+                ProjectMergeGroups(merge: project.merge) { summary in TaskChatRow(summary: summary) }
                 ForEach(project.entry.chats) { TaskChatRow(summary: $0) }
                 ForEach(project.drafts) { DraftRow(summary: $0) }
             }

@@ -17,14 +17,16 @@ function lastCommand(name: string) {
 }
 
 describe('Chats drawer', () => {
-  it('lists Ready to merge, then projects with their chats, the Finished row and the machines', async () => {
+  it('lists projects with their chats, the Finished row and the machines, with no global merge groups', async () => {
     server = await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open chats' }))
     const drawer = screen.getByRole('navigation', { name: 'Chats' })
-    expect(within(drawer).getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['Ready to merge', 'Projects', 'Finished', 'Machines'])
-    const ready = within(drawer).getByRole('region', { name: 'Ready to merge' })
+    expect(within(drawer).getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['Projects', 'Finished', 'Machines'])
+    expect(within(drawer).queryByRole('region', { name: 'Ready to merge' })).toBeNull()
+    await user.click(within(drawer).getByRole('button', { name: 'Expand monorepo' }))
+    const ready = within(drawer).getByRole('region', { name: 'monorepo Ready to merge' })
     expect(within(ready).getByRole('button', { name: /^Hamburger menu for mobile/ })).toBeInTheDocument()
     const projects = within(within(drawer).getByRole('region', { name: 'Projects' }))
     expect(projects.getByRole('heading', { name: 'Projects 4 Active first' })).toBeInTheDocument()
@@ -35,7 +37,6 @@ describe('Chats drawer', () => {
     const titles = (project: string) => within(projects.getByRole('list', { name: `${project} chats` })).queryAllByRole('button', { name: /,/ }).map((row) => row.querySelector('.name')?.textContent)
     expect(titles('perigee')).toEqual(['Add a CHANGELOG entry for 2.4', 'Let’s work on phase 1'])
     expect(titles('ensemble')).toEqual(['Check the deploy script on the build box'])
-    expect(projects.queryByRole('list', { name: 'monorepo chats' })).toBeNull()
     expect(within(drawer).getByRole('button', { name: /^Finished 1 · Closed 1/ })).toBeInTheDocument()
     expect(within(drawer).getByRole('img', { name: 'Stuck · needs you' })).toBeInTheDocument()
     expect(within(drawer).getByText('$0.62')).toBeInTheDocument()
@@ -47,9 +48,9 @@ describe('Chats drawer', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open chats' }))
     const drawer = screen.getByRole('navigation', { name: 'Chats' })
-    await user.click(within(drawer).getByRole('button', { name: 'Expand monorepo' }))
-    expect(within(drawer).getByRole('list', { name: 'monorepo chats' })).toHaveTextContent('No active chats · New chat')
-    expect(localStorage.getItem(`sidebar.projectOpen.${useApp.getState().daemonID}-1`)).toBe('true')
+    await user.click(within(drawer).getByRole('button', { name: 'Expand atlas' }))
+    expect(within(drawer).getByRole('list', { name: 'atlas chats' })).toHaveTextContent('No active chats · New chat')
+    expect(localStorage.getItem(`sidebar.projectOpen.${useApp.getState().daemonID}-4`)).toBe('true')
     await user.click(within(drawer).getByRole('button', { name: 'Collapse perigee' }))
     expect(within(drawer).queryByRole('list', { name: 'perigee chats' })).toBeNull()
     expect(localStorage.getItem(`sidebar.projectOpen.${useApp.getState().daemonID}-3`)).toBe('false')

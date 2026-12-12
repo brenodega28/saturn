@@ -13,6 +13,20 @@ enum FixtureCatalog {
         ViewFixture(view: "EmptyState", name: "default", size: CGSize(width: 520, height: 360)) {
             EmptyState("No tasks yet", message: "Describe what you want built and the Commander plans it.")
         },
+        ViewFixture(view: "PageTabStrip", name: "default", size: CGSize(width: 560, height: 120)) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .bottom, spacing: 4) {
+                    PageTabBar(title: "Healthz", helpText: "", accessibilityTitle: "", isActive: true, focus: {}, close: {}) { Image(systemName: "bubble.left").font(.system(size: 12.5)).frame(width: 16) }
+                    PageTabBar(title: "Terminal", helpText: "", accessibilityTitle: "", isActive: false, focus: {}, close: {}) { Image(systemName: "terminal").font(.system(size: 12.5)).frame(width: 16) }
+                }
+                HStack(alignment: .bottom, spacing: 4) {
+                    PageTabBar(title: "Pin the tab close button to the trailing edge of the tab", helpText: "", accessibilityTitle: "", isActive: true, focus: {}, close: {}) { Image(systemName: "bubble.left").font(.system(size: 12.5)).frame(width: 16) }
+                    PageTabBar(title: "Merge queue and Ready to merge inside each project", helpText: "", accessibilityTitle: "", isActive: false, focus: {}, close: {}) { Image(systemName: "bubble.left").font(.system(size: 12.5)).frame(width: 16) }
+                }
+            }
+            .padding(10)
+            .background(Tokens.side)
+        },
         ViewFixture(view: "StatusDot", name: "default", size: CGSize(width: 120, height: 40)) {
             HStack(spacing: 12) {
                 StatusDot(Theme.success, size: 12)

@@ -10,7 +10,7 @@ function renderRow(counts: { needsYouCount: number; runningCount: number }) {
     daemonID: 'd', machine: 'Mac', primary: true, offline: false,
   } as unknown as MachineProjectEntry
   const noop = () => {}
-  return render(<ProjectRow entry={entry} open={false} current={null} onToggle={noop} onOpenCommander={noop} onNewChat={noop} onOpenChat={noop} />)
+  return render(<ProjectRow entry={entry} open={false} current={null} onToggle={noop} onOpenCommander={noop} onOpenChat={noop} />)
 }
 
 describe('ProjectRow glyph badge', () => {

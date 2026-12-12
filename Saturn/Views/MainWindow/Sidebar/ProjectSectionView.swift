@@ -73,16 +73,14 @@ struct ProjectSectionView<Rows: View>: View {
     let forceOpen: Bool
     let openCommander: () -> Void
     let openProject: (() -> Void)?
-    let newChat: () -> Void
     let rows: Rows
     @AppStorage private var stored: Bool?
 
-    init(project: SidebarProject, forceOpen: Bool, openCommander: @escaping () -> Void, openProject: (() -> Void)?, newChat: @escaping () -> Void, @ViewBuilder rows: () -> Rows) {
+    init(project: SidebarProject, forceOpen: Bool, openCommander: @escaping () -> Void, openProject: (() -> Void)?, @ViewBuilder rows: () -> Rows) {
         self.project = project
         self.forceOpen = forceOpen
         self.openCommander = openCommander
         self.openProject = openProject
-        self.newChat = newChat
         self.rows = rows()
         _stored = AppStorage(project.openKey, store: AppDefaults.store)
     }
@@ -101,7 +99,7 @@ struct ProjectSectionView<Rows: View>: View {
                     if project.hasRows {
                         rows
                     } else {
-                        EmptyProjectHint(newChat: newChat)
+                        EmptyProjectHint(openCommander: openCommander)
                     }
                 }
                 .padding(.leading, 8)
@@ -190,15 +188,15 @@ struct ProjectRow: View {
 }
 
 private struct EmptyProjectHint: View {
-    let newChat: () -> Void
+    let openCommander: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
-            Text("No active chats · ").foregroundStyle(Tokens.text3)
-            Button("New chat", action: newChat)
+            Text("No active task · ").foregroundStyle(Tokens.text3)
+            Button("Chat with Commander", action: openCommander)
                 .buttonStyle(.plain)
                 .foregroundStyle(Tokens.link)
-                .accessibilityLabel("New chat in this project")
+                .accessibilityLabel("Chat with this project's Commander")
         }
         .font(.system(size: 12))
         .padding(.horizontal, 8)

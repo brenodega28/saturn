@@ -18,11 +18,10 @@ interface ProjectRowProps {
   current: ChatSummary | null
   onToggle: () => void
   onOpenCommander: () => void
-  onNewChat: () => void
   onOpenChat: (summary: ChatSummary) => void
 }
 
-export function ProjectRow({ entry, open, current, onToggle, onOpenCommander, onNewChat, onOpenChat }: ProjectRowProps) {
+export function ProjectRow({ entry, open, current, onToggle, onOpenCommander, onOpenChat }: ProjectRowProps) {
   const { project, needsYouCount, runningCount, queuedCount } = entry
   const subtitle = projectSubtitle(entry)
   const remote = !entry.primary || !!project.host
@@ -54,7 +53,7 @@ export function ProjectRow({ entry, open, current, onToggle, onOpenCommander, on
           {entry.ready.length > 0 && <MergeSubGroup title="Ready to merge" summaries={entry.ready} project={project.name} renderRow={openRow} />}
           {entry.chats.map(openRow)}
           {empty && (
-            <li className="no-active">No active chats · <button type="button" className="link-button" disabled={entry.offline} onClick={onNewChat}>New chat</button></li>
+            <li className="no-active">No active task · <button type="button" className="link-button" disabled={entry.offline} onClick={onOpenCommander}>Chat with Commander</button></li>
           )}
         </ul>
       )}

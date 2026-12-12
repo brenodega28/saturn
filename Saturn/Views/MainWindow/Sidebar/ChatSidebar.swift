@@ -100,8 +100,7 @@ private struct LiveProjectSection: View {
             ProjectSectionView(
                 project: project, forceOpen: needsYouOnly,
                 openCommander: { workspace.openMainChat(in: project.project) },
-                openProject: CommanderRow.opensProjectPage(project.project) ? { workspace.openProject(project.project) } : nil,
-                newChat: { workspace.startNewDraft(in: project.project) }
+                openProject: CommanderRow.opensProjectPage(project.project) ? { workspace.openProject(project.project) } : nil
             ) {
                 ProjectMergeGroups(merge: project.merge) { summary in TaskChatRow(summary: summary) }
                 ForEach(project.entry.chats) { TaskChatRow(summary: $0) }

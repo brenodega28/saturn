@@ -280,7 +280,7 @@ private struct FactsRow: View {
     let facts: [MachineFact]
 
     var body: some View {
-        HStack(spacing: 14) {
+        FlowLayout(spacing: 14) {
             ForEach(facts) { fact in
                 HStack(spacing: 6) {
                     Text(fact.label).foregroundStyle(Tokens.text3)
@@ -290,6 +290,7 @@ private struct FactsRow: View {
                         .lineLimit(1)
                     if let tag = fact.tag { FactTag(text: tag) }
                 }
+                .fixedSize()
                 .accessibilityElement(children: .combine)
             }
         }

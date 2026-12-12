@@ -1,6 +1,6 @@
 ---
 title: "Commander and General can run commands and edit, but delegate code work"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Core Dev, reason: "Splits the Commander/General permissions and prompts from the Pilot's in SaturnCore and updates the strings.", model: opus, model_reason: Permission and launch engine changes where mistakes affect safety.}
@@ -51,13 +51,13 @@ Existing user permission profiles saved in `.saturn/permissions` for `commander`
 
 ## Acceptance criteria
 
-- [ ] A newly started Commander session's system prompt contains no 'read-only' wording, and it says the agent can run commands and edit files but delegates code changes, builds and long-running work to tasks.
-- [ ] The same holds for the General.
-- [ ] The Commander can edit a tracked file in the project checkout and run a repo-changing git command (for example `git checkout -b`) without a permission prompt. `git push` is still refused. Package installs and risky commands still ask.
-- [ ] The Pilot, builders, checkers and merge agent keep their current prompts, permissions and write guards. Unit tests assert the Pilot is still read-only with the source-files guard.
-- [ ] A user-defined `commander` or `general` permission profile in project config still overrides the defaults.
-- [ ] Role descriptions and any app or web strings no longer call the Commander or General read-only.
-- [ ] Unit tests cover the new policy resolution, the write guard and the prompt selection. The touched SaturnCore suites pass under `timeout`.
+- [x] A newly started Commander session's system prompt contains no 'read-only' wording, and it says the agent can run commands and edit files but delegates code changes, builds and long-running work to tasks.
+- [x] The same holds for the General.
+- [x] The Commander can edit a tracked file in the project checkout and run a repo-changing git command (for example `git checkout -b`) without a permission prompt. `git push` is still refused. Package installs and risky commands still ask.
+- [x] The Pilot, builders, checkers and merge agent keep their current prompts, permissions and write guards. Unit tests assert the Pilot is still read-only with the source-files guard.
+- [x] A user-defined `commander` or `general` permission profile in project config still overrides the defaults.
+- [x] Role descriptions and any app or web strings no longer call the Commander or General read-only.
+- [x] Unit tests cover the new policy resolution, the write guard and the prompt selection. The touched SaturnCore suites pass under `timeout`.
 
 ## Verification
 

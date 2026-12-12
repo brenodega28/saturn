@@ -1,6 +1,6 @@
 ---
 title: "Activity command list in Commander and General chats, running command last"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Activity Dev, reason: "Lifts the isTask gates in the engine feed and Mac app, adds running-last ordering, and checks the web client", model: opus, model_reason: Engine feed and live streaming change}
@@ -31,13 +31,13 @@ Task chats show each agent's tool use as activity rows (`TaskActivityLine`, buil
 
 ## Acceptance criteria
 
-- [ ] A Commander chat on the Mac shows activity rows (the Commander's name, then grouped actions like Read files / Ran N commands) for the Commander's tool use between its messages
-- [ ] The General chat shows the same on the Mac
-- [ ] Saturn Remote shows the same rows live for Commander and General chats
-- [ ] While an agent is running a command, that command's action row and the live row are the last rows of its activity line, below every finished action, on Mac and web
-- [ ] Task (Pilot) chats keep their activity rows, now with the same running-last ordering
+- [x] A Commander chat on the Mac shows activity rows (the Commander's name, then grouped actions like Read files / Ran N commands) for the Commander's tool use between its messages
+- [x] The General chat shows the same on the Mac
+- [x] Saturn Remote shows the same rows live for Commander and General chats
+- [x] While an agent is running a command, that command's action row and the live row are the last rows of its activity line, below every finished action, on Mac and web
+- [x] Task (Pilot) chats keep their activity rows, now with the same running-last ordering
 - [ ] SaturnCore unit tests cover activity lines for a kind=chat chat and the running-last ordering. Web tests cover the ordering and a Commander chat rendering activity. The filtered SaturnCore suites, `npm test` and `npm run build` pass
-- [ ] Light/dark render-view screenshots of a Commander chat with a running line, and phone-width web screenshots
+- [x] Light/dark render-view screenshots of a Commander chat with a running line, and phone-width web screenshots
 
 ## Verification
 

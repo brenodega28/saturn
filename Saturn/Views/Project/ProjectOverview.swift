@@ -195,7 +195,6 @@ private struct ProjectStats: View {
 private struct WeekSpendCard: View {
     @Environment(DaemonWorkspace.self) private var workspace
     let project: Project
-    private static let dayLetters = ["M", "T", "W", "T", "F", "S", "S"]
 
     var body: some View {
         let days = spendByDay
@@ -349,18 +348,5 @@ private struct RepositoryFacts: View {
         let value: String
         var isCode = true
         var open: (() -> Void)?
-    }
-}
-
-extension AgentStatus {
-    var projectColor: Color {
-        switch self {
-        case .working: Tokens.build
-        case .reviewing: Tokens.review
-        case .needsInput, .interrupted: Tokens.need
-        case .failed: Tokens.stuck
-        case .takenOver: Tokens.accent
-        case .idle, .waiting, .paused, .stopped: Tokens.idle
-        }
     }
 }

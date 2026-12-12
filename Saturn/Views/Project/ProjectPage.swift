@@ -146,7 +146,6 @@ struct SmallPillStyle: ButtonStyle {
 
 extension View {
     func projectCard(radius: CGFloat = 14) -> some View {
-        background(Tokens.raised, in: .rect(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Tokens.hair))
+        raisedCard(cornerRadius: radius)
     }
 }

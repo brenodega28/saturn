@@ -44,7 +44,6 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     var onboardingChecks: Set<Int64> = []
     var focusedPinIDs: [Int64: Int64] = [:]
     var remoteStatuses: [Int64: RemoteProjectStatus] = [:]
-    var remoteFileSyncs: [Int64: Task<Void, Error>] = [:]
     @ObservationIgnored var fetchingFiles: Set<String> = []
     @ObservationIgnored var pendingCodeLines: [String: Int] = [:]
     @ObservationIgnored var specTunnels: [Int: SSHPortForward] = [:]

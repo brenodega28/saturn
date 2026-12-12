@@ -11,11 +11,9 @@ enum DiffPalette {
     static let hunkText = Tokens.text3
     static let hunkBackground = Tokens.fill
     static let pin = Tokens.review
-    static let pinTitle = Tokens.review
     static let pinCard = Tokens.reviewBackground
     static let pinLine = Tokens.review.opacity(0.3)
     static let lineNumber = Tokens.text3
-    static let cardBackground = Tokens.raised
     static let conflict = Tokens.danger
     static let selection = Tokens.selection
 

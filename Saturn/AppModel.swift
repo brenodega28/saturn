@@ -90,9 +90,7 @@ final class AppModel {
     var composerPrefill: String?
     var pendingChatDeletion: DaemonChat?
     var activeClones: [String: Date] = [:]
-    var listeningPorts: Set<Int> = []
     var isOffline = false
-    var problemCursor = -1
     var pinPrompt: PinPrompt?
     let pages: MainPages
     let terminals = TerminalStore()

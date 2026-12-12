@@ -110,8 +110,6 @@ final class ChangesStore {
         pins.filter { $0.byUser || !policy.reviewer.hides(confidence: $0.confidence, category: $0.category) }
     }
 
-    var hiddenPinCount: Int { pins.count - reviewPins.count }
-
     var visiblePaths: [ChangedPath] {
         guard let agentFilter else { return allPaths }
         return allPaths.compactMap { path in

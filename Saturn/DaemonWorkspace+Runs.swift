@@ -25,10 +25,6 @@ extension DaemonWorkspace {
         showPage(.run(runID, daemon: id))
     }
 
-    func runDetailID(in project: Project) -> Int64? {
-        project.id.flatMap { runDetailIDs[$0] }
-    }
-
     func closeRunDetail(in project: Project) {
         guard let page = app.activePage, case .run = page.kind else { return }
         pages.close(page.id)

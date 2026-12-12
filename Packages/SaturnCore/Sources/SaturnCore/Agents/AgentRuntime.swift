@@ -380,8 +380,12 @@ public final class AgentRuntime {
             if let memory = memoryPromptSection(for: agent, repository: files) { prompt += "\n\n" + memory }
             if !agent.readOnly, let checks = config.checks, let guide = Self.checksGuide(checks) { prompt += "\n\n" + guide }
         }
-        if ownsChat, let taskId = agent.taskId, let chat = try database.task(id: taskId), chat.isMainChat {
-            prompt += "\n\n" + PlanGuide.section(for: chat)
+        if ownsChat, let taskId = agent.taskId, let chat = try database.task(id: taskId) {
+            if chat.isMainChat {
+                prompt += "\n\n" + PlanGuide.section(for: chat)
+            } else if let section = PlanGuide.taskSection(for: chat) {
+                prompt += "\n\n" + section
+            }
         }
         if mcpServer != nil, agent.taskId == nil, let spawnerID = agent.spawnedById, let spawner = try database.agent(id: spawnerID) {
             prompt += "\n\n" + Self.spawnedAgentGuide(spawner: AgentNaming.displayName(of: spawner, config: config))

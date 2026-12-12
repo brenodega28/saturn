@@ -98,6 +98,16 @@ extension ChatSession: TaskHost {
         session.send(message)
     }
 
+    public func approveTaskSpec(taskId: Int64) async throws {
+        guard let task = try database.task(id: taskId), let project = try database.project(id: task.projectId) else { throw ChatActionError.notFound }
+        _ = try await approveSpec(taskId: taskId, in: project)
+    }
+
+    public func startProposal(_ proposal: ChatMessage) async throws {
+        guard let project = try database.project(id: proposal.projectId) else { throw ChatActionError.notFound }
+        _ = try await start(proposal, in: project)
+    }
+
     @discardableResult
     func createFixTask(_ prompt: String, parentChatId: Int64, in project: Project, now: Date = .now) async throws -> Chat {
         guard let projectId = project.id else { throw AgentError.emptyTask }
@@ -105,6 +115,7 @@ extension ChatSession: TaskHost {
         let task = try database.insert(Chat(
             projectId: projectId, title: NewChat.title(for: prompt), body: "", source: .chat, status: .incoming,
             chatModel: Self.pilotModel(parent: parentChat), chatEffort: .medium,
+            planMode: .vibe, grillLevel: parentChat.grillLevel ?? .standard, autoMerge: true,
             kind: .task, parentChatId: parentChat.id, createdAt: now, updatedAt: now
         ))
         try await send(prompt, to: task, in: project, now: now)

@@ -125,4 +125,11 @@ public enum PlanGuide {
     public static func section(for chat: Chat) -> String {
         "# Planning\nThis section overrides earlier instructions about drafting specs.\n" + mode(chat.effectivePlanMode) + "\n" + grill(chat.effectiveGrillLevel)
     }
+
+    public static let vibeTask = "Vibe task: the user already chose this work, so don't wait for spec approval. `\(HandoffTool.draftSpec.qualifiedName)` is auto-approved and starts the run at once, and so does `\(HandoffTool.proposeRun.qualifiedName)`. The work merges without the user's approval."
+
+    public static func taskSection(for chat: Chat) -> String? {
+        guard chat.isTask, !chat.isMainChat, chat.effectivePlanMode == .vibe else { return nil }
+        return "# Planning\nThis section overrides earlier instructions about spec approval and Start buttons.\n" + vibeTask + "\n" + grill(chat.effectiveGrillLevel)
+    }
 }

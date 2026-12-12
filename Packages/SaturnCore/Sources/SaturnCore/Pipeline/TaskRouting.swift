@@ -5,11 +5,19 @@ public protocol TaskHost: AnyObject {
     func createTask(fromDraft draftId: String?, inChat chatId: Int64) async throws -> Chat
     func createVibeTask(draftId: String, target: Project?, inChat chatId: Int64) async throws -> Chat
     func deliverToTask(_ task: Chat, message: String) async throws
+    func approveTaskSpec(taskId: Int64) async throws
+    func startProposal(_ proposal: ChatMessage) async throws
 }
 
 extension AgentRunDriver {
     func mainChat(of agent: Agent) -> Chat? {
         guard agent.ownsChat, let chatId = agent.taskId, let chat = try? runtime.database.task(id: chatId), chat.isMainChat else { return nil }
+        return chat
+    }
+
+    func vibeTaskChat(of agent: Agent) -> Chat? {
+        guard agent.ownsChat, let chatId = agent.taskId, let chat = try? runtime.database.task(id: chatId),
+              chat.isTask, !chat.isMainChat, chat.effectivePlanMode == .vibe else { return nil }
         return chat
     }
 

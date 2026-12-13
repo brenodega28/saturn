@@ -35,10 +35,17 @@ struct ChatColumn: View {
                     .padding(.horizontal, 28)
                     .padding(.vertical, 6)
             }
+            if let selected, selected.isMainChat {
+                PlanLimitBanner()
+                    .frame(maxWidth: Tokens.Size.transcript)
+                    .padding(.horizontal, 28)
+                    .padding(.top, 8)
+            }
             if let selected, selected.isTask {
                 HStack {
                     TaskParentLink(chat: selected)
                     Spacer()
+                    ProviderBadges(workspace.providers(of: selected, in: project))
                 }
                 .frame(maxWidth: Tokens.Size.transcript)
                 .padding(.horizontal, 28)

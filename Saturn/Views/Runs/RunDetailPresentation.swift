@@ -94,11 +94,13 @@ extension ChatRequestState {
 extension HoldReason {
     var title: String {
         switch self {
+        case _ where isPlanLimit: "Paused for plan limit"
         case .approval: "Waiting for your approval"
         case .loopLimit: "Loop limit reached"
         case .stepFailed: "Step failed"
         case .timedOut: "Step timed out"
         case .gates: "Gate findings"
+        @unknown default: "Paused"
         }
     }
 

@@ -122,9 +122,43 @@ private struct EnginesSettings: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .sectionCard()
+            PlanLimitThresholdRow()
             Text("Claude Code and Antigravity are supported. Pick a model from either engine in any chat, agent or role.")
                 .font(.system(size: 11.5)).foregroundStyle(Theme.secondaryText)
         }
+    }
+}
+
+private struct PlanLimitThresholdRow: View {
+    @Environment(AppModel.self) private var model
+    @State private var value = PlanLimitThreshold.standard
+
+    var body: some View {
+        PlanLimitThresholdControl(value: $value)
+            .onAppear { value = model.planLimitThreshold }
+            .onChange(of: value) { _, new in Task { await model.setPlanLimitThreshold(new) } }
+    }
+}
+
+struct PlanLimitThresholdControl: View {
+    @Binding var value: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Pause tasks at")
+                Spacer()
+                Text("\(Int((value * 100).rounded()))%").monospacedDigit().foregroundStyle(Theme.secondaryText)
+            }
+            Slider(value: $value, in: PlanLimitThreshold.range, step: 0.01)
+                .accessibilityLabel("Plan limit threshold")
+            Text("When a subscription window reaches this share of its limit, running tasks finish their current turn and pause until it resets. Chats keep working.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.secondaryText)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sectionCard()
     }
 }
 

@@ -6,7 +6,7 @@ public enum RemoteAccessPolicy {
     static let allowedCommands: Set<String> = [
         "agent.send", "agent.perform", "agent.setModel", "settings.status",
         "machine.detail", "machine.runDiagnostics", "machine.fix", "machine.report", "mergeQueue.remove",
-        "fleet.list",
+        "fleet.list", "project.originStatus", "project.push",
     ]
     static let allowedFiles: Set<FileKind> = [.transcript, .specDraft, .attachment]
 

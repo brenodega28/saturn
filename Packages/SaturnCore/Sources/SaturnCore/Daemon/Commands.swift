@@ -185,9 +185,30 @@ public enum ProjectCommands {
             self.path = path
         }
     }
+
+    public struct OriginStatus: DaemonCommand {
+        public static let name = "project.originStatus"
+        public typealias Response = SaturnCore.OriginStatus
+        public var projectId: Int64
+        public init(projectId: Int64) { self.projectId = projectId }
+    }
+
+    public struct Push: DaemonCommand {
+        public static let name = "project.push"
+        public typealias Response = PushResult
+        public var projectId: Int64
+        public init(projectId: Int64) { self.projectId = projectId }
+    }
 }
 
 public enum RunCommands {
+    public struct Criteria: DaemonCommand {
+        public static let name = "run.criteria"
+        public typealias Response = [RunCriterion]
+        public var runId: Int64
+        public init(runId: Int64) { self.runId = runId }
+    }
+
     public struct Start: DaemonCommand {
         public static let name = "run.start"
         public typealias Response = Run

@@ -126,11 +126,11 @@ enum FixtureCatalog {
         },
         ViewFixture(view: "ProjectRow", name: "counts", size: CGSize(width: Tokens.Size.sidebar, height: 250)) {
             VStack(alignment: .leading, spacing: 4) {
-                ProjectRow(project: ProjectRowFixtures.row("saturn", needsYou: 3, running: 2, badge: .needsYou), isOpen: true, open: {}, openProject: {}, toggle: {})
-                ProjectRow(project: ProjectRowFixtures.row("monorepo", needsYou: 12, running: 1, badge: .needsYou), isOpen: true, open: {}, openProject: {}, toggle: {})
-                ProjectRow(project: ProjectRowFixtures.row("perigee", running: 4, host: "build-box"), isOpen: false, open: {}, openProject: {}, toggle: {})
-                ProjectRow(project: ProjectRowFixtures.row("docs", badge: .readyToMerge), isOpen: false, open: {}, openProject: {}, toggle: {})
-                ProjectRow(project: ProjectRowFixtures.row("notes"), isOpen: false, open: {}, openProject: {}, toggle: {})
+                ProjectRow(project: ProjectRowFixtures.row("saturn", needsYou: 3, running: 2, badge: .needsYou), isOpen: true, open: {}, openProject: {}, openTerminal: {}, toggle: {})
+                ProjectRow(project: ProjectRowFixtures.row("monorepo", needsYou: 12, running: 1, badge: .needsYou), isOpen: true, open: {}, openProject: {}, openTerminal: {}, toggle: {})
+                ProjectRow(project: ProjectRowFixtures.row("perigee", running: 4, host: "build-box"), isOpen: false, open: {}, openProject: {}, openTerminal: {}, toggle: {})
+                ProjectRow(project: ProjectRowFixtures.row("docs", badge: .readyToMerge), isOpen: false, open: {}, openProject: {}, openTerminal: {}, toggle: {})
+                ProjectRow(project: ProjectRowFixtures.row("notes"), isOpen: false, open: {}, openProject: {}, openTerminal: {}, toggle: {})
             }
             .padding(12)
         },
@@ -669,7 +669,7 @@ enum SidebarFixtures {
             ProjectsHead(needsYouOnly: needsYouOnly, count: rows.count)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(rows) { project in
-                    ProjectSectionView(project: project, forceOpen: needsYouOnly || openProjects.contains(project.project.name), openCommander: {}, openProject: CommanderRow.opensProjectPage(project.project) ? {} : nil) {
+                    ProjectSectionView(project: project, forceOpen: needsYouOnly || openProjects.contains(project.project.name), openCommander: {}, openProject: CommanderRow.opensProjectPage(project.project) ? {} : nil, openTerminal: CommanderRow.opensProjectPage(project.project) ? {} : nil) {
                         ProjectMergeGroups(merge: project.merge) { chat in
                             TaskChatRowLabel(summary: chat, crew: nil)
                         }

@@ -245,6 +245,11 @@ extension DaemonWorkspace {
         pages.open(.terminal(project: ref(id), directory: folder.path), unique: false)
     }
 
+    func openRootTerminal(in project: Project) {
+        guard let id = project.id else { return }
+        pages.open(.terminal(project: ref(id), directory: project.url.path), unique: false)
+    }
+
     func apply(_ kind: MainPageKind) {
         switch kind {
         case .chat(let chatID, let project):

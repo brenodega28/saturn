@@ -366,6 +366,9 @@ public final class SaturnHost {
         runtime.providerMode = settings.providerMode
         runtime.autoFailover = settings.isAutoFailoverEnabled
         environment.autoFailover = settings.isAutoFailoverEnabled
+        environment.planLimitThreshold = settings.effectivePlanLimitThreshold
+        planLimits.threshold = settings.effectivePlanLimitThreshold
+        updatePlanLimitGuards(planLimits.guards)
     }
 
     private func applyFastEnvironment() {
@@ -383,6 +386,7 @@ public final class SaturnHost {
             providerReady: runtime.isClaudeAccountReady,
             autoFailover: settings.isAutoFailoverEnabled
         )
+        environment.planLimitThreshold = settings.effectivePlanLimitThreshold
         environment.dataDirectory = paths.root.path
         environment.processEnvironment = ["PATH": baseEnvironment["PATH"] ?? "", "HOME": baseEnvironment["HOME"] ?? NSHomeDirectory()]
         self.environment = environment
@@ -419,6 +423,7 @@ public final class SaturnHost {
             providerProblem: Self.describe(report.provider),
             autoFailover: settings.isAutoFailoverEnabled
         )
+        environment.planLimitThreshold = settings.effectivePlanLimitThreshold
         if options.claudeExecutable != nil { environment.claudeProblem = nil }
         if options.agyExecutable != nil { environment.agyProblem = nil }
         environment.fileVaultOn = await Self.fileVaultStatus()
@@ -475,6 +480,7 @@ public final class SaturnHost {
         state.spend = currentSpend()
         state.planLimits = planLimits.limits
         state.planAlerts = planAlerts.alerts
+        state.planLimitGuards = engine.planLimitGuards
         let updating = driver.memoryUpdater?.updatingAgentIDs ?? []
         for project in (try? database.liveProjects()) ?? [] {
             guard let id = project.id else { continue }
@@ -509,11 +515,47 @@ public final class SaturnHost {
                 return try await AntigravityUsage.fetch(agy: antigravityExecutable(), environment: runtime.processEnvironment)
             }
         )
+        planLimits.threshold = settings.effectivePlanLimitThreshold
         planLimits.onChange = { [weak self] limits in
             guard let self else { return }
             planAlerts.record(limits)
             publishLive()
         }
+        planLimits.onGuardsChange = { [weak self] guards in self?.updatePlanLimitGuards(guards) }
+        wirePlanLimitGuard()
+    }
+
+    func wirePlanLimitGuard() {
+        runtime.planLimitDecision = { [weak engine] agent in engine?.planLimitDecision(for: agent) ?? .allow }
+        runtime.planLimitHeldTurn = { [weak engine] _ in
+            Task { @MainActor in engine?.evaluatePlanLimitHolds() }
+        }
+        runtime.observeTurnEnds { [weak engine] session in
+            guard session.agent.runId != nil || session.agent.kind == .pilot else { return }
+            Task { @MainActor in engine?.evaluatePlanLimitHolds() }
+        }
+        engine.planLimitFailover = { [weak self] provider in
+            guard let self, runtime.autoFailover, runtime.isProviderAvailable(provider.other) else { return false }
+            return !engine.planLimitGuards.contains { $0.provider == provider.other }
+        }
+        engine.runTurns = { [weak self] runId in
+            guard let self, let run = engine.runs[runId] else { return RunTurns() }
+            var sessions = (try? runtime.runSessions(runId: runId, projectId: run.projectId)) ?? []
+            if let pilot = try? database.chatOwner(taskId: run.taskId), let session = runtime.session(for: pilot) { sessions.append(session) }
+            return RunTurns(
+                running: sessions.filter(\.isRunning).count,
+                heldQueued: sessions.filter { $0.isQueued && runtime.isHeldByPlanLimit($0) }.count
+            )
+        }
+        engine.planLimitReleased = { [weak runtime] in runtime?.retryQueuedTurns() }
+    }
+
+    func updatePlanLimitGuards(_ guards: [PlanLimitGuard]) {
+        let applicable = settings.providerMode == .apiKey ? guards.filter { $0.provider != .claude } : guards
+        guard applicable != engine.planLimitGuards else { return }
+        engine.updatePlanLimitGuards(applicable)
+        server?.broadcast(.event(.planLimitChanged(guards: applicable)))
+        publishLive()
     }
 
     func antigravityExecutable() -> URL? {

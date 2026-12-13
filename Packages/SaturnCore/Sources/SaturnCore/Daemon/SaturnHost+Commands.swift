@@ -243,6 +243,14 @@ extension SaturnHost {
             try engine.resolveFailure(try heldRun(command.runID, requestID: command.requestID, reasons: [.stepFailed, .timedOut]), retry: command.retry)
             return Done()
         }
+        router.register(RunCommands.ResolveHold.self) { [unowned self] command in
+            guard let action = HoldAction(rawValue: command.action) else {
+                throw CommandFailure(code: .invalidArguments, message: "Unknown hold action “\(command.action)”. Use continue, fail or retry.")
+            }
+            let run = try heldRun(command.runID, requestID: command.requestID, reasons: Set(HoldReason.allCases).subtracting([.approval]))
+            try engine.resolveHold(run, action: action)
+            return Done()
+        }
         router.register(RunCommands.RetryStep.self) { [unowned self] command in
             try engine.retryStep(try requireRun(command.runID))
             return Done()
@@ -391,6 +399,11 @@ extension SaturnHost {
         }
         router.register(SettingsCommands.SetAutoFailover.self) { [unowned self] command in
             try updateSettings { $0.autoFailover = command.enabled }
+            publishLive()
+            return environment
+        }
+        router.register(SettingsCommands.SetPlanLimitThreshold.self) { [unowned self] command in
+            try updateSettings { $0.planLimitThreshold = PlanLimitGuard.clampThreshold(command.threshold) }
             publishLive()
             return environment
         }

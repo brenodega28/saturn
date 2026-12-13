@@ -241,6 +241,18 @@ public enum RunCommands {
         }
     }
 
+    public struct ResolveHold: DaemonCommand {
+        public static let name = "run.resolveHold"
+        public var runID: Int64
+        public var action: String
+        public var requestID: Int64?
+        public init(runID: Int64, action: HoldAction, requestID: Int64? = nil) {
+            self.runID = runID
+            self.action = action.rawValue
+            self.requestID = requestID
+        }
+    }
+
     public struct ResolveFailure: DaemonCommand {
         public static let name = "run.resolveFailure"
         public var runID: Int64
@@ -512,6 +524,13 @@ public enum SettingsCommands {
         public typealias Response = DaemonEnvironment
         public var enabled: Bool
         public init(enabled: Bool) { self.enabled = enabled }
+    }
+
+    public struct SetPlanLimitThreshold: DaemonCommand {
+        public static let name = "settings.setPlanLimitThreshold"
+        public typealias Response = DaemonEnvironment
+        public var threshold: Double
+        public init(threshold: Double) { self.threshold = threshold }
     }
 
     public struct ReportProviderLimit: DaemonCommand {

@@ -132,15 +132,15 @@ import Testing
         #expect(first.claude?.session?.utilization == 30)
         #expect(first.antigravity?.quotas.count == 4)
         #expect(poller.consecutiveFailures == 0)
-        #expect(poller.nextDelay == PlanLimitsPoller.interval)
+        #expect(poller.nextDelay == poller.pollInterval)
 
         failClaude.withLock { $0 = true }
         let second = await poller.refresh()
         #expect(second.claude?.session?.utilization == 30)
         #expect(poller.consecutiveFailures == 1)
-        #expect(poller.nextDelay == .seconds(600))
+        #expect(poller.nextDelay == poller.pollInterval * 2)
         _ = await poller.refresh()
-        #expect(poller.nextDelay == .seconds(1200))
+        #expect(poller.nextDelay == poller.pollInterval * 4)
         #expect(published.count == 6)
 
         failClaude.withLock { $0 = false }

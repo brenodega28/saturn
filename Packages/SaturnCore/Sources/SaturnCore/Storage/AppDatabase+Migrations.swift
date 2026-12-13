@@ -466,6 +466,7 @@ extension AppDatabase {
                 t.add(column: "autoMerge", .boolean).notNull().defaults(to: false)
             }
         }
+        migrator.registerMigration("v42-chat-providers", migrate: ChatProviders.migrate)
 
         return migrator
     }

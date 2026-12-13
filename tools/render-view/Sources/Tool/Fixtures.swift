@@ -274,6 +274,12 @@ enum FixtureCatalog {
         ViewFixture(view: "RunGraphCard", name: "older-workflow", size: CGSize(width: 960, height: 240)) {
             RunGraphCard(graph: PipelineFixtures.legacyGraph, roles: [], isLegacy: true).padding(16)
         },
+        ViewFixture(view: "TaskPane", name: "mixed-criteria", size: CGSize(width: 340, height: 1180)) {
+            TaskPaneFixtures.pane(data: TaskPaneFixtures.data, openCriterion: 1)
+        },
+        ViewFixture(view: "TaskPane", name: "before-planning", size: CGSize(width: 340, height: 520)) {
+            TaskPaneFixtures.pane(data: TaskPaneFixtures.empty, openCriterion: nil)
+        },
     ]
 
     static func approvalCard(_ progress: FinishProgress?) -> some View {
@@ -978,6 +984,77 @@ enum MirroredTaskCardsFixtures {
             .padding(24)
             .frame(maxHeight: .infinity, alignment: .top)
             .background(Tokens.window)
+        )
+    }
+}
+
+@MainActor
+enum TaskPaneFixtures {
+    static let project = SidebarFixtures.projects[0].project
+    static let now = Date()
+
+    static let chat = Chat(
+        id: 61, projectId: 1, title: "Mac: TaskPane with criteria checklist",
+        body: "Show every acceptance criterion, live workers, changes and checks in the task side bar.",
+        source: .chat, status: .running, kind: .task, createdAt: now.addingTimeInterval(-2700), updatedAt: now
+    )
+
+    static let criteria = [
+        CriterionLine(criterion: "The side bar shows every acceptance criterion with its status", status: .pass, evidence: "TaskPaneContent renders CriteriaSection first; see ChatSideBarTaskPane.swift:60."),
+        CriterionLine(criterion: "Clicking a criterion reveals its evidence", status: .pass, evidence: "CriterionRow toggles an expanded evidence block; covered by the render-view fixture."),
+        CriterionLine(criterion: "Changes list files with +/− counts and each opens its diff", status: .fail, evidence: "Clicking a file opens the Changes tab but doesn’t scroll to the file yet."),
+        CriterionLine(criterion: "Screenshots open full size", status: .notVerified, evidence: "No display on the build host, so the click couldn’t be exercised."),
+        CriterionLine(criterion: "Light and dark screenshots are attached", status: .pending, evidence: nil),
+    ]
+
+    static let worker = WorkerLine(
+        id: 9, name: "Builder 136", model: "Sonnet 5.5", command: "Bash xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO",
+        startedAt: now.addingTimeInterval(-754), costUSD: 2.31, state: .working
+    )
+
+    static let pins = [
+        Pin(id: 1, runId: 1, agentId: 9, file: "Saturn/Views/MainWindow/Sidebar/ChatSideBarTaskModel.swift", startLine: 14, endLine: 18, title: "Command sends both runId and runID", tags: [], explanation: "", createdAt: now, updatedAt: now),
+        Pin(id: 2, runId: 1, agentId: 9, file: "Saturn/Views/MainWindow/Sidebar/ChatSideBarTaskPane.swift", startLine: 22, endLine: 22, title: "Reload key reads every worker", tags: [], explanation: "", createdAt: now, updatedAt: now),
+    ]
+
+    static let screenshots: [Evidence] = (1...3).map { index in
+        let url = FileManager.default.temporaryDirectory.appending(path: "render-view-task-shot-\(index).png")
+        let image = NSImage(size: NSSize(width: 192, height: 128), flipped: false) { rect in
+            [NSColor.systemTeal, .systemIndigo, .systemOrange][index - 1].setFill()
+            rect.fill()
+            return true
+        }
+        if let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            try? png.write(to: url)
+        }
+        return Evidence(id: Int64(index), runId: 1, agentId: 9, kind: .screenshot, title: "Task pane \(index)", file: url.path, createdAt: now)
+    }
+
+    static var checks: ChatChecks {
+        let step = RunStep(id: 1, runId: 1, stepId: "checks", status: .succeeded, startedAt: now)
+        return ChatChecks.make(run: nil, steps: [step], hasWorkers: true)
+    }
+
+    static let data = TaskPaneData(
+        criteria: criteria, workers: [worker], hasPlanned: true,
+        changes: [
+            FileChange(path: "Saturn/Views/MainWindow/Sidebar/ChatSideBarTaskPane.swift", added: 74, deleted: 312),
+            FileChange(path: "Saturn/Views/MainWindow/Sidebar/ChatSideBarTaskSections.swift", added: 288, deleted: 0),
+            FileChange(path: "tools/render-view/Sources/Tool/Fixtures.swift", added: 96, deleted: 2),
+        ],
+        openPins: pins, checks: checks, screenshots: screenshots
+    )
+
+    static let empty = TaskPaneData(checks: ChatChecks.make(run: nil, steps: [], hasWorkers: false))
+
+    static func pane(data: TaskPaneData, openCriterion: Int?) -> some View {
+        ProjectPaneFixtures.injected(
+            TaskPaneContent(
+                project: project, chat: chat, stage: .building, owner: "Builder", hasRun: data.hasPlanned, data: data,
+                openChanges: {}, openRun: nil,
+                expandedCriteria: openCriterion.map { [criteria[$0].id] } ?? []
+            )
+            .background(Tokens.side)
         )
     }
 }

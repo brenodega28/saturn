@@ -3,44 +3,72 @@ import SaturnUI
 import SwiftUI
 
 struct TaskPane: View {
-    @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
     let project: Project
     let chat: Chat
     let stage: ChatStage
-    @State private var diff: DiffInfo?
+    @State private var data = TaskPaneData()
 
     var body: some View {
         let run = workspace.latestRun(of: chat)
+        TaskPaneContent(
+            project: project, chat: chat, stage: stage, owner: workspace.ownerName(of: chat, in: project),
+            hasRun: run != nil, data: data,
+            openChanges: { workspace.open(.changes, in: project) },
+            openRun: run.map { run in { workspace.openRunDetail(run) } },
+            openWorker: { id in
+                if let worker = data.workers.first(where: { $0.id == id }), let agent = workspace.chatWorkers(chat, in: project).first(where: { $0.agent.id == worker.id })?.agent {
+                    workspace.openAgentSession(agent, in: project)
+                }
+            }
+        )
+        .task(id: reloadKey(run)) {
+            data = await workspace.taskPaneData(chat: chat, run: run, in: project)
+        }
+    }
+
+    private func reloadKey(_ run: Run?) -> String {
+        [chat.id.map(String.init), run?.id.map(String.init), run?.currentStep, run?.status.rawValue, "\(workspace.chatWorkers(chat, in: project).count)"]
+            .map { $0 ?? "-" }
+            .joined(separator: "|")
+    }
+}
+
+struct TaskPaneContent: View {
+    @Environment(DaemonWorkspace.self) private var workspace
+    let project: Project
+    let chat: Chat
+    let stage: ChatStage
+    let owner: String
+    let hasRun: Bool
+    let data: TaskPaneData
+    let openChanges: () -> Void
+    let openRun: (() -> Void)?
+    var openWorker: (Int64) -> Void = { _ in }
+    var expandedCriteria: Set<String> = []
+
+    var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    TaskHeading(chat: chat, stage: stage, owner: workspace.ownerName(of: chat, in: project))
-                    if chat.isTask {
-                        StageBar(current: StageBar.current(stage, hasRun: run != nil), color: stage.color)
-                    }
+                    TaskHeading(chat: chat, stage: stage, owner: owner)
+                    StageBar(current: StageBar.current(stage, hasRun: hasRun), color: stage.color)
+                    CriteriaSection(criteria: data.criteria, expanded: expandedCriteria)
+                    LiveWorkersSection(workers: data.workers, hasPlanned: data.hasPlanned, open: openWorker)
+                    FileChangesSection(changes: data.changes, open: openChanges)
+                    TaskChecksSection(pins: data.openPins, checks: data.checks, screenshots: data.screenshots, openPin: openChanges, openRun: openRun)
                     AppCard(project: project)
-                    ChangesSection(project: project, diff: diff)
-                    ChecksSection(project: project, chat: chat, run: run)
-                    WorkersSection(project: project, chat: chat)
                 }
                 .padding(EdgeInsets(top: 18, leading: 16, bottom: 20, trailing: 16))
             }
             .scrollIndicators(.never)
-            Button { workspace.open(.changes, in: project) } label: {
+            Button(action: openChanges) {
                 Text("Review changes").frame(maxWidth: .infinity)
             }
             .buttonStyle(PrimaryPillStyle())
             .accessibilityLabel("Review changes")
             .padding(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
             .hairlineAbove()
-        }
-        .task(id: ChangesRow.diffKey(run)) {
-            if let run {
-                diff = await workspace.diffInfo(run)
-            } else {
-                diff = nil
-            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Task")
@@ -179,121 +207,6 @@ struct AppCard: View {
     }
 }
 
-struct ChangesSection: View {
-    static let fileLimit = 8
-
-    @Environment(DaemonWorkspace.self) private var workspace
-    let project: Project
-    let diff: DiffInfo?
-
-    var body: some View {
-        let paths = diff?.paths ?? []
-        VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(title: "Changes") {
-                if let diff, diff.lines > 0 {
-                    Text("+\(diff.added.formatted())").font(Tokens.mono(12, weight: .medium)).foregroundStyle(Tokens.done)
-                    Text("−\(diff.deleted.formatted())").font(Tokens.mono(12, weight: .medium)).foregroundStyle(Tokens.danger)
-                }
-                if !paths.isEmpty {
-                    Text("· \(paths.count) file\(paths.count == 1 ? "" : "s")").fontWeight(.regular).foregroundStyle(Tokens.text3)
-                }
-                Spacer(minLength: 4)
-                LinkButton(title: "Open diff", label: "Open diff in Changes") { workspace.open(.changes, in: project) }
-            }
-            if paths.isEmpty {
-                Text("No changes yet.").font(.system(size: 12.5)).foregroundStyle(Tokens.text2)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(paths.prefix(Self.fileLimit), id: \.self) { path in
-                        HoverRow(radius: 0, action: { workspace.open(.changes, in: project) }) {
-                            Text(path)
-                                .font(Tokens.mono(11.5))
-                                .foregroundStyle(Tokens.text)
-                                .lineLimit(1)
-                                .truncationMode(.head)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 12)
-                                .frame(height: 30)
-                        }
-                        .help(path)
-                        .accessibilityLabel("Open \(path) in Changes")
-                    }
-                    if paths.count > Self.fileLimit {
-                        HoverRow(radius: 0, action: { workspace.open(.changes, in: project) }) {
-                            Text("\(paths.count - Self.fileLimit) more")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Tokens.link)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 12)
-                                .frame(height: 30)
-                        }
-                        .accessibilityLabel("Show all \(paths.count) files in Changes")
-                    }
-                }
-                .padding(.vertical, 4)
-                .clipShape(.rect(cornerRadius: 12, style: .continuous))
-                .sideCard()
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Changes")
-    }
-}
-
-struct ChecksSection: View {
-    @Environment(DaemonWorkspace.self) private var workspace
-    let project: Project
-    let chat: Chat
-    let run: Run?
-    @State private var isOpen = true
-
-    var body: some View {
-        let checks = workspace.chatChecks(for: chat, run: run)
-        VStack(alignment: .leading, spacing: 8) {
-            Button { isOpen.toggle() } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 8, weight: .heavy))
-                        .rotationEffect(.degrees(isOpen ? 90 : 0))
-                    Text("Checks")
-                    Spacer(minLength: 4)
-                    Text(ChecksRow.summary(checks.state)).fontWeight(.medium).foregroundStyle(ChecksRow.color(checks.state))
-                }
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Tokens.text2)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Checks, \(ChecksRow.summary(checks.state))")
-            .accessibilityValue(isOpen ? "expanded" : "collapsed")
-            if isOpen {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(checks.rows) { row in
-                        CheckLine(row: row)
-                    }
-                    if checks.rows.isEmpty {
-                        Text(ChecksRow.note(checks.state))
-                            .font(.system(size: 12))
-                            .foregroundStyle(Tokens.text2)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
-                    }
-                    if let run {
-                        LinkButton(title: "Open run details →", label: "Open run details") { workspace.openRunDetail(run) }
-                            .padding(EdgeInsets(top: 6, leading: 12, bottom: 8, trailing: 12))
-                            .hairlineAbove(!checks.rows.isEmpty)
-                    }
-                }
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .sideCard()
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Checks")
-    }
-}
-
 struct CheckLine: View {
     let row: ChatChecks.Row
 
@@ -336,69 +249,3 @@ struct CheckLine: View {
     }
 }
 
-struct WorkersSection: View {
-    @Environment(DaemonWorkspace.self) private var workspace
-    let project: Project
-    let chat: Chat
-
-    var body: some View {
-        let workers = workspace.chatWorkers(chat, in: project)
-        VStack(alignment: .leading, spacing: 4) {
-            SectionTitle(title: "Workers") {
-                if !workers.isEmpty { Text("\(workers.count)").fontWeight(.regular).foregroundStyle(Tokens.text3) }
-            }
-            .padding(.bottom, 4)
-            if workers.isEmpty {
-                Text("No workers on this chat yet.").font(.system(size: 12.5)).foregroundStyle(Tokens.text2)
-            }
-            ForEach(workers, id: \.agent.id) { worker in
-                SideBarWorkerRow(worker: worker, project: project)
-            }
-            .padding(.horizontal, -6)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Workers on this chat")
-    }
-}
-
-struct SideBarWorkerRow: View {
-    @Environment(DaemonWorkspace.self) private var workspace
-    let worker: ChatWorker
-    let project: Project
-
-    var body: some View {
-        let name = workspace.displayName(of: worker.agent, in: project)
-        let doing = Self.doing(worker.agent)
-        HoverRow(action: { workspace.openAgentSession(worker.agent, in: project) }) {
-            HStack(spacing: 10) {
-                AgentAvatar(
-                    size: 26, appearance: RoleAppearance(role: workspace.role(for: worker.agent, in: project)),
-                    isFailing: worker.state == .failed || worker.state == .stuck
-                )
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name).font(.system(size: 13)).foregroundStyle(Tokens.text).lineLimit(1)
-                    if let doing {
-                        Text(doing).font(.system(size: 11.5)).foregroundStyle(Tokens.text2).lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 6)
-                HStack(spacing: 6) {
-                    if worker.state == .working { ProgressView().controlSize(.mini) }
-                    Text(WorkerRow.label(worker.state))
-                }
-                .font(.system(size: 11.5))
-                .foregroundStyle(WorkerRow.color(worker.state))
-            }
-            .padding(.horizontal, 6)
-            .frame(minHeight: 40)
-        }
-        .help("Open \(name)’s session")
-        .accessibilityLabel("\(name), \(WorkerRow.label(worker.state))\(doing.map { ", \($0)" } ?? "")")
-    }
-
-    static func doing(_ agent: Agent) -> String? {
-        let task = agent.task.split(whereSeparator: \.isNewline).first.map(String.init)?.trimmingCharacters(in: .whitespaces)
-        if let task, !task.isEmpty { return task }
-        return agent.branch
-    }
-}

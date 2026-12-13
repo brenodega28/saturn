@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MergeQueueCard, shownMergeQueue } from '../src/components/MergeQueueCard'
 import type { MergeQueueEntry } from '../src/protocol'
-import { canRemoveFromMergeQueue, decodeLive, REMOVE_FROM_MERGE_QUEUE } from '../src/protocol'
+import { canRemoveFromMergeQueue, decodeLive, moveInMergeQueue, REMOVE_FROM_MERGE_QUEUE, MERGE_QUEUE_REORDER } from '../src/protocol'
 import { chatStage, STAGE_TITLES } from '../src/chats'
 import { selectRecords, useApp } from '../src/store'
 import type { FixtureServer } from './fixtureServer'
@@ -161,5 +161,27 @@ describe('Remove from queue', () => {
     await user.click(within(card).getByRole('button', { name: 'Remove from queue' }))
     await waitFor(() => expect(useApp.getState().notice).toContain('is merging right now'))
     expect(within(card).getByRole('button', { name: 'Remove Fix VAT from queue' })).toBeEnabled()
+  })
+})
+
+describe('Reorder the queue', () => {
+  it('only moves waiting entries past other waiting entries', () => {
+    expect(moveInMergeQueue(QUEUE, 104, -1)).toEqual([101, 102, 104, 103, 105])
+    expect(moveInMergeQueue(QUEUE, 103, -1)).toBeUndefined()
+    expect(moveInMergeQueue(QUEUE, 104, 1)).toBeUndefined()
+    expect(moveInMergeQueue(QUEUE, 101, 1)).toBeUndefined()
+  })
+
+  it('sends mergeQueue.reorder with the project and the new task order', async () => {
+    server = await startFixture({ [MERGE_QUEUE_REORDER]: () => ({}) })
+    await renderApp(server, 1)
+    const chat = selectRecords(useApp.getState()).chats.find((item) => item.id === 1)!
+    const base = { drivingRunIDs: [], waitingForCapacity: [], usageRevision: 3, mcpReady: true, startedAt: '2026-11-25T09:00:00Z', environment: { hostName: 'studio.local', homeDirectory: '/Users/dev', providerReady: true }, agents: [] }
+    server.pushLive({ ...base, mergeQueue: QUEUE.map((item) => ({ ...item, projectId: chat.projectId })) })
+    const card = await screen.findByRole('region', { name: 'Merge queue' })
+    await userEvent.setup().click(within(card).getByRole('button', { name: 'Move Fix VAT up' }))
+    await waitFor(() => expect(server!.commands.filter((command) => command.name === MERGE_QUEUE_REORDER)).toEqual([
+      { name: 'mergeQueue.reorder', args: { projectId: chat.projectId, taskIds: [101, 102, 104, 103, 105] } },
+    ]))
   })
 })

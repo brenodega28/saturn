@@ -1,18 +1,17 @@
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import type { ChatSummary } from '../chats'
-import { STAGE_TITLES, STAGE_TONE } from '../chats'
-import { clockTime, duration, elapsed, hostTitle, modelTitle, plural, shortTime } from '../format'
+import { hostTitle, modelTitle, plural, shortTime } from '../format'
 import { agentKind, KIND_NAMES } from '../records'
 import type { DetailsTab } from '../store'
-import { selectCurrent, selectRecords, selectSummaries, useApp, selectDiff, selectLive } from '../store'
-import type { ChatChecks } from '../thread'
+import { selectCurrent, selectRecords, selectSummaries, useApp, selectLive } from '../store'
 import {
-  STAGE_NAMES, WORKER_LABEL, WORKER_TONE, chatBranch, chatChecks, chatLog, checksLabel, firstLine, isRunActive, projectAgents, projectStats,
-  reviewReady, stageIndex, workerState,
+  WORKER_LABEL, WORKER_TONE, chatLog, projectAgents, projectStats,
+  reviewReady, workerState,
 } from '../thread'
 import type { ICONS } from '../ui'
 import { Avatar, Icon, IconButton, ProjectTile, usePendingAction } from '../ui'
-import { DiffCounts } from '../components/ThreadRow'
+import { CommanderPane } from '../components/CommanderPane'
+import { TaskPane } from '../components/TaskPane'
 
 const TABS: Array<{ id: DetailsTab; name: string; icon: keyof typeof ICONS }> = [
   { id: 'task', name: 'Task', icon: 'task' }, { id: 'project', name: 'Project', icon: 'project' }, { id: 'log', name: 'Log', icon: 'log' },
@@ -38,135 +37,12 @@ export function DetailsDrawer() {
       </div>
       <div className="details-body" id="details-panel" role="tabpanel" aria-label={tab.name}>
         {!summary && <p className="muted-text">Open a chat to see its details.</p>}
-        {summary && tab.id === 'task' && <TaskPane summary={summary} />}
+        {summary && tab.id === 'task' && (summary.chat.kind === 'task' ? <TaskPane summary={summary} /> : <CommanderPane summary={summary} />)}
         {summary && tab.id === 'project' && <ProjectPane summary={summary} />}
         {summary && tab.id === 'log' && <LogPane summary={summary} />}
       </div>
-      {summary && tab.id === 'task' && <TaskFooter summary={summary} />}
+      {summary && tab.id === 'task' && summary.chat.kind === 'task' && <TaskFooter summary={summary} />}
     </aside>
-  )
-}
-
-function TaskPane({ summary }: { summary: ChatSummary }) {
-  const state = useApp()
-  const records = selectRecords(state)
-  const run = summary.latestRun
-  useEffect(() => {
-    if (run) state.loadDiff(run.id, isRunActive(run))
-  }, [run?.id, run?.status, run?.linesChanged])
-  const diff = run ? selectDiff(state, run.id) : undefined
-  const current = stageIndex(summary.stage, run !== null)
-  const tone = STAGE_TONE[summary.stage]
-  const checks = chatChecks(run, records.steps, summary.hold, summary.workers.length > 0)
-  const branch = chatBranch(summary)
-  const started = run?.startedAt ?? summary.chat.createdAt
-  const paths = diff?.status === 'ready' ? diff.diff.paths : []
-  return (
-    <div className="pane">
-      <div className="task-heading">
-        <span className="row">
-          <span className={`pill bg-${tone} tone-${tone}`}><span className={`pill-dot fill-${tone}`} aria-hidden="true" />{STAGE_TITLES[summary.stage]}</span>
-          <span className="when">Started {clockTime(started)} · {elapsed(started, run?.endedAt ?? new Date())}</span>
-        </span>
-        <h3>{summary.chat.title || 'New chat'}</h3>
-      </div>
-      <ol className="stages" aria-label="Stages">
-        {STAGE_NAMES.map((name, index) => {
-          const status = index < current ? 'done' : index === current ? 'current' : 'todo'
-          return (
-            <li key={name} className={status} aria-current={status === 'current' ? 'step' : undefined}
-              style={status === 'current' ? { color: `var(--${tone === 'text2' ? 'text' : tone})` } : undefined}>
-              <span className="bar" aria-hidden="true" style={status === 'current' ? { background: `var(--${tone === 'text2' ? 'text2' : tone})` } : undefined} />
-              {name}<span className="sr-only">, {status === 'done' ? 'done' : status === 'current' ? 'current' : 'not started'}</span>
-            </li>
-          )
-        })}
-      </ol>
-      <div className="list-card" aria-label="Branch and app">
-        <div className="list-row">
-          <span className="row-icon"><Icon name="branch" size={18} /></span>
-          <span className="body">
-            <span className="main mono">{branch?.branch ?? 'No branch yet'}</span>
-            <span className="sub">{branch ? `from ${branch.base ?? 'main'}` : 'Workers get a branch when they start'}</span>
-          </span>
-        </div>
-        <div className="list-row">
-          <span className="runner-dot"><span className="fill-idle" /></span>
-          <span className="body">
-            <span className="main">App runs from the Mac</span>
-            <span className="sub mono">{summary.project.runCommand || 'No run command set'}</span>
-          </span>
-        </div>
-        <div className="list-row">
-          <span className="row-icon"><Icon name="terminal" size={18} /></span>
-          <span className="body">
-            <span className="main">Output</span>
-            <span className="sub">Open the app on the Mac to see its output</span>
-          </span>
-        </div>
-      </div>
-      <section className="section" aria-label="Changes">
-        <h3>
-          Changes
-          {diff?.status === 'ready' && diff.diff.added + diff.diff.deleted > 0 && <DiffCounts added={diff.diff.added} deleted={diff.diff.deleted} />}
-          {paths.length > 0 && <span className="aside">· {plural(paths.length, 'file')}</span>}
-        </h3>
-        {diff?.status === 'loading' && <p className="muted-text">Loading changes…</p>}
-        {diff?.status === 'error' && <p className="muted-text">Couldn’t load the changes: {diff.message}</p>}
-        {(!run || (diff?.status === 'ready' && paths.length === 0)) && <p className="muted-text">No changes yet.</p>}
-        {paths.length > 0 && (
-          <div className="list-card">
-            {paths.slice(0, 8).map((path) => <div key={path} className="file-row"><span title={path}>{path}</span></div>)}
-            {paths.length > 8 && (
-              <button type="button" className="file-row hover" style={{ width: '100%', border: 0, borderTop: '1px solid var(--hair)', background: 'transparent', color: 'var(--link)' }}
-                onClick={() => state.setReviewing(true)}>{paths.length - 8} more</button>
-            )}
-          </div>
-        )}
-      </section>
-      <ChecksSection checks={checks} />
-      <section className="section" aria-label="Workers">
-        <h3>Workers{summary.workers.length > 0 && <span className="aside">{summary.workers.length}</span>}</h3>
-        {summary.workers.length === 0 && <p className="muted-text">No workers on this chat yet.</p>}
-        {summary.workers.map((agent) => {
-          const worker = workerState(agent, selectLive(state))
-          return (
-            <div key={agent.id} className="person">
-              <Avatar kind={agentKind(agent)} name={agent.name} size={34} busy={worker === 'working'} />
-              <span className="body">
-                <span className="name">{agent.name}</span>
-                <span className="sub">{firstLine(agent.task) || agent.branch || modelTitle(agent.model, selectLive(state).agyModels)}</span>
-              </span>
-              <span className={`state tone-${WORKER_TONE[worker]}`}>{WORKER_LABEL[worker]}</span>
-            </div>
-          )
-        })}
-      </section>
-    </div>
-  )
-}
-
-function ChecksSection({ checks }: { checks: ChatChecks }) {
-  const kind = checks.state.kind
-  const tone = kind === 'passed' ? 'done' : kind === 'failed' || kind === 'exhausted' ? 'stuck' : kind === 'running' ? 'build' : 'text2'
-  return (
-    <section className="section" aria-label="Checks">
-      <h3>Checks<span className={`end tone-${tone}`}>{checksLabel(checks)}</span></h3>
-      {checks.rows.length > 0 && (
-        <div className="list-card">
-          {checks.rows.map((row) => {
-            const rowTone = row.status === 'passed' ? 'done' : row.status === 'failed' ? 'stuck' : 'build'
-            return (
-              <div key={row.name} className="check-row">
-                <span className={`mark bg-${rowTone} tone-${rowTone}`} aria-hidden="true"><Icon name={row.status === 'failed' ? 'cross' : 'check'} size={11} stroke={3} /></span>
-                <span className="name">{row.name}<span className="sr-only">, {row.status}</span></span>
-                <span className="mono">{duration(row.durationSeconds)}</span>
-              </div>
-            )
-          })}
-        </div>
-      )}
-    </section>
   )
 }
 

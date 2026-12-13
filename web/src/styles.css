@@ -334,6 +334,13 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .chat-row .meta .host { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-row .meta .mono { flex: none; font-size: 12px; }
 .chat-row .meta .dim { flex: none; color: var(--text3); }
+.provider-badges { flex: none; display: inline-flex; gap: 4px; }
+.provider-badge { padding: 1px 6px; border-radius: 6px; font-size: 11px; font-weight: 600; background: var(--readyBg); color: var(--ready); }
+.provider-badge.antigravity { background: var(--needBg, var(--readyBg)); color: var(--need, var(--ready)); }
+.limit-facts { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+.limit-facts div { min-width: 0; }
+.limit-facts dt { font-size: 11px; opacity: 0.7; }
+.limit-facts dd { margin: 0; font-weight: 600; }
 .crew { flex: none; margin-left: auto; display: flex; padding-left: 6px; }
 .crew span { margin-left: -5px; display: flex; border-radius: 6px; box-shadow: 0 0 0 2px var(--side); }
 .chat-row.general-row { min-height: 54px; margin-bottom: 6px; align-items: center; }

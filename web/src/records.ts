@@ -1,5 +1,5 @@
 import { parse as parseYAML } from 'yaml'
-import type { GrillLevel, PlanMode, ProjectKind } from './protocol'
+import type { GrillLevel, PlanLimitGuard, PlanMode, ProjectKind } from './protocol'
 import type { Replica, Row, Value } from './replica'
 
 export interface Project {
@@ -175,6 +175,7 @@ export interface RunHold {
   requestId?: number
   runStepId?: number
   message: string
+  planLimit?: PlanLimitGuard
 }
 
 function date(value: Value | undefined): Date | null {

@@ -19,6 +19,7 @@ export type ThreadItem =
   | { type: 'question'; id: string; at: Date; request: ChatRequest }
   | { type: 'approval'; id: string; at: Date; request: ChatRequest }
   | { type: 'problem'; id: string; at: Date; request: ChatRequest }
+  | { type: 'planLimit'; id: string; at: Date; request: ChatRequest }
   | { type: 'events'; id: string; at: Date; run: Run; events: RunEvent[] }
   | { type: 'activity'; id: string; at: Date; line: TaskActivityLine }
   | { type: 'taskCard'; id: string; at: Date; task: Chat; item: ThreadItem }
@@ -201,6 +202,7 @@ function ownThread(records: Records, chatID: number, activity: TaskActivityLine[
     if (request.kind === 'question') items.push({ type: 'question', ...base })
     else if (request.kind === 'approval' || request.kind === 'gate') items.push({ type: 'approval', ...base })
     else if (request.kind === 'failure' || request.kind === 'loop_limit') items.push({ type: 'problem', ...base })
+    else if (request.kind === 'plan_limit') items.push({ type: 'planLimit', ...base })
     else if (request.kind === 'notice' && request.status === 'open') items.push({ type: 'note', id: base.id, at: base.at, text: request.title })
   }
   for (const run of records.runs) {
@@ -222,6 +224,7 @@ function liveItems(records: Records, taskID: number): ThreadItem[] {
     if (request.kind === 'question') items.push({ type: 'question', ...base })
     else if (request.kind === 'approval' || request.kind === 'gate') items.push({ type: 'approval', ...base })
     else if (request.kind === 'failure' || request.kind === 'loop_limit') items.push({ type: 'problem', ...base })
+    else if (request.kind === 'plan_limit') items.push({ type: 'planLimit', ...base })
     else if (request.kind === 'notice') items.push({ type: 'note', id: base.id, at: base.at, text: request.title })
   }
   for (const message of records.messages) {
@@ -426,7 +429,7 @@ export interface LogEntry {
 
 const REQUEST_TITLES: Record<string, string> = {
   question: 'Question', pin_review: 'Pins', approval: 'Approval', failure: 'Failed', notice: 'Notice',
-  loop_limit: 'Loop limit', budget: 'Budget', gate: 'Gates', permission: 'Permission',
+  loop_limit: 'Loop limit', plan_limit: 'Plan limit', budget: 'Budget', gate: 'Gates', permission: 'Permission',
 }
 
 export function chatLog(records: Records, summary: ChatSummary, live: LiveState): LogEntry[] {

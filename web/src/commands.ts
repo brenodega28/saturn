@@ -1,5 +1,5 @@
-import type { ApproveSpecArgs, DiagnosticsReport, MachineDetail, MachineFixArgs, MachineFixID, MachineFixResult, MachineReport, ChatActivityArgs, ChatReply, ClearChatArgs, ClearedHistoryArgs, ClearedHistoryReply, FleetHostStatus, RemoveFromMergeQueueArgs, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, SetModelArgs, SetPlanOptionsArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
-import { CHAT_ACTIVITY, CLEAR_CHAT, CLEARED_HISTORY, FLEET_LIST, GENERAL_CHAT, MACHINE_DETAIL, MACHINE_FIX, MACHINE_REPORT, MACHINE_RUN_DIAGNOSTICS, MAIN_CHAT, NEW_GENERAL_CHAT, REMOVE_FROM_MERGE_QUEUE, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, SET_MODEL, SET_PLAN_OPTIONS, START_FIX_CHATS } from './protocol'
+import type { ApproveSpecArgs, DiagnosticsReport, MachineDetail, MachineFixArgs, MachineFixID, MachineFixResult, MachineReport, ChatActivityArgs, ChatReply, ClearChatArgs, ClearedHistoryArgs, ClearedHistoryReply, FleetHostStatus, RemoveFromMergeQueueArgs, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, ResolveHoldArgs, SetModelArgs, SetPlanLimitThresholdArgs, SetPlanOptionsArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
+import { CHAT_ACTIVITY, CLEAR_CHAT, CLEARED_HISTORY, FLEET_LIST, GENERAL_CHAT, MACHINE_DETAIL, MACHINE_FIX, MACHINE_REPORT, MACHINE_RUN_DIAGNOSTICS, MAIN_CHAT, NEW_GENERAL_CHAT, REMOVE_FROM_MERGE_QUEUE, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, RESOLVE_HOLD, SET_MODEL, SET_PLAN_LIMIT_THRESHOLD, SET_PLAN_OPTIONS, START_FIX_CHATS } from './protocol'
 
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
 export type PermissionDecision = 'allow' | 'deny'
@@ -67,6 +67,10 @@ export function commands(sender: Sender) {
       }),
     resolveGates: (runID: number, proceed: boolean, requestID?: number) =>
       sender.send<Record<string, never>>('run.resolveGates', { runID, proceed, ...(requestID !== undefined ? { requestID } : {}) }),
+    resolveHold: (runId: number, action: ResolveHoldArgs['action']) =>
+      sender.send<Record<string, never>>(RESOLVE_HOLD, { runId, action } satisfies ResolveHoldArgs),
+    setPlanLimitThreshold: (threshold: number) =>
+      sender.send<Record<string, never>>(SET_PLAN_LIMIT_THRESHOLD, { threshold } satisfies SetPlanLimitThresholdArgs),
     merge: (runID: number, method: MergeMethod = 'mergeCommit') => sender.send<Record<string, never>>('run.merge', { runID, method }),
     push: (runID: number) => sender.send<string>('run.push', { runID }),
     diffSummary: (runID: number) => sender.send<DiffInfo>('run.diffSummary', { runID }),

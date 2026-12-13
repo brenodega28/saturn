@@ -81,7 +81,8 @@ import Testing
         let progress = SpecCriteria.progress(criteria: ["A", "B"], verdicts: [
             Verdict(outcome: "approved", summary: "", criteria: [CriterionResult(criterion: "A", status: .notVerified, evidence: " ")]),
         ])
-        let json = String(decoding: try CommandCoding.encoder.encode(progress), as: UTF8.self)
-        #expect(json == #"[{"criterion":"A","status":"notVerified"},{"criterion":"B","status":"pending"}]"#)
+        let data = try CommandCoding.encoder.encode(progress)
+        let rows = try #require(try JSONSerialization.jsonObject(with: data) as? [[String: String]])
+        #expect(rows == [["criterion": "A", "status": "notVerified"], ["criterion": "B", "status": "pending"]])
     }
 }

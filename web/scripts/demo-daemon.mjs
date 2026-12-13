@@ -62,6 +62,31 @@ function row(table, id, values) {
   return { table, op: 'upsert', rowID: id, row: encoded }
 }
 
+const SHOT_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+const CRITERIA = [
+  { criterion: 'The hamburger menu opens on tap', status: 'pass', evidence: 'nav.spec.ts › opens the menu on tap passed in 0.4s.' },
+  { criterion: 'The menu closes on outside tap', status: 'pass', evidence: 'e2e/menu.spec.ts covers the outside tap.' },
+  { criterion: 'The menu is reachable by keyboard', status: 'fail', evidence: 'Focus never leaves the page while the menu is open.' },
+  { criterion: 'Looks right at 390px wide', status: 'notVerified' },
+  { criterion: 'Works in dark mode', status: 'pending' },
+]
+const ORIGIN_STATUS = {
+  branch: 'main', upstream: 'origin/main', ahead: 2, behind: 0, checkedAt: '2026-11-25T14:30:00Z',
+  recent: [
+    { sha: '9f3c2ab41d', subject: 'Merge hamburger menu', date: '2026-11-25T14:20:00Z' },
+    { sha: '4be1d7c09a', subject: 'Add the nav tests', date: '2026-11-25T13:10:00Z' },
+    { sha: 'a01f55e3b2', subject: 'Release 3.1', date: '2026-11-24T17:00:00Z' },
+  ],
+}
+
+function reviewRows() {
+  return [
+    row('pin', 1, { runId: 3, file: 'src/MobileMenu.tsx', startLine: 42, title: 'Menu trap focus is never released', status: 'open', category: 'correctness' }),
+    row('evidence', 1, { runId: 3, kind: 'screenshot', title: 'Menu closed' }),
+    row('evidence', 2, { runId: 3, kind: 'screenshot', title: 'Menu open' }),
+  ]
+}
+
 function demoBatch(seq) {
   const changes = [
     row('task', 1, {
@@ -74,6 +99,7 @@ function demoBatch(seq) {
       projectId: 1, taskId: 20, kind: 'specDraft', title: 'Tidy the footer', status: 'open', createdAt: '2026-11-25 14:44:00.000',
       text: JSON.stringify({ version: 1, criteria: 2, brief: 'Footer links come from the engine; the app shows them in a card.', criteriaText: ['The footer lists every link', 'The card fits a phone'], workers: SPEC_WORKERS }),
     }),
+    ...reviewRows(),
     ...mergeApprovalRows(),
     ...gateRows(),
     ...clearedChatRows(),
@@ -238,7 +264,7 @@ function fleetBatch(seq) {
   return JSON.stringify({ changes: { _0: { changes, seq: seq + changes.length } } })
 }
 
-const ANSWERS = { 'fleet.list': FLEET_LIST, 'chat.clearedHistory': CLEARED_HISTORY, 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'run.push': 'Pushed.', 'chat.repoRating': RATING_DETAIL }
+const ANSWERS = { 'fleet.list': FLEET_LIST, 'chat.clearedHistory': CLEARED_HISTORY, 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'run.push': 'Pushed.', 'chat.repoRating': RATING_DETAIL, 'run.criteria': CRITERIA, 'project.originStatus': ORIGIN_STATUS, 'project.push': { ok: true, output: 'To origin: main -> main' } }
 
 const STEP_MS = Number(process.env.DEMO_DIAGNOSTICS_STEP_MS ?? 1500)
 const machineOverrides = {}
@@ -313,7 +339,11 @@ sockets.on('connection', (socket, request) => {
       const ok = Buffer.from(JSON.stringify(answer)).toString('base64')
       socket.send(JSON.stringify({ result: { _0: { id, ok } } }))
     } else if (message.file) {
-      const { requestID } = message.file._0
+      const { requestID, kind } = message.file._0
+      if (kind === 'evidence') {
+        socket.send(JSON.stringify({ fileChunk: { _0: { requestID, offset: 0, data: SHOT_PNG.toString('base64'), end: true, caughtUp: false } } }))
+        return
+      }
       const text = Buffer.from('## Summary\nCheck that one e2e test covers sign-up to checkout.\n').toString('base64')
       socket.send(JSON.stringify({ fileChunk: { _0: { requestID, offset: 0, data: text, end: true, caughtUp: false } } }))
     }

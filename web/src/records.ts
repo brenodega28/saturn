@@ -387,7 +387,37 @@ export function isActiveRun(run: Pick<Run, 'status'>): boolean {
   return ['pending', 'running', 'waitingOnYou', 'paused', 'interrupted', 'queuedToMerge'].includes(run.status)
 }
 
+export interface ReviewPin {
+  id: number
+  runId: number
+  file: string
+  startLine: number
+  title: string
+  status: string
+  category: string | null
+}
+
+export interface Evidence {
+  id: number
+  runId: number
+  kind: string
+  title: string
+}
+
+function toPin(row: Row): ReviewPin {
+  return {
+    id: row.rowid, runId: num(row.runId), file: text(row.file), startLine: num(row.startLine), title: text(row.title), status: text(row.status),
+    category: optionalText(row.category),
+  }
+}
+
+function toEvidence(row: Row): Evidence {
+  return { id: row.rowid, runId: num(row.runId), kind: text(row.kind), title: text(row.title) }
+}
+
 export interface Records {
+  pins: ReviewPin[]
+  evidence: Evidence[]
   projects: Project[]
   chats: Chat[]
   runs: Run[]
@@ -400,6 +430,8 @@ export interface Records {
 
 export function readRecords(replica: Replica): Records {
   return {
+    pins: replica.rows('pin').map(toPin),
+    evidence: replica.rows('evidence').map(toEvidence),
     projects: replica.rows('project').map(toProject),
     chats: replica.rows('task').map(toChat),
     runs: replica.rows('run').map(toRun),

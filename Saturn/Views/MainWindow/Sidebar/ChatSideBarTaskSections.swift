@@ -4,10 +4,10 @@ import SaturnUI
 import SwiftUI
 
 struct CriteriaSection: View {
-    let criteria: [CriterionLine]
+    let criteria: [RunCriterion]
     @State private var expanded: Set<String>
 
-    init(criteria: [CriterionLine], expanded: Set<String> = []) {
+    init(criteria: [RunCriterion], expanded: Set<String> = []) {
         self.criteria = criteria
         _expanded = State(initialValue: expanded)
     }
@@ -41,7 +41,7 @@ struct CriteriaSection: View {
 }
 
 struct CriterionRow: View {
-    let line: CriterionLine
+    let line: RunCriterion
     let isOpen: Bool
     let toggle: () -> Void
 
@@ -80,7 +80,7 @@ struct CriterionRow: View {
         }
     }
 
-    static func color(_ status: CriterionLine.Status) -> Color {
+    static func color(_ status: RunCriterion.Status) -> Color {
         switch status {
         case .pass: Tokens.done
         case .fail: Tokens.stuck
@@ -89,7 +89,7 @@ struct CriterionRow: View {
         }
     }
 
-    static func background(_ status: CriterionLine.Status) -> Color {
+    static func background(_ status: RunCriterion.Status) -> Color {
         switch status {
         case .pass: Tokens.doneBackground
         case .fail: Tokens.stuckBackground

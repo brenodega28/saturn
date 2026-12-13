@@ -2,41 +2,8 @@ import SaturnCore
 import SaturnUI
 import SwiftUI
 
-struct OriginCommit: Codable, Sendable, Hashable, Identifiable {
-    var sha: String
-    var subject: String
-    var date: Date
-
-    var id: String { sha }
-}
-
-struct OriginStatus: Codable, Sendable, Hashable {
-    var branch: String
-    var upstream: String?
-    var ahead: Int
-    var behind: Int
-    var recent: [OriginCommit]
-    var checkedAt: Date
-    var error: String?
-}
-
-struct OriginPushResult: Codable, Sendable, Hashable {
-    var ok: Bool
-    var output: String
-}
-
-enum OriginCommands {
-    struct Status: DaemonCommand {
-        static let name = "project.originStatus"
-        typealias Response = OriginStatus
-        var projectId: Int64
-    }
-
-    struct Push: DaemonCommand {
-        static let name = "project.push"
-        typealias Response = OriginPushResult
-        var projectId: Int64
-    }
+extension OriginCommit: @retroactive Identifiable {
+    public var id: String { sha }
 }
 
 struct CommanderOriginState: Equatable {

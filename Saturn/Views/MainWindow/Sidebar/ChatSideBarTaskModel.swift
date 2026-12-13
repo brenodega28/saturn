@@ -1,56 +1,28 @@
 import SaturnCore
 import Foundation
 
-struct RunCriteriaCommand: DaemonCommand {
-    static let name = "run.criteria"
-    typealias Response = [CriterionLine]
-
-    var runId: Int64
-
-    private enum CodingKeys: String, CodingKey { case runId, runID }
-
-    init(runId: Int64) { self.runId = runId }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        runId = try container.decodeIfPresent(Int64.self, forKey: .runId) ?? container.decode(Int64.self, forKey: .runID)
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(runId, forKey: .runId)
-        try container.encode(runId, forKey: .runID)
-    }
+extension RunCriterion: @retroactive Identifiable {
+    public var id: String { criterion }
 }
 
-struct CriterionLine: Codable, Hashable, Identifiable {
-    enum Status: String, Codable, Hashable {
-        case pass, fail, notVerified, pending
-
-        var mark: String {
-            switch self {
-            case .pass: "✓"
-            case .fail: "✕"
-            case .notVerified: "!"
-            case .pending: "○"
-            }
-        }
-
-        var title: String {
-            switch self {
-            case .pass: "Passed"
-            case .fail: "Failed"
-            case .notVerified: "Not verified"
-            case .pending: "Pending"
-            }
+extension RunCriterion.Status {
+    var mark: String {
+        switch self {
+        case .pass: "✓"
+        case .fail: "✕"
+        case .notVerified: "!"
+        case .pending: "○"
         }
     }
 
-    var criterion: String
-    var status: Status
-    var evidence: String?
-
-    var id: String { criterion }
+    var title: String {
+        switch self {
+        case .pass: "Passed"
+        case .fail: "Failed"
+        case .notVerified: "Not verified"
+        case .pending: "Pending"
+        }
+    }
 }
 
 struct WorkerLine: Hashable, Identifiable {
@@ -72,7 +44,7 @@ struct FileChange: Hashable, Identifiable {
 }
 
 struct TaskPaneData {
-    var criteria: [CriterionLine] = []
+    var criteria: [RunCriterion] = []
     var workers: [WorkerLine] = []
     var hasPlanned = false
     var changes: [FileChange] = []
@@ -82,9 +54,9 @@ struct TaskPaneData {
 }
 
 extension DaemonWorkspace {
-    func loadCriteria(_ run: Run) async -> [CriterionLine] {
+    func loadCriteria(_ run: Run) async -> [RunCriterion] {
         guard let id = run.id else { return [] }
-        return (try? await send(RunCriteriaCommand(runId: id))) ?? []
+        return (try? await send(RunCommands.Criteria(runId: id))) ?? []
     }
 
     func loadFileChanges(_ run: Run, in project: Project) async -> [FileChange] {

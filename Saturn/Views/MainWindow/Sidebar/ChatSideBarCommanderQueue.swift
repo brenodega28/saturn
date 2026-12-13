@@ -2,14 +2,6 @@ import SaturnCore
 import SaturnUI
 import SwiftUI
 
-enum QueueOrderCommands {
-    struct Reorder: DaemonCommand {
-        static let name = "mergeQueue.reorder"
-        var projectId: Int64
-        var taskIds: [Int64]
-    }
-}
-
 struct QueueActions {
     var remove: (MergeQueueEntry) -> Void = { _ in }
     var reorder: ([Int64]) -> Void = { _ in }

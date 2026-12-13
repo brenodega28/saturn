@@ -1033,11 +1033,11 @@ enum TaskPaneFixtures {
     )
 
     static let criteria = [
-        CriterionLine(criterion: "The side bar shows every acceptance criterion with its status", status: .pass, evidence: "TaskPaneContent renders CriteriaSection first; see ChatSideBarTaskPane.swift:60."),
-        CriterionLine(criterion: "Clicking a criterion reveals its evidence", status: .pass, evidence: "CriterionRow toggles an expanded evidence block; covered by the render-view fixture."),
-        CriterionLine(criterion: "Changes list files with +/− counts and each opens its diff", status: .fail, evidence: "Clicking a file opens the Changes tab but doesn’t scroll to the file yet."),
-        CriterionLine(criterion: "Screenshots open full size", status: .notVerified, evidence: "No display on the build host, so the click couldn’t be exercised."),
-        CriterionLine(criterion: "Light and dark screenshots are attached", status: .pending, evidence: nil),
+        RunCriterion(criterion: "The side bar shows every acceptance criterion with its status", status: .pass, evidence: "TaskPaneContent renders CriteriaSection first; see ChatSideBarTaskPane.swift:60."),
+        RunCriterion(criterion: "Clicking a criterion reveals its evidence", status: .pass, evidence: "CriterionRow toggles an expanded evidence block; covered by the render-view fixture."),
+        RunCriterion(criterion: "Changes list files with +/− counts and each opens its diff", status: .fail, evidence: "Clicking a file opens the Changes tab but doesn’t scroll to the file yet."),
+        RunCriterion(criterion: "Screenshots open full size", status: .notVerified, evidence: "No display on the build host, so the click couldn’t be exercised."),
+        RunCriterion(criterion: "Light and dark screenshots are attached", status: .pending, evidence: nil),
     ]
 
     static let worker = WorkerLine(

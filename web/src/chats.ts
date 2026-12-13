@@ -1,4 +1,5 @@
-import type { LiveState, MergeQueueEntry, MergeReportState } from './protocol'
+import type { AgentProvider, LiveState, MergeQueueEntry, MergeReportState } from './protocol'
+import { providersOf } from './providers'
 import { MERGE_QUEUE_GROUP_STATES, MERGE_REPORT_MARKER } from './protocol'
 import type { Agent, AgentKind, Chat, PipelineStep, Project, Records, Run, RunHold } from './records'
 import { agentKind, isActiveRun, KIND_NAMES, ownsChat, runHold, runPipeline } from './records'
@@ -133,6 +134,7 @@ export interface ChatSummary {
   stage: ChatStage
   lastActivity: Date
   workers: Agent[]
+  providers: AgentProvider[]
   isUnread: boolean
   costUSD: number
   latestRun: Run | null
@@ -232,6 +234,12 @@ export function chatSummaries(records: Records, live: LiveState): { open: ChatSu
     if (chatID === undefined || chatID === null) continue
     workersByChat.set(chatID, [...(workersByChat.get(chatID) ?? []), agent])
   }
+  const modelsByChat = new Map<number, string[]>()
+  for (const agent of [...records.agents].sort((a, b) => a.id - b.id)) {
+    const chatID = agent.taskId ?? (agent.runId !== null ? chatOfRun.get(agent.runId) : undefined)
+    if (chatID === undefined || chatID === null || !agent.model) continue
+    modelsByChat.set(chatID, [...(modelsByChat.get(chatID) ?? []), agent.model])
+  }
   const open: ChatSummary[] = []
   const closed: ChatSummary[] = []
   for (const chat of records.chats) {
@@ -253,6 +261,7 @@ export function chatSummaries(records: Records, live: LiveState): { open: ChatSu
     const last = activity.get(chat.id)
     const summary: ChatSummary = {
       chat, project, stage, lastActivity: later(last ?? chat.updatedAt, chat.createdAt), workers: workersByChat.get(chat.id) ?? [],
+      providers: providersOf(modelsByChat.get(chat.id) ?? []),
       isUnread: last ? last > (chat.viewedAt ?? chat.createdAt) : false, costUSD: spend.get(chat.id) ?? 0, latestRun: latest, hold,
       queueEntry: queueEntryOf(chat, live),
     }

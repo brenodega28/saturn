@@ -257,6 +257,21 @@ for (const scheme of ['dark', 'light']) {
   await page.getByRole('region', { name: 'Approval' }).scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${out}/task-cards-gate-${scheme}.png` })
   try {
+    const planLimit = page.getByRole('region', { name: 'Plan limit' })
+    await planLimit.scrollIntoViewIfNeeded({ timeout: 5000 })
+    await audit(page, `${scheme} plan limit card`)
+    await planLimit.screenshot({ path: `${out}/plan-limit-card-${scheme}.png` })
+    await page.getByRole('button', { name: 'Open chats' }).click()
+    const badges = page.locator('.provider-badges').first()
+    await badges.scrollIntoViewIfNeeded({ timeout: 5000 })
+    await page.waitForTimeout(200)
+    await audit(page, `${scheme} provider badges`)
+    await page.screenshot({ path: `${out}/provider-badges-${scheme}.png` })
+    await page.getByRole('button', { name: 'Close chats' }).click()
+  } catch (error) {
+    problems.push(`${scheme} plan limit: ${error.message.split('\n')[0]}`)
+  }
+  try {
     const commander = page.getByRole('region', { name: 'Commander activity' }).last()
     await commander.waitFor({ timeout: 5000 })
     await commander.scrollIntoViewIfNeeded()

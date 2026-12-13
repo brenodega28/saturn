@@ -8,7 +8,7 @@ import { CommandError, Connection } from './connection'
 import type { MachineSlice } from './fleet'
 import { machineName } from './health'
 import type { DaemonEvent, DiagnosticsReport, FleetHostStatus, LiveState, MachineApp, MachineDetail, MachineFixID, TaskActivityLine } from './protocol'
-import { decodeActivityLine, diagnosticsFromEvent, emptyLive } from './protocol'
+import { decodeActivityLine, diagnosticsFromEvent, emptyLive, planLimitGuardsFromEvent } from './protocol'
 import type { Records } from './records'
 import { readRecords } from './records'
 import type { SnapshotReader } from './replica'
@@ -388,6 +388,11 @@ function receiveEvent(connection: Connection, event: DaemonEvent) {
   const report = diagnosticsFromEvent(event)
   if (report) {
     if (useApp.getState().session?.connection === connection) applyDiagnostics(report)
+    return
+  }
+  const guards = planLimitGuardsFromEvent(event)
+  if (guards) {
+    patchSession(connection, (entry) => ({ live: { ...entry.live, planLimitGuards: guards } }))
     return
   }
   if (!('taskActivity' in event)) return

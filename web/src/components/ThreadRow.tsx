@@ -3,6 +3,7 @@ import type { ChatSummary } from '../chats'
 import { clockTime, plural } from '../format'
 import type { ActivityAction, FinishProgress, SpecWorkerArgs, TaskActivityLine } from '../protocol'
 import type { AgentKind, Chat, ChatRequest, ChatMessage } from '../records'
+import { guardPercent, guardResetLabel, guardWindowTitle, PROVIDER_TITLES } from '../providers'
 import { KIND_NAMES, runHold } from '../records'
 import { selectDiff, selectFocus, selectLive, selectRecords, useApp } from '../store'
 import type { RunEvent, SpecInfo, ThreadItem } from '../thread'
@@ -66,6 +67,7 @@ export function ThreadRow({ item, queued, owner }: { item: ThreadItem; queued: S
     case 'question': return <QuestionCard request={item.request} />
     case 'approval': return <ApprovalCard request={item.request} />
     case 'problem': return <ProblemCard request={item.request} />
+    case 'planLimit': return <PlanLimitCard request={item.request} />
     case 'events': return <EventRows events={item.events} />
     case 'activity': return <ActivityLine line={item.line} />
     case 'taskCard': return <TaskCard task={item.task} item={item.item} queued={queued} owner={owner} />
@@ -374,6 +376,40 @@ function ProblemCard({ request }: { request: ChatRequest }) {
       <span className="card-title"><span>{request.title}</span>{open && <span className="pill bg-stuck tone-stuck">Stuck</span>}</span>
       {request.body && <p className="agent-text">{request.body}</p>}
       {open && <p className="muted-text">Tell the Pilot how to continue, or retry it from the Mac.</p>}
+    </section>
+  )
+}
+
+function PlanLimitCard({ request }: { request: ChatRequest }) {
+  const state = useApp()
+  const [runPending, busy] = usePendingAction()
+  const target = selectRecords(state).runs.find((candidate) => candidate.id === request.runId)
+  const hold = target ? runHold(target) : null
+  const guard = hold?.reason === 'plan_limit' ? hold.planLimit : undefined
+  const open = request.status === 'open' && request.runId !== null
+  const resolve = (action: 'continue' | 'fail') => runPending(
+    () => state.run(async (commands) => { await commands.resolveHold(request.runId!, action); return true }, 'Couldn’t answer the plan limit'),
+    Boolean,
+  )
+  const reset = guard ? guardResetLabel(guard) : null
+  return (
+    <section className={`card ${open ? 'bg-need' : ''}`} aria-label="Plan limit">
+      <span className="card-title"><span>{request.title}</span><span className={`pill ${open ? 'bg-need tone-need' : 'bg-idle tone-idle'}`}>{open ? 'Paused' : 'Answered'}</span></span>
+      {guard && (
+        <dl className="limit-facts">
+          <div><dt>Provider</dt><dd>{PROVIDER_TITLES[guard.provider]}</dd></div>
+          <div><dt>Window</dt><dd>{guardWindowTitle(guard)}</dd></div>
+          <div><dt>Used</dt><dd>{guardPercent(guard)}%</dd></div>
+          {reset && <div><dt>Resets</dt><dd>{reset}</dd></div>}
+        </dl>
+      )}
+      {request.body && <p className="agent-text">{request.body}</p>}
+      {open && (
+        <div className="card-actions">
+          <button type="button" className="button primary" disabled={busy} aria-busy={busy} onClick={() => resolve('continue')}>Resume anyway</button>
+          <button type="button" className="button" disabled={busy} onClick={() => resolve('fail')}>Fail</button>
+        </div>
+      )}
     </section>
   )
 }

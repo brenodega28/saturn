@@ -108,6 +108,7 @@ const rows = {
     { id: 12, projectId: 1, runId: 3, runStepId: 32, role: 'checker', name: 'Reviewer', status: 'idle', model: 'opus', task: 'Review MobileMenu.tsx', createdAt: at('14:05:00'), updatedAt: at('14:22:00') },
     { id: 13, projectId: 2, runId: 4, runStepId: 40, role: 'builder', name: 'Claude Code', status: 'working', model: 'sonnet', task: 'Read the deploy script and list what breaks', branch: 'saturn/deploy-check', baseBranch: 'main', createdAt: at('13:26:00'), updatedAt: at('13:32:00') },
     { id: 14, projectId: 1, runId: 7, role: 'builder', name: 'Copy Writer', status: 'idle', model: 'sonnet', task: 'Update the checkout copy', archivedAt: at('12:00:00', '2026-11-24'), createdAt: at('09:10:00', '2026-11-24'), updatedAt: at('12:00:00', '2026-11-24') },
+    { id: 16, projectId: 1, runId: 3, role: 'builder', name: 'Antigravity Dev', status: 'idle', model: 'agy:gemini-3-pro', task: 'Sketch the menu icons', createdAt: at('13:46:00'), updatedAt: at('13:50:00') },
     { id: 15, projectId: 3, role: 'pilot', name: 'Pilot 9', status: 'idle', model: 'opus', taskId: 9, createdAt: at('12:00:00'), updatedAt: at('12:00:00') },
   ],
   chatMessage: [

@@ -10,6 +10,7 @@ import { agentKind } from '../records'
 import type { Agent } from '../records'
 import { isSameChat, selectSession, useApp } from '../store'
 import { Avatar, Icon } from '../ui'
+import { ProviderBadges } from './ProviderBadge'
 import { StageGlyph } from './StageGlyph'
 
 interface ProjectRowProps {
@@ -111,6 +112,7 @@ export function TaskChatRow({ summary, current, onOpen }: { summary: ChatSummary
             {summary.costUSD > 0 && <span className="mono">{formatCost(summary.costUSD)}</span>}
             {summary.costUSD > 0 && <span className="dim">·</span>}
             <span className="host">{summary.machine ?? summary.project.host ?? 'This Mac'}</span>
+            {summary.chat.kind === 'task' && <ProviderBadges providers={summary.providers} />}
             {crew.length > 0 && (
               <span className="crew">
                 {crew.map((agent) => <span key={agent.id}><Avatar kind={agentKind(agent)} name={agent.name} size={18} busy={busy} /></span>)}

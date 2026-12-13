@@ -80,6 +80,7 @@ public final class SaturnHost {
     public let specReviews: SpecReviews
     public let activityFeed: TaskActivityFeed
     public private(set) var planLimits: PlanLimitsPoller!
+    private var hasPlanLimitReading = false
     public private(set) lazy var planAlerts = PlanLimitAlerts(url: paths.root.appending(path: "plan-alerts.json"))
     public let fleet: FleetBridge
     public private(set) lazy var remoteTasks = RemoteTaskReports(
@@ -224,6 +225,7 @@ public final class SaturnHost {
         try await driver.ensureServer()
         do {
             try engine.recover()
+            engine.releaseExpiredPlanLimitHolds()
         } catch {
             launchProblems.append("Couldn’t recover runs: \(error.localizedDescription)")
         }
@@ -368,7 +370,7 @@ public final class SaturnHost {
         environment.autoFailover = settings.isAutoFailoverEnabled
         environment.planLimitThreshold = settings.effectivePlanLimitThreshold
         planLimits.threshold = settings.effectivePlanLimitThreshold
-        updatePlanLimitGuards(planLimits.guards)
+        if planLimits.limits != nil { updatePlanLimitGuards(planLimits.guards) }
     }
 
     private func applyFastEnvironment() {
@@ -552,7 +554,8 @@ public final class SaturnHost {
 
     func updatePlanLimitGuards(_ guards: [PlanLimitGuard]) {
         let applicable = settings.providerMode == .apiKey ? guards.filter { $0.provider != .claude } : guards
-        guard applicable != engine.planLimitGuards else { return }
+        guard applicable != engine.planLimitGuards || !hasPlanLimitReading else { return }
+        hasPlanLimitReading = true
         engine.updatePlanLimitGuards(applicable)
         server?.broadcast(.event(.planLimitChanged(guards: applicable)))
         publishLive()

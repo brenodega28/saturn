@@ -131,6 +131,20 @@ import Testing
         #expect(poller.guards.isEmpty)
         #expect(changes.map(\.count) == [1, 0, 1, 0])
     }
+
+    @Test func theFirstReadingIsPublishedEvenWhenNothingTrips() async {
+        var changes: [[PlanLimitGuard]] = []
+        let poller = PlanLimitsPoller(
+            claude: { PlanLimits.Claude(week: PlanLimits.Window(utilization: 20)) },
+            antigravity: { .notInstalledLimits }
+        )
+        poller.onGuardsChange = { changes.append($0) }
+        poller.threshold = 0.8
+        #expect(changes.isEmpty)
+        _ = await poller.refresh()
+        _ = await poller.refresh()
+        #expect(changes == [[]])
+    }
 }
 
 @MainActor
@@ -234,6 +248,30 @@ import Testing
         #expect(try h.hold(id)?.planLimit == nextWeek)
     }
 
+    @Test func aHoldWhoseWindowResetWhileTheDaemonWasDownResumesAtStartup() async throws {
+        let h = try H.make()
+        defer { h.cleanUp() }
+        h.engine.updatePlanLimitGuards([Self.week])
+        let id = try await h.start(H.buildersOnly)
+        #expect(try h.hold(id)?.reason == .planLimit)
+
+        let early = RunEngine(database: h.database, driver: ScriptedRunDriver(), clock: { PlanLimitGuardTests.reset.addingTimeInterval(-60) })
+        try early.recover()
+        early.releaseExpiredPlanLimitHolds()
+        #expect(try h.hold(id)?.reason == .planLimit)
+
+        let driver = ScriptedRunDriver()
+        driver.script("plan", .result(.plan(H.plan)))
+        driver.script("build", H.done())
+        let restarted = RunEngine(database: h.database, driver: driver, clock: { PlanLimitGuardTests.reset.addingTimeInterval(3600) })
+        try restarted.recover()
+        restarted.releaseExpiredPlanLimitHolds()
+        await restarted.waitUntilIdle(runID: id)
+        #expect(driver.calledSteps == ["plan", "build"])
+        #expect(try h.hold(id)?.reason == .approval)
+        #expect(try notes(h, id).contains("Resumed: Claude weekly limit is back under the limit."))
+    }
+
     @Test func failTheHeldRun() async throws {
         let h = try H.make()
         defer { h.cleanUp() }
@@ -333,5 +371,36 @@ import Testing
         #expect(client.live.environment.planLimitThreshold == 0.5)
         client.stop()
         await h.cleanUp()
+    }
+
+    @Test func resolveHoldOverTheProtocolFailsAHeldRun() async throws {
+        let h = try await DaemonHarness.make()
+        try await h.installLegacyWorkflows()
+        let client = try await h.connectedClient()
+        h.host.updatePlanLimitGuards([PlanLimitHoldTests.week])
+
+        let project = try await client.send(ProjectCommands.Open(path: h.repo.root.path))
+        let projectID = try #require(project.id)
+        let chat = try await client.send(ChatCommands.CreateEmpty(projectID: projectID, title: "Add alpha", body: "One file."))
+        let chatID = try #require(chat.id)
+        let run = try await client.send(RunCommands.Start(chatID: chatID))
+        let runID = try #require(run.id)
+        func hold() -> RunHold? { (try? client.database?.engineState(runId: runID))?.hold }
+        try await waitUntil { hold()?.reason == .planLimit }
+        #expect(hold()?.planLimit == PlanLimitHoldTests.week)
+
+        try await client.send(RunCommands.ResolveHold(runID: runID, action: .fail, requestID: hold()?.requestId))
+        try await waitUntil { (try? client.database?.run(id: runID))?.status == .failed }
+        #expect(hold() == nil)
+        client.stop()
+        await h.cleanUp()
+    }
+
+    @Test func resolveHoldAcceptsRunIdFromClients() throws {
+        let json = Data(#"{"runId": 7, "action": "continue", "requestID": 3}"#.utf8)
+        let command = try JSONDecoder().decode(RunCommands.ResolveHold.self, from: json)
+        #expect(command.runID == 7 && command.action == "continue" && command.requestID == 3)
+        let encoded = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(command)) as? [String: Any])
+        #expect(encoded["runID"] as? Int == 7)
     }
 }

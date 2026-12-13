@@ -251,6 +251,22 @@ public enum RunCommands {
             self.action = action.rawValue
             self.requestID = requestID
         }
+
+        private enum CodingKeys: String, CodingKey { case runID, runId, action, requestID }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            runID = try container.decodeIfPresent(Int64.self, forKey: .runID) ?? container.decode(Int64.self, forKey: .runId)
+            action = try container.decode(String.self, forKey: .action)
+            requestID = try container.decodeIfPresent(Int64.self, forKey: .requestID)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(runID, forKey: .runID)
+            try container.encode(action, forKey: .action)
+            try container.encodeIfPresent(requestID, forKey: .requestID)
+        }
     }
 
     public struct ResolveFailure: DaemonCommand {

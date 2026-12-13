@@ -22,6 +22,12 @@ extension RunEngine {
         planLimitReleased?()
     }
 
+    public func releaseExpiredPlanLimitHolds() {
+        let now = clock()
+        releasePlanLimitHolds { tripped, _ in tripped.resetsAt.map { now >= $0 } ?? false }
+        planLimitReleased?()
+    }
+
     public func evaluatePlanLimitHolds() {
         holdStalledRuns()
     }
@@ -117,10 +123,14 @@ extension RunEngine {
     }
 
     private func releaseClearedPlanLimitHolds() {
+        releasePlanLimitHolds { _, loaded in
+            !planLimitGuards.contains { blocks($0, loaded) && !planLimitFailover($0.provider) }
+        }
+    }
+
+    private func releasePlanLimitHolds(where isCleared: (PlanLimitGuard, LoadedRun) -> Bool) {
         for (runId, hold) in holds where hold.reason == .planLimit {
-            guard var loaded = try? load(runId), let tripped = loaded.state.hold?.planLimit else { continue }
-            let stillBlocked = planLimitGuards.contains { blocks($0, loaded) && !planLimitFailover($0.provider) }
-            guard !stillBlocked else { continue }
+            guard var loaded = try? load(runId), let tripped = loaded.state.hold?.planLimit, isCleared(tripped, loaded) else { continue }
             loaded.state.planLimitOverrides.removeAll { override in !planLimitGuards.contains { $0.isSameWindow(as: override) } }
             try? resumeFromPlanLimit(&loaded, response: "auto_resume")
             try? database.insert(ChatMessage(

@@ -73,14 +73,16 @@ struct ProjectSectionView<Rows: View>: View {
     let forceOpen: Bool
     let openCommander: () -> Void
     let openProject: (() -> Void)?
+    let openTerminal: (() -> Void)?
     let rows: Rows
     @AppStorage private var stored: Bool?
 
-    init(project: SidebarProject, forceOpen: Bool, openCommander: @escaping () -> Void, openProject: (() -> Void)?, @ViewBuilder rows: () -> Rows) {
+    init(project: SidebarProject, forceOpen: Bool, openCommander: @escaping () -> Void, openProject: (() -> Void)?, openTerminal: (() -> Void)?, @ViewBuilder rows: () -> Rows) {
         self.project = project
         self.forceOpen = forceOpen
         self.openCommander = openCommander
         self.openProject = openProject
+        self.openTerminal = openTerminal
         self.rows = rows()
         _stored = AppStorage(project.openKey, store: AppDefaults.store)
     }
@@ -91,7 +93,7 @@ struct ProjectSectionView<Rows: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ProjectRow(project: project, isOpen: isOpen, open: openCommander, openProject: openProject) {
+            ProjectRow(project: project, isOpen: isOpen, open: openCommander, openProject: openProject, openTerminal: openTerminal) {
                 withAnimation(.snappy(duration: 0.2)) { stored = !isOpen }
             }
             if isOpen {
@@ -118,6 +120,7 @@ struct ProjectRow: View {
     let isOpen: Bool
     let open: () -> Void
     var openProject: (() -> Void)? = nil
+    var openTerminal: (() -> Void)? = nil
     let toggle: () -> Void
     @State private var isHovered = false
 
@@ -171,6 +174,19 @@ struct ProjectRow: View {
                 .padding(.trailing, 2)
                 .help("Open \(project.project.name) project page")
                 .accessibilityLabel("Open \(project.project.name) project page")
+            }
+            if let openTerminal {
+                Button(action: openTerminal) {
+                    Image(systemName: "terminal")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Tokens.text3)
+                        .frame(width: 24, height: 30)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 2)
+                .help("Open a terminal in \(project.project.name)")
+                .accessibilityLabel("Open a terminal in \(project.project.name)")
             }
         }
         .background(project.isSelected ? Tokens.selection : isHovered ? Tokens.hover : .clear, in: .rect(cornerRadius: 9, style: .continuous))

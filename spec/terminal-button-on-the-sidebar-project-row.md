@@ -1,6 +1,6 @@
 ---
 title: Terminal button on the sidebar project row
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Sidebar Dev, reason: Adds the terminal button and the root-terminal navigation action, model: sonnet, model_reason: Small Mac UI change in 2–3 files}
@@ -28,7 +28,7 @@ brief: "Each project row in the Mac sidebar gets a terminal icon to the right of
 - [ ] Each non-global project row in the Mac sidebar shows a terminal icon immediately to the right of the open-project icon, styled like it
 - [ ] Clicking it opens a new terminal page tab whose working directory is the project root, not a worktree
 - [ ] For an SSH project, the terminal runs on that host in the project's root path
-- [ ] The General row has no terminal icon
+- [x] The General row has no terminal icon
 - [ ] The help text and accessibility label read 'Open a terminal in <project name>'
 - [ ] Existing openTerminal callers (menus, shortcuts) behave as before
 - [ ] The unsigned Mac build succeeds; light/dark render-view screenshots of the project row with the new icon

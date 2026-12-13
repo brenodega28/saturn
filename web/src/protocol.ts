@@ -551,7 +551,7 @@ export interface RemoveFromMergeQueueArgs {
   taskId: number
 }
 
-export const REORDER_MERGE_QUEUE = 'mergeQueue.reorder'
+export const MERGE_QUEUE_REORDER = 'mergeQueue.reorder'
 
 export interface ReorderMergeQueueArgs {
   projectId: number

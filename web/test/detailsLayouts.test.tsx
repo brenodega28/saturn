@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
 import { renderApp, startFixture } from './helpers'
@@ -157,5 +157,15 @@ describe('Task details', () => {
     const workers = within(drawer).getByRole('region', { name: 'Workers' })
     expect(within(workers).getByText('Front-end Dev')).toBeInTheDocument()
     expect(within(workers).getAllByText('Opus').length).toBeGreaterThan(0)
+  })
+
+  it('shows a placeholder when a screenshot fails to load', async () => {
+    server = await startFixture({ 'run.criteria': () => CRITERIA })
+    await renderApp(server, 3)
+    const { selectFocus, useApp } = await import('../src/store')
+    vi.spyOn(selectFocus(useApp.getState())!.connection, 'readFile').mockRejectedValue(new Error('denied'))
+    server.pushChanges([upsert('evidence', 1, { runId: 3, kind: 'screenshot', title: 'Menu open' })])
+    const drawer = await openDetails()
+    expect(await within(drawer).findByRole('img', { name: 'Couldn’t load Menu open' })).toBeInTheDocument()
   })
 })

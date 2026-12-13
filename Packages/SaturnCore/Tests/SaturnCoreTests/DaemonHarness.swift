@@ -36,10 +36,20 @@ struct DaemonHarness {
         let bin = try FakeClaude.install()
         try mode.write(to: bin.appending(path: "mode"), atomically: true, encoding: .utf8)
         let data = DaemonTestPaths.shortDirectory()
+        let options = hostOptions(bin: bin, retention: retention, launcher: launcher)
+        let host = try await SaturnHost.start(paths: AppPaths(root: data), secrets: InMemorySecretStore(), options: options)
+        return DaemonHarness(repo: repo, bin: bin, data: data, clientRoot: DaemonTestPaths.shortDirectory("ec"), host: host)
+    }
+
+    static func hostOptions(
+        bin: URL,
+        retention: Int = ChangeLog.defaultRetention,
+        launcher: any AgentProcessLauncher = InProcessAgentLauncher()
+    ) -> HostOptions {
         var environment = ProcessInfo.processInfo.environment
         environment["FAKE_DIR"] = bin.path
         environment["PATH"] = ToolLocator().searchPath
-        let options = HostOptions(
+        return HostOptions(
             claudeExecutable: bin.appending(path: "claude"),
             launcher: launcher,
             processEnvironment: environment,
@@ -52,8 +62,12 @@ struct DaemonHarness {
             skipsInitialEnvironmentCheck: true,
             remoteAccessShutdownGrace: .milliseconds(100)
         )
-        let host = try await SaturnHost.start(paths: AppPaths(root: data), secrets: InMemorySecretStore(), options: options)
-        return DaemonHarness(repo: repo, bin: bin, data: data, clientRoot: DaemonTestPaths.shortDirectory("ec"), host: host)
+    }
+
+    func restarted() async throws -> DaemonHarness {
+        await host.stop()
+        let host = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: Self.hostOptions(bin: bin))
+        return DaemonHarness(repo: repo, bin: bin, data: data, clientRoot: clientRoot, host: host)
     }
 
     func client(_ name: String = "a", knownDaemon: DaemonIdentity? = nil) -> DaemonClient {

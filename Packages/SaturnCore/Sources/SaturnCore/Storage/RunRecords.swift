@@ -210,6 +210,7 @@ public enum ChatRequestKind: String, Codable, Sendable, CaseIterable {
     case budget
     case gate
     case permission
+    case planLimit = "plan_limit"
 
     public init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)

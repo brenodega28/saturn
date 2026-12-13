@@ -62,6 +62,7 @@ public struct DaemonEnvironment: Codable, Sendable, Hashable {
     public var providerReady: Bool
     public var providerProblem: String?
     public var autoFailover: Bool?
+    public var planLimitThreshold: Double?
     public var hostName: String
     public var homeDirectory: String
     public var fileVaultOn: Bool?
@@ -109,6 +110,7 @@ public struct LiveState: Codable, Sendable, Hashable {
     public var spend: SpendSummary?
     public var planLimits: PlanLimits?
     public var planAlerts: [PlanLimitAlert] = []
+    public var planLimitGuards: [PlanLimitGuard] = []
 
     public init() {}
 
@@ -128,6 +130,7 @@ public struct LiveState: Codable, Sendable, Hashable {
         spend = try? container.decodeIfPresent(SpendSummary.self, forKey: .spend)
         planLimits = try? container.decodeIfPresent(PlanLimits.self, forKey: .planLimits)
         planAlerts = (try? container.decodeIfPresent([PlanLimitAlert].self, forKey: .planAlerts)) ?? []
+        planLimitGuards = (try? container.decodeIfPresent([PlanLimitGuard].self, forKey: .planLimitGuards)) ?? []
         finishProgress = try? container.decodeIfPresent([FinishProgress].self, forKey: .finishProgress)
         hostHealth = try? container.decodeIfPresent(HostHealth.self, forKey: .hostHealth)
     }

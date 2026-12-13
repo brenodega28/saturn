@@ -512,7 +512,7 @@ export const SET_PLAN_LIMIT_THRESHOLD = 'settings.setPlanLimitThreshold'
 export const RESOLVE_HOLD = 'run.resolveHold'
 
 export interface SetPlanLimitThresholdArgs { threshold: number }
-export interface ResolveHoldArgs { runId: number; action: 'continue' | 'fail' | 'retry' }
+export interface ResolveHoldArgs { runID: number; action: 'continue' | 'fail' | 'retry' }
 
 export interface PlanLimitAlert {
   id: string

@@ -68,7 +68,7 @@ export function commands(sender: Sender) {
     resolveGates: (runID: number, proceed: boolean, requestID?: number) =>
       sender.send<Record<string, never>>('run.resolveGates', { runID, proceed, ...(requestID !== undefined ? { requestID } : {}) }),
     resolveHold: (runId: number, action: ResolveHoldArgs['action']) =>
-      sender.send<Record<string, never>>(RESOLVE_HOLD, { runId, action } satisfies ResolveHoldArgs),
+      sender.send<Record<string, never>>(RESOLVE_HOLD, { runID: runId, action } satisfies ResolveHoldArgs),
     setPlanLimitThreshold: (threshold: number) =>
       sender.send<Record<string, never>>(SET_PLAN_LIMIT_THRESHOLD, { threshold } satisfies SetPlanLimitThresholdArgs),
     merge: (runID: number, method: MergeMethod = 'mergeCommit') => sender.send<Record<string, never>>('run.merge', { runID, method }),

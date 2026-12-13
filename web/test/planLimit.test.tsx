@@ -71,14 +71,14 @@ describe('Paused plan limit', () => {
     await showPausedTask({ 'run.resolveHold': () => ({}) })
     const card = await screen.findByRole('region', { name: 'Plan limit' })
     await userEvent.setup().click(within(card).getByRole('button', { name: 'Resume anyway' }))
-    await waitFor(() => expect(lastCommand('run.resolveHold')?.args).toMatchObject({ runId: 88, action: 'continue' }))
+    await waitFor(() => expect(lastCommand('run.resolveHold')?.args).toMatchObject({ runID: 88, action: 'continue' }))
   })
 
   it('fails the run with run.resolveHold fail', async () => {
     await showPausedTask({ 'run.resolveHold': () => ({}) })
     const card = await screen.findByRole('region', { name: 'Plan limit' })
     await userEvent.setup().click(within(card).getByRole('button', { name: 'Fail' }))
-    await waitFor(() => expect(lastCommand('run.resolveHold')?.args).toMatchObject({ runId: 88, action: 'fail' }))
+    await waitFor(() => expect(lastCommand('run.resolveHold')?.args).toMatchObject({ runID: 88, action: 'fail' }))
   })
 
   it('shows both provider badges on the task row', async () => {

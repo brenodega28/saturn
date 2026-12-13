@@ -12,6 +12,8 @@ struct HoldCard: View {
 
     var body: some View {
         switch hold.reason {
+        case .planLimit:
+            PlanLimitHoldCard(title: hold.planLimit.map { PlanLimitNotice.paused($0) } ?? hold.message, detail: nil, run: run, reload: reload)
         case _ where RunEngine.isFailedFinish(hold) && timeline.approvedEntry != nil:
             ApprovalCard(run: run, title: timeline.approvedEntry?.title ?? hold.message, detail: nil, reload: reload)
         case .approval:
@@ -47,6 +49,45 @@ struct HoldCard: View {
                     keys: (ActionKey.failure(run, retry: true), ActionKey.failure(run, retry: false)),
                     reload: reload
                 ) { model, retry in workspace.resolveFailure(run, retry: retry) }
+            }
+        }
+    }
+}
+
+struct PlanLimitHoldCard: View {
+    @Environment(DaemonWorkspace.self) private var workspace
+    let title: String
+    let detail: String?
+    let run: Run
+    let reload: () -> Void
+
+    var body: some View {
+        PlanLimitHoldContent(
+            title: title, detail: detail,
+            resume: { workspace.resumePlanLimitHold(run, anyway: true); reload() },
+            fail: { workspace.resumePlanLimitHold(run, anyway: false); reload() },
+            resumeKey: ActionKey.planLimit(run, resume: true), failKey: ActionKey.planLimit(run, resume: false)
+        )
+    }
+}
+
+struct PlanLimitHoldContent: View {
+    let title: String
+    let detail: String?
+    let resume: () -> Void
+    let fail: () -> Void
+    var resumeKey = "planLimit:resume"
+    var failKey = "planLimit:fail"
+
+    var body: some View {
+        DecisionCard(title: title, detail: detail ?? "Saturn resumes this run on its own when the limit resets.") {
+            HStack(spacing: 8) {
+                ActionButton("Resume anyway", key: resumeKey, blockedBy: [resumeKey, failKey], action: resume)
+                    .buttonStyle(PrimaryPillStyle())
+                    .help("Ignore the limit guard for this run and continue now")
+                ActionButton("Fail", key: failKey, blockedBy: [resumeKey, failKey], action: fail)
+                    .buttonStyle(SecondaryPillStyle())
+                    .help("Stop the run here")
             }
         }
     }

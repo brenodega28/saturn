@@ -251,6 +251,7 @@ struct TaskChatRowLabel<Title: View>: View {
                     }
                     TaskDurationText(chat: summary.chat)
                     Spacer(minLength: 4)
+                    ProviderBadges(summary.chat.badgeProviders)
                     if let crew {
                         AgentAvatar(size: 16, appearance: crew).help("The crew is working")
                     }

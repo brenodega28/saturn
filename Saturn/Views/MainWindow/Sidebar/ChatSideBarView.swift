@@ -19,7 +19,8 @@ struct ChatSideBar: View {
         VStack(spacing: 0) {
             SideBarHeader(selection: $pages.sideBarTab, news: news(stage: stage, log: log)) { pages.isSideBarOpen = false }
             switch tab {
-            case .task: TaskPane(project: project, chat: chat, stage: stage)
+            case .task:
+                if chat.isTask { TaskPane(project: project, chat: chat, stage: stage) } else { CommanderPane(project: project, chat: chat) }
             case .project: ProjectPane(project: project)
             case .log: LogPane(project: project, chat: chat, entries: log)
             }

@@ -99,6 +99,12 @@ enum FixtureCatalog {
         ViewFixture(view: "ProjectPane", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 520)) {
             ProjectPaneFixtures.pane()
         },
+        ViewFixture(view: "CommanderPane", name: "commander", size: CGSize(width: Tokens.Size.sidebar, height: 1180)) {
+            CommanderFixtures.pane(isGeneral: false)
+        },
+        ViewFixture(view: "CommanderPane", name: "general", size: CGSize(width: Tokens.Size.sidebar, height: 900)) {
+            CommanderFixtures.pane(isGeneral: true)
+        },
         ViewFixture(view: "SpendLimitsCard", name: "every-mac", size: CGSize(width: 360, height: 440)) {
             SpendLimitsCard(macs: SpendFixtures.macs, limits: SpendFixtures.limits)
         },
@@ -1005,6 +1011,65 @@ enum MirroredTaskCardsFixtures {
             .padding(24)
             .frame(maxHeight: .infinity, alignment: .top)
             .background(Tokens.window)
+        )
+    }
+}
+
+@MainActor
+enum CommanderFixtures {
+    static let saturn = MergeQueueFixtures.saturn
+    static let api = MergeQueueFixtures.api
+
+    static let summaries = [
+        MergeQueueFixtures.summary(21, "Rename the agent tiers", stage: .needsYou, minutesAgo: 31),
+        MergeQueueFixtures.summary(22, "Provider-aware model picker", stage: .building, minutesAgo: 3),
+        MergeQueueFixtures.summary(23, "Spend notices only in task chats", stage: .readyToMerge, minutesAgo: 20),
+        MergeQueueFixtures.summary(24, "Machine health list in the sidebar", stage: .queuedToMerge, minutesAgo: 9, queue: (.conflict, 1)),
+        MergeQueueFixtures.summary(25, "Usage page copy", stage: .finished, minutesAgo: 120),
+    ]
+
+    static let generalSummaries = summaries + [
+        MergeQueueFixtures.summary(31, "Healthz endpoint", project: api, stage: .building, minutesAgo: 5),
+        MergeQueueFixtures.summary(32, "Add refunds", project: api, stage: .needsYou, minutesAgo: 14),
+    ]
+
+    static let queue = [
+        MergeQueueEntry(id: 1, projectId: 1, taskId: 24, runId: 24, ownerChatId: 1, title: "Machine health list in the sidebar", state: .conflict, position: 1, conflictFiles: ["src/cart.ts", "src/refund.ts"]),
+        MergeQueueEntry(id: 2, projectId: 1, taskId: 23, runId: 23, ownerChatId: 1, title: "Spend notices only in task chats", state: .queued, position: 2),
+        MergeQueueEntry(id: 3, projectId: 1, taskId: 26, runId: 26, ownerChatId: 1, title: "Fix VAT", state: .held, position: 3, holdUntilTaskId: 24, holdUntilTitle: "Machine health list in the sidebar"),
+    ]
+
+    static let origin = CommanderOriginState(status: OriginStatus(
+        branch: "main", upstream: "origin/main", ahead: 3, behind: 1,
+        recent: [
+            OriginCommit(sha: "ee77230a1", subject: "Merge daemon version and update daemon", date: .now),
+            OriginCommit(sha: "5c69662b2", subject: "Update spec: Daemon version", date: .now),
+            OriginCommit(sha: "e7cab02c3", subject: "Show daemon version and update available", date: .now),
+            OriginCommit(sha: "ab4d298d4", subject: "Hash-based SSH upgrade", date: .now),
+            OriginCommit(sha: "7356ff6e5", subject: "Wrap machine page facts", date: .now),
+        ],
+        checkedAt: .now
+    ))
+
+    static let limits = CommanderLimits(bars: [
+        LimitBar(title: "Claude 5-hour", percent: 42, caption: "resets 4:10 PM"),
+        LimitBar(title: "Claude weekly", percent: 86, caption: "resets Fri 9:00 AM"),
+    ])
+
+    static func pane(isGeneral: Bool) -> some View {
+        let rows = isGeneral ? generalSummaries : summaries
+        let steps: [Int64: String] = [22: "Checker 28 · Ran tests", 31: "Builder 4 · Edited 3 files"]
+        let groups = CommanderTasks.groups(rows, showsProject: isGeneral) { $0.chat.id.flatMap { steps[$0] } }
+        return ProjectPaneFixtures.injected(
+            CommanderContent(
+                groups: groups,
+                queue: isGeneral ? nil : queue,
+                origin: isGeneral ? nil : origin,
+                spend: CommanderSpend(today: 3.42, week: isGeneral ? 61.9 : 24.15),
+                limits: limits,
+                runProject: isGeneral ? nil : saturn
+            )
+            .background(Tokens.side)
         )
     }
 }

@@ -173,7 +173,7 @@ struct FileChangesSection: View {
     static let fileLimit = 8
 
     let changes: [FileChange]
-    let open: () -> Void
+    let open: (String?) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -189,7 +189,7 @@ struct FileChangesSection: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(changes.prefix(Self.fileLimit)) { change in
-                        HoverRow(radius: 0, action: open) {
+                        HoverRow(radius: 0, action: { open(change.path) }) {
                             HStack(spacing: 8) {
                                 Text(change.path)
                                     .font(Tokens.mono(11.5))
@@ -207,7 +207,7 @@ struct FileChangesSection: View {
                         .accessibilityLabel("Open diff of \(change.path), \(change.added) added, \(change.deleted) removed")
                     }
                     if changes.count > Self.fileLimit {
-                        HoverRow(radius: 0, action: open) {
+                        HoverRow(radius: 0, action: { open(nil) }) {
                             Text("\(changes.count - Self.fileLimit) more")
                                 .font(.system(size: 12))
                                 .foregroundStyle(Tokens.link)

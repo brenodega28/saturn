@@ -8,9 +8,10 @@ extension DaemonWorkspace {
         return ((try? database.runs(projectId: id)) ?? []).reversed()
     }
 
-    func openChanges(for run: Run) {
+    func openChanges(for run: Run, file: String? = nil) {
         guard let runID = run.id else { return }
         changesRunSelections[run.projectId] = runID
+        changesFileSelections[run.projectId] = file
         if let project = project(withID: run.projectId) { openProject(project, section: .changes) }
     }
 

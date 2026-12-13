@@ -11,13 +11,20 @@ struct TaskPane: View {
 
     var body: some View {
         let run = workspace.latestRun(of: chat)
-        TaskPaneContent(
+        let workers = workspace.workerLines(chat, in: project)
+        var live = data
+        live.workers = workers
+        live.hasPlanned = data.hasPlanned || !workers.isEmpty
+        return TaskPaneContent(
             project: project, chat: chat, stage: stage, owner: workspace.ownerName(of: chat, in: project),
-            hasRun: run != nil, data: data,
+            hasRun: run != nil, data: live,
             openChanges: { workspace.open(.changes, in: project) },
+            openFile: { path in
+                if let run { workspace.openChanges(for: run, file: path) } else { workspace.open(.changes, in: project) }
+            },
             openRun: run.map { run in { workspace.openRunDetail(run) } },
             openWorker: { id in
-                if let worker = data.workers.first(where: { $0.id == id }), let agent = workspace.chatWorkers(chat, in: project).first(where: { $0.agent.id == worker.id })?.agent {
+                if let agent = workspace.chatWorkers(chat, in: project).first(where: { $0.agent.id == id })?.agent {
                     workspace.openAgentSession(agent, in: project)
                 }
             }
@@ -43,6 +50,7 @@ struct TaskPaneContent: View {
     let hasRun: Bool
     let data: TaskPaneData
     let openChanges: () -> Void
+    var openFile: (String?) -> Void = { _ in }
     let openRun: (() -> Void)?
     var openWorker: (Int64) -> Void = { _ in }
     var expandedCriteria: Set<String> = []
@@ -55,7 +63,7 @@ struct TaskPaneContent: View {
                     StageBar(current: StageBar.current(stage, hasRun: hasRun), color: stage.color)
                     CriteriaSection(criteria: data.criteria, expanded: expandedCriteria)
                     LiveWorkersSection(workers: data.workers, hasPlanned: data.hasPlanned, open: openWorker)
-                    FileChangesSection(changes: data.changes, open: openChanges)
+                    FileChangesSection(changes: data.changes, open: openFile)
                     TaskChecksSection(pins: data.openPins, checks: data.checks, screenshots: data.screenshots, openPin: openChanges, openRun: openRun)
                     AppCard(project: project)
                 }

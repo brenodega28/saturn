@@ -79,6 +79,7 @@ public final class SaturnHost {
     public let stallReporter: StallReporter
     public let specReviews: SpecReviews
     public let activityFeed: TaskActivityFeed
+    public let originFetches = OriginFetchThrottle()
     public private(set) var planLimits: PlanLimitsPoller!
     public private(set) lazy var planAlerts = PlanLimitAlerts(url: paths.root.appending(path: "plan-alerts.json"))
     public let fleet: FleetBridge

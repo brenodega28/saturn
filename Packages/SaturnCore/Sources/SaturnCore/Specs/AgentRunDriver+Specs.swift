@@ -156,6 +156,21 @@ extension AgentRunDriver {
         }
     }
 
+    func recordedVerdicts(for run: Run) throws -> [Verdict] {
+        guard let runId = run.id else { return [] }
+        let outputs = try runtime.database.runSteps(runId: runId).compactMap { step -> PreviousOutput? in
+            guard step.status == .succeeded, let text = step.output,
+                  let output = try? JSONDecoder().decode(StepOutput.self, from: Data(text.utf8)) else { return nil }
+            return PreviousOutput(stepId: step.stepId, iteration: step.iteration, outcome: step.outcome, output: output)
+        }
+        return criteriaVerdicts(outputs, pipeline: runtime.database.pipeline(for: run))
+    }
+
+    public func criteriaProgress(for run: Run) throws -> [RunCriterion] {
+        guard let criteria = runSpec(runId: run.id)?.acceptanceCriteria, !criteria.isEmpty else { return [] }
+        return SpecCriteria.progress(criteria: criteria, verdicts: try recordedVerdicts(for: run))
+    }
+
     func criteriaGate(_ context: StepContext) -> (findings: [GateFinding], results: [CriterionResult]) {
         guard let criteria = runSpec(runId: context.run.id)?.acceptanceCriteria, !criteria.isEmpty else { return ([], []) }
         let crew = context.run.id.flatMap { try? runtime.database.engineState(runId: $0) }?.crew
@@ -215,12 +230,7 @@ extension AgentRunDriver {
         guard let runId = run.id, let spec = specStore.runSpec(runId: runId) else { return }
         let file = worktree.appending(path: spec.link.path)
         let committed = (try? await git.fileSystem.readText(file)).flatMap { $0 }.flatMap { try? SpecDocument(markdown: $0) } ?? spec.document
-        let outputs = try runtime.database.runSteps(runId: runId).compactMap { step -> PreviousOutput? in
-            guard step.status == .succeeded, let text = step.output,
-                  let output = try? JSONDecoder().decode(StepOutput.self, from: Data(text.utf8)) else { return nil }
-            return PreviousOutput(stepId: step.stepId, iteration: step.iteration, outcome: step.outcome, output: output)
-        }
-        var done = SpecCriteria.ticked(committed, verdicts: criteriaVerdicts(outputs, pipeline: runtime.database.pipeline(for: run)))
+        var done = SpecCriteria.ticked(committed, verdicts: try recordedVerdicts(for: run))
         done.status = .done
         if !done.linkedRuns.contains(runId) { done.linkedRuns.append(runId) }
         try await writeAndCommit(done, at: spec.link.path, in: worktree, message: "Update spec: \(done.title)", git: git)

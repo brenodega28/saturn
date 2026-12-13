@@ -553,6 +553,10 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .merge-queue-item { display: flex; flex-direction: column; gap: 6px; }
 .merge-queue-remove { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -12px -12px -12px -6px; border: 0; border-radius: 8px; background: none; color: var(--text2); }
 .merge-queue-remove:active { background: var(--fill2); }
+.merge-queue-move { flex: none; display: inline-flex; margin: -12px 0; }
+.merge-queue-move button { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 44px; border: 0; background: none; color: var(--text2); }
+.merge-queue-move button:disabled { opacity: 0.3; }
+.merge-queue-move button:not(:disabled):active { background: var(--fill2); border-radius: 8px; }
 .merge-queue-confirm { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--fill); font-size: 12.5px; color: var(--text2); }
 .merge-queue-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .merge-queue-files { margin: 0; font-size: 12px; color: var(--text2); overflow-wrap: anywhere; }

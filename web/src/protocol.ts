@@ -551,6 +551,28 @@ export interface RemoveFromMergeQueueArgs {
   taskId: number
 }
 
+export const REORDER_MERGE_QUEUE = 'mergeQueue.reorder'
+
+export interface ReorderMergeQueueArgs {
+  projectId: number
+  taskIds: number[]
+}
+
+export function canReorderInMergeQueue(state: MergeQueueState): boolean {
+  return state === 'queued' || state === 'held'
+}
+
+export function moveInMergeQueue(entries: MergeQueueEntry[], taskId: number, offset: -1 | 1): number[] | undefined {
+  const siblings = entries.filter((entry) => entry.projectId === entries.find((item) => item.taskId === taskId)?.projectId)
+  const from = siblings.findIndex((entry) => entry.taskId === taskId)
+  const to = from + offset
+  if (from < 0 || to < 0 || to >= siblings.length) return undefined
+  if (!canReorderInMergeQueue(siblings[from].state) || !canReorderInMergeQueue(siblings[to].state)) return undefined
+  const ids = siblings.map((entry) => entry.taskId)
+  ;[ids[from], ids[to]] = [ids[to], ids[from]]
+  return ids
+}
+
 export function canRemoveFromMergeQueue(state: MergeQueueState): boolean {
   return state !== 'merging' && state !== 'merged' && state !== 'removed'
 }

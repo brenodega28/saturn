@@ -572,6 +572,38 @@ import Testing
         await h.cleanUp()
     }
 
+    @Test func mergeQueueReorderSkipsFailedEntriesInTheSentOrder() async throws {
+        let h = try await DaemonHarness.make()
+        let (project, _) = try DaemonTests().makeChat(h)
+        var tasks: [Int64] = []
+        for title in ["Alpha", "Beta", "Gamma"] {
+            let chat = try h.host.database.insert(Chat(
+                projectId: project.id!, title: title, body: "", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now
+            ))
+            let run = try h.host.database.insert(Run(
+                projectId: project.id!, taskId: chat.id!, currentStep: DeliveryPipeline.mergeID, status: .queuedToMerge,
+                startedAt: Date(), title: title
+            ), state: RunEngineState(crew: .standard))
+            try h.host.mergeQueue.enqueue(run: run, deliveryBranch: "delivery-\(title)", baseBranch: "main")
+            tasks.append(chat.id!)
+        }
+        let failed = tasks[0]
+        try await h.host.database.writer.write { db in
+            try db.execute(sql: "UPDATE mergeQueue SET state = 'failed', error = 'boom' WHERE taskId = ?", arguments: [failed])
+        }
+        h.host.mergeQueue.refresh()
+        #expect(h.host.mergeQueue.entries.contains { $0.taskId == tasks[0] && $0.state == .failed })
+        let client = try await h.connectedClient()
+
+        _ = try await client.send(MergeQueueCommands.Reorder(projectId: project.id!, taskIds: [tasks[0], tasks[2], tasks[1]]))
+
+        let pending = try h.host.mergeQueue.pending(projectId: project.id!).sorted { $0.position < $1.position }
+        #expect(pending.map(\.taskId) == [tasks[2], tasks[1]])
+        #expect(try h.host.mergeQueue.item(taskId: tasks[0])?.state == .failed)
+        client.stop()
+        await h.cleanUp()
+    }
+
     @Test func diffInfoCarriesPerFileCountsAndDecodesOlderPayloads() throws {
         let files = DiffInfo.numstat("3\t1\tSources/a.swift\n-\t-\tlogo.png\n")
         #expect(files == [DiffFile(path: "Sources/a.swift", added: 3, deleted: 1), DiffFile(path: "logo.png", added: 0, deleted: 0)])

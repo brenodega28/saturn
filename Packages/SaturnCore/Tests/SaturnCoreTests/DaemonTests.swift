@@ -554,11 +554,19 @@ import Testing
         #expect(RemoteAccessPolicy.allows(command: MergeQueueCommands.Reorder.name))
         let client = try await h.connectedClient()
 
-        _ = try await client.send(MergeQueueCommands.Reorder(projectId: project.id!, taskIds: [second.id!]))
-
+        _ = try await client.send(MergeQueueCommands.Reorder(projectId: project.id!, taskIds: [second.id!, first.id!]))
         #expect(h.host.mergeQueue.entries.sorted { $0.position < $1.position }.map(\.taskId) == [second.id!, first.id!])
-        await #expect(throws: CommandFailure.self) {
-            _ = try await client.send(MergeQueueCommands.Reorder(projectId: project.id!, taskIds: [4242]))
+
+        try await h.host.database.writer.write { db in
+            try db.execute(sql: "UPDATE mergeQueue SET state = 'merging' WHERE taskId = ?", arguments: [second.id!])
+        }
+        _ = try await client.send(MergeQueueCommands.Reorder(projectId: project.id!, taskIds: [first.id!, second.id!]))
+        #expect(try h.host.mergeQueue.item(taskId: second.id!)?.state == .merging)
+        do {
+            _ = try await client.send(MergeQueueCommands.Reorder(projectId: project.id!, taskIds: [first.id!, 4242]))
+            Issue.record("Reordering with a task outside the queue should fail")
+        } catch let failure as CommandFailure {
+            #expect(failure.message == "Task 4242 isn’t waiting in this project’s merge queue.")
         }
         client.stop()
         await h.cleanUp()

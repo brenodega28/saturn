@@ -24,7 +24,8 @@ extension SaturnHost {
             return Done()
         }
         router.register(MergeQueueCommands.Reorder.self) { [unowned self] command in
-            try mergeQueue.reorder(projectId: command.projectId, taskIds: command.taskIds)
+            let merging = Set(try mergeQueue.items(projectId: command.projectId).filter { $0.state == .merging }.map(\.taskId))
+            try mergeQueue.reorder(projectId: command.projectId, taskIds: command.taskIds.filter { !merging.contains($0) })
             return Done()
         }
     }

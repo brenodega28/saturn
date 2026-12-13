@@ -1,0 +1,55 @@
+import SaturnCore
+import Foundation
+import Testing
+@testable import Saturn
+
+struct CommanderPaneTests {
+    private func line(_ name: String, running: Bool, actions: [ActivityAction]) -> TaskActivityLine {
+        TaskActivityLine(id: name, agentId: 1, agentName: name, role: "checker", startedAt: .now, updatedAt: .now, isRunning: running, failureCount: 0, actions: actions, tools: [])
+    }
+
+    @Test func groupsFollowTheSectionOrderAndFoldQueuedTasksIntoReady() {
+        let summaries = [
+            ProjectMergeTests.summary(1, stage: .finished),
+            ProjectMergeTests.summary(2, stage: .building),
+            ProjectMergeTests.summary(3, stage: .needsYou),
+            ProjectMergeTests.summary(4, stage: .readyToMerge),
+            ProjectMergeTests.summary(5, stage: .queuedToMerge, queue: (.queued, 1)),
+        ]
+        let groups = CommanderTasks.groups(summaries, showsProject: false)
+        #expect(groups.map(\.section) == [.needsYou, .running, .readyToMerge, .finished])
+        #expect(groups[2].rows.map(\.summary.chat.id) == [4, 5])
+    }
+
+    @Test func projectNameShowsOnlyForTheGeneral() {
+        let summaries = [ProjectMergeTests.summary(1, stage: .building)]
+        #expect(CommanderTasks.groups(summaries, showsProject: true)[0].rows[0].projectName == "p1")
+        #expect(CommanderTasks.groups(summaries, showsProject: false)[0].rows[0].projectName == nil)
+    }
+
+    @Test func stepNamesTheRunningAgentAndItsLastAction() {
+        let lines = [line("Builder 3", running: false, actions: [.builtApp]), line("Checker 28", running: true, actions: [.read(files: ["a"]), .ranTests])]
+        #expect(CommanderTasks.step(lines) == "Checker 28 · Ran tests")
+        #expect(CommanderTasks.step([line("Checker 28", running: true, actions: [])]) == "Checker 28")
+        #expect(CommanderTasks.step([line("Builder 3", running: false, actions: [.builtApp])]) == nil)
+    }
+
+    @Test func reorderMovesWithinBounds() {
+        #expect(CommanderQueue.shifted([1, 2, 3], moving: 3, by: -1) == [1, 3, 2])
+        #expect(CommanderQueue.shifted([1, 2, 3], moving: 1, by: -1) == [1, 2, 3])
+        #expect(CommanderQueue.reordered([1, 2, 3], moving: 1, to: 2) == [2, 3, 1])
+    }
+
+    @Test func limitBarsReadClaudeWindows() {
+        let limits = PlanLimits(claude: .init(session: .init(utilization: 42), week: .init(utilization: 86)))
+        let bars = CommanderLimits(limits).bars
+        #expect(bars.map(\.percent) == [42, 86])
+        #expect(bars[1].severity == .warning)
+        #expect(CommanderLimits(nil).note != nil)
+    }
+
+    @Test func originCountsReadAsNotPushedAndBehind() {
+        let status = OriginStatus(branch: "main", upstream: "origin/main", ahead: 3, behind: 1, recent: [], checkedAt: .now)
+        #expect(OriginSummary.counts(status) == "3 commits not pushed / 1 behind")
+    }
+}

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { MergeQueueEntry, MergeQueueState } from '../protocol'
-import { canRemoveFromMergeQueue } from '../protocol'
+import { canRemoveFromMergeQueue, moveInMergeQueue } from '../protocol'
 import type { Chat, Project } from '../records'
 import { useApp } from '../store'
 import { Icon, usePendingAction } from '../ui'
@@ -32,7 +32,7 @@ export function MergeQueueCard({ entries }: { entries: MergeQueueEntry[] }) {
       <span className="card-title"><span>Merge queue</span><span className="pill bg-idle tone-text2">{entries.length}</span></span>
       <ol className="merge-queue-rows">
         {entries.map((entry) => (
-          <MergeQueueRow key={entry.id} entry={entry} />
+          <MergeQueueRow key={entry.id} entry={entry} entries={entries} />
         ))}
       </ol>
       {conflict && conflict.conflictFiles.length > 0 && (
@@ -44,7 +44,29 @@ export function MergeQueueCard({ entries }: { entries: MergeQueueEntry[] }) {
   )
 }
 
-function MergeQueueRow({ entry }: { entry: MergeQueueEntry }) {
+function ReorderButtons({ entry, entries }: { entry: MergeQueueEntry; entries: MergeQueueEntry[] }) {
+  const run = useApp((state) => state.run)
+  const [runPending, busy] = usePendingAction()
+  const move = (offset: -1 | 1) => {
+    const taskIds = moveInMergeQueue(entries, entry.taskId, offset)
+    if (taskIds) void runPending(() => run((commands) => commands.reorderMergeQueue(entry.projectId, taskIds), 'Couldn’t reorder the merge queue'))
+  }
+  const up = moveInMergeQueue(entries, entry.taskId, -1)
+  const down = moveInMergeQueue(entries, entry.taskId, 1)
+  if (!up && !down) return null
+  return (
+    <span className="merge-queue-move">
+      <button type="button" aria-label={`Move ${entry.title} up`} title="Move up" disabled={!up || busy} onClick={() => move(-1)}>
+        <Icon name="chevronUp" size={16} />
+      </button>
+      <button type="button" aria-label={`Move ${entry.title} down`} title="Move down" disabled={!down || busy} onClick={() => move(1)}>
+        <Icon name="chevronDown" size={16} />
+      </button>
+    </span>
+  )
+}
+
+function MergeQueueRow({ entry, entries }: { entry: MergeQueueEntry; entries: MergeQueueEntry[] }) {
   const [confirming, setConfirming] = useState(false)
   const chip = CHIPS[entry.state]
   const detail = entry.state === 'held' && entry.holdUntilTitle ? `after ${entry.holdUntilTitle}` : entry.state === 'failed' ? entry.error : undefined
@@ -58,6 +80,7 @@ function MergeQueueRow({ entry }: { entry: MergeQueueEntry }) {
           {detail && <span className="merge-queue-detail">{detail}</span>}
         </span>
         <span className={`pill bg-${chip.tone} tone-${chip.tone}`}>{chip.label}</span>
+        <ReorderButtons entry={entry} entries={entries} />
         {removable && !confirming && (
           <button type="button" className="merge-queue-remove" aria-label={`Remove ${entry.title} from queue`} title="Remove from queue" onClick={() => setConfirming(true)}>
             <Icon name="cross" size={16} />

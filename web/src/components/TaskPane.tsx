@@ -1,0 +1,63 @@
+import { useEffect } from 'react'
+import type { ChatSummary } from '../chats'
+import { STAGE_TITLES, STAGE_TONE } from '../chats'
+import { elapsed, clockTime } from '../format'
+import { selectRecords, useApp } from '../store'
+import { STAGE_NAMES, chatBranch, chatChecks, isRunActive, stageIndex } from '../thread'
+import { Icon } from '../ui'
+import { RunAppCard } from './CommanderPane'
+import { ChangesSection } from './task/ChangesSection'
+import { ChecksSection } from './task/ChecksSection'
+import { CriteriaSection } from './task/CriteriaSection'
+import { WorkersSection } from './task/WorkersSection'
+
+export function TaskPane({ summary }: { summary: ChatSummary }) {
+  const state = useApp()
+  const records = selectRecords(state)
+  const run = summary.latestRun
+  useEffect(() => {
+    if (run) state.loadDiff(run.id, isRunActive(run))
+  }, [run?.id, run?.status, run?.linesChanged])
+  const current = stageIndex(summary.stage, run !== null)
+  const tone = STAGE_TONE[summary.stage]
+  const checks = chatChecks(run, records.steps, summary.hold, summary.workers.length > 0)
+  const branch = chatBranch(summary)
+  const started = run?.startedAt ?? summary.chat.createdAt
+  return (
+    <div className="pane">
+      <div className="task-heading">
+        <span className="row">
+          <span className={`pill bg-${tone} tone-${tone}`}><span className={`pill-dot fill-${tone}`} aria-hidden="true" />{STAGE_TITLES[summary.stage]}</span>
+          <span className="when">Started {clockTime(started)} · {elapsed(started, run?.endedAt ?? new Date())}</span>
+        </span>
+        <h3>{summary.chat.title || 'New chat'}</h3>
+      </div>
+      <ol className="stages" aria-label="Stages">
+        {STAGE_NAMES.map((name, index) => {
+          const status = index < current ? 'done' : index === current ? 'current' : 'todo'
+          return (
+            <li key={name} className={status} aria-current={status === 'current' ? 'step' : undefined}
+              style={status === 'current' ? { color: `var(--${tone === 'text2' ? 'text' : tone})` } : undefined}>
+              <span className="bar" aria-hidden="true" style={status === 'current' ? { background: `var(--${tone === 'text2' ? 'text2' : tone})` } : undefined} />
+              {name}<span className="sr-only">, {status === 'done' ? 'done' : status === 'current' ? 'current' : 'not started'}</span>
+            </li>
+          )
+        })}
+      </ol>
+      <CriteriaSection summary={summary} />
+      <WorkersSection summary={summary} />
+      <ChangesSection summary={summary} />
+      <ChecksSection summary={summary} checks={checks} />
+      <div className="list-card" aria-label="Branch and app">
+        <div className="list-row">
+          <span className="row-icon"><Icon name="branch" size={18} /></span>
+          <span className="body">
+            <span className="main mono">{branch?.branch ?? 'No branch yet'}</span>
+            <span className="sub">{branch ? `from ${branch.base ?? 'main'}` : 'Workers get a branch when they start'}</span>
+          </span>
+        </div>
+      </div>
+      <RunAppCard command={summary.project.runCommand} />
+    </div>
+  )
+}

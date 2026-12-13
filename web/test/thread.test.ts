@@ -12,7 +12,7 @@ function message(id: number, kind: string, minute: number, text = `m${id}`): Cha
 }
 
 function records(messages: ChatMessage[], runs: Run[] = []): Records {
-  return { projects: [], chats: [], runs, agents: [], messages, requests: [], steps: [], usage: [] }
+  return { projects: [], chats: [], runs, agents: [], messages, requests: [], steps: [], usage: [], pins: [], evidence: [] }
 }
 
 const ids = (list: ChatMessage[]) => chatThread(records(list), 1).map((item) => item.id)

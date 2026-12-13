@@ -19,21 +19,18 @@ extension AgentRunDriver {
         guard let git = try? requireGit(forRun: run), let runId = run.id,
               let builders = try? runtime.runSessions(runId: runId, projectId: run.projectId).filter({ !$0.agent.readOnly })
         else { return DiffInfo() }
-        var paths: Set<String> = []
-        var added = 0
-        var deleted = 0
+        var files: [String: DiffFile] = [:]
         for session in builders {
             guard let worktree = session.agent.worktreeURL, let base = session.agent.baseBranch else { continue }
             guard let output = try? await git.run(["diff", "--numstat", base], in: worktree) else { continue }
-            for row in output.split(separator: "\n") {
-                let columns = row.split(separator: "\t", maxSplits: 2).map(String.init)
-                guard columns.count == 3 else { continue }
-                added += Int(columns[0]) ?? 0
-                deleted += Int(columns[1]) ?? 0
-                paths.insert(columns[2])
+            for file in DiffInfo.numstat(output) {
+                var total = files[file.path] ?? DiffFile(path: file.path, added: 0, deleted: 0)
+                total.added += file.added
+                total.deleted += file.deleted
+                files[file.path] = total
             }
         }
-        return DiffInfo(paths: paths.sorted(), added: added, deleted: deleted)
+        return DiffInfo(files: files.values.sorted { $0.path < $1.path })
     }
 
     public func finish(_ run: Run) async throws -> FinishResult {

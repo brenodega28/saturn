@@ -151,6 +151,31 @@ export function decodeActivityLine(wire: TaskActivityLineWire): TaskActivityLine
   return { ...wire, startedAt: new Date(wire.startedAt), updatedAt: new Date(wire.updatedAt) }
 }
 
+export const PROJECT_ORIGIN_STATUS = 'project.originStatus'
+export const PROJECT_PUSH = 'project.push'
+export const RUN_CRITERIA = 'run.criteria'
+
+export interface ProjectArgs { projectId: number }
+export interface RunCriteriaArgs { runId: number }
+
+export interface OriginCommit { sha: string; subject: string; date: ISODate }
+
+export interface OriginStatus {
+  branch: string
+  upstream?: string
+  ahead: number
+  behind: number
+  recent: OriginCommit[]
+  checkedAt: ISODate
+  error?: string
+}
+
+export interface ProjectPushResult { ok: boolean; output: string }
+
+export type CriterionStatus = 'pass' | 'fail' | 'notVerified' | 'pending'
+
+export interface CriterionResult { criterion: string; status: CriterionStatus; evidence?: string }
+
 export const RERATE_REPO = 'chat.rerateRepo'
 export const START_FIX_CHATS = 'chat.startFixChats'
 export const REPO_RATING = 'chat.repoRating'
@@ -540,6 +565,28 @@ export const REMOVE_FROM_MERGE_QUEUE = 'mergeQueue.remove'
 
 export interface RemoveFromMergeQueueArgs {
   taskId: number
+}
+
+export const MERGE_QUEUE_REORDER = 'mergeQueue.reorder'
+
+export interface ReorderMergeQueueArgs {
+  projectId: number
+  taskIds: number[]
+}
+
+export function canReorderInMergeQueue(state: MergeQueueState): boolean {
+  return state === 'queued' || state === 'held'
+}
+
+export function moveInMergeQueue(entries: MergeQueueEntry[], taskId: number, offset: -1 | 1): number[] | undefined {
+  const siblings = entries.filter((entry) => entry.projectId === entries.find((item) => item.taskId === taskId)?.projectId)
+  const from = siblings.findIndex((entry) => entry.taskId === taskId)
+  const to = from + offset
+  if (from < 0 || to < 0 || to >= siblings.length) return undefined
+  if (!canReorderInMergeQueue(siblings[from].state) || !canReorderInMergeQueue(siblings[to].state)) return undefined
+  const ids = siblings.map((entry) => entry.taskId)
+  ;[ids[from], ids[to]] = [ids[to], ids[from]]
+  return ids
 }
 
 export function canRemoveFromMergeQueue(state: MergeQueueState): boolean {

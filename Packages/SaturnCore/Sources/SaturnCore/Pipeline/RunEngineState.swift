@@ -6,6 +6,7 @@ public enum HoldReason: String, Sendable, Hashable, Codable, CaseIterable {
     case stepFailed = "step_failed"
     case timedOut = "timed_out"
     case gates
+    case planLimit = "plan_limit"
 
     public var requestKind: ChatRequestKind {
         switch self {
@@ -13,6 +14,7 @@ public enum HoldReason: String, Sendable, Hashable, Codable, CaseIterable {
         case .loopLimit: .loopLimit
         case .stepFailed, .timedOut: .failure
         case .gates: .gate
+        case .planLimit: .planLimit
         }
     }
 
@@ -21,7 +23,7 @@ public enum HoldReason: String, Sendable, Hashable, Codable, CaseIterable {
     public var pilotActions: [HoldAction] {
         switch self {
         case .stepFailed, .timedOut: [.retry, .fail]
-        case .loopLimit: [.continue, .fail]
+        case .loopLimit, .planLimit: [.continue, .fail]
         case .gates: [.continue, .retry]
         case .approval: []
         }
@@ -53,11 +55,13 @@ public struct RunHold: Sendable, Hashable, Codable {
     public var message: String
     public var body: String?
     public var handledBy: HoldHandler
+    public var planLimit: PlanLimitGuard?
 
     public init(
         reason: HoldReason, stepId: String, runStepId: Int64? = nil, requestId: Int64? = nil, outcome: String? = nil, message: String,
-        body: String? = nil, handledBy: HoldHandler = .user
+        body: String? = nil, handledBy: HoldHandler = .user, planLimit: PlanLimitGuard? = nil
     ) {
+        self.planLimit = planLimit
         self.reason = reason
         self.stepId = stepId
         self.runStepId = runStepId
@@ -78,6 +82,7 @@ public struct RunHold: Sendable, Hashable, Codable {
         self.message = try container.decode(String.self, forKey: .message)
         self.body = try container.decodeIfPresent(String.self, forKey: .body)
         self.handledBy = try container.decodeIfPresent(HoldHandler.self, forKey: .handledBy) ?? .user
+        self.planLimit = try? container.decodeIfPresent(PlanLimitGuard.self, forKey: .planLimit)
     }
 
     public var isPilotFixing: Bool { handledBy == .pilot }
@@ -121,11 +126,14 @@ public struct RunEngineState: Sendable, Hashable, Codable {
     public var reviewNotes: [String]
     public var pilotAttempts: [String: Int]
     public var crew: PipelineCrew?
+    public var planLimitOverrides: [PlanLimitGuard]
 
     public init(
         cursor: RunCursor? = nil, hold: RunHold? = nil, loopCounts: [String: Int] = [:], extraLoops: [String: Int] = [:],
-        feedback: Feedback? = nil, reviewNotes: [String] = [], pilotAttempts: [String: Int] = [:], crew: PipelineCrew? = nil
+        feedback: Feedback? = nil, reviewNotes: [String] = [], pilotAttempts: [String: Int] = [:], crew: PipelineCrew? = nil,
+        planLimitOverrides: [PlanLimitGuard] = []
     ) {
+        self.planLimitOverrides = planLimitOverrides
         self.crew = crew
         self.reviewNotes = reviewNotes
         self.pilotAttempts = pilotAttempts
@@ -147,6 +155,7 @@ public struct RunEngineState: Sendable, Hashable, Codable {
         self.pilotAttempts = try container.decodeIfPresent([String: Int].self, forKey: .pilotAttempts)
             ?? decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent([String: Int].self, forKey: .leadAttempts) ?? [:]
         self.crew = try container.decodeIfPresent(PipelineCrew.self, forKey: .crew)
+        self.planLimitOverrides = (try? container.decodeIfPresent([PlanLimitGuard].self, forKey: .planLimitOverrides)) ?? []
     }
 
     private enum LegacyKeys: String, CodingKey {

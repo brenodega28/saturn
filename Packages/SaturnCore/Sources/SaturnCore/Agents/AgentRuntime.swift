@@ -89,6 +89,8 @@ public final class AgentRuntime {
         throw RemoteProjectUnsupported("Running agents over SSH")
     }
     public var pluginSkills: @MainActor (Project) -> Set<String> = { _ in [] }
+    @ObservationIgnored public var planLimitDecision: (@MainActor (Agent) -> PlanLimitDecision)?
+    @ObservationIgnored public var planLimitHeldTurn: (@MainActor (AgentSession) -> Void)?
     @ObservationIgnored public var willRemoveWorktree: @MainActor (URL) async -> Void = { _ in }
     public var apiRetryDelays: [Duration] = [.seconds(60), .seconds(300), .seconds(900), .seconds(1800), .seconds(3600)]
     public var autoFailover = true
@@ -497,11 +499,26 @@ public final class AgentRuntime {
         (turnQueue[projectId] ?? []).compactMap { sessions[$0] }
     }
 
+    public func planLimitDecision(for agent: Agent) -> PlanLimitDecision {
+        planLimitDecision?(agent) ?? .allow
+    }
+
+    public func isHeldByPlanLimit(_ session: AgentSession) -> Bool {
+        planLimitDecision(for: session.agent) == .hold
+    }
+
+    public func retryQueuedTurns() {
+        for projectId in turnQueue.keys {
+            startQueuedTurns(inProject: projectId)
+        }
+    }
+
     func shouldQueue(_ session: AgentSession) -> Bool {
         let projectId = session.agent.projectId
-        let waiting = turnQueue[projectId] ?? []
+        let queued = turnQueue[projectId] ?? []
         let provider = ModelCatalog.agentProvider(for: session.agent.model)
-        if waiting.contains(session.id) || isCoolingDown(for: provider) { return true }
+        if queued.contains(session.id) || isCoolingDown(for: provider) || isHeldByPlanLimit(session) { return true }
+        let waiting = queued.filter { id in sessions[id].map { !isHeldByPlanLimit($0) } ?? true }
         if !session.isRetryingAfterCooldown, isProviderLimited(provider),
            fallbackModel(for: session.agent.model, failingProvider: provider) == nil {
             return true
@@ -656,6 +673,7 @@ public final class AgentRuntime {
         if !(turnQueue[projectId] ?? []).contains(session.id) {
             turnQueue[projectId, default: []].append(session.id)
         }
+        if isHeldByPlanLimit(session) { planLimitHeldTurn?(session) }
     }
 
     func dequeue(_ session: AgentSession) {
@@ -672,7 +690,7 @@ public final class AgentRuntime {
                 continue
             }
             let provider = ModelCatalog.agentProvider(for: session.agent.model)
-            if isCoolingDown(for: provider) {
+            if isCoolingDown(for: provider) || isHeldByPlanLimit(session) {
                 remaining.append(id)
                 continue
             }

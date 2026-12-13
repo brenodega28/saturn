@@ -6,16 +6,23 @@ public final class PlanLimitsPoller {
     public typealias AntigravityFetch = @MainActor () async throws -> AntigravityLimits
 
     public static let interval: Duration = .seconds(5 * 60)
+    public static let busyInterval: Duration = .seconds(60)
     public static let maximumBackoff: Duration = .seconds(60 * 60)
     public static let providerTimeout: Duration = .seconds(60)
 
     public private(set) var limits: PlanLimits?
     public private(set) var consecutiveFailures = 0
+    public private(set) var guards: [PlanLimitGuard] = []
     public var onChange: (@MainActor (PlanLimits) -> Void)?
+    public var onGuardsChange: (@MainActor ([PlanLimitGuard]) -> Void)?
+    public var threshold = PlanLimitGuard.defaultThreshold {
+        didSet { updateGuards() }
+    }
 
     private let claude: ClaudeFetch
     private let antigravity: AntigravityFetch
     private let interval: Duration
+    private let busyInterval: Duration
     private let providerTimeout: Duration
     private let clock: @MainActor () -> Date
     private var loop: Task<Void, Never>?
@@ -25,22 +32,44 @@ public final class PlanLimitsPoller {
         claude: @escaping ClaudeFetch,
         antigravity: @escaping AntigravityFetch,
         interval: Duration = PlanLimitsPoller.interval,
+        busyInterval: Duration = PlanLimitsPoller.busyInterval,
         providerTimeout: Duration = PlanLimitsPoller.providerTimeout,
         clock: @escaping @MainActor () -> Date = { .now }
     ) {
         self.claude = claude
         self.antigravity = antigravity
         self.interval = interval
+        self.busyInterval = busyInterval
         self.providerTimeout = providerTimeout
         self.clock = clock
     }
 
     public var isRunning: Bool { loop != nil }
 
+    public var pollInterval: Duration {
+        PlanLimitGuard.maxUtilization(limits) >= PlanLimitGuard.busyUtilization ? min(busyInterval, interval) : interval
+    }
+
     public var nextDelay: Duration {
-        guard consecutiveFailures > 0 else { return interval }
+        let base = pollInterval
+        guard consecutiveFailures > 0 else { return base }
         let factor = 1 << min(consecutiveFailures, 8)
-        return min(interval * factor, max(Self.maximumBackoff, interval))
+        return min(base * factor, max(Self.maximumBackoff, base))
+    }
+
+    var delayUntilNextCheck: Duration {
+        let now = clock()
+        let resets = guards.compactMap(\.resetsAt).filter { $0 > now }.map { $0.timeIntervalSince(now) + 1 }
+        guard let soonest = resets.min() else { return nextDelay }
+        return min(nextDelay, .seconds(soonest))
+    }
+
+    public func updateGuards() {
+        let now = clock()
+        let next = limits.map { PlanLimitGuard.tripped(limits: $0, threshold: threshold) }?.filter { !$0.isCleared(now: now, threshold: threshold) } ?? []
+        guard next != guards else { return }
+        guards = next
+        onGuardsChange?(next)
     }
 
     public func start() {
@@ -49,7 +78,7 @@ public final class PlanLimitsPoller {
             while !Task.isCancelled {
                 guard let self else { return }
                 _ = await self.refresh()
-                try? await Task.sleep(for: self.nextDelay)
+                try? await Task.sleep(for: self.delayUntilNextCheck)
             }
         }
     }
@@ -92,6 +121,7 @@ public final class PlanLimitsPoller {
             }
         }
         consecutiveFailures = failed ? consecutiveFailures + 1 : 0
+        updateGuards()
         return limits ?? PlanLimits(updatedAt: clock())
     }
 

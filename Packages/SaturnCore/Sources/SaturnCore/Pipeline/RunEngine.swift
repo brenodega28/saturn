@@ -36,6 +36,11 @@ public final class RunEngine {
     @ObservationIgnored public var mergeFailed: (@MainActor (_ run: Run, _ error: String) -> Void)?
     @ObservationIgnored public var queuedToMerge: (@MainActor (_ run: Run) -> Void)?
 
+    public internal(set) var planLimitGuards: [PlanLimitGuard] = []
+    @ObservationIgnored public var planLimitFailover: @MainActor (AgentProvider) -> Bool = { _ in false }
+    @ObservationIgnored public var runTurns: @MainActor (Int64) -> RunTurns = { _ in RunTurns() }
+    @ObservationIgnored public var planLimitReleased: (@MainActor () -> Void)?
+    @ObservationIgnored var announcedFailovers: Set<String> = []
     @ObservationIgnored let driver: any RunDriver
     @ObservationIgnored let minute: Duration
     @ObservationIgnored let clock: @MainActor () -> Date
@@ -222,6 +227,8 @@ public final class RunEngine {
         case .continue where hold.reason == .gates: try resolveGates(run, proceed: true, note: note)
         case .retry where hold.reason == .gates: try resolveGates(run, proceed: false, note: note)
         case .retry: try retryStep(run)
+        case .continue where hold.reason == .planLimit: try resolvePlanLimit(run, resumeAnyway: true)
+        case .fail where hold.reason == .planLimit: try resolvePlanLimit(run, resumeAnyway: false)
         case .continue: try resolveLoopLimit(run, continueOnce: true)
         case .fail where hold.reason == .loopLimit: try resolveLoopLimit(run, continueOnce: false)
         case .fail: try resolveFailure(run, retry: false)
@@ -473,7 +480,7 @@ public final class RunEngine {
         await entry.task.value
     }
 
-    private func interruptInFlightSteps(runID: Int64) throws {
+    func interruptInFlightSteps(runID: Int64) throws {
         let now = clock()
         let interrupted = try database.writer.write { db in
             var ids: [(String, Int64)] = []

@@ -175,6 +175,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var planMode: PlanMode?
     public var grillLevel: GrillLevel?
     public var autoMerge: Bool
+    public var providers: [String]
     public var isOnboarding: Bool
     public var kind: RequestKind
     public var parentChatId: Int64?
@@ -187,11 +188,12 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         status: ChatStatus, labels: [String] = [], closedAt: Date? = nil, closeReason: RequestCloseReason? = nil,
         finishedAt: Date? = nil, viewedAt: Date? = nil, chatModel: String? = nil, chatEffort: ChatEffort? = nil,
         planMode: PlanMode? = nil, grillLevel: GrillLevel? = nil, autoMerge: Bool = false,
-        isOnboarding: Bool = false, kind: RequestKind = .chat, parentChatId: Int64? = nil, createdAt: Date, updatedAt: Date
+        providers: [String] = [], isOnboarding: Bool = false, kind: RequestKind = .chat, parentChatId: Int64? = nil, createdAt: Date, updatedAt: Date
     ) {
         self.planMode = planMode
         self.grillLevel = grillLevel
         self.autoMerge = autoMerge
+        self.providers = providers
         self.kind = kind
         self.parentChatId = parentChatId
         self.isOnboarding = isOnboarding
@@ -221,11 +223,12 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var hasClearedHistory: Bool { lastClearedAt != nil }
     public var effectivePlanMode: PlanMode { planMode ?? .spec }
     public var effectiveGrillLevel: GrillLevel { grillLevel ?? .standard }
+    public var agentProviders: [AgentProvider] { providers.compactMap(AgentProvider.init(wireId:)) }
 
     enum CodingKeys: String, CodingKey {
         case id, projectId, title, body, source, status, labels, closedAt, closeReason, finishedAt, viewedAt
         case chatModel = "chatModel", chatEffort = "chatEffort"
-        case planMode, grillLevel, autoMerge
+        case planMode, grillLevel, autoMerge, providers
         case isOnboarding, kind, parentChatId, lastClearedAt, createdAt, updatedAt
     }
 
@@ -247,6 +250,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         planMode = try container.decodeIfPresent(PlanMode.self, forKey: .planMode)
         grillLevel = try container.decodeIfPresent(GrillLevel.self, forKey: .grillLevel)
         autoMerge = try container.decodeIfPresent(Bool.self, forKey: .autoMerge) ?? false
+        providers = try container.decodeIfPresent([String].self, forKey: .providers) ?? []
         isOnboarding = try container.decodeIfPresent(Bool.self, forKey: .isOnboarding) ?? false
         kind = try container.decodeIfPresent(RequestKind.self, forKey: .kind) ?? .chat
         parentChatId = try container.decodeIfPresent(Int64.self, forKey: .parentChatId)

@@ -21,6 +21,7 @@ extension RunEngine {
             loaded.state.cursor = cursor
         }
         guard let step = loaded.pipeline.step(cursor.stepId) else { throw RunEngineError.unknownStep(cursor.stepId) }
+        if step.usesAgents, try holdForPlanLimit(&loaded, stepId: step.id) { return false }
         switch step.kind {
         case .plan, .build, .checks, .gates, .check:
             return try await executeWork(&loaded, step: step, cursor: cursor)
@@ -209,7 +210,7 @@ extension RunEngine {
         let iteration = target.kind == .merge ? 1 : try nextIteration(of: target.id, runID: runID)
         loaded.state.cursor = RunCursor(stepId: target.id, iteration: iteration)
         loaded.run.currentStep = target.id
-        loaded.run.status = .running
+        loaded.run.status = loaded.state.hold == nil ? .running : .waitingOnYou
         try commit(loaded, steps: steps)
         #if DEBUG
         traceRouted(loaded, from: step, to: target.id, outcome: outcome, loopCount: used + 1, maxLoops: sendsBack ? Pipeline.maxRounds : nil, iteration: iteration)
@@ -277,13 +278,15 @@ extension RunEngine {
 
     func hold(
         _ loaded: inout LoadedRun, _ reason: HoldReason, stepId: String, runStepId: Int64? = nil, outcome: String? = nil,
-        title: String, body: String, steps: [RunStep] = [], error: (any Error)? = nil
+        title: String, body: String, steps: [RunStep] = [], error: (any Error)? = nil, planLimit: PlanLimitGuard? = nil
     ) throws {
         let handler = handler(for: reason, stepId: stepId, run: loaded)
         let body = handler == .user && pilotTriedTwice(reason, stepId: stepId, run: loaded)
             ? body + "\n\nThe task’s Pilot already tried to fix this step twice."
             : body
-        let hold = RunHold(reason: reason, stepId: stepId, runStepId: runStepId, outcome: outcome, message: title, body: body, handledBy: handler)
+        let hold = RunHold(
+            reason: reason, stepId: stepId, runStepId: runStepId, outcome: outcome, message: title, body: body, handledBy: handler, planLimit: planLimit
+        )
         loaded.state.hold = hold
         if handler == .pilot { loaded.state.pilotAttempts[stepId, default: 0] += 1 }
         loaded.run.status = .waitingOnYou
@@ -356,6 +359,7 @@ extension RunEngine {
         case .stepFailed: "the step failed"
         case .timedOut: "the step timed out"
         case .loopLimit: "it reached its loop limit"
+        case .planLimit: "a plan limit is nearly used up"
         case .approval, .gates: "it needs a decision"
         }
     }

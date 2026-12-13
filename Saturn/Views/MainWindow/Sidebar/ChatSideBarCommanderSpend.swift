@@ -26,7 +26,7 @@ struct SpendSection: View {
     private func figure(_ title: String, _ amount: Double) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.system(size: 11)).foregroundStyle(Tokens.text3)
-            Text(amount.formatted(.currency(code: "USD").precision(.fractionLength(2))))
+            Text(amount.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US")).precision(.fractionLength(2))))
                 .font(.system(size: 16, weight: .semibold).monospacedDigit())
                 .foregroundStyle(Tokens.text)
         }

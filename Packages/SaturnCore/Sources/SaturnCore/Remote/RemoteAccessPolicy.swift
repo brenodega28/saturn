@@ -5,10 +5,10 @@ public enum RemoteAccessPolicy {
     static let deniedCommands: Set<String> = ["chat.delete", "run.stageForMergeTool", "chat.createTaskFromSpec", "chat.messageTask"]
     static let allowedCommands: Set<String> = [
         "agent.send", "agent.perform", "agent.setModel", "settings.status",
-        "machine.detail", "machine.runDiagnostics", "machine.fix", "machine.report", "mergeQueue.remove",
-        "fleet.list",
+        "machine.detail", "machine.runDiagnostics", "machine.fix", "machine.report", "mergeQueue.remove", "mergeQueue.reorder",
+        "fleet.list", "project.originStatus", "project.push",
     ]
-    static let allowedFiles: Set<FileKind> = [.transcript, .specDraft, .attachment]
+    static let allowedFiles: Set<FileKind> = [.transcript, .specDraft, .attachment, .evidence]
 
     public static func allows(command name: String) -> Bool {
         if deniedCommands.contains(name) { return false }

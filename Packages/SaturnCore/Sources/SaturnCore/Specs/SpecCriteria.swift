@@ -60,6 +60,13 @@ public enum SpecCriteria {
         }
     }
 
+    public static func progress(criteria: [String], verdicts: [Verdict]) -> [RunCriterion] {
+        zip(criteria, latest(criteria: criteria, verdicts: verdicts)).map { criterion, result in
+            guard let result else { return RunCriterion(criterion: criterion, status: .pending) }
+            return RunCriterion(criterion: criterion, status: RunCriterion.Status(result.status), evidence: result.evidence.nilIfBlank)
+        }
+    }
+
     public static func ticked(_ document: SpecDocument, verdicts: [Verdict]) -> SpecDocument {
         var updated = document
         let results = latest(criteria: document.acceptanceCriteria.map(\.text), verdicts: verdicts)
@@ -86,6 +93,30 @@ public enum SpecCriteria {
         }
         let kept = value.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == " " }
         return String(String.UnicodeScalarView(kept)).split(separator: " ").joined(separator: " ")
+    }
+}
+
+public struct RunCriterion: Codable, Sendable, Hashable {
+    public enum Status: String, Codable, Sendable, Hashable {
+        case pass, fail, notVerified, pending
+
+        init(_ status: CriterionResult.Status) {
+            switch status {
+            case .pass: self = .pass
+            case .fail: self = .fail
+            case .notVerified: self = .notVerified
+            }
+        }
+    }
+
+    public var criterion: String
+    public var status: Status
+    public var evidence: String?
+
+    public init(criterion: String, status: Status, evidence: String? = nil) {
+        self.criterion = criterion
+        self.status = status
+        self.evidence = evidence
     }
 }
 

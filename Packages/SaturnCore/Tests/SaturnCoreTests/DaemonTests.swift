@@ -537,4 +537,81 @@ import Testing
         client.stop()
         await h.cleanUp()
     }
+
+    @Test func mergeQueueReorderMovesNamedTasksToTheFrontAndRefusesStrangers() async throws {
+        let h = try await DaemonHarness.make()
+        let (project, first) = try DaemonTests().makeChat(h)
+        let second = try h.host.database.insert(Chat(
+            projectId: project.id!, title: "Second", body: "", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now
+        ))
+        for (index, task) in [first, second].enumerated() {
+            let run = try h.host.database.insert(Run(
+                projectId: project.id!, taskId: task.id!, currentStep: DeliveryPipeline.mergeID, status: .queuedToMerge,
+                startedAt: Date(), title: task.title
+            ), state: RunEngineState(crew: .standard))
+            try h.host.mergeQueue.enqueue(run: run, deliveryBranch: "delivery-\(index)", baseBranch: "main")
+        }
+        #expect(RemoteAccessPolicy.allows(command: MergeQueueCommands.Reorder.name))
+        let client = try await h.connectedClient()
+
+        _ = try await client.send(MergeQueueCommands.Reorder(projectId: project.id!, taskIds: [second.id!, first.id!]))
+        #expect(h.host.mergeQueue.entries.sorted { $0.position < $1.position }.map(\.taskId) == [second.id!, first.id!])
+
+        try await h.host.database.writer.write { db in
+            try db.execute(sql: "UPDATE mergeQueue SET state = 'merging' WHERE taskId = ?", arguments: [second.id!])
+        }
+        _ = try await client.send(MergeQueueCommands.Reorder(projectId: project.id!, taskIds: [first.id!, second.id!]))
+        #expect(try h.host.mergeQueue.item(taskId: second.id!)?.state == .merging)
+        do {
+            _ = try await client.send(MergeQueueCommands.Reorder(projectId: project.id!, taskIds: [first.id!, 4242]))
+            Issue.record("Reordering with a task outside the queue should fail")
+        } catch let failure as CommandFailure {
+            #expect(failure.message == "Task 4242 isn’t waiting in this project’s merge queue.")
+        }
+        client.stop()
+        await h.cleanUp()
+    }
+
+    @Test func mergeQueueReorderSkipsFailedEntriesInTheSentOrder() async throws {
+        let h = try await DaemonHarness.make()
+        let (project, _) = try DaemonTests().makeChat(h)
+        var tasks: [Int64] = []
+        for title in ["Alpha", "Beta", "Gamma"] {
+            let chat = try h.host.database.insert(Chat(
+                projectId: project.id!, title: title, body: "", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now
+            ))
+            let run = try h.host.database.insert(Run(
+                projectId: project.id!, taskId: chat.id!, currentStep: DeliveryPipeline.mergeID, status: .queuedToMerge,
+                startedAt: Date(), title: title
+            ), state: RunEngineState(crew: .standard))
+            try h.host.mergeQueue.enqueue(run: run, deliveryBranch: "delivery-\(title)", baseBranch: "main")
+            tasks.append(chat.id!)
+        }
+        let failed = tasks[0]
+        try await h.host.database.writer.write { db in
+            try db.execute(sql: "UPDATE mergeQueue SET state = 'failed', error = 'boom' WHERE taskId = ?", arguments: [failed])
+        }
+        h.host.mergeQueue.refresh()
+        #expect(h.host.mergeQueue.entries.contains { $0.taskId == tasks[0] && $0.state == .failed })
+        let client = try await h.connectedClient()
+
+        _ = try await client.send(MergeQueueCommands.Reorder(projectId: project.id!, taskIds: [tasks[0], tasks[2], tasks[1]]))
+
+        let pending = try h.host.mergeQueue.pending(projectId: project.id!).sorted { $0.position < $1.position }
+        #expect(pending.map(\.taskId) == [tasks[2], tasks[1]])
+        #expect(try h.host.mergeQueue.item(taskId: tasks[0])?.state == .failed)
+        client.stop()
+        await h.cleanUp()
+    }
+
+    @Test func diffInfoCarriesPerFileCountsAndDecodesOlderPayloads() throws {
+        let files = DiffInfo.numstat("3\t1\tSources/a.swift\n-\t-\tlogo.png\n")
+        #expect(files == [DiffFile(path: "Sources/a.swift", added: 3, deleted: 1), DiffFile(path: "logo.png", added: 0, deleted: 0)])
+        let info = DiffInfo(files: files)
+        #expect(info.paths == ["Sources/a.swift", "logo.png"] && info.added == 3 && info.deleted == 1)
+        let decoded = try JSONDecoder().decode(DiffInfo.self, from: JSONEncoder().encode(info))
+        #expect(decoded == info)
+        let legacy = try JSONDecoder().decode(DiffInfo.self, from: Data(#"{"paths":["a"],"added":2,"deleted":0}"#.utf8))
+        #expect(legacy.files.isEmpty && legacy.added == 2)
+    }
 }

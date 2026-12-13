@@ -195,10 +195,23 @@ public struct SpawnContext: Sendable, Hashable {
     public var iteration: Int { step.iteration }
 }
 
+public struct DiffFile: Sendable, Hashable, Codable {
+    public var path: String
+    public var added: Int
+    public var deleted: Int
+
+    public init(path: String, added: Int, deleted: Int) {
+        self.path = path
+        self.added = added
+        self.deleted = deleted
+    }
+}
+
 public struct DiffInfo: Sendable, Hashable, Codable {
     public var paths: [String]
     public var added: Int
     public var deleted: Int
+    public var files: [DiffFile]
 
     public var lines: Int {
         get { added + deleted }
@@ -208,14 +221,37 @@ public struct DiffInfo: Sendable, Hashable, Codable {
         }
     }
 
-    public init(paths: [String] = [], added: Int = 0, deleted: Int = 0) {
+    public init(paths: [String] = [], added: Int = 0, deleted: Int = 0, files: [DiffFile] = []) {
         self.paths = paths
         self.added = added
         self.deleted = deleted
+        self.files = files
+    }
+
+    public init(files: [DiffFile]) {
+        self.init(paths: files.map(\.path), added: files.map(\.added).reduce(0, +), deleted: files.map(\.deleted).reduce(0, +), files: files)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            paths: try container.decode([String].self, forKey: .paths),
+            added: try container.decode(Int.self, forKey: .added),
+            deleted: try container.decode(Int.self, forKey: .deleted),
+            files: try container.decodeIfPresent([DiffFile].self, forKey: .files) ?? []
+        )
     }
 
     public init(paths: [String] = [], lines: Int) {
         self.init(paths: paths, added: lines, deleted: 0)
+    }
+
+    static func numstat(_ output: String) -> [DiffFile] {
+        output.split(separator: "\n").compactMap { row in
+            let columns = row.split(separator: "\t", maxSplits: 2).map(String.init)
+            guard columns.count == 3 else { return nil }
+            return DiffFile(path: columns[2], added: Int(columns[0]) ?? 0, deleted: Int(columns[1]) ?? 0)
+        }
     }
 }
 

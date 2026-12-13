@@ -591,6 +591,16 @@ public enum MergeQueueCommands {
         public var taskId: Int64
         public init(taskId: Int64) { self.taskId = taskId }
     }
+
+    public struct Reorder: DaemonCommand {
+        public static let name = "mergeQueue.reorder"
+        public var projectId: Int64
+        public var taskIds: [Int64]
+        public init(projectId: Int64, taskIds: [Int64]) {
+            self.projectId = projectId
+            self.taskIds = taskIds
+        }
+    }
 }
 
 public enum UsageCommands {

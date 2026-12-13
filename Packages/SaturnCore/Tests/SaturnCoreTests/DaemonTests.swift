@@ -537,4 +537,41 @@ import Testing
         client.stop()
         await h.cleanUp()
     }
+
+    @Test func mergeQueueReorderMovesNamedTasksToTheFrontAndRefusesStrangers() async throws {
+        let h = try await DaemonHarness.make()
+        let (project, first) = try DaemonTests().makeChat(h)
+        let second = try h.host.database.insert(Chat(
+            projectId: project.id!, title: "Second", body: "", source: .chat, status: .incoming, createdAt: .now, updatedAt: .now
+        ))
+        for (index, task) in [first, second].enumerated() {
+            let run = try h.host.database.insert(Run(
+                projectId: project.id!, taskId: task.id!, currentStep: DeliveryPipeline.mergeID, status: .queuedToMerge,
+                startedAt: Date(), title: task.title
+            ), state: RunEngineState(crew: .standard))
+            try h.host.mergeQueue.enqueue(run: run, deliveryBranch: "delivery-\(index)", baseBranch: "main")
+        }
+        #expect(RemoteAccessPolicy.allows(command: MergeQueueCommands.Reorder.name))
+        let client = try await h.connectedClient()
+
+        _ = try await client.send(MergeQueueCommands.Reorder(projectId: project.id!, taskIds: [second.id!]))
+
+        #expect(h.host.mergeQueue.entries.sorted { $0.position < $1.position }.map(\.taskId) == [second.id!, first.id!])
+        await #expect(throws: CommandFailure.self) {
+            _ = try await client.send(MergeQueueCommands.Reorder(projectId: project.id!, taskIds: [4242]))
+        }
+        client.stop()
+        await h.cleanUp()
+    }
+
+    @Test func diffInfoCarriesPerFileCountsAndDecodesOlderPayloads() throws {
+        let files = DiffInfo.numstat("3\t1\tSources/a.swift\n-\t-\tlogo.png\n")
+        #expect(files == [DiffFile(path: "Sources/a.swift", added: 3, deleted: 1), DiffFile(path: "logo.png", added: 0, deleted: 0)])
+        let info = DiffInfo(files: files)
+        #expect(info.paths == ["Sources/a.swift", "logo.png"] && info.added == 3 && info.deleted == 1)
+        let decoded = try JSONDecoder().decode(DiffInfo.self, from: JSONEncoder().encode(info))
+        #expect(decoded == info)
+        let legacy = try JSONDecoder().decode(DiffInfo.self, from: Data(#"{"paths":["a"],"added":2,"deleted":0}"#.utf8))
+        #expect(legacy.files.isEmpty && legacy.added == 2)
+    }
 }

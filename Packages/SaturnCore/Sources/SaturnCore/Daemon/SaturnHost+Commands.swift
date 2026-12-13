@@ -23,6 +23,10 @@ extension SaturnHost {
             try await mergeQueue.remove(taskId: command.taskId)
             return Done()
         }
+        router.register(MergeQueueCommands.Reorder.self) { [unowned self] command in
+            try mergeQueue.reorder(projectId: command.projectId, taskIds: command.taskIds)
+            return Done()
+        }
     }
 
     private func registerUsageCommands() {

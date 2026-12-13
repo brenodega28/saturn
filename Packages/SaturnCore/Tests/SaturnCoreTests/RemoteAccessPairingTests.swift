@@ -94,7 +94,7 @@ final class TestClock: Sendable {
         #expect(RemoteAccessPolicy.allows(file: .specDraft))
         #expect(RemoteAccessPolicy.allows(file: .attachment))
         #expect(!RemoteAccessPolicy.allows(file: .agentFile))
-        #expect(!RemoteAccessPolicy.allows(file: .evidence))
+        #expect(RemoteAccessPolicy.allows(file: .evidence))
     }
 
     @Test func localNetworkMeansThePrivateIPv4Ranges() {

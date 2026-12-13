@@ -70,7 +70,7 @@ import Testing
         let delete = try await socket.perform(ChatCommands.Delete(chatID: chat.id!))
         #expect(delete.error?.code == .forbidden)
 
-        let request = FileRequest(kind: .evidence, id: "1")
+        let request = FileRequest(kind: .agentFile, id: "1/notes.md")
         try socket.send(.file(request))
         var chunk: FileChunk?
         while chunk == nil {

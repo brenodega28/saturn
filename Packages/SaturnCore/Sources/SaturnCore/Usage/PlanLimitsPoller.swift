@@ -64,10 +64,14 @@ public final class PlanLimitsPoller {
         return min(nextDelay, .seconds(soonest))
     }
 
+    private var hasGuardReading = false
+
     public func updateGuards() {
         let now = clock()
         let next = limits.map { PlanLimitGuard.tripped(limits: $0, threshold: threshold) }?.filter { !$0.isCleared(now: now, threshold: threshold) } ?? []
-        guard next != guards else { return }
+        let isFirstReading = limits != nil && !hasGuardReading
+        guard next != guards || isFirstReading else { return }
+        hasGuardReading = hasGuardReading || limits != nil
         guards = next
         onGuardsChange?(next)
     }

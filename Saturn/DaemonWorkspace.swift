@@ -32,6 +32,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     var chatSelections: [Int64: ChatSelection] = [:]
     var requestPageProjectIDs: Set<Int64> = []
     var changesRunSelections: [Int64: Int64] = [:]
+    var changesFileSelections: [Int64: String] = [:]
     var skillPlugins: [Int64: [SkillPlugin]] = [:]
     var settingsSections: [Int64: SettingsSection] = [:]
     var appRunners: [Int64: AppRunner] = [:]

@@ -99,6 +99,12 @@ enum FixtureCatalog {
         ViewFixture(view: "ProjectPane", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 520)) {
             ProjectPaneFixtures.pane()
         },
+        ViewFixture(view: "CommanderPane", name: "commander", size: CGSize(width: Tokens.Size.sidebar, height: 1180)) {
+            CommanderFixtures.pane(isGeneral: false)
+        },
+        ViewFixture(view: "CommanderPane", name: "general", size: CGSize(width: Tokens.Size.sidebar, height: 900)) {
+            CommanderFixtures.pane(isGeneral: true)
+        },
         ViewFixture(view: "SpendLimitsCard", name: "every-mac", size: CGSize(width: 360, height: 440)) {
             SpendLimitsCard(macs: SpendFixtures.macs, limits: SpendFixtures.limits)
         },
@@ -300,6 +306,12 @@ enum FixtureCatalog {
         },
         ViewFixture(view: "RunGraphCard", name: "older-workflow", size: CGSize(width: 960, height: 240)) {
             RunGraphCard(graph: PipelineFixtures.legacyGraph, roles: [], isLegacy: true).padding(16)
+        },
+        ViewFixture(view: "TaskPane", name: "mixed-criteria", size: CGSize(width: 340, height: 1180)) {
+            TaskPaneFixtures.pane(data: TaskPaneFixtures.data, openCriterion: 1)
+        },
+        ViewFixture(view: "TaskPane", name: "before-planning", size: CGSize(width: 340, height: 520)) {
+            TaskPaneFixtures.pane(data: TaskPaneFixtures.empty, openCriterion: nil)
         },
     ]
 
@@ -1005,6 +1017,136 @@ enum MirroredTaskCardsFixtures {
             .padding(24)
             .frame(maxHeight: .infinity, alignment: .top)
             .background(Tokens.window)
+        )
+    }
+}
+
+@MainActor
+enum TaskPaneFixtures {
+    static let project = SidebarFixtures.projects[0].project
+    static let now = Date()
+
+    static let chat = Chat(
+        id: 61, projectId: 1, title: "Mac: TaskPane with criteria checklist",
+        body: "Show every acceptance criterion, live workers, changes and checks in the task side bar.",
+        source: .chat, status: .running, kind: .task, createdAt: now.addingTimeInterval(-2700), updatedAt: now
+    )
+
+    static let criteria = [
+        RunCriterion(criterion: "The side bar shows every acceptance criterion with its status", status: .pass, evidence: "TaskPaneContent renders CriteriaSection first; see ChatSideBarTaskPane.swift:60."),
+        RunCriterion(criterion: "Clicking a criterion reveals its evidence", status: .pass, evidence: "CriterionRow toggles an expanded evidence block; covered by the render-view fixture."),
+        RunCriterion(criterion: "Changes list files with +/− counts and each opens its diff", status: .fail, evidence: "Clicking a file opens the Changes tab but doesn’t scroll to the file yet."),
+        RunCriterion(criterion: "Screenshots open full size", status: .notVerified, evidence: "No display on the build host, so the click couldn’t be exercised."),
+        RunCriterion(criterion: "Light and dark screenshots are attached", status: .pending, evidence: nil),
+    ]
+
+    static let worker = WorkerLine(
+        id: 9, name: "Builder 136", model: "Sonnet 5.5", command: "Bash xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO",
+        startedAt: now.addingTimeInterval(-754), costUSD: 2.31, state: .working
+    )
+
+    static let pins = [
+        Pin(id: 1, runId: 1, agentId: 9, file: "Saturn/Views/MainWindow/Sidebar/ChatSideBarTaskModel.swift", startLine: 14, endLine: 18, title: "Command sends both runId and runID", tags: [], explanation: "", createdAt: now, updatedAt: now),
+        Pin(id: 2, runId: 1, agentId: 9, file: "Saturn/Views/MainWindow/Sidebar/ChatSideBarTaskPane.swift", startLine: 22, endLine: 22, title: "Reload key reads every worker", tags: [], explanation: "", createdAt: now, updatedAt: now),
+    ]
+
+    static let screenshots: [Evidence] = (1...3).map { index in
+        let url = FileManager.default.temporaryDirectory.appending(path: "render-view-task-shot-\(index).png")
+        let image = NSImage(size: NSSize(width: 192, height: 128), flipped: false) { rect in
+            [NSColor.systemTeal, .systemIndigo, .systemOrange][index - 1].setFill()
+            rect.fill()
+            return true
+        }
+        if let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            try? png.write(to: url)
+        }
+        return Evidence(id: Int64(index), runId: 1, agentId: 9, kind: .screenshot, title: "Task pane \(index)", file: url.path, createdAt: now)
+    }
+
+    static var checks: ChatChecks {
+        let step = RunStep(id: 1, runId: 1, stepId: "checks", status: .succeeded, startedAt: now)
+        return ChatChecks.make(run: nil, steps: [step], hasWorkers: true)
+    }
+
+    static let data = TaskPaneData(
+        criteria: criteria, workers: [worker], hasPlanned: true,
+        changes: [
+            FileChange(path: "Saturn/Views/MainWindow/Sidebar/ChatSideBarTaskPane.swift", added: 74, deleted: 312),
+            FileChange(path: "Saturn/Views/MainWindow/Sidebar/ChatSideBarTaskSections.swift", added: 288, deleted: 0),
+            FileChange(path: "tools/render-view/Sources/Tool/Fixtures.swift", added: 96, deleted: 2),
+        ],
+        openPins: pins, checks: checks, screenshots: screenshots
+    )
+
+    static let empty = TaskPaneData(checks: ChatChecks.make(run: nil, steps: [], hasWorkers: false))
+
+    static func pane(data: TaskPaneData, openCriterion: Int?) -> some View {
+        ProjectPaneFixtures.injected(
+            TaskPaneContent(
+                project: project, chat: chat, stage: .building, owner: "Builder", hasRun: data.hasPlanned, data: data,
+                openChanges: {}, openRun: nil,
+                expandedCriteria: openCriterion.map { [criteria[$0].id] } ?? []
+            )
+            .background(Tokens.side)
+        )
+    }
+}
+
+@MainActor
+enum CommanderFixtures {
+    static let saturn = MergeQueueFixtures.saturn
+    static let api = MergeQueueFixtures.api
+
+    static let summaries = [
+        MergeQueueFixtures.summary(21, "Rename the agent tiers", stage: .needsYou, minutesAgo: 31),
+        MergeQueueFixtures.summary(22, "Provider-aware model picker", stage: .building, minutesAgo: 3),
+        MergeQueueFixtures.summary(23, "Spend notices only in task chats", stage: .readyToMerge, minutesAgo: 20),
+        MergeQueueFixtures.summary(24, "Machine health list in the sidebar", stage: .queuedToMerge, minutesAgo: 9, queue: (.conflict, 1)),
+        MergeQueueFixtures.summary(25, "Usage page copy", stage: .finished, minutesAgo: 120),
+    ]
+
+    static let generalSummaries = summaries + [
+        MergeQueueFixtures.summary(31, "Healthz endpoint", project: api, stage: .building, minutesAgo: 5),
+        MergeQueueFixtures.summary(32, "Add refunds", project: api, stage: .needsYou, minutesAgo: 14),
+    ]
+
+    static let queue = [
+        MergeQueueEntry(id: 1, projectId: 1, taskId: 24, runId: 24, ownerChatId: 1, title: "Machine health list in the sidebar", state: .conflict, position: 1, conflictFiles: ["src/cart.ts", "src/refund.ts"]),
+        MergeQueueEntry(id: 2, projectId: 1, taskId: 23, runId: 23, ownerChatId: 1, title: "Spend notices only in task chats", state: .queued, position: 2),
+        MergeQueueEntry(id: 3, projectId: 1, taskId: 26, runId: 26, ownerChatId: 1, title: "Fix VAT", state: .held, position: 3, holdUntilTaskId: 24, holdUntilTitle: "Machine health list in the sidebar"),
+    ]
+
+    static let origin = CommanderOriginState(status: OriginStatus(
+        branch: "main", upstream: "origin/main", ahead: 3, behind: 1,
+        recent: [
+            OriginCommit(sha: "ee77230a1", subject: "Merge daemon version and update daemon", date: .now),
+            OriginCommit(sha: "5c69662b2", subject: "Update spec: Daemon version", date: .now),
+            OriginCommit(sha: "e7cab02c3", subject: "Show daemon version and update available", date: .now),
+            OriginCommit(sha: "ab4d298d4", subject: "Hash-based SSH upgrade", date: .now),
+            OriginCommit(sha: "7356ff6e5", subject: "Wrap machine page facts", date: .now),
+        ],
+        checkedAt: .now
+    ))
+
+    static let limits = CommanderLimits(bars: [
+        LimitBar(title: "Claude 5-hour", percent: 42, caption: "resets 4:10 PM"),
+        LimitBar(title: "Claude weekly", percent: 86, caption: "resets Fri 9:00 AM"),
+    ])
+
+    static func pane(isGeneral: Bool) -> some View {
+        let rows = isGeneral ? generalSummaries : summaries
+        let steps: [Int64: String] = [22: "Checker 28 · Ran tests", 31: "Builder 4 · Edited 3 files"]
+        let groups = CommanderTasks.groups(rows, showsProject: isGeneral) { $0.chat.id.flatMap { steps[$0] } }
+        return ProjectPaneFixtures.injected(
+            CommanderContent(
+                groups: groups,
+                queue: isGeneral ? nil : queue,
+                origin: isGeneral ? nil : origin,
+                spend: CommanderSpend(today: 3.42, week: isGeneral ? 61.9 : 24.15),
+                limits: limits,
+                runProject: isGeneral ? nil : saturn
+            )
+            .background(Tokens.side)
         )
     }
 }

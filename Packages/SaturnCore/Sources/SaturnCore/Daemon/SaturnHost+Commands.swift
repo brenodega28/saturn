@@ -15,11 +15,17 @@ extension SaturnHost {
         registerUsageCommands()
         registerMachineCommands()
         registerMergeQueueCommands()
+        registerOriginCommands()
     }
 
     private func registerMergeQueueCommands() {
         router.register(MergeQueueCommands.Remove.self) { [unowned self] command in
             try await mergeQueue.remove(taskId: command.taskId)
+            return Done()
+        }
+        router.register(MergeQueueCommands.Reorder.self) { [unowned self] command in
+            let fixed = Set(try mergeQueue.items(projectId: command.projectId).filter { !$0.state.holdsPlace || $0.state == .merging }.map(\.taskId))
+            try mergeQueue.reorder(projectId: command.projectId, taskIds: command.taskIds.filter { !fixed.contains($0) })
             return Done()
         }
     }

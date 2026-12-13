@@ -32,7 +32,7 @@ function permission(id: number, taskId: number, minute: number, status: string |
 }
 
 function records(chats: Chat[], requests: ChatRequest[], messages: ChatMessage[] = []): Records {
-  return { projects: [], chats: [chat(1, { kind: 'chat', parentChatId: null }), ...chats], runs: [], agents: [], messages, requests, steps: [], usage: [] }
+  return { projects: [], chats: [chat(1, { kind: 'chat', parentChatId: null }), ...chats], runs: [], agents: [], messages, requests, steps: [], usage: [], pins: [], evidence: [] }
 }
 
 const mirrored = (data: Records) => chatThread(data, 1).filter((item) => item.type === 'taskCard')

@@ -86,6 +86,7 @@ export interface AppState {
   projectFilter: number | null
   search: string
   reviewing: boolean
+  reviewFile: string | null
   composing: boolean
   composingProjectID: number | null
   machineOpen: boolean
@@ -104,7 +105,7 @@ export interface AppState {
   setDetailsTab: (tab: DetailsTab) => void
   setProjectFilter: (projectID: number | null) => void
   setSearch: (search: string) => void
-  setReviewing: (reviewing: boolean) => void
+  setReviewing: (reviewing: boolean, file?: string | null) => void
   setComposing: (composing: boolean, projectID?: number | null, daemonID?: string) => void
   loadDiff: (runID: number, force?: boolean) => void
   loadActivity: (chatID: number) => void
@@ -147,6 +148,7 @@ export const useApp = create<AppState>((set, get) => ({
   projectFilter: null,
   search: '',
   reviewing: false,
+  reviewFile: null,
   composing: false,
   composingProjectID: null,
   machineOpen: false,
@@ -214,7 +216,7 @@ export const useApp = create<AppState>((set, get) => ({
 
   openChat: (chatID, daemonID) => {
     const owner = daemonID === undefined ? get().chatDaemonID : ownerKey(get(), daemonID)
-    set({ chatID, chatDaemonID: owner, drawer: 'none', reviewing: false, composing: false, composingProjectID: null })
+    set({ chatID, chatDaemonID: owner, drawer: 'none', reviewing: false, reviewFile: null, composing: false, composingProjectID: null })
     void selectFocus(get())?.commands.markViewed(chatID).catch(() => undefined)
   },
   openGeneralChat: async () => {
@@ -231,7 +233,7 @@ export const useApp = create<AppState>((set, get) => ({
   setDetailsTab: (detailsTab) => set({ detailsTab }),
   setProjectFilter: (projectFilter) => set({ projectFilter }),
   setSearch: (search) => set({ search }),
-  setReviewing: (reviewing) => set({ reviewing, drawer: 'none' }),
+  setReviewing: (reviewing, file = null) => set({ reviewing, reviewFile: reviewing ? file : null, drawer: 'none' }),
   setComposing: (composing, projectID = null, daemonID) => set((state) => {
     const owner = daemonID === undefined ? state.chatDaemonID : ownerKey(state, daemonID)
     const moved = owner !== state.chatDaemonID

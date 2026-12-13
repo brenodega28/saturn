@@ -209,6 +209,9 @@ for (const scheme of ['dark', 'light']) {
   await page.waitForTimeout(300)
   await audit(page, `${scheme} task`)
   await page.screenshot({ path: `${out}/details-task-${scheme}.png` })
+  await page.getByRole('region', { name: 'Checks' }).scrollIntoViewIfNeeded()
+  await page.waitForTimeout(150)
+  await page.screenshot({ path: `${out}/details-task-checks-${scheme}.png` })
   for (const tab of ['Project', 'Log']) {
     await page.getByRole('tab', { name: tab }).click()
     await page.waitForTimeout(150)
@@ -280,6 +283,18 @@ for (const scheme of ['dark', 'light']) {
     await page.screenshot({ path: `${out}/commander-activity-${scheme}.png` })
   } catch (error) {
     problems.push(`${scheme} commander activity: ${error.message.split('\n')[0]}`)
+  }
+  try {
+    await page.getByRole('button', { name: 'Open task details' }).click()
+    await page.getByRole('tab', { name: 'Task' }).click()
+    await page.getByRole('region', { name: 'Main vs origin' }).waitFor({ timeout: 5000 })
+    await page.waitForTimeout(300)
+    await audit(page, `${scheme} commander details`)
+    await page.screenshot({ path: `${out}/details-commander-${scheme}.png` })
+    await page.getByRole('button', { name: 'Close details' }).click()
+  } catch (error) {
+    problems.push(`${scheme} commander details: ${error.message.split('\n')[0]}`)
+    await page.getByRole('button', { name: 'Close details' }).click().catch(() => {})
   }
   try {
     await page.getByRole('button', { name: 'Open chats' }).click()

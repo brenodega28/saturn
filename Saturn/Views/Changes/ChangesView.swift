@@ -86,8 +86,20 @@ struct ChangesView: View {
                 .sectionCard()
                 .clipShape(.rect(cornerRadius: 14, style: .continuous))
             }
+            .task(id: fileRequestKey(run)) {
+                guard let projectID = project.id, let path = workspace.changesFileSelections[projectID],
+                      store.loadedRunID == run.id, store.changeSet != nil else { return }
+                workspace.changesFileSelections[projectID] = nil
+                try? await Task.sleep(for: .milliseconds(100))
+                jump(to: path, proxy: proxy)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func fileRequestKey(_ run: Run) -> String {
+        let requested = project.id.flatMap { workspace.changesFileSelections[$0] } ?? "-"
+        return "\(requested)|\(store.loadedRunID.map(String.init) ?? "-")|\(store.changeSet != nil)|\(run.id.map(String.init) ?? "-")"
     }
 
     private func jump(to target: String, proxy: ScrollViewProxy) {

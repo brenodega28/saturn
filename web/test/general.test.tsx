@@ -44,7 +44,7 @@ function records(): Records {
       { id: 2, name: 'All projects', path: '/Users/dev', host: null, isOpen: true, runCommand: '', kind: 'global' },
     ],
     chats: [chat(10, 2, 'chat'), chat(11, 1, 'task', 10), chat(12, 2, 'chat')],
-    runs: [], agents: [], requests: [], steps: [], usage: [],
+    runs: [], agents: [], requests: [], steps: [], usage: [], pins: [], evidence: [],
     messages: [
       { id: 1, projectId: 1, taskId: 11, kind: 'note', text: 'Task started', title: null, status: null, runId: null, createdAt: date, attachments: null, permissionRequestId: null, permissionStatus: null, capability: null },
       { id: 2, projectId: 2, taskId: 12, kind: 'specDraft', text: JSON.stringify({ version: 2, criteria: 3, draftId: 'alpha', projectId: 1, projectName: 'saturn' }), title: 'Alpha', status: 'open', runId: null, createdAt: date, attachments: null, permissionRequestId: null, permissionStatus: null, capability: null },

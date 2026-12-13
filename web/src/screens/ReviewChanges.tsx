@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { plural } from '../format'
 import { selectCurrent, selectRecords, useApp, selectDiff } from '../store'
 import { chatChecks, checksLabel, reviewReady } from '../thread'
@@ -14,9 +14,14 @@ export function ReviewChanges() {
   const [feedback, setFeedback] = useState('')
   const [asking, setAsking] = useState(false)
   const [runPending, busy] = usePendingAction()
+  const focused = useRef<HTMLLIElement>(null)
   useEffect(() => {
     if (run) state.loadDiff(run.id, true)
   }, [run?.id])
+  const diffReady = run ? selectDiff(state, run.id)?.status === 'ready' : false
+  useEffect(() => {
+    focused.current?.scrollIntoView?.({ block: 'center' })
+  }, [state.reviewFile, diffReady])
   if (!summary || !run) return null
   const diff = selectDiff(state, run.id)
   const checks = chatChecks(run, records.steps, summary.hold, summary.workers.length > 0)
@@ -68,7 +73,16 @@ export function ReviewChanges() {
             {diff?.status === 'ready' && diff.diff.paths.length === 0 && <p className="muted-text">No changed files.</p>}
             {diff?.status === 'ready' && diff.diff.paths.length > 0 && (
               <ul className="list-card" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                {diff.diff.paths.map((path) => <li key={path} className="file-row"><span title={path}>{path}</span></li>)}
+                {diff.diff.paths.map((path) => {
+                  const count = diff.diff.files?.find((file) => file.path === path)
+                  const selected = path === state.reviewFile
+                  return (
+                    <li key={path} ref={selected ? focused : undefined} className={selected ? 'file-row selected' : 'file-row'} aria-current={selected || undefined}>
+                      <span title={path}>{path}</span>
+                      {count && <DiffCounts added={count.added} deleted={count.deleted} />}
+                    </li>
+                  )
+                })}
               </ul>
             )}
             <p className="muted-text">Line-by-line review and pins stay on the Mac.</p>

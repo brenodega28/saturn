@@ -33,18 +33,31 @@ const PLAN_ALERTS = [
   { id: 'antigravity-session-75-1797036000', provider: 'antigravity', window: 'session', threshold: 75, utilization: 99, resetsAt: '2026-12-11T00:40:00Z', at: '2026-12-10T19:30:00Z' },
 ]
 const MERGE_QUEUE = [
+  { id: 4, projectId: 1, taskId: 61, runId: 61, title: 'Fix the login redirect', state: 'conflict', position: 1, conflictFiles: ['src/auth/redirect.ts', 'src/App.tsx'] },
   { id: 1, projectId: 2, taskId: 4, runId: 4, title: 'Check the deploy script on the build box', state: 'resolving', position: 1, conflictFiles: ['deploy.sh'] },
   { id: 2, projectId: 3, taskId: 9, runId: 9, title: 'Add a CHANGELOG entry for 2.4', state: 'queued', position: 1, conflictFiles: [] },
 ]
 const MERGE_QUEUE_CHATS = { 2: 6 }
+const RUNNING_CHECKER = [28, { canResume: true, isUpdatingMemory: false, setupFailed: false, isQueued: false, isSettingUp: false, isRunning: true, isStopping: false, queuedMessages: [], lastOutputAt: '2026-11-25T14:31:00Z' }]
 function withLimits(line) {
   const message = JSON.parse(line)
   if (!message.live) return line
-  return JSON.stringify({ live: { _0: { ...message.live._0, spend: SPEND, planLimits: PLAN_LIMITS, planAlerts: PLAN_ALERTS, mergeQueue: MERGE_QUEUE } } })
+  const live = message.live._0
+  const agents = [...(live.agents ?? []), ...RUNNING_CHECKER]
+  return JSON.stringify({ live: { _0: { ...live, agents, spend: SPEND, planLimits: PLAN_LIMITS, planAlerts: PLAN_ALERTS, mergeQueue: MERGE_QUEUE } } })
 }
 const lines = readFileSync(resolve(root, 'fixtures/mobile-v6.jsonl'), 'utf8').split('\n').filter((line) => line.trim()).map(withLimits)
 const TOKEN = 'demo-token'
-const DIFF = { paths: ['src/Hamburger.tsx', 'src/MobileMenu.tsx', 'src/nav.module.css', 'src/nav.spec.ts', 'src/App.tsx', 'src/index.css', 'e2e/menu.spec.ts'], added: 186, deleted: 24 }
+const DIFF_FILES = [
+  { path: 'src/Hamburger.tsx', added: 48, deleted: 0 },
+  { path: 'src/MobileMenu.tsx', added: 72, deleted: 6 },
+  { path: 'src/nav.module.css', added: 22, deleted: 4 },
+  { path: 'src/nav.spec.ts', added: 18, deleted: 0 },
+  { path: 'src/App.tsx', added: 6, deleted: 11 },
+  { path: 'src/index.css', added: 2, deleted: 3 },
+  { path: 'e2e/menu.spec.ts', added: 18, deleted: 0 },
+]
+const DIFF = { paths: DIFF_FILES.map((file) => file.path), files: DIFF_FILES, added: 186, deleted: 24 }
 const RATING = JSON.parse(readFileSync(resolve(root, 'fixtures/repo-rating.json'), 'utf8'))
 const RATING_DETAIL = { ...RATING.payload, report: RATING.report, fixes: RATING.payload.fixes.map((fix) => ({ ...fix, prompt: RATING.prompts[fix.id] })) }
 const SPEC_WORKERS = [
@@ -62,6 +75,31 @@ function row(table, id, values) {
   return { table, op: 'upsert', rowID: id, row: encoded }
 }
 
+const SHOT_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+const CRITERIA = [
+  { criterion: 'The hamburger menu opens on tap', status: 'pass', evidence: 'nav.spec.ts › opens the menu on tap passed in 0.4s.' },
+  { criterion: 'The menu closes on outside tap', status: 'pass', evidence: 'e2e/menu.spec.ts covers the outside tap.' },
+  { criterion: 'The menu is reachable by keyboard', status: 'fail', evidence: 'Focus never leaves the page while the menu is open.' },
+  { criterion: 'Looks right at 390px wide', status: 'notVerified' },
+  { criterion: 'Works in dark mode', status: 'pending' },
+]
+const ORIGIN_STATUS = {
+  branch: 'main', upstream: 'origin/main', ahead: 2, behind: 0, checkedAt: '2026-11-25T14:30:00Z',
+  recent: [
+    { sha: '9f3c2ab41d', subject: 'Merge hamburger menu', date: '2026-11-25T14:20:00Z' },
+    { sha: '4be1d7c09a', subject: 'Add the nav tests', date: '2026-11-25T13:10:00Z' },
+    { sha: 'a01f55e3b2', subject: 'Release 3.1', date: '2026-11-24T17:00:00Z' },
+  ],
+}
+
+function reviewRows() {
+  return [
+    row('pin', 1, { runId: 3, file: 'src/MobileMenu.tsx', startLine: 42, title: 'Menu trap focus is never released', status: 'open', category: 'correctness' }),
+    row('evidence', 1, { runId: 3, kind: 'screenshot', title: 'Menu closed' }),
+    row('evidence', 2, { runId: 3, kind: 'screenshot', title: 'Menu open' }),
+  ]
+}
+
 function demoBatch(seq) {
   const changes = [
     row('task', 1, {
@@ -74,9 +112,11 @@ function demoBatch(seq) {
       projectId: 1, taskId: 20, kind: 'specDraft', title: 'Tidy the footer', status: 'open', createdAt: '2026-11-25 14:44:00.000',
       text: JSON.stringify({ version: 1, criteria: 2, brief: 'Footer links come from the engine; the app shows them in a card.', criteriaText: ['The footer lists every link', 'The card fits a phone'], workers: SPEC_WORKERS }),
     }),
+    ...reviewRows(),
     ...mergeApprovalRows(),
     ...gateRows(),
     ...planLimitRows(),
+    ...runningTaskRows(),
     ...clearedChatRows(),
   ].map((change, index) => ({ ...change, seq: seq + index + 1 }))
   return JSON.stringify({ changes: { _0: { changes, seq: seq + changes.length } } })
@@ -155,6 +195,15 @@ function planLimitRows() {
     row('chatRequest', 92, { projectId: 1, taskId: 62, runId: 62, kind: 'plan_limit', title: 'Plan limit reached', body: 'The crew paused before the next step.', status: 'open', createdAt: '2026-11-25 14:20:00.000' }),
     agent(62, 'sonnet', 'Settings Dev'),
     agent(63, 'agy:gemini-3-pro', 'Antigravity Dev'),
+  ]
+}
+
+function runningTaskRows() {
+  return [
+    row('task', 64, { projectId: 1, title: 'Speed up the CI cache', body: '', source: 'chat', status: 'running', kind: 'task', parentChatId: 11, createdAt: '2026-11-25 13:30:00.000', updatedAt: '2026-11-25 14:31:00.000' }),
+    row('run', 64, { projectId: 1, taskId: 64, workflow: 'delivery', currentStep: 'check:Ran tests', status: 'running', startedAt: '2026-11-25 13:35:00.000', title: 'Speed up the CI cache', workflowSnapshot: '', engineState: JSON.stringify({ crew: { checkers: [{ name: 'Ran tests' }] } }), baseBranch: 'main', costUSD: 1.84 }),
+    row('runStep', 95, { runId: 64, stepId: 'check:Ran tests', iteration: 1, status: 'running', costUSD: 0.42, startedAt: '2026-11-25 14:25:00.000' }),
+    row('agent', 28, { projectId: 1, runId: 64, role: 'checker', name: 'Checker 28', status: 'running', model: 'sonnet', createdAt: '2026-11-25 14:25:00.000', updatedAt: '2026-11-25 14:31:00.000' }),
   ]
 }
 
@@ -253,7 +302,7 @@ function fleetBatch(seq) {
   return JSON.stringify({ changes: { _0: { changes, seq: seq + changes.length } } })
 }
 
-const ANSWERS = { 'fleet.list': FLEET_LIST, 'chat.clearedHistory': CLEARED_HISTORY, 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'run.push': 'Pushed.', 'chat.repoRating': RATING_DETAIL }
+const ANSWERS = { 'fleet.list': FLEET_LIST, 'chat.clearedHistory': CLEARED_HISTORY, 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'run.push': 'Pushed.', 'chat.repoRating': RATING_DETAIL, 'run.criteria': CRITERIA, 'project.originStatus': ORIGIN_STATUS, 'project.push': { ok: true, output: 'To origin: main -> main' } }
 
 const STEP_MS = Number(process.env.DEMO_DIAGNOSTICS_STEP_MS ?? 1500)
 const machineOverrides = {}
@@ -328,7 +377,11 @@ sockets.on('connection', (socket, request) => {
       const ok = Buffer.from(JSON.stringify(answer)).toString('base64')
       socket.send(JSON.stringify({ result: { _0: { id, ok } } }))
     } else if (message.file) {
-      const { requestID } = message.file._0
+      const { requestID, kind } = message.file._0
+      if (kind === 'evidence') {
+        socket.send(JSON.stringify({ fileChunk: { _0: { requestID, offset: 0, data: SHOT_PNG.toString('base64'), end: true, caughtUp: false } } }))
+        return
+      }
       const text = Buffer.from('## Summary\nCheck that one e2e test covers sign-up to checkout.\n').toString('base64')
       socket.send(JSON.stringify({ fileChunk: { _0: { requestID, offset: 0, data: text, end: true, caughtUp: false } } }))
     }

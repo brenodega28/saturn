@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
+import { DIFF, renderApp, startFixture } from './helpers'
 
 let server: FixtureServer | undefined
 
@@ -157,6 +157,34 @@ describe('Task details', () => {
     const workers = within(drawer).getByRole('region', { name: 'Workers' })
     expect(within(workers).getByText('Front-end Dev')).toBeInTheDocument()
     expect(within(workers).getAllByText('Opus').length).toBeGreaterThan(0)
+  })
+
+  it('opens the clicked file in the review instead of the whole review', async () => {
+    server = await startFixture({
+      'run.criteria': () => CRITERIA,
+      'run.diffSummary': () => ({ ...DIFF, files: [{ path: 'src/MobileMenu.tsx', added: 96, deleted: 4 }] }),
+    })
+    await renderApp(server, 3)
+    const drawer = await openDetails()
+    const changes = within(drawer).getByRole('region', { name: 'Changes' })
+    await userEvent.setup().click(await within(changes).findByRole('button', { name: /src\/MobileMenu\.tsx/ }))
+    const review = screen.getByRole('dialog', { name: 'Review changes' })
+    const files = within(review).getByRole('region', { name: 'Changed files' })
+    const selected = await within(files).findByText('src/MobileMenu.tsx')
+    expect(selected.closest('li')).toHaveAttribute('aria-current', 'true')
+    expect(within(selected.closest('li')!).getByText('+96')).toBeInTheDocument()
+    expect(within(files).getByText('src/App.tsx').closest('li')).not.toHaveAttribute('aria-current')
+  })
+
+  it('opens the whole review from the more row', async () => {
+    const paths = Array.from({ length: 10 }, (_, index) => `src/file${index}.ts`)
+    server = await startFixture({ 'run.criteria': () => CRITERIA, 'run.diffSummary': () => ({ paths, added: 10, deleted: 0 }) })
+    await renderApp(server, 3)
+    const drawer = await openDetails()
+    await userEvent.setup().click(await within(drawer).findByRole('button', { name: '2 more' }))
+    const review = screen.getByRole('dialog', { name: 'Review changes' })
+    await within(review).findByText('src/file0.ts')
+    expect(within(review).queryByRole('listitem', { current: true })).toBeNull()
   })
 
   it('shows a placeholder when a screenshot fails to load', async () => {

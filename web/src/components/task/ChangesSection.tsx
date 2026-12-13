@@ -10,7 +10,7 @@ export function ChangesSection({ summary }: { summary: ChatSummary }) {
   const ready = diff?.status === 'ready' ? diff.diff : undefined
   const paths = ready?.paths ?? []
   const counts = new Map((ready?.files ?? []).map((file) => [file.path, file]))
-  const open = () => state.setReviewing(true)
+  const open = (file: string | null = null) => state.setReviewing(true, file)
   return (
     <section className="section" aria-label="Changes">
       <h3>
@@ -26,13 +26,13 @@ export function ChangesSection({ summary }: { summary: ChatSummary }) {
           {paths.slice(0, 8).map((path) => {
             const count = counts.get(path)
             return (
-              <button key={path} type="button" className="file-row hover" onClick={open}>
+              <button key={path} type="button" className="file-row hover" onClick={() => open(path)}>
                 <span title={path}>{path}</span>
                 {count && <DiffCounts added={count.added} deleted={count.deleted} />}
               </button>
             )
           })}
-          {paths.length > 8 && <button type="button" className="file-row hover more" onClick={open}>{paths.length - 8} more</button>}
+          {paths.length > 8 && <button type="button" className="file-row hover more" onClick={() => open()}>{paths.length - 8} more</button>}
         </div>
       )}
     </section>

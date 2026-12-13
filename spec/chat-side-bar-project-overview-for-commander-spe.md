@@ -1,6 +1,6 @@
 ---
 title: "Chat side bar: project overview for Commander, spec progress for tasks"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: "Adds the project.originStatus, project.push and run.criteria daemon commands with tests", model: opus, model_reason: Daemon protocol and git operations}
@@ -45,16 +45,16 @@ Four builders on distinct files, against the frozen daemon commands below. Engin
 
 ## Acceptance criteria
 
-- [ ] In a Commander chat on the Mac, the side bar's first tab shows Tasks grouped Needs you / Running / Ready to merge / Finished, with live step text for running tasks, and clicking a row opens that task
-- [ ] The Commander pane shows the merge queue with state and conflicts, and Remove/reorder work
-- [ ] The Commander pane shows commits ahead and behind origin and the last 5 commits. Push asks for confirmation, runs project.push, and the counts refresh to 0 ahead on success. Errors show inline
-- [ ] The Commander pane shows today's and this week's spend and plan-limit bars, and a compact Run app card. There is no Review changes button and there are no empty Changes, Checks or Workers sections
-- [ ] The General chat shows the tasks and spend sections across projects, without Main vs origin
-- [ ] In a task chat, the side bar shows every acceptance criterion with its pass/fail/not verified/pending status, and clicking one reveals the evidence
-- [ ] In a task chat, Workers list model, current command, elapsed time and cost live. Changes list files with +/− counts and each opens its diff. Checks show open pins first and screenshot thumbnails that open full size
-- [ ] Saturn Remote's details drawer shows the same Commander and task layouts at phone width, including Push with confirmation
-- [ ] SaturnCore tests cover originStatus (ahead/behind/no upstream/fetch error), push and run.criteria, including pending. Web tests cover both layouts and Push. The filtered SaturnCore suites, `npm test` and `npm run build` pass, and the unsigned Mac build succeeds
-- [ ] Light/dark render-view screenshots of CommanderPane and TaskPane, plus phone-width web screenshots of both
+- [x] In a Commander chat on the Mac, the side bar's first tab shows Tasks grouped Needs you / Running / Ready to merge / Finished, with live step text for running tasks, and clicking a row opens that task
+- [x] The Commander pane shows the merge queue with state and conflicts, and Remove/reorder work
+- [x] The Commander pane shows commits ahead and behind origin and the last 5 commits. Push asks for confirmation, runs project.push, and the counts refresh to 0 ahead on success. Errors show inline
+- [x] The Commander pane shows today's and this week's spend and plan-limit bars, and a compact Run app card. There is no Review changes button and there are no empty Changes, Checks or Workers sections
+- [x] The General chat shows the tasks and spend sections across projects, without Main vs origin
+- [x] In a task chat, the side bar shows every acceptance criterion with its pass/fail/not verified/pending status, and clicking one reveals the evidence
+- [x] In a task chat, Workers list model, current command, elapsed time and cost live. Changes list files with +/− counts and each opens its diff. Checks show open pins first and screenshot thumbnails that open full size
+- [x] Saturn Remote's details drawer shows the same Commander and task layouts at phone width, including Push with confirmation
+- [x] SaturnCore tests cover originStatus (ahead/behind/no upstream/fetch error), push and run.criteria, including pending. Web tests cover both layouts and Push. The filtered SaturnCore suites, `npm test` and `npm run build` pass, and the unsigned Mac build succeeds
+- [x] Light/dark render-view screenshots of CommanderPane and TaskPane, plus phone-width web screenshots of both
 
 ## Verification
 

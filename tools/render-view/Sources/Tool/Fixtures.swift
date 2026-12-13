@@ -148,6 +148,33 @@ enum FixtureCatalog {
             )
             .padding(16)
         },
+        ViewFixture(view: "ProviderBadges", name: "claude-only", size: CGSize(width: 260, height: 50)) {
+            ProviderBadges([.claude]).padding(16)
+        },
+        ViewFixture(view: "ProviderBadges", name: "both", size: CGSize(width: 260, height: 50)) {
+            ProviderBadges([.claude, .antigravity]).padding(16)
+        },
+        ViewFixture(view: "TaskHeading", name: "both-providers", size: CGSize(width: 420, height: 175)) {
+            TaskHeading(
+                chat: Chat(projectId: 1, title: "Hamburger menu for mobile", body: "A 3-bar menu that folds into an X, with a focus trap.", source: .chat, status: .running, kind: .task, createdAt: .now.addingTimeInterval(-3600), updatedAt: .now),
+                stage: .building, owner: AgentKind.pilot.name, providers: [.claude, .antigravity]
+            )
+            .padding(16)
+        },
+        ViewFixture(view: "PlanLimitHoldContent", name: "paused", size: CGSize(width: 560, height: 140)) {
+            PlanLimitHoldContent(
+                title: PlanLimitNotice.paused(PlanLimitGuard(provider: .claude, window: "week", utilization: 0.91, resetsAt: Date(timeIntervalSince1970: 1_765_702_800)), timeZone: .gmt),
+                detail: nil, resume: {}, fail: {}
+            )
+            .padding(16)
+        },
+        ViewFixture(view: "PlanLimitBannerContent", name: "commander", size: CGSize(width: 640, height: 80)) {
+            PlanLimitBannerContent(limits: [PlanLimitGuard(provider: .claude, window: "week", utilization: 0.91, resetsAt: Date(timeIntervalSince1970: 1_765_702_800))])
+                .padding(16)
+        },
+        ViewFixture(view: "PlanLimitThresholdControl", name: "default", size: CGSize(width: 520, height: 120)) {
+            PlanLimitThresholdControl(value: .constant(0.9)).padding(16)
+        },
         ViewFixture(view: "LegacyAgentNamesHint", name: "default", size: CGSize(width: 460, height: 90)) {
             LegacyAgentNamesHint(files: ["agents/lead.md"]) {}
                 .padding(16)

@@ -431,6 +431,7 @@ export interface LiveStateWire {
   spend?: SpendSummary
   planLimits?: PlanLimits
   planAlerts?: PlanLimitAlert[]
+  planLimitGuards?: PlanLimitGuard[]
   finishProgress?: FinishProgress[]
   hostHealth?: HostHealth
 }
@@ -498,6 +499,21 @@ export interface PlanLimits {
   updatedAt: ISODate
 }
 
+export type AgentProvider = 'claude' | 'antigravity'
+
+export interface PlanLimitGuard {
+  provider: AgentProvider
+  window: string
+  utilization: number
+  resetsAt?: ISODate
+}
+
+export const SET_PLAN_LIMIT_THRESHOLD = 'settings.setPlanLimitThreshold'
+export const RESOLVE_HOLD = 'run.resolveHold'
+
+export interface SetPlanLimitThresholdArgs { threshold: number }
+export interface ResolveHoldArgs { runID: number; action: 'continue' | 'fail' | 'retry' }
+
 export interface PlanLimitAlert {
   id: string
   provider: 'claude' | 'antigravity'
@@ -564,9 +580,15 @@ export interface LiveState {
   spend: SpendSummary | null
   planLimits: PlanLimits | null
   planAlerts: PlanLimitAlert[]
+  planLimitGuards: PlanLimitGuard[]
+}
+
+export function planLimitGuardsFromEvent(event: DaemonEvent): PlanLimitGuard[] | null {
+  return 'planLimit.changed' in event ? event['planLimit.changed'].guards : null
 }
 
 export type DaemonEvent =
+  | { 'planLimit.changed': { guards: PlanLimitGuard[] } }
   | { chatTurnEnded: { taskId: number } }
   | { worktreeRemoving: { path: string } }
   | { agentReplied: { agentId: number } }
@@ -639,6 +661,7 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     spend: wire.spend ?? null,
     planLimits: wire.planLimits ?? null,
     planAlerts: wire.planAlerts ?? [],
+    planLimitGuards: wire.planLimitGuards ?? [],
   }
 }
 
@@ -658,6 +681,7 @@ export function emptyLive(): LiveState {
     spend: null,
     planLimits: null,
     planAlerts: [],
+    planLimitGuards: [],
   }
 }
 

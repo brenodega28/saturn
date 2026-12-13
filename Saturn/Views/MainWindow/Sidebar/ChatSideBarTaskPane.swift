@@ -15,7 +15,7 @@ struct TaskPane: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    TaskHeading(chat: chat, stage: stage, owner: workspace.ownerName(of: chat, in: project))
+                    TaskHeading(chat: chat, stage: stage, owner: workspace.ownerName(of: chat, in: project), providers: chat.badgeProviders)
                     if chat.isTask {
                         StageBar(current: StageBar.current(stage, hasRun: run != nil), color: stage.color)
                     }
@@ -51,6 +51,7 @@ struct TaskHeading: View {
     let chat: Chat
     let stage: ChatStage
     let owner: String
+    var providers: [BadgeProvider] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -73,6 +74,7 @@ struct TaskHeading: View {
                         .lineLimit(1)
                 }
             }
+            if !providers.isEmpty { ProviderBadges(providers) }
             Text(chat.title)
                 .font(.system(size: 15.5, weight: .semibold))
                 .foregroundStyle(Tokens.text)

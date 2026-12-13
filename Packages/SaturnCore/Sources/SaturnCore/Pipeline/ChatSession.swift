@@ -547,6 +547,7 @@ public final class ChatSession {
         case .stepFailed: "a failed step"
         case .timedOut: "a timed-out step"
         case .gates: "a decision on gate findings"
+        case .planLimit: "a plan limit to reset"
         }
     }
 }

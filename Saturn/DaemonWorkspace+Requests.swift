@@ -227,6 +227,7 @@ final class RequestNotifier: NSObject, UNUserNotificationCenterDelegate {
         case .budget: "Budget"
         case .gate: "Gate findings"
         case .permission: "Permission"
+        case .planLimit: "Plan limit"
         }
     }
 

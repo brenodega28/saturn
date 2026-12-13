@@ -99,6 +99,7 @@ extension HoldReason {
         case .stepFailed: "Step failed"
         case .timedOut: "Step timed out"
         case .gates: "Gate findings"
+        case .planLimit: "Paused for plan limit"
         }
     }
 

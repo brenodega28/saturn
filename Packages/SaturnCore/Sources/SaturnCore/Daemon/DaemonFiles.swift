@@ -4,14 +4,21 @@ public struct DaemonSettings: Codable, Sendable, Hashable {
     public var providerMode: ProviderMode?
     public var remoteAccess: RemoteAccessSettings?
     public var autoFailover: Bool?
+    public var planLimitThreshold: Double?
 
-    public init(providerMode: ProviderMode? = nil, remoteAccess: RemoteAccessSettings? = nil, autoFailover: Bool? = nil) {
+    public init(
+        providerMode: ProviderMode? = nil, remoteAccess: RemoteAccessSettings? = nil, autoFailover: Bool? = nil, planLimitThreshold: Double? = nil
+    ) {
         self.providerMode = providerMode
         self.remoteAccess = remoteAccess
         self.autoFailover = autoFailover
+        self.planLimitThreshold = planLimitThreshold
     }
 
     public var isAutoFailoverEnabled: Bool { autoFailover ?? true }
+    public var effectivePlanLimitThreshold: Double {
+        PlanLimitGuard.clampThreshold(planLimitThreshold ?? PlanLimitGuard.defaultThreshold)
+    }
 }
 
 enum DaemonFiles {

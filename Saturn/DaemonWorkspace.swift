@@ -228,7 +228,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
             closeSpecTabs(chatID: taskId)
         case .readChat(let relayID, let daemon, let request):
             Task { await relayChat(relayID, daemon: daemon, request: request) }
-        case .agentReplied, .shuttingDown, .taskActivity, .machineDiagnostics:
+        case .agentReplied, .shuttingDown, .taskActivity, .machineDiagnostics, .planLimitChanged:
             break
         }
     }

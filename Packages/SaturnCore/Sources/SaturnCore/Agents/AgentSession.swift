@@ -348,7 +348,7 @@ public final class AgentSession: Identifiable {
         specCardRule.reset()
         var activeTurn = turn
         let initialProvider = ModelCatalog.agentProvider(for: agent.model)
-        if runtime.isProviderLimited(initialProvider),
+        if runtime.isProviderLimited(initialProvider) || runtime.planLimitDecision(for: agent) == .failover,
            let fallback = runtime.fallbackModel(for: agent.model, failingProvider: initialProvider) {
             activeTurn = switchProvider(from: initialProvider, to: fallback.provider, model: fallback.model, turn: turn)
         } else if shouldRollOverContext {

@@ -76,6 +76,7 @@ function demoBatch(seq) {
     }),
     ...mergeApprovalRows(),
     ...gateRows(),
+    ...planLimitRows(),
     ...clearedChatRows(),
   ].map((change, index) => ({ ...change, seq: seq + index + 1 }))
   return JSON.stringify({ changes: { _0: { changes, seq: seq + changes.length } } })
@@ -140,6 +141,20 @@ function gateRows() {
     row('chatRequest', 84, { projectId: 1, taskId: 61, runId: 61, kind: 'question', title: 'Which redirect target?', body: '', status: 'open', createdAt: '2026-11-25 14:06:00.000',
       questions: JSON.stringify([{ question: 'Where should the login redirect go after sign-in?', options: ['The dashboard', 'The last page'] }]) }),
     row('chatMessage', 312, { projectId: 1, taskId: 61, kind: 'permission', text: 'Run npm test -- login', permissionRequestId: 85, permissionStatus: 'pending', capability: 'shell', createdAt: '2026-11-25 14:07:00.000' }),
+  ]
+}
+
+function planLimitRows() {
+  const planLimit = { provider: 'claude', window: 'week', utilization: 0.91, resetsAt: '2026-12-14T09:00:00Z' }
+  const hold = JSON.stringify({ hold: { reason: 'plan_limit', stepId: 'build', runStepId: 91, requestId: 92, message: 'Paused: Claude weekly limit at 91%', planLimit, handledBy: 'user' } })
+  const agent = (id, model, name) => row('agent', id, { projectId: 1, runId: 62, role: 'builder', name, status: 'idle', model, createdAt: '2026-11-25 14:00:00.000', updatedAt: '2026-11-25 14:20:00.000' })
+  return [
+    row('task', 62, { projectId: 1, title: 'Migrate the settings screen', body: '', source: 'chat', status: 'running', kind: 'task', parentChatId: 11, createdAt: '2026-11-25 13:55:00.000', updatedAt: '2026-11-25 14:20:00.000' }),
+    row('run', 62, { projectId: 1, taskId: 62, workflow: 'delivery', currentStep: 'build', status: 'waitingOnYou', startedAt: '2026-11-25 14:00:00.000', title: 'Migrate the settings screen', workflowSnapshot: '', engineState: hold, baseBranch: 'main', costUSD: 0 }),
+    row('runStep', 91, { runId: 62, stepId: 'build', iteration: 1, status: 'waitingOnYou', costUSD: 0, startedAt: '2026-11-25 14:10:00.000' }),
+    row('chatRequest', 92, { projectId: 1, taskId: 62, runId: 62, kind: 'plan_limit', title: 'Plan limit reached', body: 'The crew paused before the next step.', status: 'open', createdAt: '2026-11-25 14:20:00.000' }),
+    agent(62, 'sonnet', 'Settings Dev'),
+    agent(63, 'agy:gemini-3-pro', 'Antigravity Dev'),
   ]
 }
 

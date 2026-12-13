@@ -373,26 +373,65 @@ import Testing
         await h.cleanUp()
     }
 
-    @Test func resolveHoldOverTheProtocolFailsAHeldRun() async throws {
-        let h = try await DaemonHarness.make()
+    func heldRun(_ h: DaemonHarness, _ client: DaemonClient, by guardrail: PlanLimitGuard) async throws -> Int64 {
         try await h.installLegacyWorkflows()
-        let client = try await h.connectedClient()
-        h.host.updatePlanLimitGuards([PlanLimitHoldTests.week])
-
+        h.host.updatePlanLimitGuards([guardrail])
         let project = try await client.send(ProjectCommands.Open(path: h.repo.root.path))
         let projectID = try #require(project.id)
         let chat = try await client.send(ChatCommands.CreateEmpty(projectID: projectID, title: "Add alpha", body: "One file."))
         let chatID = try #require(chat.id)
         let run = try await client.send(RunCommands.Start(chatID: chatID))
         let runID = try #require(run.id)
-        func hold() -> RunHold? { (try? client.database?.engineState(runId: runID))?.hold }
-        try await waitUntil { hold()?.reason == .planLimit }
-        #expect(hold()?.planLimit == PlanLimitHoldTests.week)
+        try await waitUntil { state(client, runID)?.hold?.reason == .planLimit }
+        #expect(state(client, runID)?.hold?.planLimit == guardrail)
+        return runID
+    }
 
-        try await client.send(RunCommands.ResolveHold(runID: runID, action: .fail, requestID: hold()?.requestId))
+    func state(_ client: DaemonClient, _ runID: Int64) -> RunEngineState? {
+        try? client.database?.engineState(runId: runID)
+    }
+
+    @Test func resolveHoldOverTheProtocolFailsAHeldRun() async throws {
+        let h = try await DaemonHarness.make()
+        let client = try await h.connectedClient()
+        let runID = try await heldRun(h, client, by: PlanLimitHoldTests.week)
+
+        try await client.send(RunCommands.ResolveHold(runID: runID, action: .fail, requestID: state(client, runID)?.hold?.requestId))
         try await waitUntil { (try? client.database?.run(id: runID))?.status == .failed }
-        #expect(hold() == nil)
+        #expect(state(client, runID)?.hold == nil)
         client.stop()
+        await h.cleanUp()
+    }
+
+    @Test func resolveHoldContinueOverTheProtocolResumesAnyway() async throws {
+        let h = try await DaemonHarness.make()
+        let client = try await h.connectedClient()
+        let runID = try await heldRun(h, client, by: PlanLimitHoldTests.week)
+
+        let command = RunCommands.ResolveHold(runID: runID, action: .continue, requestID: state(client, runID)?.hold?.requestId)
+        let wire = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(command)) as? [String: Any])
+        #expect(wire["runID"] as? Int64 == runID && wire["action"] as? String == "continue" && wire["runId"] == nil)
+        try await client.send(command)
+        try await waitUntil { state(client, runID)?.planLimitOverrides == [PlanLimitHoldTests.week] }
+        #expect(state(client, runID)?.hold?.reason != .planLimit)
+        #expect(try client.database?.run(id: runID)?.status != .failed)
+        client.stop()
+        await h.cleanUp()
+    }
+
+    @Test func aRestartedDaemonResumesAHoldWhoseWindowResetWhileItWasDown() async throws {
+        var h = try await DaemonHarness.make()
+        let client = try await h.connectedClient()
+        let lapsed = PlanLimitGuard(provider: .claude, window: "week", utilization: 0.91, resetsAt: .now.addingTimeInterval(-60))
+        let runID = try await heldRun(h, client, by: lapsed)
+        client.stop()
+
+        h = try await h.restarted()
+        let database = h.host.database
+        try await waitUntil { (try? database.engineState(runId: runID))?.hold?.reason != .planLimit }
+        let run = try database.run(id: runID)
+        let taskId = try #require(run?.taskId)
+        #expect(try database.chatMessages(taskId: taskId).contains { $0.text == "Resumed: Claude weekly limit is back under the limit." })
         await h.cleanUp()
     }
 

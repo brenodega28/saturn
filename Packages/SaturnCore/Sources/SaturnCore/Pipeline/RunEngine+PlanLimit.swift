@@ -108,8 +108,7 @@ extension RunEngine {
         guard let runId = run.id else { return }
         let key = "\(runId)|\(blocking.provider.wireId)|\(blocking.window)|\(blocking.resetsAt?.timeIntervalSince1970 ?? 0)"
         guard announcedFailovers.insert(key).inserted else { return }
-        let text = PlanLimitNotice.failedOver(blocking, to: blocking.provider.other)
-        try? database.insert(ChatMessage(projectId: run.projectId, taskId: run.taskId, kind: .note, text: text, runId: runId, createdAt: clock()))
+        postNote(PlanLimitNotice.failedOver(blocking, to: blocking.provider.other), on: run)
     }
 
     private func holdStalledRuns() {
@@ -133,11 +132,12 @@ extension RunEngine {
             guard var loaded = try? load(runId), let tripped = loaded.state.hold?.planLimit, isCleared(tripped, loaded) else { continue }
             loaded.state.planLimitOverrides.removeAll { override in !planLimitGuards.contains { $0.isSameWindow(as: override) } }
             try? resumeFromPlanLimit(&loaded, response: "auto_resume")
-            try? database.insert(ChatMessage(
-                projectId: loaded.run.projectId, taskId: loaded.run.taskId, kind: .note,
-                text: PlanLimitNotice.resumed(tripped), runId: runId, createdAt: clock()
-            ))
+            postNote(PlanLimitNotice.resumed(tripped), on: loaded.run)
         }
+    }
+
+    private func postNote(_ text: String, on run: Run) {
+        try? database.insert(ChatMessage(projectId: run.projectId, taskId: run.taskId, kind: .note, text: text, runId: run.id, createdAt: clock()))
     }
 
     private func resumeFromPlanLimit(_ loaded: inout LoadedRun, response: String) throws {

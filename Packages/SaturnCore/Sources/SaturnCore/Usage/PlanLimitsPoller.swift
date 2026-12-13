@@ -66,9 +66,13 @@ public final class PlanLimitsPoller {
 
     private var hasGuardReading = false
 
-    public func updateGuards() {
+    private var currentGuards: [PlanLimitGuard] {
         let now = clock()
-        let next = limits.map { PlanLimitGuard.tripped(limits: $0, threshold: threshold) }?.filter { !$0.isCleared(now: now, threshold: threshold) } ?? []
+        return limits.map { PlanLimitGuard.tripped(limits: $0, threshold: threshold) }?.filter { !$0.isCleared(now: now, threshold: threshold) } ?? []
+    }
+
+    public func updateGuards() {
+        let next = currentGuards
         let isFirstReading = limits != nil && !hasGuardReading
         guard next != guards || isFirstReading else { return }
         hasGuardReading = hasGuardReading || limits != nil

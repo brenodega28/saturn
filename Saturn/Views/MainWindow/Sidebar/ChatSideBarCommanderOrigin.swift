@@ -42,9 +42,10 @@ enum OriginCommands {
 struct CommanderOriginState: Equatable {
     var status: OriginStatus?
     var error: String?
+    var pushError: String?
     var isPushing = false
 
-    var message: String? { error ?? status?.error }
+    var message: String? { pushError ?? error ?? status?.error }
 }
 
 enum OriginSummary {

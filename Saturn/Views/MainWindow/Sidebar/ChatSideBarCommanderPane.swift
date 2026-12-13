@@ -89,13 +89,13 @@ struct CommanderPane: View {
         workspace.dispatch("Couldn’t reorder the merge queue", QueueOrderCommands.Reorder(projectId: id, taskIds: taskIds))
     }
 
-    private func refreshOrigin() async {
+    private func refreshOrigin(keepingError: Bool = false) async {
         guard let id = project.id, !isGeneral else { return }
         do {
             origin.status = try await workspace.send(OriginCommands.Status(projectId: id))
-            origin.error = nil
+            if !keepingError { origin.error = nil }
         } catch {
-            origin.error = error.localizedDescription
+            if !keepingError { origin.error = error.localizedDescription }
         }
     }
 
@@ -109,6 +109,6 @@ struct CommanderPane: View {
         } catch {
             origin.error = error.localizedDescription
         }
-        await refreshOrigin()
+        await refreshOrigin(keepingError: origin.error != nil)
     }
 }

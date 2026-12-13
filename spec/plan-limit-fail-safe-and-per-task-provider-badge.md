@@ -1,6 +1,6 @@
 ---
 title: Plan-limit fail-safe and per-task provider badge
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: "Builds the plan-limit guard, graceful hold, auto-resume, failover, threshold setting and protocol fields in SaturnCore", model: opus, model_reason: Engine and protocol work in the run pipeline}

@@ -15,7 +15,7 @@ struct TaskPane: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    TaskHeading(chat: chat, stage: stage, owner: workspace.ownerName(of: chat, in: project), providers: chat.isTask ? workspace.providers(of: chat, in: project) : [])
+                    TaskHeading(chat: chat, stage: stage, owner: workspace.ownerName(of: chat, in: project), providers: chat.badgeProviders)
                     if chat.isTask {
                         StageBar(current: StageBar.current(stage, hasRun: run != nil), color: stage.color)
                     }

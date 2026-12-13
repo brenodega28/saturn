@@ -131,7 +131,7 @@ private struct EnginesSettings: View {
 
 private struct PlanLimitThresholdRow: View {
     @Environment(AppModel.self) private var model
-    @State private var value = PlanLimitThreshold.standard
+    @State private var value = PlanLimitGuard.defaultThreshold
 
     var body: some View {
         PlanLimitThresholdControl(value: $value)
@@ -150,7 +150,7 @@ struct PlanLimitThresholdControl: View {
                 Spacer()
                 Text("\(Int((value * 100).rounded()))%").monospacedDigit().foregroundStyle(Theme.secondaryText)
             }
-            Slider(value: $value, in: PlanLimitThreshold.range, step: 0.01)
+            Slider(value: $value, in: PlanLimitGuard.thresholdRange, step: 0.01)
                 .accessibilityLabel("Plan limit threshold")
             Text("When a subscription window reaches this share of its limit, running tasks finish their current turn and pause until it resets. Chats keep working.")
                 .font(.system(size: 11.5))

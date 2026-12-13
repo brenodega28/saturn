@@ -77,12 +77,13 @@ extension ChatRequestKind {
         case .budget: "dollarsign.circle"
         case .gate: "exclamationmark.shield"
         case .permission: "hand.raised"
+        case .planLimit: "gauge.with.dots.needle.67percent"
         }
     }
 
     var tint: Color {
         switch self {
-        case .question, .approval, .permission, .gate, .budget, .loopLimit: Theme.warning
+        case .question, .approval, .permission, .gate, .budget, .loopLimit, .planLimit: Theme.warning
         case .pinReview: Theme.info
         case .failure: Theme.danger
         case .notice: Theme.neutral

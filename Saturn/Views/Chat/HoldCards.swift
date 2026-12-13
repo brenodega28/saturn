@@ -12,8 +12,8 @@ struct HoldCard: View {
 
     var body: some View {
         switch hold.reason {
-        case _ where hold.reason.isPlanLimit:
-            PlanLimitHoldCard(title: hold.message, detail: nil, run: run, reload: reload)
+        case .planLimit:
+            PlanLimitHoldCard(title: hold.planLimit.map { PlanLimitNotice.paused($0) } ?? hold.message, detail: nil, run: run, reload: reload)
         case _ where RunEngine.isFailedFinish(hold) && timeline.approvedEntry != nil:
             ApprovalCard(run: run, title: timeline.approvedEntry?.title ?? hold.message, detail: nil, reload: reload)
         case .approval:
@@ -40,7 +40,7 @@ struct HoldCard: View {
             }
         case .stepFailed where hold.isChecksExhausted(in: workspace.runPipeline(run)):
             ChecksExhaustedCard(run: run, project: project, rounds: run.checkRounds(in: project), reload: reload)
-        default:
+        case .stepFailed, .timedOut:
             DecisionCard(title: hold.message, detail: timeline.holdItem?.body, isStuck: true) {
                 DecisionButtons(
                     primary: ("Retry", "Run the step again"),

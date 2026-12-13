@@ -322,6 +322,7 @@ struct RequestChat: View {
         case .loopLimit: return "The work keeps going back and forth. Tell me whether to try once more."
         case .stepFailed, .timedOut: return "“\(step)” didn’t finish. Retry it, or stop the run."
         case .gates: return "The gates found things you need to decide on: continue, or send the work back."
+        case .planLimit: return "A plan limit is nearly used up. Resume anyway, or stop the run."
         }
     }
 }

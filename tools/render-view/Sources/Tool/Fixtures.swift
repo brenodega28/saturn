@@ -163,13 +163,13 @@ enum FixtureCatalog {
         },
         ViewFixture(view: "PlanLimitHoldContent", name: "paused", size: CGSize(width: 560, height: 140)) {
             PlanLimitHoldContent(
-                title: PlanLimitNotice(provider: .claude, window: "week", utilization: 0.91, resetsAt: Date(timeIntervalSince1970: 1_765_702_800)).message(timeZone: .gmt),
+                title: PlanLimitNotice.paused(PlanLimitGuard(provider: .claude, window: "week", utilization: 0.91, resetsAt: Date(timeIntervalSince1970: 1_765_702_800)), timeZone: .gmt),
                 detail: nil, resume: {}, fail: {}
             )
             .padding(16)
         },
         ViewFixture(view: "PlanLimitBannerContent", name: "commander", size: CGSize(width: 640, height: 80)) {
-            PlanLimitBannerContent(notices: [PlanLimitNotice(provider: .claude, window: "week", utilization: 0.91, resetsAt: Date(timeIntervalSince1970: 1_765_702_800))])
+            PlanLimitBannerContent(limits: [PlanLimitGuard(provider: .claude, window: "week", utilization: 0.91, resetsAt: Date(timeIntervalSince1970: 1_765_702_800))])
                 .padding(16)
         },
         ViewFixture(view: "PlanLimitThresholdControl", name: "default", size: CGSize(width: 520, height: 120)) {

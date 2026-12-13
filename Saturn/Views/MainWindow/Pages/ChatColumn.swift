@@ -45,7 +45,7 @@ struct ChatColumn: View {
                 HStack {
                     TaskParentLink(chat: selected)
                     Spacer()
-                    ProviderBadges(workspace.providers(of: selected, in: project))
+                    ProviderBadges(selected.badgeProviders)
                 }
                 .frame(maxWidth: Tokens.Size.transcript)
                 .padding(.horizontal, 28)

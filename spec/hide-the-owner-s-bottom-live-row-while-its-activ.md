@@ -1,6 +1,6 @@
 ---
 title: "Hide the owner's bottom live row while its activity list is running"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Mac Dev, reason: "Hides ThinkingRow in RequestChat.swift while the owner's activity line runs, plus fixture and screenshots", model: sonnet, model_reason: Small SwiftUI change in one view}

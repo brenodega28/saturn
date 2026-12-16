@@ -27,6 +27,7 @@ public enum ProposalStatus: String, Codable, Sendable, Hashable {
     case started
     case dismissed
     case applied
+    case denied
 }
 
 public enum PermissionCardStatus: String, Codable, Sendable, Hashable {

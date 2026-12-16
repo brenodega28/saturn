@@ -37,6 +37,11 @@ extension SaturnHost {
             }
             return runID
         }
+        router.register(ChatCommands.DenySpec.self) { [unowned self] command in
+            _ = try requireChat(command.chatID)
+            try await chatSession.denySpec(chatId: command.chatID, draftId: command.draftID)
+            return Done()
+        }
         router.register(ChatCommands.NewMainChat.self) { [unowned self] command in
             _ = try requireProject(command.projectID)
             return try database.startNewMainChat(projectId: command.projectID, reusingEmpty: true)

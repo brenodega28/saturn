@@ -340,6 +340,18 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
             return
         }
 
+        if line.contains("LIST-AGENTS-NOW") {
+            let reply = await callToolReturning("list_agents", arguments: "{}", mcpFile: mcpFile) ?? ""
+            writeFile("listed-agents.txt", reply)
+            say("Checked agents.")
+            return
+        }
+
+        if line.contains("you are the Pilot of the task") && fileExists("plan-on-seed") {
+            await callTool("submit_plan", arguments: #"{"summary":"Two parallel tasks","tasks":[{"title":"Add alpha","agent":"builder","files":["alpha.txt"]},{"title":"Add beta","agent":"builder","files":["beta.txt"]}]}"#, mcpFile: mcpFile)
+            return
+        }
+
         if line.contains("CHAT") {
             say("Thinking about it.")
             say("The repo only has a README.")
@@ -365,6 +377,7 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
             let steps = stepsRaw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             let checkers = steps.map { #"{"step":"\#($0)","model":"\#(cheap)","model_reason":"Small check"}"# }.joined(separator: ",")
             await callTool("submit_plan", arguments: #"{"summary":"Two parallel tasks","tasks":[{"id":"alpha","title":"Add alpha","agent":"builder","files":["alpha.txt"],"model":"\#(cheap)","model_reason":"One small file"},{"id":"beta","title":"Add beta","agent":"builder","files":["beta.txt"],"model":"\#(cheap)","model_reason":"One small file"}],"checkers":[\#(checkers)]}"#, mcpFile: mcpFile)
+            await pausePlanIfRequested()
             return
         }
 
@@ -374,6 +387,7 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
             } else {
                 await callTool("submit_plan", arguments: #"{"summary":"Two parallel tasks","tasks":[{"title":"Add alpha","agent":"builder","files":["alpha.txt"]},{"title":"Add beta","agent":"builder","files":["beta.txt"]}]}"#, mcpFile: mcpFile)
             }
+            await pausePlanIfRequested()
             return
         }
 
@@ -548,11 +562,23 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
 
     // MARK: MCP & Git helpers
 
+    private func pausePlanIfRequested() async {
+        guard fileExists("plan-pause") else { return }
+        writeFile("plan-submitted", "")
+        while !fileExists("plan-release") && !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+    }
+
     private func callTool(_ name: String, arguments: String, mcpFile: String?) async {
+        _ = await callToolReturning(name, arguments: arguments, mcpFile: mcpFile)
+    }
+
+    private func callToolReturning(_ name: String, arguments: String, mcpFile: String?) async -> String? {
         guard let mcpFile,
               let data = try? Data(contentsOf: URL(fileURLWithPath: mcpFile)),
               let urlString = Self.extractMCPURL(from: data),
-              let url = URL(string: urlString) else { return }
+              let url = URL(string: urlString) else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -560,7 +586,9 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
         if let (responseData, _) = try? await URLSession.shared.data(for: request) {
             let text = String(decoding: responseData, as: UTF8.self)
             appendFile("mcp.log", text + "\n")
+            return text
         }
+        return nil
     }
 
     private static func extractMCPURL(from data: Data) -> String? {

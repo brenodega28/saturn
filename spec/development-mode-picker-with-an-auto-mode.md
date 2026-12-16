@@ -1,6 +1,6 @@
 ---
 title: Development mode picker with an Auto mode
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Core Dev, reason: "Adds PlanMode.auto, its routing, guide text, chat defaults and tests in Packages/SaturnCore", model: opus, model_reason: Engine and tool-contract change that controls auto-merge}
@@ -39,14 +39,14 @@ Today `PlanMode` is `spec | vibe`. Its picker label shows just "Spec" or "Vibe" 
 
 ## Acceptance criteria
 
-- [ ] The Mac picker shows "Development: Spec", "Development: Vibe" and "Development: Auto", and selecting Auto saves planMode "auto" through chat.setPlanOptions
-- [ ] The web picker shows the same three labels and sends "auto"
-- [ ] In an Auto chat, the launch guide and the switch note contain the Auto guide text, with the medium/large rules and the one-line path announcement
-- [ ] In an Auto chat, create_task with inline fields creates an autoMerge task with pre-approved workers; draft_spec works and its approved draft creates a normal task through create_task with draft_id
-- [ ] Spec and Vibe chats behave exactly as before (existing tests pass)
-- [ ] A first Commander or General chat in a project with no previous chat starts in Auto; a later new chat inherits the previous mode; an existing chat with nil planMode still resolves to Spec
-- [ ] Unit tests cover the auto routing, the defaults and the guide text in SaturnCore, plus the web Composer labels; the touched SaturnCore suites and `npm test` pass under timeout, and `npm run build` and the unsigned app build succeed
-- [ ] Screenshots: render-view light and dark of the composer with "Development: Auto", and web phone width via npm run screenshots
+- [x] The Mac picker shows "Development: Spec", "Development: Vibe" and "Development: Auto", and selecting Auto saves planMode "auto" through chat.setPlanOptions
+- [x] The web picker shows the same three labels and sends "auto"
+- [x] In an Auto chat, the launch guide and the switch note contain the Auto guide text, with the medium/large rules and the one-line path announcement
+- [x] In an Auto chat, create_task with inline fields creates an autoMerge task with pre-approved workers; draft_spec works and its approved draft creates a normal task through create_task with draft_id
+- [x] Spec and Vibe chats behave exactly as before (existing tests pass)
+- [x] A first Commander or General chat in a project with no previous chat starts in Auto; a later new chat inherits the previous mode; an existing chat with nil planMode still resolves to Spec
+- [x] Unit tests cover the auto routing, the defaults and the guide text in SaturnCore, plus the web Composer labels; the touched SaturnCore suites and `npm test` pass under timeout, and `npm run build` and the unsigned app build succeed
+- [x] Screenshots: render-view light and dark of the composer with "Development: Auto", and web phone width via npm run screenshots
 
 ## Verification
 

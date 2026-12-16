@@ -99,6 +99,16 @@ public enum ChatCommands {
         }
     }
 
+    public struct DenySpec: DaemonCommand {
+        public static let name = "chat.denySpec"
+        public var chatID: Int64
+        public var draftID: String?
+        public init(chatID: Int64, draftID: String? = nil) {
+            self.chatID = chatID
+            self.draftID = draftID
+        }
+    }
+
     public struct NewMainChat: DaemonCommand {
         public static let name = "chat.newMainChat"
         public typealias Response = Chat

@@ -4,6 +4,7 @@ extension ChatSession: TaskHost {
     @discardableResult
     public func approveMainChatSpec(chatId: Int64, draftId: String?, in project: Project) async throws -> Chat {
         guard let chat = try database.task(id: chatId), chat.isMainChat else { throw RunEngineError.invalidState("The Commander chat is gone.") }
+        try refuseDeniedSpec(chatId: chatId, draftId: draftId)
         let store = SpecStore(paths: runtime.paths, database: database)
         guard let document = try store.draft(projectId: chat.projectId, taskId: chatId, draftId: draftId) else { throw SpecReviewError.noDraft }
         guard [.draft, .rejected, .approved].contains(document.status) else { throw SpecReviewError.committed }
@@ -21,6 +22,9 @@ extension ChatSession: TaskHost {
     public func createTask(fromDraft draftId: String?, inChat chatId: Int64) async throws -> Chat {
         guard let chat = try database.task(id: chatId), chat.isMainChat, let home = try database.project(id: chat.projectId) else {
             throw HandoffError.notAllowed("Tasks are created from a project’s Commander chat.")
+        }
+        if try database.isSpecDenied(chatId: chatId, draftId: draftId) {
+            throw HandoffError.notAllowed("The user denied the spec \(draftId.map { "“\($0)”" } ?? "without a draft_id"). \(SpecDenyError.denied.localizedDescription)")
         }
         if home.isGlobal, let remote = try database.remoteDraftTarget(chatId: chatId, draftId: draftId) {
             return try await createRemoteTask(fromDraft: draftId, in: chat, target: remote)

@@ -201,6 +201,7 @@ public enum RoleMigration {
     static let bundledPrompts: [String] = [
         AgentKind.chatOwnerPrompt,
         AgentKind.commanderRolePrompt,
+        "You can run commands, edit files and commit yourself, and push with the user's OK, but prefer delegating larger code work to tasks.",
         AgentKind.builderPrompt,
         AgentKind.checkerPrompt,
         """

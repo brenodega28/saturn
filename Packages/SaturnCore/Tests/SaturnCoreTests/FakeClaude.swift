@@ -38,6 +38,7 @@ enum FakeClaude {
     source="none"
     [ -n "${ANTHROPIC_API_KEY:-}" ] && source="ANTHROPIC_API_KEY"
     [ "$mode" = "wrongsource" ] && source="apiKeyHelper"
+    [ "$mode" = "persistent" ] && echo $$ >> "$FAKE_DIR/pids.log"
     cost=0
     mcpfile=""
     prev=""
@@ -352,6 +353,16 @@ enum FakeClaude {
       if [ -f "$FAKE_DIR/ledger" ]; then ledger_result "$1" "$2"; return; fi
       printf '{"type":"result","subtype":"%s","is_error":%s,"result":"ok","total_cost_usd":0.0%s,"duration_ms":5,"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":100,"cache_creation_input_tokens":20},"permission_denials":[]}\n' "$1" "$2" "$cost"
     }
+    background_turn() {
+      [ "$mode" = "persistent" ] && [ -f "$FAKE_DIR/background" ] || return 0
+      delay="$(cat "$FAKE_DIR/background")"
+      rm "$FAKE_DIR/background"
+      (
+        sleep "$delay"
+        say "Background task finished"
+        result success false
+      ) &
+    }
     while IFS= read -r line; do
       case "$line" in
         *control_request*)
@@ -389,6 +400,7 @@ enum FakeClaude {
           fi
           printf '{"type":"assistant","message":{"content":[{"type":"text","text":"Done"}]}}\n'
           result success false
+          background_turn
           ;;
       esac
     done

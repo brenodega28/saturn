@@ -115,6 +115,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
     public var mode: PermissionMode
     public var agyConfigDirectory: URL?
     public var autoCompactWindowTokens: Int?
+    public var keepsLiveSession: Bool
 
     public init(
         executable: URL,
@@ -133,8 +134,10 @@ public struct ClaudeLaunch: Sendable, Equatable {
         askTools: [String] = [],
         mode: PermissionMode = .standard,
         agyConfigDirectory: URL? = nil,
-        autoCompactWindowTokens: Int? = ClaudeLaunch.defaultAutoCompactWindowTokens
+        autoCompactWindowTokens: Int? = ClaudeLaunch.defaultAutoCompactWindowTokens,
+        keepsLiveSession: Bool = false
     ) {
+        self.keepsLiveSession = keepsLiveSession
         self.provider = provider
         self.mode = mode
         self.permissions = permissions
@@ -201,9 +204,9 @@ public struct ClaudeLaunch: Sendable, Equatable {
             "--permission-mode", mode.launchFlag,
         ]
         if mode == .fullAccess { arguments.append("--allow-dangerously-skip-permissions") }
+        arguments += ["--setting-sources", "project"]
+        if !keepsLiveSession { arguments += ["--tools", tools.joined(separator: ",")] }
         arguments += [
-            "--setting-sources", "project",
-            "--tools", tools.joined(separator: ","),
             "--settings", settings,
             "--append-system-prompt", systemPrompt,
         ]
@@ -267,7 +270,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
         """
     }
 
-    public static let delegateRule = "You can run commands, edit files and commit yourself, and push with the user's OK. Still, prefer handing larger code work to a task (create_task in Vibe mode, draft_spec otherwise): changes that span many files, build the app, run long suites or take long get their own worktree, checks and review there. Do quick work yourself: reading, inspecting git and history, short queries and commands, small code, config, docs or environment fixes, and checking on tasks."
+    public static let delegateRule = "You do the work yourself, like Claude Code: run commands, read and edit files and commit, and push with the user's OK. Use your own judgement to hand work to a Pilot instead (create_task in Vibe mode, draft_spec otherwise) when it can run in the background or would keep the user waiting, such as changes that span many files, build the app or run long suites; it then gets its own worktree, checks and review."
 
     public static func delegatingSystemPrompt(
         agentName: String, directory: URL, canOpenWorktree: Bool = false, shellRules rules: String, selfService: String = ownerSelfService

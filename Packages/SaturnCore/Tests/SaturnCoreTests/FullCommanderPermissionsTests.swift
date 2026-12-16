@@ -99,7 +99,8 @@ import Testing
             #expect(Self.forbiddenPhrases(in: prompt).isEmpty)
         }
         #expect(commander.contains("project checkout") && commander.contains("optional"))
-        #expect(commander.contains("prefer handing larger code work to a task"))
+        #expect(commander.contains("You do the work yourself, like Claude Code"))
+        #expect(!commander.lowercased().contains("prefer handing"))
         #expect(AgentKind.chatOwnerPrompt.contains("You never edit code yourself."))
     }
 

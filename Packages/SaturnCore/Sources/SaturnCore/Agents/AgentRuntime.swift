@@ -480,6 +480,14 @@ public final class AgentRuntime {
         return (config?.role(for: kind) ?? kind.builtInRole).permissionMode
     }
 
+    func launchPermissionMode(for agent: Agent) -> PermissionMode {
+        guard mcpServer != nil else { return .supervised }
+        let project = (try? database.project(id: agent.projectId)) ?? nil
+        let files = project?.filesRoot
+        let config = files.map { ProjectConfigLoader.load(repository: $0) }
+        return permissionMode(for: agent, config: config, global: project?.isGlobal == true)
+    }
+
     func lowerPermissionMode(of agent: Agent, from mode: PermissionMode) -> PermissionMode? {
         guard let id = agent.id, let lower = mode.fallback else { return nil }
         loweredModes[id] = lower
@@ -492,7 +500,7 @@ public final class AgentRuntime {
     }
 
     public func runningCount(inProject projectId: Int64) -> Int {
-        sessions.values.filter { $0.agent.projectId == projectId && $0.isRunning }.count
+        sessions.values.filter { $0.agent.projectId == projectId && $0.isRunning && $0.agent.kind?.keepsLiveSession != true }.count
     }
 
     public func queuedSessions(inProject projectId: Int64) -> [AgentSession] {
@@ -514,6 +522,7 @@ public final class AgentRuntime {
     }
 
     func shouldQueue(_ session: AgentSession) -> Bool {
+        if session.agent.kind?.keepsLiveSession == true { return false }
         let projectId = session.agent.projectId
         let queued = turnQueue[projectId] ?? []
         let provider = ModelCatalog.agentProvider(for: session.agent.model)
@@ -737,10 +746,14 @@ public final class AgentRuntime {
         }
     }
 
+    private func endAllProcesses() -> [AgentProcessHandle] {
+        sessions.values.compactMap { session in
+            session.isRunning ? session.markInterrupted(detail: "Saturn quit during this turn.") : session.endLiveProcess()
+        }
+    }
+
     public func terminateAll(gracePeriod: Duration = .seconds(2)) {
-        let handles = sessions.values
-            .filter(\.isRunning)
-            .compactMap { $0.markInterrupted(detail: "Saturn quit during this turn.") }
+        let handles = endAllProcesses()
         let deadline = ContinuousClock.now + gracePeriod
         while handles.contains(where: \.isRunning), ContinuousClock.now < deadline {
             Thread.sleep(forTimeInterval: 0.05)
@@ -751,9 +764,7 @@ public final class AgentRuntime {
     }
 
     public func terminateAllAsync(gracePeriod: Duration = .seconds(2)) async {
-        let handles = sessions.values
-            .filter(\.isRunning)
-            .compactMap { $0.markInterrupted(detail: "Saturn quit during this turn.") }
+        let handles = endAllProcesses()
         let deadline = ContinuousClock.now + gracePeriod
         while handles.contains(where: \.isRunning), ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(20))

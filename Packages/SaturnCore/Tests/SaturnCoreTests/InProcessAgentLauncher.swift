@@ -19,7 +19,7 @@ struct InProcessAgentLauncher: AgentProcessLauncher {
         }
         let fakeDir = URL(fileURLWithPath: fakeDirPath, isDirectory: true)
         let mode = Self.readMode(fakeDir: fakeDir, environment: invocation.environment)
-        if mode == "lingering" || mode == "linger-after-result" ||
+        if mode == "lingering" || mode == "linger-after-result" || mode == "persistent" ||
            FileManager.default.fileExists(atPath: fakeDir.appending(path: "linger").path) {
             return try fallback.launch(launch)
         }

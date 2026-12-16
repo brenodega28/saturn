@@ -1,6 +1,6 @@
 ---
 title: Hide finished tasks from the right bar
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Mac Dev, reason: "Drops the Finished group and adds the empty state in the right bar, plus fixtures, tests and screenshots", model: sonnet, model_reason: Small SwiftUI change in a few files}
@@ -32,12 +32,12 @@ The Commander and General right bar (Mac, `TasksSection` fed by `CommanderTasks.
 
 ## Acceptance criteria
 
-- [ ] The Mac right bar Tasks list shows no Finished group in Commander or General chats
-- [ ] With only finished tasks in scope it reads "No active tasks."; with no tasks at all it reads "No tasks yet. Ask the Commander to start one."
-- [ ] Needs you, Running and Ready to merge groups are unchanged
-- [ ] The web details drawer shows Active chats, Workers running and Needs you, with no Finished stat
-- [ ] Unit tests cover CommanderTasks.groups dropping finished tasks and the empty-state choice; web tests updated; `npm test`, `npm run build` and the unsigned app build pass
-- [ ] Screenshots: render-view light and dark of the right bar with running plus finished tasks and with only finished tasks; web phone width of the details drawer
+- [x] The Mac right bar Tasks list shows no Finished group in Commander or General chats
+- [x] With only finished tasks in scope it reads "No active tasks."; with no tasks at all it reads "No tasks yet. Ask the Commander to start one."
+- [x] Needs you, Running and Ready to merge groups are unchanged
+- [x] The web details drawer shows Active chats, Workers running and Needs you, with no Finished stat
+- [x] Unit tests cover CommanderTasks.groups dropping finished tasks and the empty-state choice; web tests updated; `npm test`, `npm run build` and the unsigned app build pass
+- [x] Screenshots: render-view light and dark of the right bar with running plus finished tasks and with only finished tasks; web phone width of the details drawer
 
 ## Verification
 

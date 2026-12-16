@@ -241,7 +241,7 @@ import Yams
         #expect(allowed.last == "mcp__saturn__submit_verdict")
 
         #expect(!arguments.contains("--disallowedTools"))
-        #expect(arguments[try #require(arguments.firstIndex(of: "--tools")) + 1] == "Bash,Skill,Read,Glob,Grep,Edit,MultiEdit,Write,NotebookEdit")
+        #expect(arguments[try #require(arguments.firstIndex(of: "--tools")) + 1] == "Bash,Monitor,TaskStop,Skill,Read,Glob,Grep,Edit,MultiEdit,Write,NotebookEdit")
         let addDirIndex = try #require(arguments.firstIndex(of: "--add-dir"))
         #expect(arguments[addDirIndex + 1] == realPath(of: other))
         #expect(arguments.contains("--mcp-config"))

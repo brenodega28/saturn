@@ -42,6 +42,8 @@ public enum AgentPermissions {
         commands.filter { !writingGitCommands.contains($0) }
     }
 
+    public static let shellTools = ["Bash", "Monitor"]
+    public static let taskTools = ["TaskStop"]
     public static let tools = ["Read", "Glob", "Grep"]
     public static let fileWritingTools = ["Edit", "MultiEdit", "Write", "NotebookEdit"]
     public static let webTools = ["WebFetch", "WebSearch"]
@@ -51,7 +53,7 @@ public enum AgentPermissions {
     public static let artifactEnvironment = ["CLAUDE_CODE_ARTIFACT": "1"]
 
     public static func builtInTools(extraAllowedTools: [String]) -> [String] {
-        ["Bash", "Skill"] + tools + fileWritingTools
+        shellTools + taskTools + ["Skill"] + tools + fileWritingTools
             + (webTools + artifactTools).filter(extraAllowedTools.contains).map(toolName)
     }
 
@@ -66,12 +68,13 @@ public enum AgentPermissions {
     public static let projectSkillsOnlySettings = #"{"disableBundledSkills":true,"skillOverrides":{"design":"off","doctor":"off","plugin-authoring":"off"}}"#
 
     public static func readOnlyAllowedTools() -> [String] {
-        tools + tempWritingTools + readOnlyCommands.map { "Bash(\($0):*)" }
+        tools + taskTools + tempWritingTools + readOnlyCommands.map { "Bash(\($0):*)" }
     }
 
     public static func allowedTools(worktree: URL) -> [String] {
         let scope = "/" + realPath(of: worktree) + "/**"
         return tools
+            + taskTools
             + fileWritingTools.map { "\($0)(\(scope))" }
             + commands.map { "Bash(\($0):*)" }
     }
@@ -232,7 +235,8 @@ public struct ClaudeLaunch: Sendable, Equatable {
     var tools: [String] {
         var tools = AgentPermissions.builtInTools(extraAllowedTools: extraAllowedTools)
         if mode.isSupervised, let permissions, !permissions.hasBash {
-            tools.removeAll { $0 == "Bash" }
+            let shellOnly = Set(AgentPermissions.shellTools + AgentPermissions.taskTools)
+            tools.removeAll { shellOnly.contains($0) }
         }
         for tool in askTools.map(AgentPermissions.toolName) where !tools.contains(tool) { tools.append(tool) }
         return tools
@@ -244,10 +248,11 @@ public struct ClaudeLaunch: Sendable, Equatable {
             return AgentPermissions.allowedTools(worktree: worktree)
         }
         let commands = permissions.commands.map { "Bash(\($0):*)" }
-        guard writes else { return AgentPermissions.tools + AgentPermissions.tempWritingTools + commands }
-        guard permissions.level(.editFiles) == .allow else { return AgentPermissions.tools + commands }
+        let taskTools = permissions.hasBash ? AgentPermissions.taskTools : []
+        guard writes else { return AgentPermissions.tools + taskTools + AgentPermissions.tempWritingTools + commands }
+        guard permissions.level(.editFiles) == .allow else { return AgentPermissions.tools + taskTools + commands }
         let scope = "/" + resolvedPath(of: worktree) + "/**"
-        return AgentPermissions.tools + AgentPermissions.fileWritingTools.map { "\($0)(\(scope))" } + commands
+        return AgentPermissions.tools + taskTools + AgentPermissions.fileWritingTools.map { "\($0)(\(scope))" } + commands
     }
 
     public static func readOnlySystemPrompt(

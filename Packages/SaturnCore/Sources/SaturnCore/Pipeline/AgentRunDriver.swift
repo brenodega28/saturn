@@ -61,9 +61,11 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
     public internal(set) var finishProgress: [Int64: FinishProgress] = [:]
     var memoryUpdates: [Int64: Task<Void, Never>] = [:]
 
-    private var plans: [Int64: Plan] = [:]
+    private var plans: [Int64: (runId: Int64?, plan: Plan)] = [:]
     private var verdicts: [Int64: Verdict] = [:]
     var results: [Int64: String] = [:]
+    private var activePlanSteps: [Int64: (runId: Int64, prompt: String)] = [:]
+    private var heldPlanOwners: [Int64: AgentSession] = [:]
     var awaitingOwner: Set<Int64> = []
     var failedCorrections: [Int64: Int] = [:]
     public var packageRegistry: any PackageRegistry = PublicPackageRegistry()
@@ -132,7 +134,17 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
             let (project, config) = try projectAndConfig(for: agent)
             try runtime.checkSkills(plan.tasks.flatMap(\.skills), in: project)
             let crewed = try crewModels(for: plan, agent: agent, config: config)
-            plans[agentID] = mergedPlan(crewed, runId: agent.runId)
+            plans[agentID] = (agent.runId, mergedPlan(crewed, runId: agent.runId))
+            if let session = runtime.session(for: agent) {
+                if let active = activePlanSteps[agentID] {
+                    session.dropQueuedTurn(matching: active.prompt)
+                    session.holdsQueuedTurns = true
+                    heldPlanOwners[active.runId] = session
+                } else if let runId = agent.runId {
+                    session.holdsQueuedTurns = true
+                    heldPlanOwners[runId] = session
+                }
+            }
             return Self.planReceipt(count: plan.tasks.count)
         case .verdict(let verdict):
             verdicts[agentID] = verdict
@@ -424,7 +436,8 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
             )
         }
         let startCost = session.agent.costUSD
-        clearHandoffs(session.id)
+        let earlyPlan = expected == .plan && !context.isLoopBack && plans[session.id]?.runId == runId
+        if !earlyPlan { clearHandoffs(session.id) }
         let resuming = context.isResuming && session.transcript.session != nil
         let isFreshRework = expected == .result && context.isLoopBack && !resuming && session.shouldResetForRework
         let earlierSummary = isFreshRework ? (results[session.id] ?? lastAssistantText(session)) : ""
@@ -438,12 +451,28 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
                 freshRework: isFreshRework, branch: session.agent.branch, baseBranch: session.agent.baseBranch, earlierSummary: earlierSummary
             )
         #if DEBUG
-        runtime.debugTrace?.assign(session.agent, toStep: context.step.id, runStepId: context.runStepID, runTitle: context.run.title, message: message)
+        if !earlyPlan {
+            runtime.debugTrace?.assign(session.agent, toStep: context.step.id, runStepId: context.runStepID, runTitle: context.run.title, message: message)
+        }
         #endif
 
         let sessionID = session.id
+        var handedOffPlan = false
+        if expected == .plan {
+            activePlanSteps[sessionID] = (runId, message)
+        }
+        defer {
+            if expected == .plan {
+                activePlanSteps.removeValue(forKey: sessionID)
+                if !handedOffPlan { releaseHeldTurns(runId: runId) }
+            }
+        }
         try await withTaskCancellationHandler {
-            try await drive(session, message: message, expected: expected)
+            if earlyPlan {
+                try await follow(session, expected: .plan)
+            } else {
+                try await drive(session, message: message, expected: expected)
+            }
         } onCancel: {
             Task { @MainActor [weak self] in self?.stopAgents([sessionID]) }
         }
@@ -451,7 +480,8 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
 
         switch expected {
         case .plan:
-            guard let plan = plans[session.id] else { throw RunDriverError.missingHandoff(agent: displayName(of: session.agent), tool: expected.tool.qualifiedName) }
+            guard let plan = plans.removeValue(forKey: session.id)?.plan else { throw RunDriverError.missingHandoff(agent: displayName(of: session.agent), tool: expected.tool.qualifiedName) }
+            handedOffPlan = true
             return .plan(plan, costUSD: cost)
         case .verdict:
             guard let verdict = verdicts[session.id] else { throw RunDriverError.missingHandoff(agent: displayName(of: session.agent), tool: expected.tool.qualifiedName) }
@@ -479,6 +509,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
         try await ensureServer()
         let git = try requireGit(for: context.step.project)
         let runId = try requireRunID(context.step.run)
+        defer { releaseHeldTurns(runId: runId) }
         let project = context.step.project
         try await ensureSpecBranch(for: context.step.run, project: project, git: git)
 
@@ -535,14 +566,16 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
 
         let activeIDs = active.map(\.0.id)
         try await withTaskCancellationHandler {
-            for (session, message) in active {
+            let starts = active.map { ($0.0, $0.0.completedTurns, $0.1) }
+            for (session, _, message) in starts {
                 #if DEBUG
                 runtime.debugTrace?.assign(session.agent, toStep: context.step.step.id, runStepId: context.step.runStepID, runTitle: context.step.run.title, message: message)
                 #endif
                 session.send(message)
             }
-            for (session, _) in active {
-                try await follow(session, expected: .result)
+            releaseHeldTurns(runId: runId)
+            for (session, start, _) in starts {
+                try await follow(session, expected: .result, afterTurn: start)
             }
         } onCancel: {
             Task { @MainActor [weak self] in self?.stopAgents(activeIDs) }
@@ -557,9 +590,14 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
         return .done(summary, taskResults: taskResults, branchHeads: heads, costUSD: cost)
     }
 
+    public func releaseHeldTurns(runId: Int64) {
+        heldPlanOwners.removeValue(forKey: runId)?.releaseQueuedTurns()
+    }
+
     func drive(_ session: AgentSession, message: String, expected: ExpectedHandoff) async throws {
+        let start = session.completedTurns
         session.send(message)
-        try await follow(session, expected: expected)
+        try await follow(session, expected: expected, afterTurn: start)
     }
 
     func stopAgents(_ ids: [Int64]) {
@@ -569,10 +607,11 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
         }
     }
 
-    func follow(_ session: AgentSession, expected: ExpectedHandoff) async throws {
+    func follow(_ session: AgentSession, expected: ExpectedHandoff, afterTurn initialTurn: Int? = nil) async throws {
         var nudged = false
+        var start = initialTurn ?? session.completedTurns
         while true {
-            try await waitForTurnEnd(session)
+            try await waitForTurnEnd(session, afterTurn: start, expected: expected)
             if session.agent.status == .failed {
                 throw RunDriverError.agentFailed(agent: displayName(of: session.agent), message: session.agent.lastError ?? "unknown error")
             }
@@ -584,6 +623,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
                 #endif
                 try await waitForAnswer(session)
                 awaitingOwner.remove(session.id)
+                start = session.completedTurns
                 continue
             }
             if expected == .result, nudged || results[session.id] != nil { return }
@@ -591,13 +631,15 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
                 throw RunDriverError.missingHandoff(agent: displayName(of: session.agent), tool: expected.tool.qualifiedName)
             }
             nudged = true
+            start = session.completedTurns
             session.send("You ended your turn without calling `\(expected.tool.qualifiedName)`. Call it now with your \(expected == .plan ? "plan" : expected == .verdict ? "verdict" : "summary"), then end your turn.")
         }
     }
 
-    private func waitForTurnEnd(_ session: AgentSession) async throws {
+    private func waitForTurnEnd(_ session: AgentSession, afterTurn start: Int, expected: ExpectedHandoff) async throws {
         try await Task.sleep(for: pollInterval)
         while session.isRunning || session.isQueued || session.agent.status == .working || session.agent.status == .waiting {
+            if session.completedTurns > start, hasHandoff(session.id, expected: expected) { return }
             try Task.checkCancellation()
             try await Task.sleep(for: pollInterval)
         }

@@ -139,6 +139,7 @@ extension AgentRunDriver {
 
     public func cancel(_ run: Run) async {
         endRelay(for: run)
+        if let runId = run.id { releaseHeldTurns(runId: runId) }
         guard let runId = run.id, let sessions = try? runtime.runSessions(runId: runId, projectId: run.projectId) else { return }
         for session in sessions where session.isRunning || session.isQueued {
             session.stop()

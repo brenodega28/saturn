@@ -236,4 +236,50 @@ import Testing
             try await chat.send("CHAT hello", to: try #require(try database.task(id: main.id!)), in: setup.project)
         }
     }
+
+    @Test func commanderMessageDuringPlanWaitsUntilBuildersSpawnAndSeesThem() async throws {
+        let (setup, chat, reviews, _) = try await make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        try "".write(to: setup.harness.bin.appending(path: "plan-pause"), atomically: true, encoding: .utf8)
+        let (main, owner) = try await mainChat(setup, chat)
+        _ = try await setup.driver.receive(.draftSpec(spec("Alpha and beta", draftId: "alpha")), from: owner.id!)
+
+        let task = try await chat.approveMainChatSpec(chatId: main.id!, draftId: "alpha", in: setup.project)
+        let database = setup.harness.database
+        let run = try #require(try database.runs(taskId: task.id!).first)
+
+        let submitted = setup.harness.bin.appending(path: "plan-submitted")
+        try await waitUntil(timeout: .seconds(15)) { FileManager.default.fileExists(atPath: submitted.path) }
+
+        _ = try await setup.driver.receive(.messageTask(taskID: task.id!, message: "LIST-AGENTS-NOW", daemon: nil), from: owner.id!)
+        try "".write(to: setup.harness.bin.appending(path: "plan-release"), atomically: true, encoding: .utf8)
+
+        let listed = setup.harness.bin.appending(path: "listed-agents.txt")
+        try await waitUntil(timeout: .seconds(20)) { FileManager.default.fileExists(atPath: listed.path) }
+        try await RunDriverTests().waitForStep(setup, run: run, "build")
+
+        let output = try String(contentsOf: listed, encoding: .utf8)
+        #expect(output.contains("Add alpha"), "Pilot should see spawned alpha builder immediately, got: \(output)")
+        #expect(output.contains("Add beta"), "Pilot should see spawned beta builder immediately, got: \(output)")
+        try await setup.engine.cancel(try #require(try database.run(id: run.id!)))
+    }
+
+    @Test func pilotSubmittingPlanOnSeedTurnSkipsRedundantPlanPrompt() async throws {
+        let (setup, chat, reviews, _) = try await make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        try "".write(to: setup.harness.bin.appending(path: "plan-on-seed"), atomically: true, encoding: .utf8)
+        let (main, owner) = try await mainChat(setup, chat)
+        _ = try await setup.driver.receive(.draftSpec(spec("Alpha and beta", draftId: "alpha")), from: owner.id!)
+
+        let task = try await chat.approveMainChatSpec(chatId: main.id!, draftId: "alpha", in: setup.project)
+        let database = setup.harness.database
+        let run = try #require(try database.runs(taskId: task.id!).first)
+        let pilot = try #require(try database.chatOwner(taskId: task.id!))
+
+        try await RunDriverTests().waitForStep(setup, run: run, "build")
+        let pilotPrompts = sent(setup, to: pilot)
+        #expect(pilotPrompts.contains { $0.contains("you are the Pilot of the task") })
+        #expect(!pilotPrompts.contains { $0.contains("# Plan & split the task") })
+        try await setup.engine.cancel(try #require(try database.run(id: run.id!)))
+    }
 }

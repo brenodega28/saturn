@@ -193,8 +193,8 @@ extension HandoffTool {
         case .createTask:
             var properties: [String: JSONValue] = [:]
             if case .object(let spec) = HandoffTool.draftSpec.inputSchema, case .object(let fields)? = spec["properties"] { properties = fields }
-            properties["draft_id"] = string("Spec mode: the approved draft's draft_id; leave it out for the draft without one. Ignored in Vibe mode")
-            properties["title"] = string("Vibe mode only (required there): short title of the task; it also names the spec file")
+            properties["draft_id"] = string("Spec mode, or Auto mode for drafted work: the approved draft's draft_id; leave it out for the draft without one. Ignored in Vibe mode")
+            properties["title"] = string("Vibe mode, or Auto mode for small work (required there): short title of the task; it also names the spec file")
             return object(properties, required: [])
         case .listTasks, .listProjects, .mergeQueue:
             return object([:], required: [])

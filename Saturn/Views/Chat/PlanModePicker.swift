@@ -8,14 +8,14 @@ struct PlanModePicker: View {
     let onSelect: (PlanMode) -> Void
 
     var body: some View {
-        ComposerMenu(title: selection.title, accessibilityTitle: "Mode: \(selection.title)", identifier: "plan-mode-picker-trigger", isBusy: isBusy) {
+        ComposerMenu(title: selection.pickerLabel, accessibilityTitle: "Development: \(selection.title)", identifier: "plan-mode-picker-trigger", isBusy: isBusy) {
             ForEach(PlanMode.allCases, id: \.self) { option in
                 Button { onSelect(option) } label: {
-                    if option == selection { Label(option.title, systemImage: "checkmark") } else { Text(option.title) }
+                    if option == selection { Label(option.pickerLabel, systemImage: "checkmark") } else { Text(option.pickerLabel) }
                 }
             }
         }
-        .help("Spec drafts a spec for you to approve. Vibe creates tasks that merge without your approval.")
+        .help("Spec drafts a spec for you to approve. Vibe creates tasks that merge without your approval. Auto decides per piece of work: a spec for medium or large changes, Vibe for small ones.")
     }
 }
 

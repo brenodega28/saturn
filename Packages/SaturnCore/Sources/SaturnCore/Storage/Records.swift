@@ -114,13 +114,17 @@ public enum ChatEffort: String, Codable, Sendable, CaseIterable {
 public enum PlanMode: String, Codable, Sendable, CaseIterable {
     case spec
     case vibe
+    case auto
 
     public var title: String {
         switch self {
         case .spec: "Spec"
         case .vibe: "Vibe"
+        case .auto: "Auto"
         }
     }
+
+    public var pickerLabel: String { "Development: \(title)" }
 }
 
 public enum GrillLevel: String, Codable, Sendable, CaseIterable {

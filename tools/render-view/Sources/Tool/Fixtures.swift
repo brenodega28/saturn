@@ -270,6 +270,9 @@ enum FixtureCatalog {
         ViewFixture(view: "ChatComposerToolbar", name: "general-vibe", size: ComposerToolbarFixtures.size) {
             ComposerToolbarFixtures.toolbar(plan: PlanOptions(mode: .vibe, grill: .low))
         },
+        ViewFixture(view: "ChatComposerToolbar", name: "auto", size: ComposerToolbarFixtures.size) {
+            ComposerToolbarFixtures.toolbar(plan: PlanOptions(mode: .auto, grill: .high))
+        },
         ViewFixture(view: "ChatComposerToolbar", name: "pending", size: ComposerToolbarFixtures.size) {
             ComposerToolbarFixtures.toolbar(plan: PlanOptions(mode: .vibe, grill: .high), busy: [.grill, .model])
         },

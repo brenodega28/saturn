@@ -104,7 +104,7 @@ describe('Details drawer', () => {
     const stat = (label: string) => within(drawer).getByText(label).previousSibling?.textContent
     expect(stat('Active chats')).toBe('5')
     expect(stat('Needs you')).toBe('1')
-    expect(stat('Finished')).toBe('1')
+    expect(within(drawer).queryByText('Finished')).toBeNull()
     expect(stat('Workers running')).toBe('0')
     const agents = within(drawer).getByRole('region', { name: 'Agents' })
     expect(within(agents).getByText('Front-end Dev')).toBeInTheDocument()

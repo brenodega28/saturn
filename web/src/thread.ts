@@ -490,18 +490,15 @@ export interface ProjectStats {
   active: number
   workersRunning: number
   needsYou: number
-  finished: number
 }
 
 export function projectStats(summaries: { open: ChatSummary[]; closed: ChatSummary[] }, records: Records, live: LiveState, projectID: number): ProjectStats {
   const open = summaries.open.filter((summary) => summary.project.id === projectID)
-  const closed = summaries.closed.filter((summary) => summary.project.id === projectID)
   const workersRunning = records.agents.filter((agent) => agent.projectId === projectID && !ownsChat(agentKind(agent)) && live.agents.get(agent.id)?.isRunning).length
   return {
     active: open.filter((summary) => summary.stage !== 'finished').length,
     workersRunning,
     needsYou: open.filter((summary) => needsAttention(summary.stage)).length,
-    finished: open.filter((summary) => summary.stage === 'finished').length + closed.filter((summary) => summary.stage === 'done').length,
   }
 }
 

@@ -105,6 +105,12 @@ enum FixtureCatalog {
         ViewFixture(view: "CommanderPane", name: "commander", size: CGSize(width: Tokens.Size.sidebar, height: 1180)) {
             CommanderFixtures.pane(isGeneral: false)
         },
+        ViewFixture(view: "CommanderPane", name: "running-and-finished", size: CGSize(width: Tokens.Size.sidebar, height: 360)) {
+            CommanderFixtures.tasksOnly(CommanderFixtures.runningAndFinished)
+        },
+        ViewFixture(view: "CommanderPane", name: "only-finished", size: CGSize(width: Tokens.Size.sidebar, height: 200)) {
+            CommanderFixtures.tasksOnly(CommanderFixtures.onlyFinished)
+        },
         ViewFixture(view: "CommanderPane", name: "general", size: CGSize(width: Tokens.Size.sidebar, height: 900)) {
             CommanderFixtures.pane(isGeneral: true)
         },
@@ -1172,6 +1178,28 @@ enum CommanderFixtures {
         LimitBar(title: "Claude 5-hour", percent: 42, caption: "resets 4:10 PM"),
         LimitBar(title: "Claude weekly", percent: 86, caption: "resets Fri 9:00 AM"),
     ])
+
+    static let runningAndFinished = [
+        MergeQueueFixtures.summary(22, "Provider-aware model picker", stage: .building, minutesAgo: 3),
+        MergeQueueFixtures.summary(25, "Usage page copy", stage: .finished, minutesAgo: 120),
+        MergeQueueFixtures.summary(26, "Fix VAT", stage: .finished, minutesAgo: 300),
+    ]
+
+    static let onlyFinished = Array(runningAndFinished.suffix(2))
+
+    static func tasksOnly(_ rows: [ChatSummary]) -> some View {
+        ProjectPaneFixtures.injected(
+            ScrollView {
+                TasksSection(
+                    groups: CommanderTasks.groups(rows, showsProject: false),
+                    emptyMessage: CommanderTasks.emptyMessage(rows),
+                    open: { _ in }
+                )
+                .padding(16)
+            }
+            .background(Tokens.side)
+        )
+    }
 
     static func pane(isGeneral: Bool) -> some View {
         let rows = isGeneral ? generalSummaries : summaries

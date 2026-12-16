@@ -156,7 +156,7 @@ function AgentText({ message, kind }: { message: ChatMessage; kind: AgentKind })
 }
 
 const SPEC_STATUS: Record<string, [string, string]> = {
-  open: ['Needs approval', 'need'], starting: ['Starting', 'build'], started: ['Approved', 'done'], applied: ['Approved', 'done'], dismissed: ['Replaced', 'idle'],
+  open: ['Needs approval', 'need'], starting: ['Starting', 'build'], started: ['Approved', 'done'], applied: ['Approved', 'done'], dismissed: ['Replaced', 'idle'], denied: ['Denied', 'idle'],
 }
 
 function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
@@ -181,6 +181,9 @@ function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
   const approve = async () => {
     await runPending(() => run((commands) => commands.approveSpec(message.taskId, info.draftId), 'Couldn’t approve the spec'), (result) => result !== undefined)
   }
+  const deny = async () => {
+    await runPending(() => run((commands) => commands.denySpec(message.taskId, info.draftId), 'Couldn’t deny the spec'), (result) => result !== undefined)
+  }
   return (
     <section className="card" aria-label={`Spec ${message.title ?? ''}`}>
       <span className="card-title">
@@ -196,6 +199,9 @@ function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
       <div className="card-actions">
         {message.status === 'open' && (
           <button type="button" className="button primary" disabled={busy} aria-busy={busy} onClick={approve}>Approve & start</button>
+        )}
+        {message.status === 'open' && (
+          <button type="button" className="button" disabled={busy} onClick={deny} title="Close this spec without starting a task">Deny</button>
         )}
         <button type="button" className="button" aria-expanded={text !== null} onClick={toggle}>{text !== null ? 'Hide spec' : 'Read spec'}</button>
       </div>

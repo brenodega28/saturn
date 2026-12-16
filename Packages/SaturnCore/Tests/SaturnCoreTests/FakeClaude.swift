@@ -214,6 +214,17 @@ enum FakeClaude {
         memory_turn "$line" "$@"
         return
       fi
+      if printf '%s' "$1" | grep -q 'LIST-AGENTS-NOW'; then
+        url=$(sed -E 's/.*"url":"([^"]+)".*/\1/' "$mcpfile" | sed 's#\\/#/#g')
+        printf '%s' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_agents","arguments":{}}}' > "$FAKE_DIR/request-$$.json"
+        curl -s -X POST -H 'Content-Type: application/json' --data-binary @"$FAKE_DIR/request-$$.json" "$url" > "$FAKE_DIR/listed-agents.txt"
+        say "Checked agents."
+        return
+      fi
+      if printf '%s' "$1" | grep -q 'you are the Pilot of the task' && [ -f "$FAKE_DIR/plan-on-seed" ]; then
+        call_tool submit_plan '{"summary":"Two parallel tasks","tasks":[{"title":"Add alpha","agent":"builder","files":["alpha.txt"]},{"title":"Add beta","agent":"builder","files":["beta.txt"]}]}'
+        return
+      fi
       if printf '%s' "$1" | grep -q 'Each task gets its own builder' && [ -f "$FAKE_DIR/plan-stall" ]; then
         sleep 30 & wait $!
         return
@@ -230,6 +241,10 @@ enum FakeClaude {
         done
         IFS=$saved_ifs
         call_tool submit_plan "{\"summary\":\"Two parallel tasks\",\"tasks\":[{\"id\":\"alpha\",\"title\":\"Add alpha\",\"agent\":\"builder\",\"files\":[\"alpha.txt\"],\"model\":\"$cheap\",\"model_reason\":\"One small file\"},{\"id\":\"beta\",\"title\":\"Add beta\",\"agent\":\"builder\",\"files\":[\"beta.txt\"],\"model\":\"$cheap\",\"model_reason\":\"One small file\"}],\"checkers\":[$checkers]}"
+        if [ -f "$FAKE_DIR/plan-pause" ]; then
+          touch "$FAKE_DIR/plan-submitted"
+          while [ ! -f "$FAKE_DIR/plan-release" ]; do sleep 0.05; done
+        fi
         return
       fi
       if printf '%s' "$1" | grep -q 'Each task gets its own builder'; then
@@ -238,6 +253,10 @@ enum FakeClaude {
           return
         fi
         call_tool submit_plan '{"summary":"Two parallel tasks","tasks":[{"title":"Add alpha","agent":"builder","files":["alpha.txt"]},{"title":"Add beta","agent":"builder","files":["beta.txt"]}]}'
+        if [ -f "$FAKE_DIR/plan-pause" ]; then
+          touch "$FAKE_DIR/plan-submitted"
+          while [ ! -f "$FAKE_DIR/plan-release" ]; do sleep 0.05; done
+        fi
         return
       fi
       if printf '%s' "$1" | grep -q 'submit_verdict'; then

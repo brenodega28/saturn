@@ -68,6 +68,9 @@ struct SpecCard: View {
                     Button("Request changes") { workspace.openSpecTab(for: task, draftId: info?.draftId, in: project) }
                         .buttonStyle(SecondaryPillStyle())
                         .help("Annotate the spec page; your notes go to the chat’s agent")
+                    ActionButton("Deny", key: ActionKey.denySpec(task)) { workspace.denySpec(for: task, draftId: info?.draftId) }
+                        .buttonStyle(SecondaryPillStyle())
+                        .help("Close this spec without starting a task")
                     ActionButton("Approve", key: ActionKey.approveSpec(task)) { workspace.approveSpec(for: task, draftId: info?.draftId) }
                         .buttonStyle(PrimaryPillStyle())
                         .disabled(blocked != nil)
@@ -79,7 +82,7 @@ struct SpecCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Tokens.hover, in: .rect(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(card.status == .open ? Tokens.hair2 : Tokens.hair))
-        .opacity(card.status == .dismissed ? 0.6 : 1)
+        .opacity(card.status == .dismissed || card.status == .denied ? 0.6 : 1)
     }
 
     @ViewBuilder
@@ -87,6 +90,8 @@ struct SpecCard: View {
         switch card.status {
         case .dismissed:
             Text("Superseded").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.tertiaryText)
+        case .denied:
+            Text("Denied").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.tertiaryText)
         case .started:
             Text(task.isMainChat ? "Task started" : card.runId.map { "Run \($0) started" } ?? "Run started").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tokens.done)
         default:

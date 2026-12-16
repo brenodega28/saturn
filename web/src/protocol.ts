@@ -361,6 +361,11 @@ export interface ApproveSpecArgs {
   draftID?: string
 }
 
+export interface DenySpecArgs {
+  chatID: number
+  draftID?: string
+}
+
 export interface ChatReply {
   id: number
   projectId: number

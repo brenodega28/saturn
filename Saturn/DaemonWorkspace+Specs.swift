@@ -140,6 +140,15 @@ extension DaemonWorkspace {
         }
     }
 
+    func denySpec(for chat: Chat, draftId: String? = nil) {
+        guard let chatID = chat.id, !isPending(ActionKey.denySpec(chat)) else { return }
+        Task {
+            await command("Couldn’t deny the spec", key: ActionKey.denySpec(chat), ChatCommands.DenySpec(chatID: chatID, draftID: draftId))
+            closeSpecTunnel(chatID: chatID)
+            chatRevision += 1
+        }
+    }
+
     func relayChat(_ relayID: UUID, daemon: DaemonID, request: ChatReadRequest) async {
         guard daemon != id, let target = app.workspace(for: daemon) else { return }
         var answer = RelayedChat(relayID: relayID, daemon: daemon)

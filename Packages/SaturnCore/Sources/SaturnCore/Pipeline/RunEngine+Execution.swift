@@ -2,6 +2,7 @@ import Foundation
 
 extension RunEngine {
     func drive(_ runID: Int64) async {
+        defer { driver.releaseHeldTurns(runId: runID) }
         while !Task.isCancelled {
             do {
                 guard try await advance(runID) else { return }
@@ -411,6 +412,7 @@ extension RunEngine {
         guard let projectID = project.id else { return }
         while let cap = (try? database.project(id: projectID))??.settings.reviewCapacity, cap > 0,
               changesWaitingOnYou(projectID: projectID, excluding: runID) >= cap {
+            driver.releaseHeldTurns(runId: runID)
             waitingForCapacity.insert(runID)
             defer { waitingForCapacity.remove(runID) }
             try await Task.sleep(for: capacityPollInterval)

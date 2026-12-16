@@ -23,10 +23,10 @@ extension AgentRuntime {
         var guarded: [String] = []
         if checks?.protectedPaths.isEmpty == false { guarded += editingToolMatcher.split(separator: "|").map(String.init) }
         if !mode.isSupervised {
-            guarded.append("Bash")
+            guarded += AgentPermissions.shellTools
             events["PermissionRequest"] = .array([.object(["hooks": .array([hook(30)])])])
         } else if let policy {
-            if policy.hasBash { guarded.append("Bash") }
+            if policy.hasBash { guarded += AgentPermissions.shellTools }
             if policy.level(.editFiles) != .allow { guarded += AgentPermissions.fileWritingTools }
             if policy.level(.network) == .ask { guarded += AgentPermissions.webTools }
         }
@@ -47,7 +47,8 @@ extension AgentRuntime {
     }
 
     nonisolated static func shellDirectory(_ input: JSONValue, policy: PermissionPolicy) -> String? {
-        guard case .sourceFiles(let repo) = policy.writeGuard, input["tool_name"]?.string == "Bash" else { return nil }
+        guard case .sourceFiles(let repo) = policy.writeGuard,
+              let tool = input["tool_name"]?.string, AgentPermissions.shellTools.contains(tool) else { return nil }
         return SourceTargets(repo: repo).shellDirectory(input["cwd"]?.string)
     }
 

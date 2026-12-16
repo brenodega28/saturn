@@ -34,6 +34,7 @@ public final class ChatSession {
     public private(set) lazy var taskReport = TaskReport(chat: self)
     var database: AppDatabase { runtime.database }
     var pendingPlanNotes: [Int64: PlanOptionsNote] = [:]
+    var pendingSpecNotes: [Int64: [String]] = [:]
 
     public init(runtime: AgentRuntime, engine: RunEngine, driver: AgentRunDriver, titler: ChatTitler? = nil) {
         self.runtime = runtime
@@ -227,6 +228,7 @@ public final class ChatSession {
         #endif
         let notes = [
             takePlanNote(chatId: taskId),
+            takeSpecNotes(chatId: taskId),
             pendingUpdates,
             driver.rejectionNote(projectId: task.projectId, taskId: taskId),
             try statusNote(taskId: taskId),
@@ -335,6 +337,7 @@ public final class ChatSession {
             return run
         }
         guard !(try hasActiveRun(taskId: taskId)) else { throw ChatSessionError.runInProgress }
+        try refuseDeniedSpec(chatId: taskId, draftId: nil)
         let store = SpecStore(paths: runtime.paths, database: database)
         guard FileManager.default.fileExists(atPath: store.draftURL(projectId: task.projectId, taskId: taskId).path),
               let document = try store.draft(projectId: task.projectId, taskId: taskId) else { throw SpecReviewError.noDraft }

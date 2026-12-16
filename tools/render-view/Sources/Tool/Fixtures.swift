@@ -242,6 +242,12 @@ enum FixtureCatalog {
         ViewFixture(view: "ChatRequestCard", name: "failure", size: CGSize(width: 640, height: 150)) {
             ProjectPaneFixtures.requestCard(.failure, "Run failed", "The build step exited with code 1.")
         },
+        ViewFixture(view: "SpecCard", name: "open", size: CGSize(width: 640, height: 230)) {
+            PendingFixtures.specCard(.open)
+        },
+        ViewFixture(view: "SpecCard", name: "denied", size: CGSize(width: 640, height: 190)) {
+            PendingFixtures.specCard(.denied)
+        },
         ViewFixture(view: "ProposalActions", name: "pending", size: CGSize(width: 640, height: 150)) {
             PendingFixtures.proposalCard
                 .actionTracker(FixedActionTracker(pending: ["proposal:11:start"]))
@@ -372,6 +378,18 @@ enum PendingFixtures {
         id: 11, projectId: 1, taskId: 4, kind: .proposal, text: "Add a refunds endpoint with tests.",
         title: "Refunds endpoint", status: .open, createdAt: .now
     )
+
+    static func specCard(_ status: ProposalStatus) -> some View {
+        let info = SpecDraftInfo(version: 2, criteria: 4, review: SpecReviewStatus(), draftId: "refunds")
+        let card = ChatMessage(
+            id: 12, projectId: 1, taskId: 4, kind: .specDraft, text: String(decoding: try! JSONEncoder().encode(info), as: UTF8.self),
+            title: "Refunds endpoint", status: status, createdAt: .now
+        )
+        let chat = Chat(id: 4, projectId: 1, title: "Refunds", body: "", source: .chat, status: .running, kind: .task, createdAt: .now, updatedAt: .now)
+        return SpecCard(card: card, task: chat, project: SidebarFixtures.projects[0].project, spec: nil, hasActiveRun: false)
+            .padding(16)
+            .environment(ProjectPaneFixtures.workspace)
+    }
 
     static var proposalCard: some View {
         VStack(alignment: .leading, spacing: 10) {

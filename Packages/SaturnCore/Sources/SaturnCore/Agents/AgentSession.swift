@@ -18,6 +18,8 @@ public final class AgentSession: Identifiable {
     public private(set) var apiRetry: APIRetry?
     public private(set) var lastOutputAt: Date?
     public private(set) var lastContextTokens = 0
+    public private(set) var completedTurns = 0
+    @ObservationIgnored var holdsQueuedTurns = false
     @ObservationIgnored private var deferredTurn: AgentTurn?
     @ObservationIgnored private var currentTurn: AgentTurn?
     @ObservationIgnored private var apiErrorInProcess: ClaudeAPIError?
@@ -166,6 +168,7 @@ public final class AgentSession: Identifiable {
         endLiveProcess()
         guard handle == nil else { return }
         leaveQueue()
+        holdsQueuedTurns = false
         queuedTurns.removeAll()
         deferredTurn = nil
         currentTurn = nil
@@ -181,12 +184,26 @@ public final class AgentSession: Identifiable {
     public func send(_ message: String, images: [ChatAttachment] = [], messageId: Int64? = nil) {
         let turn = AgentTurn(message.trimmingCharacters(in: .whitespacesAndNewlines), images: images.filter(\.isImage), messageId: messageId)
         guard !turn.text.isEmpty || !turn.images.isEmpty else { return }
-        if tryWriteLiveMessage(turn) { return }
-        if handle != nil || isQueued || isRestoringWorktree {
+        if !holdsQueuedTurns, tryWriteLiveMessage(turn) { return }
+        if handle != nil || isQueued || isRestoringWorktree || holdsQueuedTurns {
             queuedTurns.append(turn)
         } else {
             beginTurn(with: turn)
         }
+    }
+
+    func dropQueuedTurn(matching message: String) {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let index = queuedTurns.firstIndex(where: { $0.text == trimmed && $0.images.isEmpty && $0.messageId == nil }) else { return }
+        queuedTurns.remove(at: index)
+    }
+
+    func releaseQueuedTurns() {
+        holdsQueuedTurns = false
+        guard !isQueued, !isRestoringWorktree, !awaitingResult else { return }
+        if handle != nil, !isLiveIdle { return }
+        guard let next = takeQueuedTurns() else { return }
+        if !tryWriteLiveMessage(next) { beginTurn(with: next) }
     }
 
     public func pause() {
@@ -204,6 +221,7 @@ public final class AgentSession: Identifiable {
     }
 
     public func stop() {
+        holdsQueuedTurns = false
         queuedTurns.removeAll()
         requestStop(.stopped)
     }
@@ -358,13 +376,14 @@ public final class AgentSession: Identifiable {
         apiFailures = 0
         failedProvidersInTurn.removeAll()
         crashRestarts = 0
+        completedTurns += 1
         runtime.noteProviderSucceeded(launchedProvider)
         agent.status = .idle
         persist()
     }
 
     private func takeQueuedTurns() -> AgentTurn? {
-        guard !queuedTurns.isEmpty else { return nil }
+        guard !queuedTurns.isEmpty, !holdsQueuedTurns else { return nil }
         defer { queuedTurns.removeAll() }
         return AgentTurn.joining(queuedTurns)
     }

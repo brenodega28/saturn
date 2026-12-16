@@ -87,7 +87,7 @@ import Testing
         for prompt in [commander, general] {
             #expect(!prompt.lowercased().contains("read-only"))
             #expect(prompt.contains(ClaudeLaunch.delegateRule))
-            #expect(prompt.contains("You can run commands, edit files and commit yourself, and push with the user's OK."))
+            #expect(prompt.contains("You do the work yourself, like Claude Code"))
             #expect(prompt.contains("create_task in Vibe mode, draft_spec otherwise"))
         }
         #expect(commander.contains(HandoffTool.openWorktree.qualifiedName) && commander.contains("optional"))
@@ -105,11 +105,12 @@ import Testing
         #expect(AgentKind.checker.summary.hasSuffix("Read-only."))
     }
 
-    @Test func theCommanderRoleDelegatesInsteadOfNeverEditing() {
+    @Test func theCommanderRoleWorksItselfInsteadOfNeverEditing() {
         let role = AgentKind.commander.builtInRole
         #expect(role.prompt == AgentKind.commanderRolePrompt)
         #expect(!role.prompt.contains("never edit code yourself"))
-        #expect(role.prompt.contains("prefer delegating larger code work to tasks"))
+        #expect(role.prompt.contains(AgentKind.liveWorkRule))
+        #expect(!role.prompt.lowercased().contains("prefer"))
         #expect(!AgentKind.commander.summary.contains("Read-only"))
         #expect(!AgentKind.general.summary.contains("Read-only"))
         #expect(!RoleMigration.needsSkill(role))

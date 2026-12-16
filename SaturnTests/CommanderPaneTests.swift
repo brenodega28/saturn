@@ -17,8 +17,21 @@ struct CommanderPaneTests {
             ProjectMergeTests.summary(5, stage: .queuedToMerge, queue: (.queued, 1)),
         ]
         let groups = CommanderTasks.groups(summaries, showsProject: false)
-        #expect(groups.map(\.section) == [.needsYou, .running, .readyToMerge, .finished])
+        #expect(groups.map(\.section) == [.needsYou, .running, .readyToMerge])
         #expect(groups[2].rows.map(\.summary.chat.id) == [4, 5])
+    }
+
+    @Test func groupsDropFinishedTasks() {
+        let finished = [ProjectMergeTests.summary(1, stage: .finished)]
+        #expect(CommanderTasks.groups(finished, showsProject: false).isEmpty)
+        let mixed = finished + [ProjectMergeTests.summary(2, stage: .building)]
+        #expect(CommanderTasks.groups(mixed, showsProject: false).flatMap(\.rows).map(\.summary.chat.id) == [2])
+    }
+
+    @Test func emptyMessageDependsOnFinishedTasks() {
+        #expect(CommanderTasks.emptyMessage([ProjectMergeTests.summary(1, stage: .finished)]) == "No active tasks.")
+        #expect(CommanderTasks.emptyMessage([]) == "No tasks yet. Ask the Commander to start one.")
+        #expect(CommanderTasks.emptyMessage([ProjectMergeTests.summary(2, stage: .building)]) == "No tasks yet. Ask the Commander to start one.")
     }
 
     @Test func projectNameShowsOnlyForTheGeneral() {

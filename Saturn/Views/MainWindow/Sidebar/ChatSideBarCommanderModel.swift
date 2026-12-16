@@ -3,14 +3,13 @@ import SaturnUI
 import SwiftUI
 
 enum CommanderTaskSection: CaseIterable {
-    case needsYou, running, readyToMerge, finished
+    case needsYou, running, readyToMerge
 
     var title: String {
         switch self {
         case .needsYou: "Needs you"
         case .running: "Running"
         case .readyToMerge: "Ready to merge"
-        case .finished: "Finished"
         }
     }
 
@@ -19,7 +18,6 @@ enum CommanderTaskSection: CaseIterable {
         case .needsYou: Tokens.need
         case .running: Tokens.build
         case .readyToMerge: Tokens.ready
-        case .finished: Tokens.text2
         }
     }
 
@@ -28,7 +26,7 @@ enum CommanderTaskSection: CaseIterable {
         case .needsYou: self = .needsYou
         case .inProgress, .notStarted: self = .running
         case .readyToMerge, .mergeQueue: self = .readyToMerge
-        case .finished: self = .finished
+        case .finished: return nil
         }
     }
 }
@@ -52,7 +50,7 @@ enum CommanderTasks {
     static func groups(_ summaries: [ChatSummary], showsProject: Bool, step: (ChatSummary) -> String? = { _ in nil }) -> [CommanderTaskGroup] {
         let grouped = ChatGroup.groupedTasks(summaries, chat: \.chat, stage: \.stage, lastActivity: \.lastActivity, queueEntry: \.queueEntry)
         var bySection: [CommanderTaskSection: [CommanderTaskRow]] = [:]
-        for group in [ChatGroup.needsYou, .inProgress, .notStarted, .readyToMerge, .mergeQueue, .finished] {
+        for group in [ChatGroup.needsYou, .inProgress, .notStarted, .readyToMerge, .mergeQueue] {
             guard let section = CommanderTaskSection(group) else { continue }
             let rows = (grouped[group] ?? []).map { summary in
                 CommanderTaskRow(
@@ -66,6 +64,11 @@ enum CommanderTasks {
         return CommanderTaskSection.allCases.compactMap { section in
             bySection[section].flatMap { $0.isEmpty ? nil : CommanderTaskGroup(section: section, rows: $0) }
         }
+    }
+
+    static func emptyMessage(_ summaries: [ChatSummary]) -> String {
+        let grouped = ChatGroup.groupedTasks(summaries, chat: \.chat, stage: \.stage, lastActivity: \.lastActivity, queueEntry: \.queueEntry)
+        return grouped[.finished, default: []].isEmpty ? "No tasks yet. Ask the Commander to start one." : "No active tasks."
     }
 
     static func step(_ lines: [TaskActivityLine]) -> String? {

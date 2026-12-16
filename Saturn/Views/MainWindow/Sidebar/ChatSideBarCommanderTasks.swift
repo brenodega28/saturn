@@ -4,13 +4,14 @@ import SwiftUI
 
 struct TasksSection: View {
     let groups: [CommanderTaskGroup]
+    var emptyMessage = CommanderTasks.emptyMessage([])
     let open: (ChatSummary) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: "Tasks")
             if groups.isEmpty {
-                Text("No tasks yet. Ask the Commander to start one.").font(.system(size: 12)).foregroundStyle(Tokens.text3)
+                Text(emptyMessage).font(.system(size: 12)).foregroundStyle(Tokens.text3)
             }
             ForEach(groups) { group in
                 VStack(alignment: .leading, spacing: 2) {

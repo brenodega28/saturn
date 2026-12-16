@@ -159,7 +159,11 @@ extension AppDatabase {
     public func ensureMainChat(projectId: Int64, now: Date = .now) throws -> Chat {
         try writer.write { db in
             if let main = try Self.mainChat(projectId: projectId, db: db) { return main }
-            var chat = Chat(projectId: projectId, title: try Self.mainChatTitle(projectId: projectId, db: db), body: "", source: .chat, status: .incoming, createdAt: now, updatedAt: now)
+            let previous = try Self.latestMainChat(projectId: projectId, db: db)
+            var chat = Chat(
+                projectId: projectId, title: try Self.mainChatTitle(projectId: projectId, db: db), body: "", source: .chat, status: .incoming,
+                planMode: Self.inheritedPlanMode(from: previous), grillLevel: previous?.grillLevel, createdAt: now, updatedAt: now
+            )
             try chat.insert(db)
             return chat
         }
@@ -182,18 +186,25 @@ extension AppDatabase {
             if reusingEmpty, let main = try Self.mainChat(projectId: projectId, db: db), let id = main.id, try Self.isEmpty(chatId: id, db: db) {
                 return main
             }
-            let previous = try Chat.filter(Column("projectId") == projectId && Column("kind") == RequestKind.chat.rawValue)
-                .order(Column("id").desc).fetchOne(db)
+            let previous = try Self.latestMainChat(projectId: projectId, db: db)
             try db.execute(sql: """
                 UPDATE task SET closedAt = ?, closeReason = ?, finishedAt = NULL, updatedAt = ?
                 WHERE projectId = ? AND kind = 'chat' AND closedAt IS NULL
                 """, arguments: [now, RequestCloseReason.archived.rawValue, now, projectId])
             var chat = Chat(
                 projectId: projectId, title: try Self.mainChatTitle(projectId: projectId, db: db), body: "", source: .chat, status: .incoming,
-                planMode: previous?.planMode, grillLevel: previous?.grillLevel, createdAt: now, updatedAt: now
+                planMode: Self.inheritedPlanMode(from: previous), grillLevel: previous?.grillLevel, createdAt: now, updatedAt: now
             )
             try chat.insert(db)
             return chat
         }
+    }
+
+    static func latestMainChat(projectId: Int64, db: Database) throws -> Chat? {
+        try Chat.filter(Column("projectId") == projectId && Column("kind") == RequestKind.chat.rawValue).order(Column("id").desc).fetchOne(db)
+    }
+
+    static func inheritedPlanMode(from previous: Chat?) -> PlanMode? {
+        previous == nil ? .auto : previous?.planMode
     }
 }

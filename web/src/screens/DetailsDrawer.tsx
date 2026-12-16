@@ -99,7 +99,6 @@ function ProjectPane({ summary }: { summary: ChatSummary }) {
         <Stat value={stats.active} label="Active chats" />
         <Stat value={stats.workersRunning} label="Workers running" tone="build" />
         <Stat value={stats.needsYou} label="Needs you" tone="need" />
-        <Stat value={stats.finished} label="Finished" tone="done" />
       </div>
       <section className="section" aria-label="Agents" style={{ gap: 4 }}>
         <h3>Agents<span className="aside">{agents.length}</span></h3>

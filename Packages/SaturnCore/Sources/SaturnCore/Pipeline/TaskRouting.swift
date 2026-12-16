@@ -38,12 +38,13 @@ extension AgentRunDriver {
     func createTask(fromDraft draftId: String?, inline: SpecDraftRequest? = nil, from agent: Agent) async throws -> String {
         let chat = try requireMainChat(agent)
         guard let chatId = chat.id, let taskHost else { throw HandoffError.notAllowed("Saturn can’t create tasks here.") }
-        let vibe = chat.effectivePlanMode == .vibe
+        let mode = chat.effectivePlanMode
+        let vibe = mode == .vibe || (mode == .auto && inline != nil)
         if !vibe, inline != nil { throw HandoffError.notAllowed(Self.inlineInSpecMode) }
         let task: Chat
         do {
             if vibe {
-                let (draftId, target) = try writeVibeSpec(inline, from: agent)
+                let (draftId, target) = try writeVibeSpec(inline, mode: mode, from: agent)
                 task = try await taskHost.createVibeTask(draftId: draftId, target: target, inChat: chatId)
             } else {
                 task = try await taskHost.createTask(fromDraft: draftId, inChat: chatId)
@@ -59,7 +60,13 @@ extension AgentRunDriver {
     static let inlineInSpecMode = "This chat is in Spec mode: draft the work with `\(HandoffTool.draftSpec.qualifiedName)`, and create_task takes only the approved draft's draft_id."
     static let draftInVibeMode = "This chat is in Vibe mode: call create_task with the work inline instead."
 
-    private func writeVibeSpec(_ inline: SpecDraftRequest?, from agent: Agent) throws -> (draftId: String, target: Project?) {
+    nonisolated static func vibeOnSSHHost(_ mode: PlanMode) -> String {
+        mode == .auto
+            ? "Auto mode can’t run inline tasks on SSH hosts yet. Draft the work for that project with `\(HandoffTool.draftSpec.qualifiedName)` instead; the user’s approval creates the task."
+            : "Vibe mode can’t create tasks on SSH hosts yet. Switch this chat to Spec mode for that project."
+    }
+
+    private func writeVibeSpec(_ inline: SpecDraftRequest?, mode: PlanMode, from agent: Agent) throws -> (draftId: String, target: Project?) {
         guard var request = inline else { throw HandoffError.missing("title") }
         let required: [(String, Bool)] = [
             ("title", request.title.isEmpty), ("brief", request.brief.isEmpty), ("summary", request.summary.isEmpty),
@@ -67,7 +74,7 @@ extension AgentRunDriver {
         ]
         if let missing = required.first(where: \.1) { throw HandoffError.missing(missing.0) }
         let target = try specTarget(request.project, for: agent)
-        if generalChat(of: agent) != nil, try remoteTasks?.remoteTarget(request.project, local: GlobalTargets.taskProjects(runtime.database)) != nil { throw HandoffError.notAllowed("Vibe mode can’t create tasks on SSH hosts yet. Switch this chat to Spec mode for that project.") }
+        if generalChat(of: agent) != nil, try remoteTasks?.remoteTarget(request.project, local: GlobalTargets.taskProjects(runtime.database)) != nil { throw HandoffError.notAllowed(Self.vibeOnSSHHost(mode)) }
         let draftId = "vibe-" + UUID().uuidString.prefix(8).lowercased()
         request.draftId = draftId
         _ = try draftSpec(request, from: agent)

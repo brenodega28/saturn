@@ -122,7 +122,8 @@ public enum PlanGuide {
             "Spec mode: before work starts, draft a spec with `\(HandoffTool.draftSpec.qualifiedName)`. The user approves it on its card or page, and approval creates the task."
         case .vibe:
             "Vibe mode: don't call draft_spec. When the work is clear enough for your grill level, call create_task with title, brief, summary, acceptance_criteria and workers; the task runs and merges without the user's approval."
-        }
+        case .auto:
+            "Auto mode: decide per piece of work. Draft a spec with draft_spec (the user approves it) when the work spans more than one area (engine/app/web), changes a daemon protocol, migration or permissions, or touches about 10+ files. Otherwise call create_task with the work inline (title, brief, summary, acceptance_criteria, workers); it runs and merges without the user's approval. Do quick work and simple commands yourself. Before either, say in one line which path you took, e.g. \"Small change, running it in Vibe.\" or \"Medium/large change, drafting a spec.\""        }
     }
 
     public static func section(for chat: Chat) -> String {

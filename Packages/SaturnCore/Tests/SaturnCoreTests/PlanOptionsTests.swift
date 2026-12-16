@@ -137,9 +137,10 @@ import Testing
     @Test func theCommanderLaunchCarriesThePlanningGuide() async throws {
         let (setup, chat, reviews, _) = try await base.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
-        _ = try await base.mainChat(setup, chat)
+        let (main, _) = try await base.mainChat(setup, chat)
         let launch = try #require(setup.harness.launches().last)
-        #expect(launch.contains("# Planning") && launch.contains("Spec mode:") && launch.contains("Grill level Default:"))
+        #expect(launch.contains("# Planning") && launch.contains("Auto mode:") && launch.contains("Grill level Default:"))
+        #expect(PlanGuide.section(for: try #require(try setup.harness.database.task(id: main.id!))).contains(PlanGuide.mode(.auto)))
     }
 
     @Test func aVibeCreateTaskWritesTheSpecAndStartsAnAutoMergeTaskWithoutACard() async throws {
@@ -168,6 +169,7 @@ import Testing
         let (setup, chat, reviews, _) = try await base.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }
         let (main, owner) = try await base.mainChat(setup, chat)
+        try chat.setPlanOptions(mode: .spec, grill: nil, for: main)
 
         await #expect(throws: HandoffError.notAllowed(AgentRunDriver.inlineInSpecMode)) {
             _ = try await setup.driver.receive(.createTask(draftId: nil, inline: vibeSpec("Inline")), from: owner.id!)

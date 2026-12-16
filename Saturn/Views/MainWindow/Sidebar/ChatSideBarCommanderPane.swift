@@ -4,6 +4,7 @@ import SwiftUI
 
 struct CommanderContent: View {
     let groups: [CommanderTaskGroup]
+    var emptyMessage = CommanderTasks.emptyMessage([])
     var queue: [MergeQueueEntry]?
     var origin: CommanderOriginState?
     let spend: CommanderSpend
@@ -16,7 +17,7 @@ struct CommanderContent: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                TasksSection(groups: groups, open: open)
+                TasksSection(groups: groups, emptyMessage: emptyMessage, open: open)
                 if let queue { QueueSection(entries: queue, actions: queueActions) }
                 if let origin { OriginSection(state: origin, push: push) }
                 SpendSection(spend: spend, limits: limits)
@@ -42,6 +43,7 @@ struct CommanderPane: View {
     var body: some View {
         CommanderContent(
             groups: CommanderTasks.groups(scopedSummaries, showsProject: isGeneral, step: step),
+            emptyMessage: CommanderTasks.emptyMessage(scopedSummaries),
             queue: isGeneral ? nil : queue,
             origin: isGeneral ? nil : origin,
             spend: spend,

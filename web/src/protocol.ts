@@ -77,7 +77,7 @@ export const CLEARED_HISTORY = 'chat.clearedHistory'
 export const SET_PLAN_OPTIONS = 'chat.setPlanOptions'
 export const SET_MODEL = 'chat.setModel'
 
-export type PlanMode = 'spec' | 'vibe'
+export type PlanMode = 'spec' | 'vibe' | 'auto'
 export type GrillLevel = 'low' | 'default' | 'high'
 export interface SetPlanOptionsArgs { chatID: number; planMode: PlanMode | null; grillLevel: GrillLevel | null }
 // The daemon writes both columns, so always send both current values; null clears one.

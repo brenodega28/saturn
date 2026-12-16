@@ -90,11 +90,8 @@ import Testing
     }
 
     @Test func stopKillsTheProcessAndTheNextMessageResumes() async throws {
-        let harness = try await AgentHarness.make(mode: "persistent")
+        let (harness, commander) = try await idleCommander()
         defer { harness.cleanUp() }
-        let commander = try makeCommander(harness)
-        commander.send("Hello")
-        try await waitUntil { commander.agent.status == .idle }
         let pid = try #require(commander.agent.processID)
         let sessionID = try #require(commander.agent.sessionId)
 
@@ -111,11 +108,8 @@ import Testing
     }
 
     @Test func aModelChangeKillsTheProcessAndTheNextMessageResumes() async throws {
-        let harness = try await AgentHarness.make(mode: "persistent")
+        let (harness, commander) = try await idleCommander()
         defer { harness.cleanUp() }
-        let commander = try makeCommander(harness)
-        commander.send("Hello")
-        try await waitUntil { commander.agent.status == .idle }
         let pid = try #require(commander.agent.processID)
         let sessionID = try #require(commander.agent.sessionId)
         let other = commander.agent.model == AgentModel.sonnet.rawValue ? AgentModel.opus.rawValue : AgentModel.sonnet.rawValue
@@ -132,11 +126,8 @@ import Testing
     }
 
     @Test func restartKillsTheLiveProcess() async throws {
-        let harness = try await AgentHarness.make(mode: "persistent")
+        let (harness, commander) = try await idleCommander()
         defer { harness.cleanUp() }
-        let commander = try makeCommander(harness)
-        commander.send("Hello")
-        try await waitUntil { commander.agent.status == .idle }
         let pid = try #require(commander.agent.processID)
 
         commander.restart()
@@ -150,11 +141,8 @@ import Testing
     }
 
     @Test func shutdownEndsAnIdleLiveProcess() async throws {
-        let harness = try await AgentHarness.make(mode: "persistent")
+        let (harness, commander) = try await idleCommander()
         defer { harness.cleanUp() }
-        let commander = try makeCommander(harness)
-        commander.send("Hello")
-        try await waitUntil { commander.agent.status == .idle }
         let pid = try #require(commander.agent.processID)
 
         await harness.runtime.terminateAllAsync(gracePeriod: .milliseconds(500))
@@ -163,11 +151,8 @@ import Testing
     }
 
     @Test func aCrashMidTurnRestartsTheTurnWithResume() async throws {
-        let harness = try await AgentHarness.make(mode: "persistent")
+        let (harness, commander) = try await idleCommander()
         defer { harness.cleanUp() }
-        let commander = try makeCommander(harness)
-        commander.send("Hello")
-        try await waitUntil { commander.agent.status == .idle }
         let sessionID = try #require(commander.agent.sessionId)
 
         commander.send("SLOW-CHAT keep going")
@@ -226,11 +211,8 @@ import Testing
     }
 
     @Test func aLiveCommanderLaunchOmitsToolsButACrewLaunchKeepsThem() async throws {
-        let harness = try await AgentHarness.make(mode: "persistent")
+        let (harness, commander) = try await idleCommander()
         defer { harness.cleanUp() }
-        let commander = try makeCommander(harness)
-        commander.send("Hello")
-        try await waitUntil { commander.agent.status == .idle }
         try harness.setMode("normal")
         let builder = try await harness.spawn()
         try await waitUntil { builder.agent.status == .idle }
@@ -258,6 +240,19 @@ import Testing
         #expect(AgentKind.chatOwnerPrompt.contains("For any request that takes more than one small change, draft a spec"))
         #expect(AgentKind.pilot.builtInRole.prompt == AgentKind.chatOwnerPrompt)
         #expect(!RoleMigration.needsSkill(AgentKind.commander.builtInRole))
+    }
+
+    private func idleCommander() async throws -> (AgentHarness, AgentSession) {
+        let harness = try await AgentHarness.make(mode: "persistent")
+        do {
+            let commander = try makeCommander(harness)
+            commander.send("Hello")
+            try await waitUntil { commander.agent.status == .idle }
+            return (harness, commander)
+        } catch {
+            harness.cleanUp()
+            throw error
+        }
     }
 
     private func makeCommander(_ harness: AgentHarness) throws -> AgentSession {

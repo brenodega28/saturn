@@ -106,7 +106,7 @@ import Yams
         let today = [
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
             "--model", "sonnet", "--permission-mode", "dontAsk", "--setting-sources", "project",
-            "--tools", "Bash,Skill,Read,Glob,Grep,Edit,MultiEdit,Write,NotebookEdit",
+            "--tools", "Bash,Monitor,TaskStop,Skill,Read,Glob,Grep,Edit,MultiEdit,Write,NotebookEdit",
             "--settings", AgentPermissions.projectSkillsOnlySettings, "--append-system-prompt", "prompt",
             "--session-id", "s-1", "--mcp-config", "/tmp/mcp.json", "--allowedTools",
         ] + AgentPermissions.allowedTools(worktree: URL(fileURLWithPath: "/repo/.crew/dev")) + extra
@@ -126,7 +126,7 @@ import Yams
                 #expect(!arguments.contains("dontAsk"))
                 #expect(!arguments.contains { $0.hasPrefix("Bash(") || $0.hasPrefix("Edit(") || $0.hasPrefix("Write(") }, "\(mode) readOnly \(readOnly)")
                 let tools = arguments[try #require(arguments.firstIndex(of: "--tools")) + 1]
-                #expect(tools == "Bash,Skill,Read,Glob,Grep,Edit,MultiEdit,Write,NotebookEdit,Artifact,ArtifactData,ArtifactComments,ArtifactCheck,WebFetch,WebSearch")
+                #expect(tools == "Bash,Monitor,TaskStop,Skill,Read,Glob,Grep,Edit,MultiEdit,Write,NotebookEdit,Artifact,ArtifactData,ArtifactComments,ArtifactCheck,WebFetch,WebSearch")
                 let allowed = Array(arguments[(try #require(arguments.lastIndex(of: "--allowedTools")) + 1)...])
                 #expect(allowed == ["mcp__saturn__submit_result"] + AgentPermissions.artifactTools)
             }
@@ -394,5 +394,52 @@ import Yams
             "Running in Auto mode: Claude Code refused Full access (it started in default mode instead).",
             "Running in Supervised mode: Claude Code refused Auto (it started in default mode instead).",
         ])
+    }
+
+    @Test func monitorFollowsBashSecurityRulesAndToolsGuide() throws {
+        let policy = PermissionPolicy(profile: PermissionsConfig().resolve(for: .builder), readOnly: false)
+        let push = JSONValue.object([
+            "tool_name": .string("Monitor"),
+            "tool_input": .object(["command": .string("git push origin main")]),
+        ])
+        #expect(AgentRuntime.pushesToGit(push))
+        #expect(AgentRuntime.gitPushDenial(push, kind: .builder) != nil)
+        #expect(AgentRuntime.gitPushDenial(push, kind: .commander) == nil)
+        #expect(AgentRuntime.asksToPush(push, kind: .commander))
+
+        let risky = try #require(policy.assess(tool: "Monitor", input: .object(["command": .string("rm -rf /tmp/nonexistent && sudo ls")])))
+        #expect(risky.needs.contains { $0.capability == .riskyCommands })
+        #expect(policy.allowsWithoutAsking(tool: "Monitor", input: .object(["command": .string("pytest -q")])))
+
+        let hookURL = URL(string: "http://127.0.0.1:9999/hooks")!
+        let supervisedHooks = AgentRuntime.hookSettings(checks: nil, policy: policy, mode: .supervised, url: hookURL)
+        let supervisedMatcher = supervisedHooks?["PreToolUse"]?.array?.first?["matcher"]?.string ?? ""
+        #expect(supervisedMatcher.contains("Bash") && supervisedMatcher.contains("Monitor"))
+
+        let autoHooks = AgentRuntime.hookSettings(checks: nil, policy: policy, mode: .auto, url: hookURL)
+        let autoMatcher = autoHooks?["PreToolUse"]?.array?.first?["matcher"]?.string ?? ""
+        #expect(autoMatcher.contains("Bash") && autoMatcher.contains("Monitor"))
+
+        let noShellProfile = PermissionProfileDefinition(id: "no-shell", name: "No shell", levels: [.runShell: .never])
+        let noShellPolicy = PermissionPolicy(profile: noShellProfile, readOnly: true)
+        let noShellLaunch = ClaudeLaunch(
+            executable: URL(fileURLWithPath: "/bin/claude"), worktree: URL(fileURLWithPath: "/repo"), session: .new("s-1"),
+            model: "sonnet", systemPrompt: "prompt", environment: [:], readOnly: true, permissions: noShellPolicy, mode: .supervised
+        )
+        let noShellTools = noShellLaunch.arguments[try #require(noShellLaunch.arguments.firstIndex(of: "--tools")) + 1]
+            .split(separator: ",").map(String.init)
+        #expect(!noShellTools.contains("Bash"))
+        #expect(!noShellTools.contains("Monitor"))
+        #expect(!noShellTools.contains("TaskStop"))
+        #expect(!noShellLaunch.allowedTools.contains("TaskStop"))
+
+        let monitorActivity = ToolActivity(id: "m1", name: "Monitor", input: .object(["command": .string("tail -f /tmp/test.log")]), isError: false)
+        let stopActivity = ToolActivity(id: "s1", name: "TaskStop", input: .object(["task_id": .string("bg-1")]), isError: false)
+        #expect(monitorActivity.target(relativeTo: nil) == "tail -f /tmp/test.log")
+        #expect(stopActivity.target(relativeTo: nil) == "bg-1")
+
+        #expect(AgentRunDriver.compactToolsGuide.contains("`Monitor`"))
+        #expect(AgentRunDriver.compactToolsGuide.contains("`TaskStop`"))
+        #expect(AgentRunDriver.compactToolsGuide.contains("Never wait on a background command"))
     }
 }

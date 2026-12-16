@@ -98,7 +98,7 @@ extension AgentRuntime {
     func permissionDecision(_ input: JSONValue, agent: Agent, policy: PermissionPolicy, directory: String? = nil) throws -> JSONValue {
         guard let tool = input["tool_name"]?.string, agent.id != nil,
               let assessment = policy.assess(tool: tool, input: input["tool_input"], directory: directory) else { return .object([:]) }
-        let shell = tool == "Bash"
+        let shell = AgentPermissions.shellTools.contains(tool)
         if assessment.needs.isEmpty, AgentPermissions.fileWritingTools.contains(tool), policy.level(.editFiles) != .allow {
             return Self.decision("allow")
         }
@@ -213,7 +213,8 @@ extension AgentRuntime {
     }
 
     nonisolated static func pushesToGit(_ input: JSONValue) -> Bool {
-        guard input["tool_name"]?.string == "Bash", let command = input["tool_input"]?["command"]?.string else { return false }
+        guard let tool = input["tool_name"]?.string, AgentPermissions.shellTools.contains(tool),
+              let command = input["tool_input"]?["command"]?.string else { return false }
         return ShellRisk.pushesToGit(command)
     }
 

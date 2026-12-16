@@ -248,7 +248,7 @@ public struct PermissionPolicy: Sendable, Hashable {
         case "WebSearch":
             let request = "search “\(input?["query"]?.string ?? "")”"
             return PermissionAssessment(request: request, needs: [PermissionNeed(capability: .network, rule: "web search", command: request)])
-        case "Bash":
+        case "Bash", "Monitor":
             guard let command = input?["command"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !command.isEmpty else { return nil }
             return PermissionAssessment(request: command, needs: shellNeeds(command, directory: directory))
         default:
@@ -265,7 +265,7 @@ public struct PermissionPolicy: Sendable, Hashable {
     }
 
     public func allowsWithoutAsking(tool: String, input: JSONValue?, directory: String? = nil) -> Bool {
-        guard tool == "Bash", let assessment = assess(tool: tool, input: input, directory: directory) else { return false }
+        guard AgentPermissions.shellTools.contains(tool), let assessment = assess(tool: tool, input: input, directory: directory) else { return false }
         return assessment.needs.allSatisfy { $0.capability == .runShell && level(.runShell) == .allow }
     }
 

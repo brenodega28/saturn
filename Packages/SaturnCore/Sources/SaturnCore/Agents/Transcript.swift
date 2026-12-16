@@ -25,7 +25,8 @@ public struct ToolActivity: Sendable, Hashable {
             return Self.relative(path, to: root)
         }
         switch name {
-        case "Bash": return input["command"]?.string ?? ""
+        case "Bash", "Monitor": return input["command"]?.string ?? ""
+        case "TaskStop": return input["task_id"]?.string ?? ""
         case "run_command": return input["CommandLine"]?.string ?? ""
         case "Grep", "Glob": return input["pattern"]?.string ?? ""
         case "grep_search": return input["Query"]?.string ?? ""

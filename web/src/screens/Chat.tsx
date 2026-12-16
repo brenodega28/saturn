@@ -126,7 +126,7 @@ function ChatLog({ summary }: { summary: ChatSummary }) {
     () => chatThread(records, summary.chat.id, lines).filter((item) => !(item.type === 'approval' && item.request.id === review?.requestID)),
     [records, summary.chat.id, lines, review?.requestID],
   )
-  const activity = currentActivity(records, summary, live)
+  const activity = currentActivity(records, summary, live, lines)
   const queued = queuedMessageIDs(records, summary.chat.id, live)
   const ref = useStickToBottom(`${summary.chat.id}-${items.length}-${activity?.text}-${review?.run.id}`)
   return (

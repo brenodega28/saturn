@@ -1,6 +1,6 @@
 ---
 title: Commander and General work like a live Claude Code session
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Core Dev, reason: "Builds the live-session lifecycle, launch tools, queue exemption, prompts and FakeClaude mode, all in SaturnCore", model: opus, model_reason: Process lifecycle engine change with many edge cases}
@@ -37,15 +37,15 @@ Today the Commander and General behave like one-shot agents, not like a Claude C
 
 ## Acceptance criteria
 
-- [ ] With FakeClaude in persistent mode, a Commander session stays alive after its turn's `result`: there is no linger kill or 'still running background tasks' notice, status is `.idle`, and the same process id handles the next message
-- [ ] A message sent to a working Commander is written to the live process at once and isn't held in `queuedTurns`
-- [ ] An unprompted turn from the live process (a simulated finished background task) sets the Commander to `.working`, records its reply in the chat and its cost and usage, and returns it to `.idle`
-- [ ] Stop, restart and a model change end the live process. The next message relaunches with `--resume` and the same session id. A crash uses the existing crash-restart path
-- [ ] A Commander or General launch has no `--tools` argument and keeps `--setting-sources project`. Builder, checker, Pilot and merge-agent launches keep their exact `--tools` list
-- [ ] With the project's limit reached by crew agents, a Commander or General turn starts at once and never goes `.waiting`. Crew agents still queue at the limit, and the Commander doesn't count toward it
-- [ ] Pilots, builders, checkers and the merge agent still have stdin closed and the linger kill after their result (existing linger tests pass)
-- [ ] The Commander and General prompts describe them as normal Claude Code assistants whose one extra is drafting specs and handing background or long work to Pilots. Pilot and crew prompts are unchanged
-- [ ] Unit tests cover each item above, and the touched SaturnCore suites (sessions, launch, runtime queue, roles, linger) pass under `timeout`
+- [x] With FakeClaude in persistent mode, a Commander session stays alive after its turn's `result`: there is no linger kill or 'still running background tasks' notice, status is `.idle`, and the same process id handles the next message
+- [x] A message sent to a working Commander is written to the live process at once and isn't held in `queuedTurns`
+- [x] An unprompted turn from the live process (a simulated finished background task) sets the Commander to `.working`, records its reply in the chat and its cost and usage, and returns it to `.idle`
+- [x] Stop, restart and a model change end the live process. The next message relaunches with `--resume` and the same session id. A crash uses the existing crash-restart path
+- [x] A Commander or General launch has no `--tools` argument and keeps `--setting-sources project`. Builder, checker, Pilot and merge-agent launches keep their exact `--tools` list
+- [x] With the project's limit reached by crew agents, a Commander or General turn starts at once and never goes `.waiting`. Crew agents still queue at the limit, and the Commander doesn't count toward it
+- [x] Pilots, builders, checkers and the merge agent still have stdin closed and the linger kill after their result (existing linger tests pass)
+- [x] The Commander and General prompts describe them as normal Claude Code assistants whose one extra is drafting specs and handing background or long work to Pilots. Pilot and crew prompts are unchanged
+- [x] Unit tests cover each item above, and the touched SaturnCore suites (sessions, launch, runtime queue, roles, linger) pass under `timeout`
 
 ## Verification
 

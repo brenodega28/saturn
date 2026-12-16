@@ -29,7 +29,7 @@ extension DaemonWorkspace {
 
     func addProjectHere() {
         if let destination = connection.destination {
-            AppDefaults.store.set(SSHDestination.displayName(destination), forKey: "remoteFolder.lastHost")
+            AppDefaults.store.set(SSHDestination.sshTarget(destination), forKey: "remoteFolder.lastHost")
             app.isRemoteFolderPresented = true
         } else {
             app.isOpenPanelPresented = true

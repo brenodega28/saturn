@@ -1,5 +1,6 @@
 import type { FinishProgress, LiveState, SpecDraftInfo, SpecWorkerArgs, TaskActivityLine } from './protocol'
 import type { ChatStage, ChatSummary } from './chats'
+import { hostDisplayName } from './format'
 import { chatOfAgent, chatOwner, needsAttention, ownerKind, ownerTitle } from './chats'
 import type { Agent, Chat, ChatRequest, ChatMessage, Pipeline, Records, Run, RunHold, RunStep } from './records'
 import { agentKind, isActiveRun, ownsChat, PIPELINE_MAX_ROUNDS, runPipeline } from './records'
@@ -108,7 +109,7 @@ function stepSummary(step: RunStep): string | undefined {
 
 export function specTargetLabel(info: Pick<SpecInfo, 'projectName' | 'host'>): string | undefined {
   if (!info.projectName) return undefined
-  return info.host ? `${info.projectName} · SSH · ${info.host.replace(/^ssh:\/\//, '')}` : info.projectName
+  return info.host ? `${info.projectName} · SSH · ${hostDisplayName(info.host)}` : info.projectName
 }
 
 function specInfo(message: ChatMessage): SpecInfo {

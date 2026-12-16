@@ -30,8 +30,14 @@ public enum SSHDestination {
         return "ssh://\(value)"
     }
 
-    public static func displayName(_ destination: String) -> String {
+    public static func sshTarget(_ destination: String) -> String {
         destination.hasPrefix("ssh://") ? String(destination.dropFirst("ssh://".count)) : destination
+    }
+
+    public static func displayName(_ destination: String) -> String {
+        let target = sshTarget(destination)
+        guard let at = target.lastIndex(of: "@") else { return target }
+        return String(target[target.index(after: at)...])
     }
 }
 

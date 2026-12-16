@@ -81,9 +81,14 @@ export function effortTitle(effort: string | null | undefined): string {
   return effort.charAt(0).toUpperCase() + effort.slice(1)
 }
 
+export function hostDisplayName(host: string): string {
+  const target = host.trim().replace(/^ssh:\/\//, '')
+  return target.slice(target.lastIndexOf('@') + 1)
+}
+
 export function hostTitle(host: string | null): string {
   if (!host) return 'This Mac'
-  return `SSH · ${host}`
+  return `SSH · ${hostDisplayName(host)}`
 }
 
 export function plural(count: number, word: string): string {

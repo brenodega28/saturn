@@ -11,7 +11,7 @@ public struct SSHError: Error, LocalizedError, Sendable, Equatable {
     }
 
     public var errorDescription: String? {
-        let host = SSHDestination.displayName(destination)
+        let host = SSHDestination.sshTarget(destination)
         if isHostKeyProblem {
             return "\(message)\n\nConnect once in Terminal with “ssh \(host)” to review and accept the host key, then try again."
         }

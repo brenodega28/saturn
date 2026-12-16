@@ -68,6 +68,9 @@ enum FixtureCatalog {
         ViewFixture(view: "CommanderActivity", name: "running-command-last", size: CGSize(width: 640, height: 520)) {
             ActivityFixtures.commanderChat()
         },
+        ViewFixture(view: "CommanderActivity", name: "single-command-no-thinking-row", size: CGSize(width: 640, height: 360)) {
+            ActivityFixtures.singleCommandChat()
+        },
         ViewFixture(view: "TodoChecklist", name: "all-done", size: CGSize(width: 460, height: 160)) {
             TodoChecklist(todos: [
                 TodoItem(content: "Plan", status: .completed),
@@ -500,6 +503,22 @@ enum ActivityFixtures {
                     ChatText("The spec is merged. I’ll run the tests and look at the log.")
                 }
                 ActivityLineRow(line: running, initiallyExpanded: [tests.key])
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Tokens.window)
+        )
+    }
+
+    @MainActor static func singleCommandChat() -> some View {
+        let commands = ActivityAction.ranCommands(count: 1)
+        let running = line("f", agent: "Commander", running: true, actions: [commands], tools: [
+            tool("1", "Bash", "git log --oneline -5", finished: false, [commands]),
+        ])
+        return ProjectPaneFixtures.injected(
+            VStack(alignment: .leading, spacing: 18) {
+                RequestBubble(text: "Show me the latest commits.", date: .now, attachments: [])
+                ActivityLineRow(line: running)
             }
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

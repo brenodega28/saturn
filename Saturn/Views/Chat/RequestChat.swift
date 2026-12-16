@@ -16,7 +16,8 @@ struct RequestChat: View {
 
     var body: some View {
         let session = workspace.ownerSession(for: task)
-        let isThinking = session.map { $0.isRunning || $0.isQueued } ?? false
+        let isThinking = (session.map { $0.isRunning || $0.isQueued } ?? false)
+            && !Self.ownerActivityRunning(items: data?.thread.items ?? [], ownerId: session?.id)
         let working = workspace.workingSessions(for: task)
         thread(isThinking: isThinking, session: session, working: working)
             .onChange(of: data?.thread.items.count, initial: true) { workspace.markViewed(task) }
@@ -72,7 +73,7 @@ struct RequestChat: View {
                     items: ItemsKey(data?.thread.items),
                     delivering: delivering.map(\.id),
                     isThinking: isThinking,
-                    entries: [isThinking ? session.flatMap(Self.latestEntry) : nil] + working.map(Self.latestEntry)
+                    entries: [session.flatMap { $0.isRunning || $0.isQueued ? Self.latestEntry(of: $0) : nil }] + working.map(Self.latestEntry)
                 ),
                 jumpingOn: sendCount,
                 releasingOn: revealCount
@@ -122,6 +123,13 @@ struct RequestChat: View {
         let delivering: [UUID]
         let isThinking: Bool
         let entries: [TranscriptEntry?]
+    }
+
+    static func ownerActivityRunning(items: [RequestThread.Item], ownerId: Int64?) -> Bool {
+        guard let ownerId else { return false }
+        return items.contains { item in
+            if case .activity(let line) = item { line.agentId == ownerId && line.isRunning } else { false }
+        }
     }
 
     private static func latestEntry(of session: LiveAgentSession) -> TranscriptEntry? {

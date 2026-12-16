@@ -1,4 +1,4 @@
-import type { ApproveSpecArgs, CriterionResult, OriginStatus, ProjectArgs, ProjectPushResult, RunCriteriaArgs, DiagnosticsReport, MachineDetail, MachineFixArgs, MachineFixID, MachineFixResult, MachineReport, ChatActivityArgs, ChatReply, ClearChatArgs, ClearedHistoryArgs, ClearedHistoryReply, FleetHostStatus, RemoveFromMergeQueueArgs, ReorderMergeQueueArgs, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, ResolveHoldArgs, SetModelArgs, SetPlanLimitThresholdArgs, SetPlanOptionsArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
+import type { ApproveSpecArgs, DenySpecArgs, CriterionResult, OriginStatus, ProjectArgs, ProjectPushResult, RunCriteriaArgs, DiagnosticsReport, MachineDetail, MachineFixArgs, MachineFixID, MachineFixResult, MachineReport, ChatActivityArgs, ChatReply, ClearChatArgs, ClearedHistoryArgs, ClearedHistoryReply, FleetHostStatus, RemoveFromMergeQueueArgs, ReorderMergeQueueArgs, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, ResolveHoldArgs, SetModelArgs, SetPlanLimitThresholdArgs, SetPlanOptionsArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
 import { CHAT_ACTIVITY, CLEAR_CHAT, CLEARED_HISTORY, FLEET_LIST, GENERAL_CHAT, MACHINE_DETAIL, MACHINE_FIX, MACHINE_REPORT, MACHINE_RUN_DIAGNOSTICS, MAIN_CHAT, NEW_GENERAL_CHAT, PROJECT_ORIGIN_STATUS, PROJECT_PUSH, REMOVE_FROM_MERGE_QUEUE, MERGE_QUEUE_REORDER, RUN_CRITERIA, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, RESOLVE_HOLD, SET_MODEL, SET_PLAN_LIMIT_THRESHOLD, SET_PLAN_OPTIONS, START_FIX_CHATS } from './protocol'
 
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
@@ -54,6 +54,8 @@ export function commands(sender: Sender) {
     clearedHistory: (chatID: number) => sender.send<ClearedHistoryReply>(CLEARED_HISTORY, { chatID } satisfies ClearedHistoryArgs),
     approveSpec: (chatID: number, draftID?: string) =>
       sender.send<number>('chat.approveSpec', { chatID, ...(draftID ? { draftID } : {}) } satisfies ApproveSpecArgs),
+    denySpec: (chatID: number, draftID?: string) =>
+      sender.send<Record<string, never>>('chat.denySpec', { chatID, ...(draftID ? { draftID } : {}) } satisfies DenySpecArgs),
     removeFromMergeQueue: (taskId: number) =>
       sender.send<Record<string, never>>(REMOVE_FROM_MERGE_QUEUE, { taskId } satisfies RemoveFromMergeQueueArgs),
     reorderMergeQueue: (projectId: number, taskIds: number[]) =>

@@ -132,7 +132,7 @@ public final class MachinePageModel {
 
 public enum SSHIdentity {
     public static func file(for destination: String, executable: URL = SSHClient.defaultExecutable) async -> String? {
-        let host = SSHDestination.displayName(destination)
+        let host = SSHDestination.sshTarget(destination)
         guard let result = try? await TimedCommand.run(executable, ["-G", host], environment: ProcessInfo.processInfo.environment, timeout: .seconds(5)),
               result.succeeded else { return nil }
         return identityFile(inConfig: result.standardOutput)

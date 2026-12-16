@@ -23,7 +23,7 @@ const daemon = '6f1c2a5e-8f0b-4c71-9a43-0d2b7c1e9a10'
 describe('Remote project labels', () => {
   it('adds the SSH host to a spec target and leaves local targets alone', () => {
     expect(specTargetLabel({ projectName: 'api', host: 'build-box' })).toBe('api · SSH · build-box')
-    expect(specTargetLabel({ projectName: 'api', host: 'ssh://dev@build-box:2222' })).toBe('api · SSH · dev@build-box:2222')
+    expect(specTargetLabel({ projectName: 'api', host: 'ssh://dev@build-box:2222' })).toBe('api · SSH · build-box:2222')
     expect(specTargetLabel({ projectName: 'saturn' })).toBe('saturn')
     expect(specTargetLabel({})).toBeUndefined()
   })

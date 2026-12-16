@@ -13,7 +13,25 @@ import Testing
     @Test func turnsAPortSuffixIntoAnSSHURI() throws {
         #expect(try SSHDestination.normalize("devbox:2200") == "ssh://devbox:2200")
         #expect(try SSHDestination.normalize("me@10.0.0.4:22") == "ssh://me@10.0.0.4:22")
-        #expect(SSHDestination.displayName("ssh://me@10.0.0.4:22") == "me@10.0.0.4:22")
+        #expect(SSHDestination.displayName("ssh://me@10.0.0.4:22") == "10.0.0.4:22")
+    }
+
+    @Test func displayNameDropsSchemeAndUser() {
+        #expect(SSHDestination.displayName("bgomes@macserver.local") == "macserver.local")
+        #expect(SSHDestination.displayName("ssh://bgomes@host.local:2222") == "host.local:2222")
+        #expect(SSHDestination.displayName("macserver") == "macserver")
+    }
+
+    @MainActor @Test func typedHostMatchesTheFullDestinationAndTheDisplayName() {
+        #expect(RemoteTaskReports.names("bgomes@macserver.local", "macserver.local"))
+        #expect(RemoteTaskReports.names("bgomes@macserver.local", "bgomes@macserver.local"))
+        #expect(!RemoteTaskReports.names("bgomes@macserver.local", "other.local"))
+    }
+
+    @Test func sshTargetOnlyDropsTheScheme() {
+        #expect(SSHDestination.sshTarget("ssh://bgomes@host.local:2222") == "bgomes@host.local:2222")
+        #expect(SSHDestination.sshTarget("bgomes@macserver.local") == "bgomes@macserver.local")
+        #expect(SSHDestination.sshTarget("macserver") == "macserver")
     }
 
     @Test func rejectsOptionsWhitespaceAndBadPorts() {

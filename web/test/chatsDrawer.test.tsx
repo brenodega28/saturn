@@ -33,7 +33,7 @@ describe('Chats drawer', () => {
     const names = projects.getAllByRole('button', { name: /, (Local|SSH)/ }).map((row) => row.getAttribute('aria-label')!.split(',')[0])
     expect(names).toEqual(['monorepo', 'perigee', 'ensemble', 'atlas'])
     expect(projects.getByRole('button', { name: 'perigee, Local, 2 need you' })).toBeInTheDocument()
-    expect(projects.getByRole('button', { name: 'ensemble, SSH · dev@buildbox, 1 running' })).toBeInTheDocument()
+    expect(projects.getByRole('button', { name: 'ensemble, SSH · buildbox, 1 running' })).toBeInTheDocument()
     const titles = (project: string) => within(projects.getByRole('list', { name: `${project} chats` })).queryAllByRole('button', { name: /,/ }).map((row) => row.querySelector('.name')?.textContent)
     expect(titles('perigee')).toEqual(['Add a CHANGELOG entry for 2.4', 'Let’s work on phase 1'])
     expect(titles('ensemble')).toEqual(['Check the deploy script on the build box'])

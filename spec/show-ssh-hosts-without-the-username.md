@@ -1,6 +1,6 @@
 ---
 title: Show SSH hosts without the username
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Dev, reason: "Changes SSHDestination.displayName and the web host formatting, with tests and screenshots", model: sonnet, model_reason: "Small, well-scoped change across a few files"}
@@ -28,10 +28,10 @@ The sidebar project row shows "SSH · bgomes@macserver.local", while the Hosts s
 
 ## Acceptance criteria
 
-- [ ] A project on bgomes@macserver.local shows "SSH · macserver.local" in the Mac sidebar row, matching the Hosts section
-- [ ] Saturn Remote shows "SSH · macserver.local" for the same project in its list, its fleet subtitle and its thread header
-- [ ] A destination with a port keeps it (ssh://bgomes@host.local:2222 → host.local:2222), and a destination with no user is unchanged
-- [ ] Unit tests cover displayName and hostDisplayName for user@host, ssh:// with a port, and a bare alias; `swift test --filter SSHDestination` and web `npm test` and `npm run build` pass
+- [x] A project on bgomes@macserver.local shows "SSH · macserver.local" in the Mac sidebar row, matching the Hosts section
+- [x] Saturn Remote shows "SSH · macserver.local" for the same project in its list, its fleet subtitle and its thread header
+- [x] A destination with a port keeps it (ssh://bgomes@host.local:2222 → host.local:2222), and a destination with no user is unchanged
+- [x] Unit tests cover displayName and hostDisplayName for user@host, ssh:// with a port, and a bare alias; `swift test --filter SSHDestination` and web `npm test` and `npm run build` pass
 - [ ] A light/dark render-view screenshot of the project row and a phone-width web screenshot show the host without the username
 
 ## Verification

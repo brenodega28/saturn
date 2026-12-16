@@ -190,7 +190,7 @@ import Yams
         let policy = PermissionPolicy(profile: PermissionsConfig().resolve(for: .builder), readOnly: false)
         for mode in [PermissionMode.autoAcceptEdits, .auto, .fullAccess] {
             let hooks = try #require(AgentRuntime.hookSettings(checks: nil, policy: policy, mode: mode, url: url))
-            #expect(first(hooks["PreToolUse"])?["matcher"]?.string == "Bash")
+            #expect(first(hooks["PreToolUse"])?["matcher"]?.string == "Bash|Monitor")
             #expect(first(first(hooks["PermissionRequest"])?["hooks"])?["url"]?.string == url.absoluteString)
         }
         let supervised = try #require(AgentRuntime.hookSettings(checks: nil, policy: policy, mode: .supervised, url: url))

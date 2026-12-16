@@ -223,7 +223,7 @@ function toProject(row: Row): Project {
 
 function planModeOf(value: Value | undefined): PlanMode | null {
   const mode = optionalText(value)
-  return mode === 'spec' || mode === 'vibe' ? mode : null
+  return mode === 'spec' || mode === 'vibe' || mode === 'auto' ? mode : null
 }
 
 function grillLevelOf(value: Value | undefined): GrillLevel | null {

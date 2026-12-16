@@ -126,7 +126,7 @@ enum FixtureCatalog {
                 Divider()
                 CommanderRowLabel(title: "saturn", subtitle: "Local", badge: .readyToMerge, openTitle: {})
                 CommanderRowLabel(title: "monorepo", subtitle: "Local", badge: .none)
-                CommanderRowLabel(title: "perigee", subtitle: "SSH · build-box", badge: .unread)
+                CommanderRowLabel(title: "perigee", subtitle: CommanderRow.location(remoteHost: SSHDestination.displayName("bgomes@macserver.local")), badge: .unread)
             }
             .padding(12)
         },

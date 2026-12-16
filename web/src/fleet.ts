@@ -1,5 +1,6 @@
 import type { ChatSummary, ProjectEntry } from './chats'
 import { compareProjectEntries, projectSections, visibleProjects } from './chats'
+import { hostDisplayName } from './format'
 import type { Records } from './records'
 
 export interface MachineSlice {
@@ -36,7 +37,7 @@ export function projectSubtitle(entry: Pick<MachineProjectEntry, 'primary' | 'ma
 }
 
 function sshSubtitle(host: string): string {
-  const trimmed = host.trim()
+  const trimmed = hostDisplayName(host)
   return trimmed ? `SSH · ${trimmed}` : 'SSH'
 }
 

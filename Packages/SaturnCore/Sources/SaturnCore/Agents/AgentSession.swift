@@ -41,6 +41,10 @@ public final class AgentSession: Identifiable {
     @ObservationIgnored private var launchedFreshSession = false
     @ObservationIgnored private var permissionModeRefusal: String?
     @ObservationIgnored private var turnCompletedInProcess = false
+    @ObservationIgnored private var launchedLive = false
+    @ObservationIgnored private var launchedModel: String?
+    @ObservationIgnored private var retiring = false
+    private var awaitingResult = false
     @ObservationIgnored private var latestReply: String?
     @ObservationIgnored private var specCardRule = SpecCardReplyRule()
 
@@ -58,7 +62,20 @@ public final class AgentSession: Identifiable {
 
     public var queuedMessageIds: [Int64] { queuedTurns.compactMap(\.messageId) }
 
-    public var isRunning: Bool { handle != nil }
+    public var isRunning: Bool { handle != nil && !isLiveIdle }
+
+    var isLiveIdle: Bool { handle != nil && launchedLive && !awaitingResult && !retiring && stopTarget == nil }
+
+    private var acceptsLiveInput: Bool { handle != nil && launchedLive && !retiring && stopTarget == nil }
+
+    private var liveProcessIsStale: Bool {
+        agent.model != launchedModel
+            || runtime.providerMode != launchedMode
+            || runtime.launchPermissionMode(for: agent) != launchedPermissionMode
+            || shouldRollOverContext
+            || runtime.isProviderLimited(launchedProvider)
+            || runtime.planLimitDecision(for: agent) == .failover
+    }
 
     public var isStopping: Bool { stopTarget != nil }
 
@@ -140,6 +157,7 @@ public final class AgentSession: Identifiable {
     }
 
     func startNewSession() {
+        endLiveProcess()
         guard handle == nil, !isQueued, agent.sessionId != nil else { return }
         agent.sessionId = nil
         lastContextTokens = 0
@@ -147,6 +165,7 @@ public final class AgentSession: Identifiable {
     }
 
     func clearSession() {
+        endLiveProcess()
         guard handle == nil else { return }
         leaveQueue()
         holdsQueuedTurns = false
@@ -165,6 +184,7 @@ public final class AgentSession: Identifiable {
     public func send(_ message: String, images: [ChatAttachment] = [], messageId: Int64? = nil) {
         let turn = AgentTurn(message.trimmingCharacters(in: .whitespacesAndNewlines), images: images.filter(\.isImage), messageId: messageId)
         guard !turn.text.isEmpty || !turn.images.isEmpty else { return }
+        if !holdsQueuedTurns, tryWriteLiveMessage(turn) { return }
         if handle != nil || isQueued || isRestoringWorktree || holdsQueuedTurns {
             queuedTurns.append(turn)
         } else {
@@ -180,10 +200,10 @@ public final class AgentSession: Identifiable {
 
     func releaseQueuedTurns() {
         holdsQueuedTurns = false
-        guard handle == nil, !isQueued, !isRestoringWorktree, !queuedTurns.isEmpty else { return }
-        let next = AgentTurn.joining(queuedTurns)
-        queuedTurns.removeAll()
-        beginTurn(with: next)
+        guard !isQueued, !isRestoringWorktree else { return }
+        if handle != nil, !isLiveIdle { return }
+        guard let next = takeQueuedTurns() else { return }
+        if !tryWriteLiveMessage(next) { beginTurn(with: next) }
     }
 
     public func pause() {
@@ -197,6 +217,7 @@ public final class AgentSession: Identifiable {
         }
         agent.model = model
         persist()
+        endLiveProcess()
     }
 
     public func stop() {
@@ -224,6 +245,7 @@ public final class AgentSession: Identifiable {
 
     public func restart() {
         leaveQueue()
+        endLiveProcess()
         if handle != nil {
             restartAfterStop = true
             queuedTurns.removeAll()
@@ -281,12 +303,96 @@ public final class AgentSession: Identifiable {
     }
 
     func archive(detail: String, at date: Date) {
+        endLiveProcess()
         guard handle == nil else { return }
         leaveQueue()
         agent.status = .stopped
         agent.archivedAt = date
         record(notice: .stopped, detail: detail)
         persist()
+    }
+
+    @discardableResult
+    func endLiveProcess() -> AgentProcessHandle? {
+        guard isLiveIdle, let live = handle else { return nil }
+        handle = nil
+        agent.processID = nil
+        live.terminate()
+        persist()
+        return live
+    }
+
+    private func tryWriteLiveMessage(_ turn: AgentTurn) -> Bool {
+        guard acceptsLiveInput, !isQueued, !isRestoringWorktree else { return false }
+        if awaitingResult || !liveProcessIsStale {
+            writeLiveMessage(turn)
+            return true
+        }
+        endLiveProcess()
+        return false
+    }
+
+    private func writeLiveMessage(_ turn: AgentTurn) {
+        guard let handle else { return }
+        do {
+            try handle.send(line: ClaudeEvent.userLine(turn.text, images: turn.images))
+        } catch {
+            awaitingResult = false
+            endLiveProcess()
+            return beginTurn(with: turn)
+        }
+        if !turn.isReplay {
+            record(line: ClaudeEvent.userLine(turn.text, images: turn.images, includingImageData: false))
+        }
+        guard !awaitingResult else { return }
+        currentTurn = turn
+        beginSelfStartedTurn()
+    }
+
+    private func beginSelfStartedTurn() {
+        awaitingResult = true
+        latestReply = nil
+        specCardRule.reset()
+        agent.status = .working
+        agent.lastError = nil
+        lastOutputAt = .now
+        persist()
+    }
+
+    private func handleLiveTurnCompleted(_ source: AgentProcessHandle) {
+        guard stopTarget == nil, pendingFailure == nil, apiErrorInProcess == nil else {
+            retiring = true
+            source.kill()
+            return
+        }
+        awaitingResult = false
+        markTurnSucceeded()
+        if let next = takeQueuedTurns() { return writeLiveMessage(next) }
+        if liveProcessIsStale { endLiveProcess() }
+        runtime.turnEnded(self)
+    }
+
+    private func markTurnSucceeded() {
+        apiFailures = 0
+        failedProvidersInTurn.removeAll()
+        crashRestarts = 0
+        completedTurns += 1
+        runtime.noteProviderSucceeded(launchedProvider)
+        agent.status = .idle
+        persist()
+    }
+
+    private func takeQueuedTurns() -> AgentTurn? {
+        guard !queuedTurns.isEmpty, !holdsQueuedTurns else { return nil }
+        defer { queuedTurns.removeAll() }
+        return AgentTurn.joining(queuedTurns)
+    }
+
+    private static func startsTurn(_ event: ClaudeEvent) -> Bool {
+        switch event {
+        case .userMessage, .assistantText, .toolCall, .toolResult, .thinking, .messageStarted, .thinkingStarted, .assistantTextDelta, .thinkingDelta: true
+        default: false
+        }
     }
 
     @discardableResult
@@ -318,6 +424,7 @@ public final class AgentSession: Identifiable {
         if let turn = leaveQueue(), target != .stopped {
             deferredTurn = turn
         }
+        endLiveProcess()
         guard let handle else {
             if agent.status != target {
                 agent.status = target
@@ -327,7 +434,7 @@ public final class AgentSession: Identifiable {
             return
         }
         stopTarget = target
-        if turnCompletedInProcess {
+        if turnCompletedInProcess, !launchedLive {
             handle.closeInput()
         } else if launchedProvider == .antigravity {
             if handle.processIdentifier > 0 {
@@ -438,13 +545,18 @@ public final class AgentSession: Identifiable {
             permissions: setup.permissions,
             askTools: setup.askTools,
             mode: setup.mode,
-            agyConfigDirectory: setup.agyConfigDirectory
+            agyConfigDirectory: setup.agyConfigDirectory,
+            keepsLiveSession: provider == .claude && agent.kind?.keepsLiveSession == true
         )
 
         do {
             let (handle, output) = try runtime.launcher.launch(launch)
             self.handle = handle
             launchedProvider = provider
+            launchedLive = provider == .claude && agent.kind?.keepsLiveSession == true
+            launchedModel = agent.model
+            awaitingResult = true
+            retiring = false
             launchedMode = provider == .claude ? runtime.providerMode : nil
             launchedPermissionMode = provider == .claude ? setup.mode : nil
             launchedFreshSession = if case .new = session { true } else { false }
@@ -492,6 +604,7 @@ public final class AgentSession: Identifiable {
             #endif
             let events = ClaudeEvent.parse(line: line)
             guard !events.isEmpty else { return }
+            if isLiveIdle, events.contains(where: Self.startsTurn) { beginSelfStartedTurn() }
             lastOutputAt = .now
             if !events.allSatisfy(\.isPartial) {
                 log.append(line)
@@ -534,12 +647,15 @@ public final class AgentSession: Identifiable {
                         latestReply = nil
                     }
                     account(result)
-                    source.closeInput()
-                    killIfLingering(source)
+                    if !launchedLive {
+                        source.closeInput()
+                        killIfLingering(source)
+                    }
                     if let reply = latestReply?.trimmingCharacters(in: .whitespacesAndNewlines), !reply.isEmpty {
                         latestReply = nil
                         runtime.turnReplied(agent, reply)
                     }
+                    if launchedLive { handleLiveTurnCompleted(source) }
                 default:
                     break
                 }
@@ -598,6 +714,7 @@ public final class AgentSession: Identifiable {
 
     private func processEnded(code: Int32, standardError: String) {
         handle = nil
+        retiring = false
         agent.processID = nil
         apiRetry = nil
         defer { runtime.startQueuedTurns(inProject: agent.projectId) }
@@ -631,17 +748,16 @@ public final class AgentSession: Identifiable {
             return
         }
 
-        if turnCompletedInProcess {
-            apiFailures = 0
-            failedProvidersInTurn.removeAll()
-            crashRestarts = 0
-            completedTurns += 1
-            runtime.noteProviderSucceeded(launchedProvider)
+        if turnCompletedInProcess, launchedLive, !awaitingResult {
             agent.status = .idle
             persist()
-            if !queuedTurns.isEmpty, !holdsQueuedTurns {
-                let next = AgentTurn.joining(queuedTurns)
-                queuedTurns.removeAll()
+            if let next = takeQueuedTurns() { beginTurn(with: next) }
+            return
+        }
+
+        if turnCompletedInProcess, !launchedLive {
+            markTurnSucceeded()
+            if let next = takeQueuedTurns() {
                 beginTurn(with: next)
             } else {
                 runtime.turnEnded(self)

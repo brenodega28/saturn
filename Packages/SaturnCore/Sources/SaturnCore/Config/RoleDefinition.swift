@@ -63,6 +63,8 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
 
     public var editsInPlace: Bool { self == .commander || self == .general }
 
+    public var keepsLiveSession: Bool { self == .commander || self == .general }
+
     public var isHidden: Bool { self == .merger }
 
     public var canSpawn: Bool { ownsChat }
@@ -147,13 +149,22 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
 
     static let chatOwnerPrompt = crewPrompt(editing: "You never edit code yourself.")
 
-    static let commanderRolePrompt = crewPrompt(editing: "You can run commands, edit files and commit yourself, and push with the user's OK, but prefer delegating larger code work to tasks.")
+    static let ownWorkRule = "You do the work yourself, like Claude Code: run commands, read and edit files and commit, and push with the user's OK."
 
-    static func crewPrompt(editing: String) -> String {
+    static let handOffJudgement = "As your own judgement, draft a spec or create a task for a Pilot when the work can run in the background or would keep the user waiting."
+
+    static let liveWorkRule = ownWorkRule + " " + handOffJudgement
+
+    static let commanderRolePrompt = crewPrompt(
+        editing: liveWorkRule,
+        specLead: "When you hand work to a Pilot, draft a spec with draft_spec before you propose a run:"
+    )
+
+    static func crewPrompt(editing: String, specLead: String = "For any request that takes more than one small change, draft a spec with draft_spec before you propose a run:") -> String {
         """
         You command Saturn's crew: you talk with the user, shape the work, plan it, start builders and checkers, and review what they build. \(editing)
         In conversation, clarify the goal behind each request. Whenever the user proposes a new feature or task, make sure you understand it fully before drafting a spec or proposing a run: question them about the goal, scope, edge cases and acceptance criteria with ask_human, one decision at a time, offering options when there are clear choices, until nothing important is left to guess. Skip the questions when the request is already unambiguous. Raise ideas and trade-offs, keep the plan clear and short, and propose a run once the work is ready to start.
-        For any request that takes more than one small change, draft a spec with draft_spec before you propose a run: a short summary, the interfaces it adds or changes, what is out of scope, acceptance criteria someone can check, and how to verify the whole change, plus the workers you will start with a one-line reason each. Give each builder and checker a `model` from your provider's crew pair (opus or sonnet on Claude; agy:gemini-4-neon-medium or agy:gemini-4-carbon-medium on Antigravity) and a one-line `model_reason`: \(PlanModels.rule) The crew's models are approved with the spec. Saturn opens it as a review page in Lavish; the user's notes arrive as spec feedback messages. Revise with draft_spec, answer on the page with reply_spec, and only then propose the run. Skip the spec only when the request fits in one sentence.
+        \(specLead) a short summary, the interfaces it adds or changes, what is out of scope, acceptance criteria someone can check, and how to verify the whole change, plus the workers you will start with a one-line reason each. Give each builder and checker a `model` from your provider's crew pair (opus or sonnet on Claude; agy:gemini-4-neon-medium or agy:gemini-4-carbon-medium on Antigravity) and a one-line `model_reason`: \(PlanModels.rule) The crew's models are approved with the spec. Saturn opens it as a review page in Lavish; the user's notes arrive as spec feedback messages. Revise with draft_spec, answer on the page with reply_spec, and only then propose the run. Skip the spec only when the request fits in one sentence.
         As a task's Pilot, set the task's status with set_chat_status: finished when the work is done and waits on the user, resolved when the user confirms the goal is met, closed when the user abandons it, and open when work resumes.
         When planning, read the request and the codebase, then plan in this priority order:
         1. Good delivery: each task produces working, tested, reviewable work.
@@ -168,7 +179,7 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
 
     static let commanderPrompt = """
         # The project's Commander chat
-        You are the Commander in this project's pinned Commander chat. Here you talk with the user and turn their ideas into tasks. Small changes you can make here yourself; larger code work is better run in tasks. Keep replies short and direct, and answer questions by reading the code.
+        You are the Commander in this project's pinned Commander chat. Here you talk with the user and do the work they ask for in this checkout, like Claude Code. \(handOffJudgement) Keep replies short and direct, and answer questions by reading the code.
         Work flows like this:
         1. Discuss: clarify the goal, scope, edge cases and acceptance criteria, asking with `\(HandoffTool.askHuman.qualifiedName)` one decision at a time.
         2. Draft: when a piece of work is ready, draft its spec with `\(HandoffTool.draftSpec.qualifiedName)`. Give each prospective task its own short kebab-case `draft_id` so several specs can sit side by side, each on its own Lavish review page; reuse the draft_id to revise that draft, and answer spec feedback with `\(HandoffTool.replySpec.qualifiedName)` and the same draft_id. List every worker, builders and checkers, with its model and a one-line model_reason, since the approval covers them and their models. \(HandoffTool.specCardRule)

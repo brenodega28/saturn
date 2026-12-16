@@ -367,11 +367,16 @@ export interface Activity {
   text: string
 }
 
-export function currentActivity(records: Records, summary: ChatSummary, live: LiveState): Activity | null {
+export function ownerActivityRunning(lines: TaskActivityLine[] | undefined, ownerID: number | undefined): boolean {
+  if (ownerID === undefined) return false
+  return (lines ?? []).some((line) => line.agentId === ownerID && line.isRunning)
+}
+
+export function currentActivity(records: Records, summary: ChatSummary, live: LiveState, lines?: TaskActivityLine[]): Activity | null {
   const owner = chatOwner(records, summary.chat.id)
   const liveOwner = owner ? live.agents.get(owner.id) : undefined
   const title = ownerTitle(summary)
-  if (owner && liveOwner?.isRunning) return { agent: owner, kind: agentKind(owner), text: `${title} is thinking` }
+  if (owner && liveOwner?.isRunning && !ownerActivityRunning(lines, owner.id)) return { agent: owner, kind: agentKind(owner), text: `${title} is thinking` }
   for (const worker of summary.workers) {
     if (!live.agents.get(worker.id)?.isRunning) continue
     const doing = firstLine(worker.task)

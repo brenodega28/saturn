@@ -29,6 +29,7 @@ enum ActionKey {
     static func finish(_ chat: Chat) -> String { "finish:\(id(chat.id))" }
     static func reopen(_ chat: Chat) -> String { "reopen:\(id(chat.id))" }
     static func approveSpec(_ chat: Chat) -> String { "approveSpec:\(id(chat.id))" }
+    static func denySpec(_ chat: Chat) -> String { "denySpec:\(id(chat.id))" }
     static func newChat(_ project: Project) -> String { "newChat:\(id(project.id))" }
     static func retrySetup(agentID: Int64) -> String { "retrySetup:\(agentID)" }
     static func reconnect(projectID: Int64) -> String { "reconnect:\(projectID)" }

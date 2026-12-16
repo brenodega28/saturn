@@ -115,6 +115,27 @@ describe('Chat screen', () => {
     await waitFor(() => expect(lastCommand('chat.approveSpec')?.args).toEqual({ chatID: 5 }))
   })
 
+  it('denies a spec with chat.denySpec', async () => {
+    server = await startFixture({ 'chat.denySpec': () => ({}) })
+    await renderApp(server, 5)
+    const spec = screen.getByRole('region', { name: /Spec E2E coverage check/ })
+    await userEvent.setup().click(within(spec).getByRole('button', { name: 'Deny' }))
+    await waitFor(() => expect(lastCommand('chat.denySpec')?.args).toEqual({ chatID: 5 }))
+  })
+
+  it('shows a denied spec as Denied with no actions', async () => {
+    server = await startFixture()
+    await renderApp(server, 5)
+    server.pushChanges([upsert('chatMessage', 702, {
+      projectId: 1, taskId: 5, kind: 'specDraft', title: 'Denied spec', status: 'denied', createdAt: '2026-11-24 16:10:00.000',
+      text: JSON.stringify({ criteria: 1, version: 1 }),
+    })])
+    const spec = await screen.findByRole('region', { name: /Spec Denied spec/ })
+    expect(within(spec).getByText('Denied')).toBeInTheDocument()
+    expect(within(spec).queryByRole('button', { name: 'Deny' })).not.toBeInTheDocument()
+    expect(within(spec).queryByRole('button', { name: 'Approve & start' })).not.toBeInTheDocument()
+  })
+
   it('opens and closes the spec quick view, and leaves it off older cards', async () => {
     server = await startFixture()
     await renderApp(server, 5)

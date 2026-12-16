@@ -29,16 +29,17 @@ extension AppDatabase {
     public func clearChatMessages(chatId: Int64, note: String, at date: Date) throws -> Chat? {
         try writer.write { db in
             guard var chat = try Chat.fetchOne(db, id: chatId) else { return nil }
+            try Self.denyOpenSpecDrafts(chatId: chatId, db: db)
             try db.execute(
                 sql: """
                     UPDATE chatMessage SET clearedAt = ?
                     WHERE taskId = ? AND clearedAt IS NULL
-                      AND NOT (kind IN (?, ?, ?) AND status IN (?, ?))
+                      AND NOT (kind IN (?, ?) AND status IN (?, ?))
                       AND NOT (kind = ? AND ifnull(permissionStatus, '') = ?)
                     """,
                 arguments: [
                     date, chatId,
-                    ChatMessageKind.proposal.rawValue, ChatMessageKind.specDraft.rawValue, ChatMessageKind.setupProposal.rawValue,
+                    ChatMessageKind.proposal.rawValue, ChatMessageKind.setupProposal.rawValue,
                     ProposalStatus.open.rawValue, ProposalStatus.starting.rawValue,
                     ChatMessageKind.permission.rawValue, PermissionCardStatus.pending.rawValue,
                 ]
@@ -72,7 +73,9 @@ extension ChatSession {
         try checkCanClear(current)
         let session = ownerSession(for: current)
         if let session { await stopTurn(of: session) }
+        let openSpecs = try database.openSpecDrafts(chatId: chatId)
         guard let cleared = try database.clearChatMessages(chatId: chatId, note: Self.clearedNote, at: now) else { throw ChatActionError.notFound }
+        for spec in openSpecs { await closeDraft(of: spec) }
         session?.clearSession()
         return cleared
     }

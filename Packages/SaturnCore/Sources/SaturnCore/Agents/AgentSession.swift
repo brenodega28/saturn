@@ -200,7 +200,7 @@ public final class AgentSession: Identifiable {
 
     func releaseQueuedTurns() {
         holdsQueuedTurns = false
-        guard !isQueued, !isRestoringWorktree, !awaitingResult else { return }
+        guard !isQueued, !isRestoringWorktree else { return }
         if handle != nil, !isLiveIdle { return }
         guard let next = takeQueuedTurns() else { return }
         if !tryWriteLiveMessage(next) { beginTurn(with: next) }

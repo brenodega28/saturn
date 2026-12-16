@@ -220,7 +220,7 @@ import Testing
         let launches = harness.launches()
         #expect(launches.count == 2)
         #expect(!launches[0].contains("--tools ") && launches[0].contains("--setting-sources project"))
-        #expect(launches[1].contains("--tools Bash,Skill,") && launches[1].contains("--setting-sources project"))
+        #expect(launches[1].contains("--tools Bash,Monitor,TaskStop,Skill,") && launches[1].contains("--setting-sources project"))
         commander.stop()
     }
 

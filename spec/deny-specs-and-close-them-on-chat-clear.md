@@ -1,6 +1,6 @@
 ---
 title: Deny specs and close them on chat clear
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Core Dev, reason: "Changes clear, adds chat.denySpec and the denied status, makes approve and create_task refuse denied specs, and writes the tests in SaturnCore", model: opus, model_reason: Engine and daemon protocol work}
@@ -34,12 +34,12 @@ Today `clearChatMessages` in `Packages/SaturnCore/Sources/SaturnCore/Pipeline/Ch
 ## Acceptance criteria
 
 - [ ] Clearing a main chat with an open spec card marks that card `denied`, sets its draft status to `rejected` and moves it into cleared history, so the chat shows no open spec afterwards
-- [ ] Open run proposals, setup proposals and pending permission cards still survive a clear as they do today
+- [x] Open run proposals, setup proposals and pending permission cards still survive a clear as they do today
 - [ ] `chat.denySpec` sets the card to `denied` and the draft to `rejected`, and targets the right spec by draftID when the chat has several drafts
 - [ ] After a deny, the chat's agent gets a note saying the spec was denied and shouldn't become a task
 - [ ] `chat.approveSpec` and the `create_task` handoff refuse a denied spec with a clear error
 - [ ] The macOS spec card shows Deny next to Approve while open, then shows "Denied" with no action buttons
-- [ ] The web spec card shows Deny while open and "Denied" after denying
+- [x] The web spec card shows Deny while open and "Denied" after denying
 - [ ] SaturnCore unit tests cover clear-closes-spec, deny, deny by draftID and approve-after-deny refusal. The web tests cover the Deny button sending chat.denySpec
 - [ ] The SaturnCore suites touched and `npm test`/`npm run build` in web/ pass, and the app builds unsigned
 

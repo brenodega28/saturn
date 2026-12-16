@@ -167,7 +167,7 @@ export function Composer({ summary, onComposed }: { summary: ChatSummary | null;
 const GRILL_OPTIONS: { value: GrillLevel; label: string }[] = [
   { value: 'low', label: 'Grill: Low' }, { value: 'default', label: 'Grill: Default' }, { value: 'high', label: 'Grill: High' },
 ]
-const MODE_OPTIONS: { value: PlanMode; label: string }[] = [{ value: 'spec', label: 'Spec' }, { value: 'vibe', label: 'Vibe' }]
+const MODE_OPTIONS: { value: PlanMode; label: string }[] = [{ value: 'spec', label: 'Development: Spec' }, { value: 'vibe', label: 'Development: Vibe' }, { value: 'auto', label: 'Development: Auto' }]
 
 function useSetting(chatID: number, field: SettingField, record: string) {
   const run = useApp((state) => state.run)
@@ -202,7 +202,7 @@ function PlanPickers({ chat }: { chat: Chat }) {
         <PickerSpinner pending={grill.pending} />
       </span>
       <span className="picker-wrap">
-        <select className="plan-picker" aria-label="Mode" value={mode.shown}
+        <select className="plan-picker" aria-label="Development mode" value={mode.shown}
           onChange={(event) => { const planMode = event.target.value as PlanMode; void mode.change(planMode, (commands) => commands.setPlanOptions({ chatID: chat.id, planMode, grillLevel: null }), failure) }}>
           {MODE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </select>

@@ -9,6 +9,9 @@ extension AgentRunDriver {
         if status != .open, try database.runs(taskId: taskId).contains(where: \.isActive) {
             throw HandoffError.notAllowed("A run for this request is still going, so the chat can’t be marked \(status.title). Wait until the run ends, or ask the user to cancel it.")
         }
+        if status == .closed, try !database.openDependents(of: taskId).isEmpty {
+            throw HandoffError.notAllowed(Self.closeWithDependents)
+        }
         let now = Date()
         switch status {
         case .open:
@@ -32,4 +35,6 @@ extension AgentRunDriver {
             return "The chat is \(status.title). Its agents, worktrees and branches are deleted after your turn ends, so end your turn now."
         }
     }
+
+    static let closeWithDependents = "This task has dependent tasks; ask the user to close it from the app."
 }

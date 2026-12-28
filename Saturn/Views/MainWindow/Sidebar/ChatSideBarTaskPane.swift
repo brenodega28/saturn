@@ -7,6 +7,7 @@ struct TaskPane: View {
     let project: Project
     let chat: Chat
     let stage: ChatStage
+    var waitingOn: [String] = []
     @State private var data = TaskPaneData()
 
     var body: some View {
@@ -16,7 +17,7 @@ struct TaskPane: View {
         live.workers = workers
         live.hasPlanned = data.hasPlanned || !workers.isEmpty
         return TaskPaneContent(
-            project: project, chat: chat, stage: stage, owner: workspace.ownerName(of: chat, in: project), machineName: workspace.machineLabel(of: chat),
+            project: project, chat: chat, stage: stage, waitingOn: waitingOn, owner: workspace.ownerName(of: chat, in: project), machineName: workspace.machineLabel(of: chat),
             hasRun: run != nil, data: live,
             openChanges: { workspace.open(.changes, in: project) },
             openFile: { path in
@@ -46,6 +47,7 @@ struct TaskPaneContent: View {
     let project: Project
     let chat: Chat
     let stage: ChatStage
+    var waitingOn: [String] = []
     let owner: String
     var machineName: String?
     let hasRun: Bool
@@ -60,7 +62,7 @@ struct TaskPaneContent: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    TaskHeading(chat: chat, stage: stage, owner: owner, providers: chat.badgeProviders, machineName: machineName)
+                    TaskHeading(chat: chat, stage: stage, owner: owner, providers: chat.badgeProviders, machineName: machineName, waitingOn: waitingOn)
                     StageBar(current: StageBar.current(stage, hasRun: hasRun), color: stage.color)
                     CriteriaSection(criteria: data.criteria, expanded: expandedCriteria)
                     LiveWorkersSection(workers: data.workers, hasPlanned: data.hasPlanned, open: openWorker)
@@ -90,6 +92,7 @@ struct TaskHeading: View {
     let owner: String
     var providers: [BadgeProvider] = []
     var machineName: String?
+    var waitingOn: [String] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -132,7 +135,7 @@ struct TaskHeading: View {
     }
 
     private var pillTitle: String {
-        guard chat.isMainChat else { return "\(owner) · \(stage.title)" }
+        guard chat.isMainChat else { return "\(owner) · \(ChatStage.waitingDetail(waitingOn) ?? stage.title)" }
         return chat.isArchived ? "\(owner) chat · history" : "\(owner) chat"
     }
 
@@ -175,7 +178,7 @@ struct StageBar: View {
 
     static func current(_ stage: ChatStage, hasRun: Bool) -> Int {
         switch stage {
-        case .idle, .dropped: 0
+        case .idle, .dropped, .waiting: 0
         case .needsYou, .stuck: hasRun ? 1 : 0
         case .building: 1
         case .inReview: 2

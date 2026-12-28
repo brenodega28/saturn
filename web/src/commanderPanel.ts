@@ -1,21 +1,21 @@
 import type { ChatSummary } from './chats'
-import { STAGE_TITLES } from './chats'
+import { stageLabel } from './chats'
 import type { LiveState } from './protocol'
 import type { Records } from './records'
 import { runPipeline } from './records'
 import { weekStart } from './screens/SpendLimitsPanel'
 
-export type TaskGroupId = 'needsYou' | 'running' | 'ready' | 'finished'
+export type TaskGroupId = 'needsYou' | 'running' | 'ready' | 'waiting' | 'finished'
 
-export const TASK_GROUP_TITLES: Record<TaskGroupId, string> = { needsYou: 'Needs you', running: 'Running', ready: 'Ready to merge', finished: 'Finished' }
+export const TASK_GROUP_TITLES: Record<TaskGroupId, string> = { needsYou: 'Needs you', running: 'Running', ready: 'Ready to merge', waiting: 'Waiting', finished: 'Finished' }
 
 const GROUP_OF_STAGE: Partial<Record<ChatSummary['stage'], TaskGroupId>> = {
-  needsYou: 'needsYou', stuck: 'needsYou', building: 'running', inReview: 'running', queuedToMerge: 'running', readyToMerge: 'ready', finished: 'finished',
+  needsYou: 'needsYou', stuck: 'needsYou', building: 'running', inReview: 'running', queuedToMerge: 'running', readyToMerge: 'ready', waiting: 'waiting', finished: 'finished',
 }
 
 export function taskGroups(open: ChatSummary[], projectID: number | null): Array<{ id: TaskGroupId; tasks: ChatSummary[] }> {
   const tasks = open.filter((summary) => summary.chat.kind === 'task' && summary.project.kind !== 'global' && (projectID === null || summary.project.id === projectID))
-  const ids: TaskGroupId[] = ['needsYou', 'running', 'ready', 'finished']
+  const ids: TaskGroupId[] = ['needsYou', 'running', 'ready', 'waiting', 'finished']
   return ids
     .map((id) => ({ id, tasks: tasks.filter((summary) => GROUP_OF_STAGE[summary.stage] === id).sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime()) }))
     .filter((group) => group.tasks.length > 0)
@@ -25,7 +25,7 @@ export function stepText(summary: ChatSummary, live: LiveState): string {
   const run = summary.latestRun
   const step = run?.currentStep ? runPipeline(run).steps.find((candidate) => candidate.id === run.currentStep) : undefined
   const worker = summary.workers.find((agent) => live.agents.get(agent.id)?.isRunning)
-  return [worker?.name, step?.title].filter(Boolean).join(' · ') || STAGE_TITLES[summary.stage]
+  return [worker?.name, step?.title].filter(Boolean).join(' · ') || stageLabel(summary.stage, summary.waitingOn)
 }
 
 function startOfToday(now: Date): Date {

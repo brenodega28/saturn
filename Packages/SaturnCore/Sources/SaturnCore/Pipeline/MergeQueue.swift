@@ -472,6 +472,8 @@ public final class MergeQueue {
         try releaseHolds(waitingFor: item)
         if let completed = try engine.completeQueuedMerge(runID: item.runId, summary: summary) {
             await driver?.cleanUpQueuedRun(completed, project: target.project, git: target.git)
+        } else {
+            engine.merged?(run)
         }
         return item
     }

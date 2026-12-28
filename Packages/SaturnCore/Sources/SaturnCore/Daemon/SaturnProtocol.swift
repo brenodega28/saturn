@@ -211,6 +211,7 @@ public enum CommandErrorCode: String, Codable, Sendable {
     case alreadyLinked
     case unreachable
     case isHome
+    case hasDependents
 }
 
 public struct CommandFailure: Codable, Sendable, Error, LocalizedError, Equatable {

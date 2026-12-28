@@ -14,7 +14,7 @@ public enum TaskReportState: String, Sendable, Hashable, CaseIterable {
         case .stuck: facts.latestRun?.status == .failed ? .failed : .needsYou
         case .needsYou: .needsYou
         case .readyToMerge: .readyToMerge
-        case .building, .inReview, .queuedToMerge, .idle, .dropped: nil
+        case .building, .inReview, .queuedToMerge, .idle, .waiting, .dropped: nil
         }
     }
 

@@ -241,6 +241,9 @@ public final class SaturnHost {
             launchProblems.append("Couldn’t recover the merge queue: \(error.localizedDescription)")
         }
         engine.startOrphanWatchdog()
+        loops.append(Task { [weak self] in
+            await self?.chatSession.startReadyTasks()
+        })
         publishLive()
         if options.runsBackgroundLoops {
             startLoops()

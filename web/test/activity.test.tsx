@@ -141,6 +141,20 @@ describe('chatThread activity', () => {
     const items = chatThread(records, 3, [late, decodeActivityLine(DEVELOPER_LINE)])
     expect(items.map((item) => item.id)).toEqual(['activity-12-1', 'activity-12-2'])
   })
+
+  it('keeps a running line below messages sent after it started', () => {
+    const records = {
+      chats: [], requests: [], runs: [], steps: [], agents: [],
+      messages: [
+        { id: 1, taskId: 3, kind: 'user', text: 'go', createdAt: new Date('2026-12-10T10:00:00Z') },
+        { id: 2, taskId: 3, kind: 'user', text: 'also this', createdAt: new Date('2026-12-10T10:02:00Z') },
+      ],
+    } as unknown as Records
+    const finished = decodeActivityLine({ ...DEVELOPER_LINE, id: 'activity-12-0', startedAt: '2026-12-10T09:59:00Z' })
+    const running = RUNNING([UNFINISHED])
+    const items = chatThread(records, 3, [running, finished])
+    expect(items.map((item) => item.id)).toEqual(['activity-12-0', 'm-1', 'm-2', 'activity-12-1'])
+  })
 })
 
 describe('Task chat activity', () => {

@@ -103,11 +103,12 @@ public struct RequestThread: Sendable, Hashable {
             addUncleared(notice.createdAt, .notice(notice))
         }
 
-        for line in activity {
-            if line.isRunning { add(line.startedAt, .activity(line)) } else { addUncleared(line.startedAt, .activity(line)) }
+        for line in activity where !line.isRunning {
+            addUncleared(line.startedAt, .activity(line))
         }
 
         var items = dated.sorted { ($0.date, $0.order) < ($1.date, $1.order) }.map(\.item)
+        items += activity.filter(\.isRunning).sorted { $0.startedAt < $1.startedAt }.map(Item.activity)
         items += questions.filter { $0.status == .open }.sorted { $0.createdAt < $1.createdAt }.map(Item.openQuestion)
         items += runs.filter { run in
             guard run.isActive, let id = run.id else { return false }

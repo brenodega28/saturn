@@ -212,9 +212,15 @@ function ownThread(records: Records, chatID: number, activity: TaskActivityLine[
     const events = runEvents(records, run)
     if (events.length > 0) items.push({ type: 'events', id: `run-${run.id}`, at: run.startedAt, run, events })
   }
-  for (const line of activity) items.push({ type: 'activity', id: line.id, at: line.startedAt, line })
+  for (const line of activity) {
+    if (!line.isRunning) items.push({ type: 'activity', id: line.id, at: line.startedAt, line })
+  }
   const order = new Map(items.map((item, index) => [item, index]))
-  return items.sort((a, b) => a.at.getTime() - b.at.getTime() || order.get(a)! - order.get(b)!)
+  const running = activity
+    .filter((line) => line.isRunning)
+    .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())
+    .map((line): ThreadItem => ({ type: 'activity', id: line.id, at: line.startedAt, line }))
+  return [...items.sort((a, b) => a.at.getTime() - b.at.getTime() || order.get(a)! - order.get(b)!), ...running]
 }
 
 function liveItems(records: Records, taskID: number): ThreadItem[] {

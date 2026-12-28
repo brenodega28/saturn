@@ -287,6 +287,22 @@ struct RequestThreadActivityTests {
         #expect(thread(kind: .chat).items.map(\.id) == ["message-1", "activity-2-2", "message-2", "activity-3-12"])
     }
 
+    @Test func runningActivityStaysBelowMessagesSentAfterItStarted() {
+        let chat = Chat(id: 1, projectId: 1, title: "T", body: "", source: .chat, status: .running, kind: .chat, createdAt: at(0), updatedAt: at(0))
+        var running = line(2, at: 2)
+        running.isRunning = true
+        let messages = [
+            ChatMessage(id: 1, projectId: 1, taskId: 1, kind: .user, text: "go", createdAt: at(1)),
+            ChatMessage(id: 2, projectId: 1, taskId: 1, kind: .user, text: "also this", createdAt: at(5)),
+        ]
+        let question = ChatRequest(id: 7, projectId: 1, taskId: 1, kind: .question, title: "Which?", createdAt: at(3))
+        let thread = RequestThread(
+            task: chat, messages: messages, runs: [], timelines: [:], requests: [question], heldRunIDs: [],
+            activity: [running, line(3, at: 0.5)]
+        )
+        #expect(thread.items.map(\.id) == ["activity-3-0", "message-1", "message-2", "activity-2-2", "question-7"])
+    }
+
     @Test func clearedMainChatsHideOlderActivity() {
         var chat = Chat(id: 1, projectId: 1, title: "T", body: "", source: .chat, status: .running, kind: .chat, createdAt: at(0), updatedAt: at(0))
         chat.lastClearedAt = at(5)

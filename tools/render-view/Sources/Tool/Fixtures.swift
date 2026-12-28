@@ -459,7 +459,7 @@ enum FixtureCatalog {
         ViewFixture(view: "DependentsConfirmationCard", name: "close", size: CGSize(width: 460, height: 230)) {
             DependentsConfirmationCard(prompt: RoadmapFixtures.prompt).padding(20)
         },
-    ]
+    ] + EvalFixtures.all
 
     static func approvalCard(_ progress: FinishProgress?) -> some View {
         ApprovalCardContent(

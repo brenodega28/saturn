@@ -95,6 +95,7 @@ extension Project {
 public enum ProjectKind: String, Codable, Sendable, CaseIterable {
     case project
     case global
+    case eval
 }
 
 public enum ChatSource: String, Codable, Sendable, CaseIterable {

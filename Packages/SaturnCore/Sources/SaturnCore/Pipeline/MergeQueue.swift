@@ -731,6 +731,7 @@ public final class MergeQueue {
                 FROM mergeQueue
                 JOIN run ON run.id = mergeQueue.runId
                 JOIN task ON task.id = mergeQueue.taskId
+                JOIN project ON project.id = mergeQueue.projectId AND project.kind != '\(ProjectKind.eval.rawValue)'
                 LEFT JOIN task AS blocker ON blocker.id = mergeQueue.holdUntilTaskId
                 LEFT JOIN task AS parent ON parent.id = mergeQueue.parentChatId
                 WHERE mergeQueue.state NOT IN (?, ?) AND run.status = ?

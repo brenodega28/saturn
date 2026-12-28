@@ -133,10 +133,19 @@ struct SidebarFooter: View {
     @State private var showsSpend = false
 
     var body: some View {
+        footer
+            .popover(isPresented: $showsSpend, arrowEdge: .top) { SpendPopover() }
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+#if DEBUG
+        SidebarFooterBar(weeklySpend: model.weeklySpend, usage: { model.open(.usage) }, settings: { openSettings() }, spend: { showsSpend.toggle() }, openEval: { model.open(.eval) })
+#else
         SidebarFooterBar(weeklySpend: model.weeklySpend, usage: { model.open(.usage) }, settings: { openSettings() }) {
             showsSpend.toggle()
         }
-        .popover(isPresented: $showsSpend, arrowEdge: .top) { SpendPopover() }
+#endif
     }
 }
 
@@ -145,10 +154,16 @@ struct SidebarFooterBar: View {
     let usage: () -> Void
     let settings: () -> Void
     let spend: () -> Void
+#if DEBUG
+    var openEval: () -> Void = {}
+#endif
 
     var body: some View {
         HStack(spacing: 2) {
             footerButton("Usage", symbol: "chart.bar", action: usage)
+#if DEBUG
+            footerButton("Eval", symbol: MainTool.eval.systemImage) { openEval() }
+#endif
             footerButton("Settings (⌘,)", symbol: "gearshape", action: settings)
             Spacer()
             Button(action: spend) {

@@ -261,6 +261,7 @@ extension AgentRunDriver {
     public func pushBase(_ run: Run) async throws -> String {
         let git = try requireGit(forRun: run)
         guard let project = try runtime.database.project(id: run.projectId) else { throw RunDriverError.notReady("The project is gone.") }
+        guard project.kind != .eval else { throw RunDriverError.notReady("Eval projects never push.") }
         guard let base = run.baseBranch else { throw RunDriverError.notReady("This run has no base branch to push.") }
         let remote = try await git.execute(["remote", "get-url", "origin"], in: project.url)
         guard remote.succeeded else { throw RunDriverError.noRemote("\(project.name) has no origin remote to push \(base) to.") }

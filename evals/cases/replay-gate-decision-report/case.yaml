@@ -1,0 +1,24 @@
+id: replay-gate-decision-report
+kind: replay
+title: Gate-decision task reports and taskGate cards
+sourceTask: crew/builder-112/core-gate-decision-task-report-requestthread-ta
+repoCommit: 5c1cdb87f64b55495c366f1ce74f11331c244320
+request: |
+  Gate decisions in the Commander chat, core part (SaturnCore only). When a task's run is held on
+  its gates, post a task report note titled task-report:<taskId>:gate-decision:<runId>:<stepId>
+  in the parent main chat, using a new TaskReportState.gateDecision whose phrase asks the Commander
+  for a gate decision (it does not wake the Commander through wakesCommander). TaskReport.Title.parse
+  must read the run and step back as title.gate. RequestThread emits a new item
+  .taskGate(taskId:runId:stepId:) after such notes in main chats, with id task-gate-<runId>-<stepId>.
+  Add TaskGateState (waiting, accepted, sentBack) with static of(run:hold:timeline:stepId:) that
+  reads the card's outcome from the run. Add tests.
+answers:
+  - match: "web|app|macOS|card view|UI"
+    answer: Core only. The mac and web cards are separate tasks.
+  - match: "wake|notify"
+    answer: Post the note and wake the Commander asking for a gate decision, like the approval report does.
+hiddenTests: hidden-tests.patch
+checks:
+  - timeout 1500 swift test --package-path Packages/SaturnCore --filter 'TaskGateTests|TaskReportTests'
+timeoutMinutes: 75
+baselineCostUSD: 4.5

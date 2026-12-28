@@ -348,6 +348,7 @@ extension AppDatabase {
                 sql: "UPDATE task SET closedAt = ?, closeReason = ?, finishedAt = NULL, updatedAt = ? WHERE id = ?",
                 arguments: [reason == nil ? nil : date, reason?.rawValue, date, taskId]
             )
+            if reason != nil { try RunOutcome.settle(taskId: taskId, db) }
             return try Chat.fetchOne(db, id: taskId)
         }
     }

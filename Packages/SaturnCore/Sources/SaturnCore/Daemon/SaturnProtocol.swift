@@ -269,11 +269,12 @@ public enum DaemonEvent: Codable, Sendable, Hashable {
     case taskActivity(taskId: Int64, lines: [TaskActivityLine])
     case machineDiagnostics(DiagnosticsReport)
     case planLimitChanged(guards: [PlanLimitGuard])
+    case evalProgress(EvalProgress)
     case shuttingDown
 
     enum CodingKeys: String, CodingKey {
         case chatTurnEnded, worktreeRemoving, agentReplied, specDrafted, specReviewEnded, specFeedbackSent, readChat
-        case taskActivity, machineDiagnostics, shuttingDown
+        case taskActivity, machineDiagnostics, evalProgress, shuttingDown
         case planLimitChanged = "planLimit.changed"
     }
 }

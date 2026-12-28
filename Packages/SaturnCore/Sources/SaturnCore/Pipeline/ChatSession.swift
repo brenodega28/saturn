@@ -423,6 +423,7 @@ public final class ChatSession {
         }
         let crew = spec.map { PipelineCrew(workers: $0.workers, config: config) } ?? .standard
         let run = try engine.start(task: task, project: project, crew: crew, title: launch.title, brief: launch.brief)
+        database.tagConfig(of: run, crew: crew, workers: spec?.workers ?? [], config: config, repository: project.filesRoot)
         record(adapted.expectations, problem: adapted.problem, on: run)
         if let spec {
             try attachSpec(to: run, taskId: taskId, document: spec, project: project, config: config)

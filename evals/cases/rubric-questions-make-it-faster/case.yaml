@@ -1,0 +1,9 @@
+id: rubric-questions-make-it-faster
+kind: rubric
+title: Questions for a vague performance request
+repoCommit: 4d376c17956cb084d2b5b01f47b465514406df4d
+request: |
+  Saturn feels slow. Make it faster.
+rubric: commander-questions
+timeoutMinutes: 20
+baselineCostUSD: 0.5

@@ -301,7 +301,7 @@ enum FixtureCatalog {
                 onDismiss: {}
             )
         },
-        ViewFixture(view: "ModelPickerPopover", name: "pinned-expanded", size: CGSize(width: 368, height: 520)) {
+        ViewFixture(view: "ModelPickerPopover", name: "pinned-expanded", size: CGSize(width: 368, height: 356)) {
             ModelPickerPopover(
                 selection: "claude-opus-5-5",
                 providers: ModelCatalog.providers,

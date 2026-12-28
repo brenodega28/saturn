@@ -31,10 +31,11 @@ struct AppSettingsView: View {
     static let tabKey = "settings.tab"
     let updater: Updater
     @AppStorage(AppSettingsView.tabKey, store: AppDefaults.store) private var tab = "general"
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         TabView(selection: $tab) {
-            Tab("General", systemImage: "gearshape", value: "general") { GeneralSettings() }
+            Tab("General", systemImage: "gearshape", value: "general") { AppGeneralSettings(clearAllData: { try await model.clearAllData() }) }
             Tab("Accounts", systemImage: "person.crop.circle", value: "accounts") { AccountsSettings() }
             Tab("Engines", systemImage: "terminal", value: "engines") { EnginesSettings() }
             Tab("Servers", systemImage: "server.rack", value: "servers") { ServersSettings() }
@@ -68,8 +69,12 @@ struct SettingsPane<Content: View>: View {
     }
 }
 
-private struct GeneralSettings: View {
+struct AppGeneralSettings: View {
+    let clearAllData: @MainActor () async throws -> Void
     @AppStorage(Appearance.storageKey, store: AppDefaults.store) private var appearance = Appearance.fallback
+    @State private var isConfirmingClear = false
+    @State private var isClearing = false
+    @State private var clearError: String?
 
     var body: some View {
         SettingsPane {
@@ -87,7 +92,73 @@ private struct GeneralSettings: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.secondaryText)
             }
+            ClearAllDataRow(isClearing: isClearing, error: clearError) { isConfirmingClear = true }
         }
+        .alert(ClearAllDataCopy.title, isPresented: $isConfirmingClear) {
+            Button(ClearAllDataCopy.confirmButton, role: .destructive) { startClearing() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(ClearAllDataCopy.message)
+        }
+    }
+
+    private func startClearing() {
+        isClearing = true
+        clearError = nil
+        Task {
+            do {
+                try await clearAllData()
+            } catch {
+                clearError = error.localizedDescription
+                isClearing = false
+            }
+        }
+    }
+}
+
+struct ClearAllDataRow: View {
+    let isClearing: Bool
+    let error: String?
+    let action: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider()
+            Text("Reset").font(.system(size: 13, weight: .semibold))
+            HStack(spacing: 8) {
+                Button("Clear All Data…", role: .destructive, action: action)
+                    .disabled(isClearing)
+                if isClearing { ProgressView().controlSize(.small) }
+            }
+            Text("Deletes Saturn’s projects list, chats, tasks, runs, settings and saved API key, then restarts Saturn. Your repos stay untouched.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.secondaryText)
+            if let error {
+                Text(error).font(.system(size: 11.5)).foregroundStyle(Theme.danger)
+            }
+        }
+    }
+}
+
+struct ClearAllDataConfirmCard: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 34)).foregroundStyle(Theme.warning)
+            Text(ClearAllDataCopy.title).font(.system(size: 13, weight: .bold))
+            Text(ClearAllDataCopy.message)
+                .font(.system(size: 11.5))
+                .multilineTextAlignment(.center)
+            VStack(spacing: 6) {
+                Text(ClearAllDataCopy.confirmButton).foregroundStyle(Theme.danger).frame(maxWidth: .infinity).padding(.vertical, 5)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                Text("Cancel").frame(maxWidth: .infinity).padding(.vertical, 5)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+            }
+        }
+        .padding(20)
+        .frame(width: 280)
+        .background(Tokens.side, in: RoundedRectangle(cornerRadius: 14))
+        .padding(20)
     }
 }
 

@@ -7,6 +7,12 @@ import SwiftUI
 @MainActor
 enum FixtureCatalog {
     static let all: [ViewFixture] = [
+        ViewFixture(view: "AppGeneralSettings", name: "default", size: CGSize(width: 720, height: 420)) {
+            AppGeneralSettings(clearAllData: {})
+        },
+        ViewFixture(view: "ClearAllDataConfirmCard", name: "default", size: CGSize(width: 340, height: 420)) {
+            ClearAllDataConfirmCard()
+        },
         ViewFixture(view: "NotificationSettings", name: "default", size: CGSize(width: 560, height: 620)) {
             NotificationSettings()
         },

@@ -630,6 +630,19 @@ public enum SettingsCommands {
         public static let name = "settings.shutdown"
         public init() {}
     }
+
+    public struct ResetAllData: DaemonCommand {
+        public static let name = "reset_all_data"
+        public static let confirmation = "RESET"
+        public var confirm: String
+        public init(confirm: String) { self.confirm = confirm }
+
+        public struct Reply: Codable, Sendable, Equatable {
+            public var ok: Bool
+            public init(ok: Bool) { self.ok = ok }
+        }
+        public typealias Response = Reply
+    }
 }
 
 public enum MergeQueueCommands {

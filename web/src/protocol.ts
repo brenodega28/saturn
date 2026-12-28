@@ -574,7 +574,12 @@ export interface PlanLimitGuard {
 export const SET_PLAN_LIMIT_THRESHOLD = 'settings.setPlanLimitThreshold'
 export const RESOLVE_HOLD = 'run.resolveHold'
 
+export const RESET_ALL_DATA = 'reset_all_data'
+export const RESET_ALL_DATA_CONFIRMATION = 'RESET'
+
 export interface SetPlanLimitThresholdArgs { threshold: number }
+export interface ResetAllDataArgs { confirm: typeof RESET_ALL_DATA_CONFIRMATION }
+export interface ResetAllDataReply { ok: true }
 export interface ResolveHoldArgs { runID: number; action: 'continue' | 'fail' | 'retry' }
 
 export interface PlanLimitAlert {

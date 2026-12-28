@@ -48,9 +48,7 @@ export function App({ socketURL, readSnapshot, socket, delays }: AppProps) {
     }
   }, [token])
 
-  useEffect(() => {
-    if (status === 'unauthorized') setRevoked(true)
-  }, [status])
+  if (status === 'unauthorized' && !revoked) setRevoked(true)
 
   if (!token) {
     return <Pairing onPaired={(value) => { setRevoked(false); setToken(value) }}

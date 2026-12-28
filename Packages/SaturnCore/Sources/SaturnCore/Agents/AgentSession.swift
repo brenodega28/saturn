@@ -182,6 +182,7 @@ public final class AgentSession: Identifiable {
     }
 
     public func send(_ message: String, images: [ChatAttachment] = [], messageId: Int64? = nil) {
+        guard let message = runtime.route(message, images: images, messageId: messageId, to: agent) else { return }
         let turn = AgentTurn(message.trimmingCharacters(in: .whitespacesAndNewlines), images: images.filter(\.isImage), messageId: messageId)
         guard !turn.text.isEmpty || !turn.images.isEmpty else { return }
         if !holdsQueuedTurns, tryWriteLiveMessage(turn) { return }
@@ -631,6 +632,8 @@ public final class AgentSession: Identifiable {
                 switch event {
                 case .assistantText(let text):
                     if !specCardRule.dropsAssistantText { latestReply = text }
+                case .toolCall(let call):
+                    runtime.toolCalled(agent, call)
                 case .apiRetry(let retry):
                     apiRetry = retry
                 case .apiError(let error):

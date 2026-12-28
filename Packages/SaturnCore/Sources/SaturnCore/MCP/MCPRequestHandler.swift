@@ -125,6 +125,9 @@ struct MCPRequestHandler: Sendable {
             return Self.success(id: id, result: Self.toolResult("Invalid arguments for \(name): \(Self.describe(error))", isError: true))
         }
         do {
+            if let forwarded = try await registry.forward(tool, arguments: arguments, from: grant.agentID) {
+                return Self.success(id: id, result: Self.toolResult(forwarded, isError: false))
+            }
             let text = try await sink.receive(message, from: grant.agentID)
             return Self.success(id: id, result: Self.toolResult(text, isError: false))
         } catch {

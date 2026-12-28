@@ -66,6 +66,7 @@ public struct HostOptions: Sendable {
 
 @MainActor
 public final class SaturnHost {
+    public let fleetServices = FleetServices()
     public let paths: AppPaths
     public let identity: DaemonIdentity
     public let database: AppDatabase

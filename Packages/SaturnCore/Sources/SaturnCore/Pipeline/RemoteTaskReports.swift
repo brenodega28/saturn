@@ -19,6 +19,7 @@ public final class RemoteTaskReports {
     let origin: DaemonIdentity
     let relay: any ChatRouting
     weak var chatSession: ChatSession?
+    weak var guest: GuestCommander?
     private var syncing: Set<String> = []
     private var resync: Set<String> = []
 
@@ -116,7 +117,7 @@ public final class RemoteTaskReports {
 extension RemoteTaskReports: RemoteTaskRouting {
     public func remoteTaskLines(originChatId: Int64) async -> [String] {
         let refs = (try? database.remoteTasks(originChatId: originChatId)) ?? []
-        var lines: [String] = []
+        var lines = await guest?.taskLines(originChatId: originChatId) ?? []
         for destination in refs.map(\.destination).uniqued() {
             let hosted = refs.filter { $0.destination == destination }
             let summaries = try? await fleet.send(ChatCommands.TaskSummaries(taskIds: hosted.map(\.remoteTaskId)), to: destination)
@@ -140,6 +141,7 @@ extension RemoteTaskReports: RemoteTaskRouting {
     }
 
     public func messageRemoteTask(_ taskId: Int64, daemon: DaemonID, originChatId: Int64, message: String) async throws -> String {
+        if let sent = try await guest?.messageTask(taskId, daemon: daemon, originChatId: originChatId, message: message) { return sent }
         guard let ref = try database.remoteTask(daemonId: daemon, taskId: taskId), ref.originChatId == originChatId else {
             throw HandoffError.notAllowed("Task \(taskId) on daemon \(daemon.uuidString.lowercased()) isn’t a task of this Commander chat. Use list_tasks to see yours.")
         }
@@ -210,6 +212,7 @@ extension RemoteTaskReports {
 
 extension RemoteTaskReports: ChatRouting {
     public func readChat(_ request: ChatReadRequest, on daemon: DaemonID) async throws -> String {
+        if let text = try await guest?.readChat(request, on: daemon) { return text }
         guard let link = fleet.link(daemon: daemon) else { return try await relay.readChat(request, on: daemon) }
         var forwarded = request
         forwarded.daemon = nil

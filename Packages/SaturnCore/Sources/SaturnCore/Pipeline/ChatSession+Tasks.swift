@@ -26,6 +26,9 @@ extension ChatSession: TaskHost {
         if try database.isSpecDenied(chatId: chatId, draftId: draftId) {
             throw HandoffError.notAllowed("The user denied the spec \(draftId.map { "“\($0)”" } ?? "without a draft_id"). \(SpecDenyError.denied.localizedDescription)")
         }
+        if let guest, let machine = try guest.taskMachine(ofChat: chatId) {
+            return try await createMachineTask(fromDraft: draftId, in: chat, on: machine.daemon, machine: machine.machine, guest: guest, requiresApproval: true)
+        }
         if home.isGlobal, let remote = try database.remoteDraftTarget(chatId: chatId, draftId: draftId) {
             return try await createRemoteTask(fromDraft: draftId, in: chat, target: remote)
         }
@@ -45,6 +48,9 @@ extension ChatSession: TaskHost {
     public func createVibeTask(draftId: String, target: Project?, inChat chatId: Int64) async throws -> Chat {
         guard let chat = try database.task(id: chatId), chat.isMainChat, let home = try database.project(id: chat.projectId) else {
             throw HandoffError.notAllowed("Tasks are created from a project’s Commander chat.")
+        }
+        if let guest, let machine = try guest.taskMachine(ofChat: chatId) {
+            return try await createMachineTask(fromDraft: draftId, in: chat, on: machine.daemon, machine: machine.machine, guest: guest, requiresApproval: false)
         }
         let project = home.isGlobal ? try GlobalTargets.resolve(target?.id.map(String.init), in: database) : home
         let store = SpecStore(paths: runtime.paths, database: database)

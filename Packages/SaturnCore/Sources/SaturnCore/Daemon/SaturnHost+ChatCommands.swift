@@ -2,6 +2,7 @@ import Foundation
 
 extension SaturnHost {
     func registerChatCommands() {
+        registerGuestCommanderCommands()
         router.register(ChatCommands.Create.self) { [unowned self] command in
             let project = try requireProject(command.projectID)
             return try await chatSession.createRequest(

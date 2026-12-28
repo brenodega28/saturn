@@ -119,6 +119,10 @@ public final class AgentRuntime {
     @ObservationIgnored private var sessions: [Int64: AgentSession] = [:]
     @ObservationIgnored private var replyObservers: [@MainActor (Agent, String) -> Void] = []
     @ObservationIgnored private var turnEndObservers: [@MainActor (AgentSession) -> Void] = []
+    @ObservationIgnored private var toolCallObservers: [@MainActor (Agent, ToolCall) -> Void] = []
+    @ObservationIgnored private var permissionCardObservers: [@MainActor (PermissionRequest, Agent) -> Void] = []
+    @ObservationIgnored var turnRouter: (@MainActor (Agent, String, [ChatAttachment], Int64?) -> String?)?
+    @ObservationIgnored var relayedPermissionAnswer: (@MainActor (PermissionRequest, PermissionDecision) -> Bool)?
     private var turnQueue: [Int64: [Int64]] = [:]
     @ObservationIgnored public internal(set) var memoryUpdateAgents: Set<Int64> = []
     @ObservationIgnored var reservedPorts: [String: Int] = [:]
@@ -168,6 +172,31 @@ public final class AgentRuntime {
     func turnEnded(_ session: AgentSession) {
         for observer in turnEndObservers {
             observer(session)
+        }
+    }
+
+    func route(_ message: String, images: [ChatAttachment], messageId: Int64?, to agent: Agent) -> String? {
+        guard let turnRouter else { return message }
+        return turnRouter(agent, message, images, messageId)
+    }
+
+    public func observeToolCalls(_ observer: @escaping @MainActor (Agent, ToolCall) -> Void) {
+        toolCallObservers.append(observer)
+    }
+
+    func toolCalled(_ agent: Agent, _ call: ToolCall) {
+        for observer in toolCallObservers {
+            observer(agent, call)
+        }
+    }
+
+    public func observePermissionCards(_ observer: @escaping @MainActor (PermissionRequest, Agent) -> Void) {
+        permissionCardObservers.append(observer)
+    }
+
+    func permissionCardPosted(_ request: PermissionRequest, by agent: Agent) {
+        for observer in permissionCardObservers {
+            observer(request, agent)
         }
     }
 

@@ -54,7 +54,7 @@ extension AgentRunDriver {
         } catch {
             throw HandoffError.notAllowed("Saturn couldn’t create the task: \(error.localizedDescription)")
         }
-        return "Created task \(task.id ?? 0) “\(task.title)”. Its Pilot has the spec and brief, and its run started. It reports back here when it finishes, needs the user or fails. End your turn now."
+        return "Created task \(task.id.map { "\($0) " } ?? "")“\(task.title)”. Its Pilot has the spec and brief, and its run started. It reports back here when it finishes, needs the user or fails. End your turn now."
     }
 
     static let inlineInSpecMode = "This chat is in Spec mode: draft the work with `\(HandoffTool.draftSpec.qualifiedName)`, and create_task takes only the approved draft's draft_id."
@@ -106,6 +106,10 @@ extension AgentRunDriver {
             return try await remoteTasks.messageRemoteTask(taskID, daemon: daemon, originChatId: chatId, message: text)
         }
         guard let task = try runtime.database.task(id: taskID), task.isTask, task.parentChatId == chat.id, task.projectId == chat.projectId || isGlobal(chat) else {
+            if let chatId = chat.id, let guest = (taskHost as? ChatSession)?.guest,
+               let sent = try await guest.messageTask(taskID, daemon: nil, originChatId: chatId, message: text) {
+                return sent
+            }
             throw HandoffError.notAllowed("Task \(taskID) isn’t a task of this Commander chat. Use list_tasks to see yours.")
         }
         guard let taskHost else { throw HandoffError.notAllowed("Saturn can’t message tasks here.") }

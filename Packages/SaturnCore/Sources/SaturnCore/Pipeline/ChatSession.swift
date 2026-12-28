@@ -35,6 +35,7 @@ public final class ChatSession {
     var database: AppDatabase { runtime.database }
     var pendingPlanNotes: [Int64: PlanOptionsNote] = [:]
     var pendingSpecNotes: [Int64: [String]] = [:]
+    public internal(set) var guest: GuestCommander?
 
     public init(runtime: AgentRuntime, engine: RunEngine, driver: AgentRunDriver, titler: ChatTitler? = nil) {
         self.runtime = runtime
@@ -211,6 +212,10 @@ public final class ChatSession {
         guard let taskId = task.id, !body.isEmpty || !attachments.isEmpty else { return }
         try await driver.ensureServer()
         if let current = try database.task(id: taskId), current.isMainChat, current.isArchived { throw ChatSessionError.archivedChat }
+        if let guest, guest.isRemote(task) {
+            try await sendToGuest(body, attachments: attachments, to: task, guest: guest, now: now)
+            return
+        }
         let session = try ownerSession(for: task, in: project)
         if let current = try database.task(id: taskId), current.isClosed || current.isFinished {
             try database.setClosed(taskId: taskId, reason: nil, at: now)
@@ -235,6 +240,24 @@ public final class ChatSession {
         ].compactMap(\.self)
         let status = notes.isEmpty ? "" : (prompt.isEmpty ? "" : "\n\n---\n") + notes.joined(separator: "\n\n---\n")
         session.send(prompt + status, images: attachments.filter(\.isImage), messageId: message.id)
+    }
+
+    private func sendToGuest(_ body: String, attachments: [ChatAttachment], to task: Chat, guest: GuestCommander, now: Date) async throws {
+        guard let taskId = task.id else { return }
+        let pendingUpdates = try pendingTaskUpdatesNote(taskId: taskId)
+        let message = try database.insert(ChatMessage(
+            projectId: task.projectId, taskId: taskId, kind: .user, text: body, createdAt: now,
+            attachments: try ChatAttachmentStore(paths: runtime.paths).store(attachments)
+        ))
+        let prompt = ChatAttachment.prompt(text: SaturnSkills.qualifyingCommand(body), attachments: attachments)
+        let notes = [takePlanNote(chatId: taskId), takeSpecNotes(chatId: taskId), pendingUpdates].compactMap(\.self)
+        let status = notes.isEmpty ? "" : (prompt.isEmpty ? "" : "\n\n---\n") + notes.joined(separator: "\n\n---\n")
+        do {
+            try await guest.sendTurn(prompt + status, attachments: attachments.filter(\.isImage), chat: task, excluding: message.id)
+        } catch {
+            _ = try? database.insert(ChatMessage(projectId: task.projectId, taskId: taskId, kind: .note, text: error.localizedDescription, createdAt: .now))
+            throw error
+        }
     }
 
     public func deliverSpecFeedback(_ message: String, taskId: Int64, now: Date = .now) async throws {
@@ -287,7 +310,8 @@ public final class ChatSession {
     }
 
     func deleteAgents(ofClosedTask taskId: Int64, in project: Project, git: GitClient) async {
-        guard (try? database.task(id: taskId))??.isClosed == true, (try? hasActiveRun(taskId: taskId)) == false else { return }
+        guard (try? database.task(id: taskId))??.isClosed == true, (try? hasActiveRun(taskId: taskId)) == false,
+              guest?.isGuestChat(taskId) != true else { return }
         for agent in (try? database.requestAgents(taskId: taskId)) ?? [] {
             guard let session = runtime.session(for: agent) else { continue }
             await logged("deleting an agent") { try await runtime.delete(session, in: project, git: git, deleteBranch: true) }

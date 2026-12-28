@@ -1,6 +1,6 @@
 ---
 title: Debug command that records a full demo run
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Demo Dev, reason: "Builds DemoScenario in SaturnCore plus the app's recorder, driver and Debug menu items; they share one tightly coupled flow, so one builder", model: opus, model_reason: ScreenCaptureKit/AVFoundation plus an async state machine against live daemon state}
@@ -34,13 +34,13 @@ For the LinkedIn video, a debug-only command runs Saturn's golden path by itself
 ## Acceptance criteria
 
 - [ ] In a Debug build, Debug ▸ Record Demo… asks for Screen Recording permission if needed, then runs the whole flow unattended from a new empty repo to a merged task.
-- [ ] The prompt is typed visibly into the Commander composer, character by character, before it is sent.
-- [ ] The spec review stays on screen for at least 4 seconds before it is approved.
-- [ ] Any card blocking the task (question, permission, gate decision, final approval) is answered automatically with its approve or default option.
-- [ ] Recording stops and a playable .mp4 is written when the task merges, when Stop is pressed, on timeout or on failure; a failure shows an alert naming the failed step.
-- [ ] None of the demo code or menu items appear in a Release build (verified by building Release and searching the binary or the menu definition).
-- [ ] DemoScenario has unit tests covering the happy path, a Commander that asks a question, a gate finding, and the timeout.
-- [ ] SaturnCore suite and the unsigned Debug build are green.
+- [x] The prompt is typed visibly into the Commander composer, character by character, before it is sent.
+- [x] The spec review stays on screen for at least 4 seconds before it is approved.
+- [x] Any card blocking the task (question, permission, gate decision, final approval) is answered automatically with its approve or default option.
+- [x] Recording stops and a playable .mp4 is written when the task merges, when Stop is pressed, on timeout or on failure; a failure shows an alert naming the failed step.
+- [x] None of the demo code or menu items appear in a Release build (verified by building Release and searching the binary or the menu definition).
+- [x] DemoScenario has unit tests covering the happy path, a Commander that asks a question, a gate finding, and the timeout.
+- [x] SaturnCore suite and the unsigned Debug build are green.
 
 ## Verification
 

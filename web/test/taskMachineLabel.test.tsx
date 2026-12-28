@@ -15,7 +15,7 @@ const chat: Chat = {
 
 function summary(extra: Partial<ChatSummary> = {}): ChatSummary {
   return {
-    chat, project, stage: 'building', lastActivity: new Date(0), workers: [], providers: [], isUnread: false, costUSD: 0, latestRun: null, hold: null, queueEntry: null, ...extra,
+    chat, project, stage: 'building', waitingOn: [], lastActivity: new Date(0), workers: [], providers: [], isUnread: false, costUSD: 0, latestRun: null, hold: null, queueEntry: null, ...extra,
   }
 }
 

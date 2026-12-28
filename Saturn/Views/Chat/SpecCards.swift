@@ -27,6 +27,8 @@ struct SpecCard: View {
         return nil
     }
 
+    private var roadmapTasks: [SpecDraftTask] { card.roadmapTasks }
+
     var body: some View {
         let info = card.specDraft
         let blocked = Self.approveHelp(hasActiveRun: hasActiveRun, isRequestClosed: task.isClosed, spec: spec)
@@ -49,6 +51,9 @@ struct SpecCard: View {
                 }
                 if let workers = info.workers {
                     SpecWorkerTable(workers: workers)
+                }
+                if !roadmapTasks.isEmpty {
+                    RoadmapTaskList(tasks: roadmapTasks)
                 }
                 if info.hasQuickView {
                     SpecQuickView(brief: info.brief, criteria: info.criteriaText ?? [])
@@ -102,6 +107,7 @@ struct SpecCard: View {
 }
 
 struct SpecWorkerTable: View {
+    @Environment(AppModel.self) private var appModel: AppModel?
     let workers: [SpecWorker]
 
     var body: some View {
@@ -117,7 +123,7 @@ struct SpecWorkerTable: View {
                         Text(worker.name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tokens.text)
                         Text(worker.role).font(.system(size: 11)).foregroundStyle(Tokens.text2)
                     }
-                    Text(worker.model.map { ModelCatalog.title(for: $0) } ?? "Default")
+                    Text(worker.model.map { appModel?.modelTitle($0) ?? ModelCatalog.title(for: $0) } ?? "Default")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(worker.model == nil ? Tokens.text2 : Tokens.text)
                         .padding(.horizontal, 8)

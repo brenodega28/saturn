@@ -221,7 +221,8 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
             }
             guard line.contains(#""type":"user""#) else { continue }
 
-            emit(#"{"type":"system","subtype":"init","session_id":"\#(session)","model":"claude-fake-1","cwd":"\#(Self.jsonEscape(cwd))","claude_code_version":"9.9.9","apiKeySource":"\#(source)","permissionMode":"\#(reportedPermission)"}"#)
+            let initModel = readFile("init-model")?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "claude-fake-1"
+            emit(#"{"type":"system","subtype":"init","session_id":"\#(session)","model":"\#(initModel)","cwd":"\#(Self.jsonEscape(cwd))","claude_code_version":"9.9.9","apiKeySource":"\#(source)","permissionMode":"\#(reportedPermission)"}"#)
             if mode == "wrongsource" {
                 try? await Task.sleep(for: .seconds(5))
                 if Task.isCancelled { return }

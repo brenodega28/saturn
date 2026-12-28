@@ -10,7 +10,9 @@ extension ChatSession: TaskHost {
         guard [.draft, .rejected, .approved].contains(document.status) else { throw SpecReviewError.committed }
         try writeDraft(document, status: .approved, chat: chat, draftId: draftId)
         do {
-            return try await createTask(fromDraft: draftId, inChat: chatId)
+            let created = try await createTasks(fromDraft: draftId, dependsOn: [], inChat: chatId)
+            guard let first = created.first(where: { database.waitingOn($0).isEmpty }) ?? created.first else { throw SpecReviewError.noDraft }
+            return first
         } catch {
             if document.status != .approved, (try? store.draft(projectId: chat.projectId, taskId: chatId, draftId: draftId)) != nil {
                 try? writeDraft(document, status: document.status, chat: chat, draftId: draftId)
@@ -19,18 +21,28 @@ extension ChatSession: TaskHost {
         }
     }
 
-    public func createTask(fromDraft draftId: String?, inChat chatId: Int64) async throws -> Chat {
+    public func createTask(fromDraft draftId: String?, dependsOn: [Int64] = [], inChat chatId: Int64) async throws -> Chat {
+        let created = try await createTasks(fromDraft: draftId, dependsOn: dependsOn, inChat: chatId)
+        guard let first = created.first else { throw SpecReviewError.noDraft }
+        return first
+    }
+
+    public func createTasks(fromDraft draftId: String?, dependsOn: [Int64], inChat chatId: Int64) async throws -> [Chat] {
         guard let chat = try database.task(id: chatId), chat.isMainChat, let home = try database.project(id: chat.projectId) else {
             throw HandoffError.notAllowed("Tasks are created from a project’s Commander chat.")
         }
         if try database.isSpecDenied(chatId: chatId, draftId: draftId) {
             throw HandoffError.notAllowed("The user denied the spec \(draftId.map { "“\($0)”" } ?? "without a draft_id"). \(SpecDenyError.denied.localizedDescription)")
         }
+        let store = SpecStore(paths: runtime.paths, database: database)
         if home.isGlobal, let remote = try database.remoteDraftTarget(chatId: chatId, draftId: draftId) {
-            return try await createRemoteTask(fromDraft: draftId, in: chat, target: remote)
+            let roadmap = try store.draft(projectId: chat.projectId, taskId: chatId, draftId: draftId)?.isRoadmap == true
+            if !dependsOn.isEmpty || roadmap {
+                throw HandoffError.notAllowed(Self.dependenciesOnSSHHost)
+            }
+            return [try await createRemoteTask(fromDraft: draftId, in: chat, target: remote)]
         }
         let project = home.isGlobal ? try globalTarget(chatId: chatId, draftId: draftId) : home
-        let store = SpecStore(paths: runtime.paths, database: database)
         let source = store.draftURL(projectId: chat.projectId, taskId: chatId, draftId: draftId)
         let name = draftId.map { "“\($0)”" } ?? "without a draft_id"
         guard FileManager.default.fileExists(atPath: source.path), let document = try store.draft(projectId: chat.projectId, taskId: chatId, draftId: draftId) else {
@@ -39,10 +51,17 @@ extension ChatSession: TaskHost {
         guard document.status == .approved else {
             throw HandoffError.notAllowed("The user hasn’t approved the spec “\(document.title)” (draft \(name)) yet. Ask them to approve it on its review page or spec card; approving creates the task.")
         }
-        return try await launchTask(document, draftId: draftId, source: source, chat: chat, project: project)
+        if document.isRoadmap {
+            guard dependsOn.isEmpty else { throw HandoffError.notAllowed(Self.roadmapWithDependsOn) }
+            return try await launchRoadmap(document, draftId: draftId, source: source, chat: chat, project: project)
+        }
+        return [try await launchTask(document, draftId: draftId, source: source, chat: chat, project: project, dependsOn: dependsOn)]
     }
 
-    public func createVibeTask(draftId: String, target: Project?, inChat chatId: Int64) async throws -> Chat {
+    static let dependenciesOnSSHHost = "Tasks on SSH hosts can’t depend on other tasks yet. Draft them as separate specs without depends_on."
+    static let roadmapWithDependsOn = "This draft is a roadmap: its tasks list their own depends_on. Call create_task with only its draft_id."
+
+    public func createVibeTask(draftId: String, target: Project?, dependsOn: [Int64] = [], inChat chatId: Int64) async throws -> Chat {
         guard let chat = try database.task(id: chatId), chat.isMainChat, let home = try database.project(id: chat.projectId) else {
             throw HandoffError.notAllowed("Tasks are created from a project’s Commander chat.")
         }
@@ -51,12 +70,67 @@ extension ChatSession: TaskHost {
         let source = store.draftURL(projectId: chat.projectId, taskId: chatId, draftId: draftId)
         guard var document = try store.draft(projectId: chat.projectId, taskId: chatId, draftId: draftId) else { throw SpecReviewError.noDraft }
         document.status = .approved
-        return try await launchTask(document, draftId: draftId, source: source, chat: chat, project: project, autoMerge: true)
+        return try await launchTask(document, draftId: draftId, source: source, chat: chat, project: project, autoMerge: true, dependsOn: dependsOn)
     }
 
     private func launchTask(
-        _ document: SpecDocument, draftId: String?, source: URL, chat: Chat, project: Project, autoMerge: Bool = false
+        _ document: SpecDocument, draftId: String?, source: URL, chat: Chat, project: Project, autoMerge: Bool = false, dependsOn: [Int64] = []
     ) async throws -> Chat {
+        guard let chatId = chat.id else { throw HandoffError.notAllowed("The Commander chat is gone.") }
+        try refuseForeignDependencies(dependsOn, in: project)
+        let task = try insertTask(document, chat: chat, project: project, autoMerge: autoMerge)
+        guard let taskId = task.id else { throw RunEngineError.invalidState("The task has no id.") }
+        try database.setDependencies(taskId: taskId, on: dependsOn)
+        await retireDraft(source: source, chatId: chatId, draftId: draftId)
+        let created = try database.task(id: taskId) ?? task
+        guard database.waitingOn(created).isEmpty else {
+            try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: nil)
+            return created
+        }
+        let run = try await startTask(created, in: project)
+        try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: run.id)
+        return try database.task(id: taskId) ?? created
+    }
+
+    private func launchRoadmap(_ roadmap: SpecDocument, draftId: String?, source: URL, chat: Chat, project: Project) async throws -> [Chat] {
+        guard let chatId = chat.id else { throw HandoffError.notAllowed("The Commander chat is gone.") }
+        try SpecTask.validate(roadmap.tasks)
+        var ids: [String: Int64] = [:]
+        var created: [Chat] = []
+        for entry in roadmap.tasks {
+            let task = try insertTask(entry.document(in: roadmap), chat: chat, project: project, autoMerge: false)
+            ids[entry.key] = task.id
+            created.append(task)
+        }
+        for (entry, task) in zip(roadmap.tasks, created) {
+            guard let taskId = task.id else { continue }
+            try database.setDependencies(taskId: taskId, on: entry.dependsOn.compactMap { ids[$0] })
+        }
+        await retireDraft(source: source, chatId: chatId, draftId: draftId)
+        var firstRunId: Int64?
+        var failures: [String] = []
+        for (entry, task) in zip(roadmap.tasks, created) where entry.dependsOn.isEmpty {
+            do {
+                let run = try await startTask(task, in: project)
+                firstRunId = firstRunId ?? run.id
+            } catch {
+                failures.append(error.localizedDescription)
+            }
+        }
+        try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: firstRunId)
+        let refreshed = created.map { task in task.id.flatMap { try? database.task(id: $0) } ?? task }
+        guard failures.isEmpty else { throw HandoffError.notAllowed(failures.joined(separator: "\n")) }
+        return refreshed
+    }
+
+    private func refuseForeignDependencies(_ ids: [Int64], in project: Project) throws {
+        let foreign = try ids.filter { id in try database.task(id: id).map { $0.projectId != project.id } ?? true }
+        guard foreign.isEmpty else {
+            throw HandoffError.notAllowed("depends_on names tasks outside “\(project.name)”: \(foreign.map(String.init).joined(separator: ", ")).")
+        }
+    }
+
+    private func insertTask(_ document: SpecDocument, chat: Chat, project: Project, autoMerge: Bool) throws -> Chat {
         guard let chatId = chat.id, let projectId = project.id else { throw HandoffError.notAllowed("The task’s project is gone.") }
         let store = SpecStore(paths: runtime.paths, database: database)
         let now = Date()
@@ -67,23 +141,28 @@ extension ChatSession: TaskHost {
         ))
         guard let taskId = task.id else { throw RunEngineError.invalidState("The task has no id.") }
         try store.write(document, to: store.draftURL(projectId: projectId, taskId: taskId))
+        try database.insert(ChatMessage(projectId: projectId, taskId: taskId, kind: .note, text: TaskSeed.note(parentTitle: chat.title, brief: brief), createdAt: now))
+        try database.insert(ChatMessage(projectId: chat.projectId, taskId: chatId, kind: .note, text: TaskReport.createdNote(task), createdAt: now))
+        return task
+    }
+
+    private func retireDraft(source: URL, chatId: Int64, draftId: String?) async {
         try? FileManager.default.removeItem(at: source)
         try? FileManager.default.removeItem(at: SpecPageRenderer.pageURL(for: source))
         await driver.specReviews?.endSpecReview(key: SpecKey(taskId: chatId, draftId: draftId))
-        try database.insert(ChatMessage(projectId: projectId, taskId: taskId, kind: .note, text: TaskSeed.note(parentTitle: chat.title, brief: brief), createdAt: now))
-        try database.insert(ChatMessage(projectId: chat.projectId, taskId: chatId, kind: .note, text: TaskReport.createdNote(task), createdAt: now))
+    }
 
+    private func startTask(_ task: Chat, in project: Project) async throws -> Run {
+        guard let taskId = task.id else { throw RunEngineError.invalidState("The task has no id.") }
         try await driver.ensureServer()
         let owner = try ownerSession(for: task, in: project, seeding: false)
         defer { seed(owner, for: task) }
         do {
-            let run = try await start(RunLaunch(taskId: taskId, title: document.title, brief: brief), in: project) {}
-            try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: run.id)
+            return try await start(RunLaunch(taskId: taskId, title: task.title, brief: task.body), in: project) {}
         } catch {
-            _ = try? database.insert(ChatMessage(projectId: projectId, taskId: taskId, kind: .note, text: "The run didn’t start: \(error.localizedDescription)", createdAt: .now))
+            _ = try? database.insert(ChatMessage(projectId: task.projectId, taskId: taskId, kind: .note, text: "The run didn’t start: \(error.localizedDescription)", createdAt: .now))
             throw HandoffError.notAllowed("Created task \(taskId) “\(task.title)”, but its run didn’t start: \(error.localizedDescription) Tell the user; its Pilot can propose the run again.")
         }
-        return try database.task(id: taskId) ?? task
     }
 
     private func globalTarget(chatId: Int64, draftId: String?) throws -> Project {

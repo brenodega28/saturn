@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ChatSummary } from '../chats'
-import { STAGE_TITLES, needsAttention } from '../chats'
+import { stageLabel, needsAttention } from '../chats'
+import { WaitingBadge } from './WaitingBadge'
 import type { MachineProjectEntry } from '../fleet'
 import { chatKey, projectSubtitle } from '../fleet'
 import { formatCost, plural, shortTime } from '../format'
@@ -99,7 +100,7 @@ export function TaskChatRow({ summary, current, onOpen }: { summary: ChatSummary
   return (
     <div className="task-chat">
       <button type="button" className={classes} aria-current={current ? 'page' : undefined} onClick={onOpen}
-        aria-label={`${summary.chat.title}, ${queueState ?? STAGE_TITLES[summary.stage]}, ${summary.project.name}${summary.isUnread ? ', unread' : ''}`}>
+        aria-label={`${summary.chat.title}, ${queueState ?? stageLabel(summary.stage, summary.waitingOn)}, ${summary.project.name}${summary.isUnread ? ', unread' : ''}`}>
         <StageGlyph stage={summary.stage} />
         <span className="body" aria-hidden="true">
           <span className="top">
@@ -107,7 +108,9 @@ export function TaskChatRow({ summary, current, onOpen }: { summary: ChatSummary
             <span className="time">{shortTime(summary.lastActivity)}</span>
           </span>
           <span className="meta">
-            {queueState && summary.queueEntry && <span className="queue-state" style={{ color: `var(--${MERGE_QUEUE_STATE_TONE[summary.queueEntry.state]})` }}>{queueState}</span>}
+            <WaitingBadge summary={summary} />
+            {summary.stage === 'waiting' && <span className="dim">·</span>}
+            {queueState && summary.queueEntry &&<span className="queue-state" style={{ color: `var(--${MERGE_QUEUE_STATE_TONE[summary.queueEntry.state]})` }}>{queueState}</span>}
             {queueState && <span className="dim">·</span>}
             {summary.costUSD > 0 && <span className="mono">{formatCost(summary.costUSD)}</span>}
             {summary.costUSD > 0 && <span className="dim">·</span>}

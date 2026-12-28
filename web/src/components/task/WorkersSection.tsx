@@ -39,7 +39,7 @@ export function WorkersSection({ summary }: { summary: ChatSummary }) {
           <div key={agent.id} className="person worker">
             <Avatar kind={agentKind(agent)} name={agent.name} size={34} busy={worker === 'working'} />
             <span className="body">
-              <span className="name">{agent.name}<span className="model">{modelTitle(agent.model, live.agyModels)}</span></span>
+              <span className="name">{agent.name}<span className="model">{modelTitle(agent.model, live.agyModels, live.claudeModelVersions)}</span></span>
               <span className="sub mono">{command ?? (firstLine(agent.task) || agent.branch || '')}</span>
               <span className="sub">{[worker === 'working' ? elapsed(since, new Date()) : null, cost > 0 ? formatCost(cost) : null].filter(Boolean).join(' · ')}</span>
             </span>

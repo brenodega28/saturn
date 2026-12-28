@@ -579,6 +579,16 @@ input::placeholder, textarea::placeholder { color: var(--text3); }
 .button[aria-busy="true"]::after { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; animation: activity-spin 0.9s linear infinite; }
 .general-row[aria-busy="true"] { opacity: 0.6; }
 .task-chat .queue-state { flex: none; font-weight: 600; }
+.waiting-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.spec-tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.spec-task { display: flex; flex-direction: column; gap: 4px; padding-top: 10px; border-top: 1px solid var(--hair); min-width: 0; }
+.spec-task-title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.spec-task-brief { margin: 0; font-size: 12.5px; color: var(--text2); overflow-wrap: anywhere; }
+.spec-task-depends { font-size: 12px; font-weight: 600; color: var(--idle); overflow-wrap: anywhere; }
+.spec-task .spec-workers { gap: 4px; }
+.delete-warning { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--fill); font-size: 13px; }
+.delete-warning ul { margin: 0; padding-left: 18px; }
+.delete-warning-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* machine screen */
 .machine-menu { position: absolute; top: calc(56px + env(safe-area-inset-top)); right: 8px; z-index: 5; min-width: 180px; padding: 4px; border-radius: 14px; background: var(--menu); border: 1px solid var(--hair2); box-shadow: var(--shadow); }

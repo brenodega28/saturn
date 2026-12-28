@@ -1,11 +1,12 @@
 import { useEffect } from 'react'
 import type { ChatSummary } from '../chats'
-import { STAGE_TITLES, STAGE_TONE } from '../chats'
+import { STAGE_TONE, stageLabel } from '../chats'
 import { elapsed, clockTime } from '../format'
 import { selectRecords, useApp } from '../store'
 import { STAGE_NAMES, chatBranch, chatChecks, isRunActive, stageIndex } from '../thread'
 import { Icon } from '../ui'
 import { RunAppCard } from './CommanderPane'
+import { DeleteTask } from './DeleteTask'
 import { ChangesSection } from './task/ChangesSection'
 import { ChecksSection } from './task/ChecksSection'
 import { CriteriaSection } from './task/CriteriaSection'
@@ -27,7 +28,7 @@ export function TaskPane({ summary }: { summary: ChatSummary }) {
     <div className="pane">
       <div className="task-heading">
         <span className="row">
-          <span className={`pill bg-${tone} tone-${tone}`}><span className={`pill-dot fill-${tone}`} aria-hidden="true" />{STAGE_TITLES[summary.stage]}</span>
+          <span className={`pill bg-${tone} tone-${tone}`}><span className={`pill-dot fill-${tone}`} aria-hidden="true" />{stageLabel(summary.stage, summary.waitingOn)}</span>
           <span className="when">Started {clockTime(started)} · {elapsed(started, run?.endedAt ?? new Date())}</span>
         </span>
         <h3>{summary.chat.title || 'New chat'}</h3>
@@ -59,6 +60,7 @@ export function TaskPane({ summary }: { summary: ChatSummary }) {
         </div>
       </div>
       <RunAppCard command={summary.project.runCommand} />
+      {summary.chat.kind === 'task' && <DeleteTask chatID={summary.chat.id} title={summary.chat.title} />}
     </div>
   )
 }

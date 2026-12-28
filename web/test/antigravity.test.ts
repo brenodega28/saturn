@@ -27,7 +27,7 @@ describe('Antigravity support in web client', () => {
   })
 
   it('formats known Claude and Antigravity model IDs cleanly', () => {
-    expect(modelTitle('opus')).toBe('Opus')
+    expect(modelTitle('opus')).toBe('Opus 5.5')
     expect(modelTitle('agy:gemini-4-neon-high')).toBe('Gemini 4 Neon (High)')
     expect(modelTitle('gemini-pro-orchestrator-neon')).toBe('Orchestrator (Neon)')
     expect(modelTitle('agy:claude-opus-5-5-high')).toBe('Claude Opus 5.5 (High)')

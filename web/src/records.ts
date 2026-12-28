@@ -29,6 +29,7 @@ export interface Chat {
   kind: 'chat' | 'task'
   parentChatId: number | null
   machineDaemonId: string | null
+  dependsOnTaskIds?: number[] | null
   lastClearedAt?: Date | null
   createdAt: Date
   updatedAt: Date
@@ -232,13 +233,20 @@ function grillLevelOf(value: Value | undefined): GrillLevel | null {
   return level === 'low' || level === 'default' || level === 'high' ? level : null
 }
 
+function taskIds(value: Value | undefined): number[] | null {
+  const ids = json<unknown>(value, null)
+  if (!Array.isArray(ids)) return null
+  const numbers = ids.filter((id): id is number => typeof id === 'number')
+  return numbers.length > 0 ? numbers : null
+}
+
 function toChat(row: Row): Chat {
   return {
     id: row.rowid, projectId: num(row.projectId), title: text(row.title), status: text(row.status),
     closedAt: date(row.closedAt), closeReason: optionalText(row.closeReason), finishedAt: date(row.finishedAt), viewedAt: date(row.viewedAt),
     chatModel: optionalText(row.chatModel), chatEffort: optionalText(row.chatEffort),
     planMode: planModeOf(row.planMode), grillLevel: grillLevelOf(row.grillLevel), autoMerge: num(row.autoMerge) === 1,
-    kind: optionalText(row.kind) === 'task' ? 'task' : 'chat', parentChatId: optionalNum(row.parentChatId), machineDaemonId: optionalText(row.machineDaemonId), lastClearedAt: date(row.lastClearedAt),
+    kind: optionalText(row.kind) === 'task' ? 'task' : 'chat', parentChatId: optionalNum(row.parentChatId), machineDaemonId: optionalText(row.machineDaemonId), dependsOnTaskIds: taskIds(row.dependsOnTaskIds), lastClearedAt: date(row.lastClearedAt),
     createdAt: date(row.createdAt) ?? new Date(0), updatedAt: date(row.updatedAt) ?? new Date(0),
   }
 }

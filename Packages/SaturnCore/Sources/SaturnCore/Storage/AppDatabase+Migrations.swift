@@ -467,6 +467,7 @@ extension AppDatabase {
             }
         }
         migrator.registerMigration("v42-chat-providers", migrate: ChatProviders.migrate)
+        migrator.registerMigration("v43-run-eval-tags", migrate: RunOutcome.migrate)
 
         return migrator
     }

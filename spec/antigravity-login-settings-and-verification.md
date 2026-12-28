@@ -1,6 +1,6 @@
 ---
 title: Antigravity login settings and verification
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Saturn Dev, reason: "Implements Antigravity auth verification and login/logout commands in SaturnCore, mirrors DaemonEnvironment fields in web/src/protocol.ts, builds the Accounts/First-Run UI and render-view fixtures, and writes tests.", model: "agy:gemini-4-neon-medium", model_reason: Spans SaturnCore daemon/protocol/process-management and the SwiftUI app that compiles directly against SaturnCore types.}

@@ -176,16 +176,16 @@ struct AddMachineSheet: View {
     }
 
     private func add() {
-        let target: MachineTarget
+        let target: ProjectMachineCommands.MachineSpec
         let path: String
         switch kind {
         case .thisMac:
             guard let localPath else { return }
-            target = .local
+            target = .thisMac
             path = localPath
         case .ssh:
             guard let connection, let browser else { return }
-            target = .destination(connection.destination)
+            target = ProjectMachineCommands.MachineSpec(destination: connection.destination)
             path = browser.resolvedPath
         }
         isAdding = true

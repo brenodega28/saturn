@@ -5,7 +5,7 @@ extension DaemonWorkspace {
     func refreshProjectMachines() async {
         guard isConnected else { return }
         for project in openProjects where !project.isGlobal {
-            guard let id = project.id, let list = try? await send(ProjectMachineCommands.List(projectID: id)) else { continue }
+            guard let id = project.id, let list = try? await send(ProjectMachineCommands.Machines(projectID: id)) else { continue }
             if projectMachines[id] != list { projectMachines[id] = list }
         }
     }
@@ -33,34 +33,40 @@ extension DaemonWorkspace {
         return app.linkedMemberKeys.contains(Self.memberKey(daemon: self.id.uuidString, projectID: id))
     }
 
+    func chatMachineChoice(_ chat: Chat?) -> String? {
+        guard let chat else { return nil }
+        if let id = chat.id, let override = chatMachineOverrides[id] { return override }
+        return chat.machineDaemonId
+    }
+
     func chatMachine(_ chat: Chat?, in project: Project) -> ProjectMachine? {
         guard let list = machines(in: project) else { return nil }
-        let choice = chat?.id.flatMap { chatMachineChoices[$0] }
-        return list.machine(choice) ?? list.home
+        return list.machine(chatMachineChoice(chat)) ?? list.home
     }
 
     func awayMachine(of chat: Chat?, in project: Project) -> ProjectMachine? {
         guard let chat, chat.isMainChat, let list = machines(in: project) else { return nil }
-        return list.awayMachine(chat.id.flatMap { chatMachineChoices[$0] })
+        return list.awayMachine(chatMachineChoice(chat))
     }
 
     func setChatMachine(_ machine: ProjectMachine, for chat: Chat?) {
         guard let chatID = chat?.id else { return }
-        let previous = chatMachineChoices[chatID]
-        chatMachineChoices[chatID] = machine.isHome ? nil : machine.daemonID
+        let previous = chatMachineOverrides[chatID]
+        let target = machine.isHome ? nil : machine.daemonID
+        chatMachineOverrides[chatID] = .some(target)
         Task {
             do {
-                try await send(ProjectMachineCommands.SetChatMachine(chatID: chatID, daemonID: machine.isHome ? nil : machine.daemonID))
+                try await send(ChatMachineCommands.SetChatMachine(chatID: chatID, daemonID: target))
             } catch {
-                chatMachineChoices[chatID] = previous
+                chatMachineOverrides[chatID] = previous
                 alert = AppAlert(title: "Couldn’t change the chat’s machine", message: error.localizedDescription)
             }
         }
     }
 
-    func addMachine(to project: Project, target: MachineTarget, path: String) async throws {
+    func addMachine(to project: Project, target: ProjectMachineCommands.MachineSpec, path: String) async throws {
         guard let id = project.id else { return }
-        _ = try await send(ProjectMachineCommands.Add(projectID: id, machine: target, path: path))
+        _ = try await send(ProjectMachineCommands.AddMachine(projectID: id, machine: target, path: path))
         await refreshProjectMachines()
     }
 
@@ -68,8 +74,8 @@ extension DaemonWorkspace {
         guard let id = project.id, !machine.isHome else { return }
         Task {
             do {
-                try await send(ProjectMachineCommands.Remove(projectID: id, daemonID: machine.daemonID))
-                chatMachineChoices = chatMachineChoices.filter { $0.value != machine.daemonID }
+                try await send(ProjectMachineCommands.RemoveMachine(projectID: id, daemonID: machine.daemonID))
+                chatMachineOverrides = chatMachineOverrides.filter { $0.value != machine.daemonID }
                 await refreshProjectMachines()
             } catch {
                 alert = AppAlert(title: "Couldn’t remove the machine", message: error.localizedDescription)
@@ -78,6 +84,7 @@ extension DaemonWorkspace {
     }
 
     func machineLabel(of task: Chat) -> String? {
-        task.id.flatMap { taskMachineNames[$0] }
+        guard let daemonID = chatMachineChoice(task), let project = openProjects.first(where: { $0.id == task.projectId }) else { return nil }
+        return machines(in: project)?.awayMachine(daemonID)?.name
     }
 }

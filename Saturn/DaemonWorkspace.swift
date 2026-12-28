@@ -42,8 +42,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     var newChatOptionsByProject: [Int64: NewChatOptions] = [:]
     var chatSettingOverrides = ChatSettingOverrides()
     var projectMachines: [Int64: ProjectMachineList] = [:]
-    var chatMachineChoices: [Int64: String] = [:]
-    var taskMachineNames: [Int64: String] = [:]
+    var chatMachineOverrides: [Int64: String?] = [:]
     var projectFileLists: [Int64: [String]] = [:]
     var setupAttempts: Set<Int64> = []
     var setupsInFlight: Set<Int64> = []

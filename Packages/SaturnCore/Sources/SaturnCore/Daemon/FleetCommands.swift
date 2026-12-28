@@ -129,8 +129,12 @@ public struct RemoteTaskSummary: Codable, Sendable, Hashable {
     public var step: String?
     public var report: String?
     public var cost: Double
+    public var machine: TaskMachine?
 
-    public init(taskId: Int64, projectId: Int64, title: String, status: String, stage: String, step: String? = nil, report: String? = nil, cost: Double = 0) {
+    public init(
+        taskId: Int64, projectId: Int64, title: String, status: String, stage: String, step: String? = nil, report: String? = nil, cost: Double = 0,
+        machine: TaskMachine? = nil
+    ) {
         self.taskId = taskId
         self.projectId = projectId
         self.title = title
@@ -139,6 +143,17 @@ public struct RemoteTaskSummary: Codable, Sendable, Hashable {
         self.step = step
         self.report = report
         self.cost = cost
+        self.machine = machine
+    }
+}
+
+public struct TaskMachine: Codable, Sendable, Hashable {
+    public var daemonID: String
+    public var name: String
+
+    public init(daemonID: String, name: String) {
+        self.daemonID = daemonID
+        self.name = name
     }
 }
 

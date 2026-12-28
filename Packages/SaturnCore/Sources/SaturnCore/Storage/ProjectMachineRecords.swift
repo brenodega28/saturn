@@ -163,6 +163,14 @@ extension AppDatabase {
         }
     }
 
+    public func chatIDs(projectId: Int64, onMachine daemonId: String) throws -> [Int64] {
+        try writer.read { db in
+            try Int64.fetchAll(
+                db, sql: "SELECT id FROM task WHERE projectId = ? AND lower(machineDaemonId) = ? ORDER BY id", arguments: [projectId, daemonId.lowercased()]
+            )
+        }
+    }
+
     public func moveChatsHome(projectId: Int64, from daemonId: String) throws {
         try writer.write { db in
             try db.execute(

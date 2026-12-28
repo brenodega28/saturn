@@ -189,7 +189,6 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var kind: RequestKind
     public var parentChatId: Int64?
     public var lastClearedAt: Date?
-    public var machineDaemonId: String?
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -239,7 +238,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         case id, projectId, title, body, source, status, labels, closedAt, closeReason, finishedAt, viewedAt
         case chatModel = "chatModel", chatEffort = "chatEffort"
         case planMode, grillLevel, autoMerge, providers
-        case isOnboarding, kind, parentChatId, lastClearedAt, machineDaemonId, createdAt, updatedAt
+        case isOnboarding, kind, parentChatId, lastClearedAt, createdAt, updatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -265,7 +264,6 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         kind = try container.decodeIfPresent(RequestKind.self, forKey: .kind) ?? .chat
         parentChatId = try container.decodeIfPresent(Int64.self, forKey: .parentChatId)
         lastClearedAt = try container.decodeIfPresent(Date.self, forKey: .lastClearedAt)
-        machineDaemonId = try container.decodeIfPresent(String.self, forKey: .machineDaemonId)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
     }

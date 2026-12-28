@@ -1,5 +1,5 @@
-import type { ApproveSpecArgs, DenySpecArgs, CriterionResult, OriginStatus, ProjectArgs, ProjectPushResult, RunCriteriaArgs, DiagnosticsReport, MachineDetail, MachineFixArgs, MachineFixID, MachineFixResult, MachineReport, ChatActivityArgs, ChatReply, ClearChatArgs, ClearedHistoryArgs, ClearedHistoryReply, FleetHostStatus, RemoveFromMergeQueueArgs, ReorderMergeQueueArgs, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, ResolveHoldArgs, SetModelArgs, SetPlanLimitThresholdArgs, SetPlanOptionsArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
-import { CHAT_ACTIVITY, CLEAR_CHAT, CLEARED_HISTORY, FLEET_LIST, GENERAL_CHAT, MACHINE_DETAIL, MACHINE_FIX, MACHINE_REPORT, MACHINE_RUN_DIAGNOSTICS, MAIN_CHAT, NEW_GENERAL_CHAT, PROJECT_ORIGIN_STATUS, PROJECT_PUSH, REMOVE_FROM_MERGE_QUEUE, MERGE_QUEUE_REORDER, RUN_CRITERIA, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, RESOLVE_HOLD, SET_MODEL, SET_PLAN_LIMIT_THRESHOLD, SET_PLAN_OPTIONS, START_FIX_CHATS } from './protocol'
+import type { ApproveSpecArgs, ChatDependentsArgs, ChatDependentsReply, DeleteChatArgs,DenySpecArgs, CriterionResult, OriginStatus, ProjectArgs, ProjectPushResult, RunCriteriaArgs, DiagnosticsReport, MachineDetail, MachineFixArgs, MachineFixID, MachineFixResult, MachineReport, ChatActivityArgs, ChatReply, ClearChatArgs, ClearedHistoryArgs, ClearedHistoryReply, FleetHostStatus, RemoveFromMergeQueueArgs, ReorderMergeQueueArgs, RepoRatingArgs, RepoRatingDetail, RerateRepoArgs, ResolveHoldArgs, SetModelArgs, SetPlanLimitThresholdArgs, SetPlanOptionsArgs, StartFixChatsArgs, TaskActivityLineWire } from './protocol'
+import { CHAT_ACTIVITY, CHAT_DEPENDENTS,CLEAR_CHAT, CLEARED_HISTORY, FLEET_LIST, GENERAL_CHAT, MACHINE_DETAIL, MACHINE_FIX, MACHINE_REPORT, MACHINE_RUN_DIAGNOSTICS, MAIN_CHAT, NEW_GENERAL_CHAT, PROJECT_ORIGIN_STATUS, PROJECT_PUSH, REMOVE_FROM_MERGE_QUEUE, MERGE_QUEUE_REORDER, RUN_CRITERIA, REPO_RATING, RERATE_REPO, RERUN_ONBOARDING, RESOLVE_HOLD, SET_MODEL, SET_PLAN_LIMIT_THRESHOLD, SET_PLAN_OPTIONS, START_FIX_CHATS } from './protocol'
 
 export type MergeMethod = 'mergeCommit' | 'squash' | 'rebase'
 export type PermissionDecision = 'allow' | 'deny'
@@ -46,7 +46,9 @@ export function commands(sender: Sender) {
     sendChat: (chatID: number, text: string, attachments: ChatAttachment[] = []) =>
       sender.send<Record<string, never>>('chat.send', { chatID, text, attachments }),
     createEmptyChat: (projectID: number, title: string) => sender.send<ChatReply>('chat.createEmpty', { projectID, title, body: '' }),
-    deleteChat: (chatID: number) => sender.send<Record<string, never>>('chat.delete', { chatID }),
+    deleteChat: (chatID: number, withDependents = false) =>
+      sender.send<Record<string, never>>('chat.delete', { chatID, ...(withDependents ? { withDependents } : {}) } satisfies DeleteChatArgs),
+    chatDependents: (chatID: number) => sender.send<ChatDependentsReply>(CHAT_DEPENDENTS, { chatID } satisfies ChatDependentsArgs),
     rerunOnboarding: (chatID: number) => sender.send<ChatReply>(RERUN_ONBOARDING, { chatID }),
     clearChat: (chatID: number) => sender.send<ChatReply>(CLEAR_CHAT, { chatID } satisfies ClearChatArgs),
     setPlanOptions: (args: SetPlanOptionsArgs) => sender.send<Record<string, never>>(SET_PLAN_OPTIONS, args),

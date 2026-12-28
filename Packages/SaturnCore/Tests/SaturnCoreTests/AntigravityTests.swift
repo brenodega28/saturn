@@ -201,6 +201,35 @@ import Testing
         echo "1.5.28"
         exit 0
         ;;
+      login)
+        if [ "$2" = "--status" ]; then
+          if [ -f "$FAKE_DIR/agy-logged-out" ]; then
+            echo "Not signed in."
+            exit 1
+          fi
+          echo "Signed in as dev@example.com (Google OAuth)."
+          exit 0
+        fi
+        if [ -f "$FAKE_DIR/agy-login-sleep" ]; then
+          sleep "$(cat "$FAKE_DIR/agy-login-sleep")"
+        fi
+        if [ -f "$FAKE_DIR/agy-login-fail" ]; then
+          echo "OAuth cancelled in browser" >&2
+          exit 1
+        fi
+        rm -f "$FAKE_DIR/agy-logged-out"
+        echo "Signed in as dev@example.com (Google OAuth)."
+        exit 0
+        ;;
+      logout)
+        if [ -f "$FAKE_DIR/agy-logout-fail" ]; then
+          echo "Logout failed" >&2
+          exit 1
+        fi
+        touch "$FAKE_DIR/agy-logged-out"
+        echo "Signed out."
+        exit 0
+        ;;
       models)
         if [ -f "$FAKE_DIR/agy-logged-out" ]; then
           echo "authentication required: run agy login" >&2
@@ -266,6 +295,7 @@ import Testing
         #expect(report.agy == .found(path: bin.appending(path: "agy"), version: "1.5.28"))
         #expect(report.agyModels?.count == 4)
         #expect(report.agyProblem == nil)
+        #expect(report.agyStatus == .signedIn(account: "dev@example.com", authMethod: "Google OAuth", verified: true, modelCount: 4, problem: nil))
         #expect(report.isAntigravityReady)
         #expect(report.isReady)
         #expect(SystemAlert.detect(environment: report, planUsage: nil, projects: [], remoteErrors: [:]).isEmpty)
@@ -289,6 +319,9 @@ import Testing
         #expect(report.agy?.isOK == true)
         #expect(report.agyModels == nil)
         #expect(report.agyProblem?.contains("agy login") == true)
+        if case .signedOut = report.agyStatus {} else {
+            Issue.record("Expected .signedOut, got \(String(describing: report.agyStatus))")
+        }
         #expect(!report.isAntigravityReady)
         #expect(!report.isReady)
     }

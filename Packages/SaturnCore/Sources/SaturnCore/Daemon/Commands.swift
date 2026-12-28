@@ -602,6 +602,18 @@ public enum SettingsCommands {
         public init() {}
     }
 
+    public struct SignInAntigravity: DaemonCommand {
+        public static let name = "settings.signInAntigravity"
+        public typealias Response = DaemonEnvironment
+        public init() {}
+    }
+
+    public struct SignOutAntigravity: DaemonCommand {
+        public static let name = "settings.signOutAntigravity"
+        public typealias Response = DaemonEnvironment
+        public init() {}
+    }
+
     public struct CheckEnvironment: DaemonCommand {
         public static let name = "settings.checkEnvironment"
         public typealias Response = DaemonEnvironment

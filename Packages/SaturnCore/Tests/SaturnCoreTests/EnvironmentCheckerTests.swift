@@ -117,6 +117,123 @@ import Testing
         try store.delete(.anthropicAPIKey)
         #expect(try store.read(.anthropicAPIKey) == nil)
     }
+
+    @Test func parsesAntigravityLoginStatusOutputs() {
+        #expect(
+            EnvironmentChecker.antigravityAuthStatus(from: "Signed in as user@example.com (Google OAuth).")
+                == AntigravityAuthStatus(isSignedIn: true, account: "user@example.com", authMethod: "Google OAuth")
+        )
+        #expect(
+            EnvironmentChecker.antigravityAuthStatus(from: "Signed in as dev@example.com.")
+                == AntigravityAuthStatus(isSignedIn: true, account: "dev@example.com", authMethod: nil)
+        )
+        #expect(
+            EnvironmentChecker.antigravityAuthStatus(from: "Signed in (Google OAuth).")
+                == AntigravityAuthStatus(isSignedIn: true, account: nil, authMethod: "Google OAuth")
+        )
+        #expect(
+            EnvironmentChecker.antigravityAuthStatus(from: "\r⠋ Checking...\r\u{001B}[32mSigned in as spinner@example.com (Google OAuth).\u{001B}[0m\n")
+                == AntigravityAuthStatus(isSignedIn: true, account: "spinner@example.com", authMethod: "Google OAuth")
+        )
+        #expect(
+            EnvironmentChecker.antigravityAuthStatus(from: "Not signed in.")
+                == AntigravityAuthStatus(isSignedIn: false, account: nil, authMethod: nil)
+        )
+        #expect(
+            EnvironmentChecker.antigravityAuthStatus(from: "Signed out")
+                == AntigravityAuthStatus(isSignedIn: false, account: nil, authMethod: nil)
+        )
+        #expect(EnvironmentChecker.antigravityAuthStatus(from: "") == nil)
+        #expect(EnvironmentChecker.antigravityAuthStatus(from: "unexpected output") == nil)
+    }
+
+    @Test func antigravityStatusAndBackwardCompatibleReadyChecks() throws {
+        let agyFound = ToolCheck.found(path: URL(fileURLWithPath: "/usr/local/bin/agy"), version: "1.5.28")
+        #expect(!AntigravityStatus.notInstalled.isSignedIn && !AntigravityStatus.notInstalled.isOK)
+        #expect(!AntigravityStatus.broken(message: "bad").isSignedIn && !AntigravityStatus.broken(message: "bad").isOK)
+        #expect(!AntigravityStatus.signedOut(problem: "out").isSignedIn && !AntigravityStatus.signedOut(problem: "out").isOK)
+        #expect(AntigravityStatus.signedIn(account: "a@b.com", authMethod: "Google OAuth", verified: false, modelCount: 0, problem: "err").isSignedIn)
+        #expect(!AntigravityStatus.signedIn(account: "a@b.com", authMethod: "Google OAuth", verified: false, modelCount: 0, problem: "err").isOK)
+        #expect(!AntigravityStatus.signedIn(account: "a@b.com", authMethod: "Google OAuth", verified: true, modelCount: 0, problem: nil).isOK)
+        #expect(!AntigravityStatus.signedIn(account: "a@b.com", authMethod: "Google OAuth", verified: true, modelCount: 2, problem: "err").isOK)
+        #expect(AntigravityStatus.signedIn(account: "a@b.com", authMethod: "Google OAuth", verified: true, modelCount: 2, problem: nil).isOK)
+
+        // Legacy report without agyStatus uses agy.isOK && agyProblem == nil
+        let legacyReady = EnvironmentReport(git: agyFound, claude: .missing, provider: .notChosen, agy: agyFound, agyProblem: nil, agyStatus: nil)
+        #expect(legacyReady.isAntigravityReady)
+        let legacyFailed = EnvironmentReport(git: agyFound, claude: .missing, provider: .notChosen, agy: agyFound, agyProblem: "err", agyStatus: nil)
+        #expect(!legacyFailed.isAntigravityReady)
+
+        // Structured agyStatus takes precedence
+        let structuredOut = EnvironmentReport(git: agyFound, claude: .missing, provider: .notChosen, agy: agyFound, agyProblem: nil, agyStatus: .signedOut(problem: nil))
+        #expect(!structuredOut.isAntigravityReady)
+
+        // Older JSON payload without agyStatus decodes with agyStatus == nil
+        let legacyJSON = """
+        {"git":{"found":{"path":"file:///usr/bin/git","version":"2.50.1"}},"claude":{"missing":{}},"provider":{"notChosen":{}},"agy":{"found":{"path":"file:///usr/local/bin/agy","version":"1.5.28"}}}
+        """
+        let decoded = try JSONDecoder().decode(EnvironmentReport.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.agyStatus == nil)
+        #expect(decoded.isAntigravityReady)
+    }
+
+    @Test func environmentCheckerPopulatesAntigravityStatusForAllStates() async throws {
+        // Signed in + verified models
+        let verifiedBin = try FakeTools.make([
+            "git": "echo 'git version 2.50.1'",
+            "agy": #"""
+            case "$1" in
+              --version) echo "1.5.28" ;;
+              login) echo "Signed in as verified@example.com (Google OAuth)." ;;
+              models) printf 'gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n' ;;
+            esac
+            """#,
+        ])
+        defer { try? FileManager.default.removeItem(at: verifiedBin) }
+        let verified = await EnvironmentChecker(locator: ToolLocator(searchDirectories: [verifiedBin]), runner: CommandRunner(), secrets: InMemorySecretStore(), mode: nil).check()
+        #expect(verified.agyStatus == .signedIn(account: "verified@example.com", authMethod: "Google OAuth", verified: true, modelCount: 2, problem: nil))
+        #expect(verified.isAntigravityReady)
+
+        // Signed in according to login --status, but agy models fails
+        let unverifiedBin = try FakeTools.make([
+            "git": "echo 'git version 2.50.1'",
+            "agy": #"""
+            case "$1" in
+              --version) echo "1.5.28" ;;
+              login) echo "Signed in as stale@example.com (Google OAuth)." ;;
+              models) echo "network error" >&2; exit 1 ;;
+            esac
+            """#,
+        ])
+        defer { try? FileManager.default.removeItem(at: unverifiedBin) }
+        let unverified = await EnvironmentChecker(locator: ToolLocator(searchDirectories: [unverifiedBin]), runner: CommandRunner(), secrets: InMemorySecretStore(), mode: nil).check()
+        #expect(unverified.agyStatus == .signedIn(account: "stale@example.com", authMethod: "Google OAuth", verified: false, modelCount: 0, problem: "network error"))
+        #expect(!unverified.isAntigravityReady)
+
+        // Broken agy binary
+        let brokenBin = try FakeTools.make(["agy": "echo 'dyld failure' >&2; exit 2"])
+        defer { try? FileManager.default.removeItem(at: brokenBin) }
+        let broken = await EnvironmentChecker(locator: ToolLocator(searchDirectories: [brokenBin]), runner: CommandRunner(), secrets: InMemorySecretStore(), mode: nil).check()
+        #expect(broken.agyStatus == .broken(message: "dyld failure"))
+        #expect(!broken.isAntigravityReady)
+
+        // Missing agy binary
+        let missing = await EnvironmentChecker(locator: ToolLocator(searchDirectories: []), runner: CommandRunner(), secrets: InMemorySecretStore(), mode: nil).check()
+        #expect(missing.agyStatus == .notInstalled)
+        #expect(!missing.isAntigravityReady)
+    }
+
+    @Test func daemonEnvironmentDecodesWithoutNewAntigravityFieldsAndRoundTrips() throws {
+        let olderJSON = #"{"hostName":"mac","homeDirectory":"/Users/me","providerReady":true,"processEnvironment":{}}"#
+        let decoded = try JSONDecoder().decode(DaemonEnvironment.self, from: Data(olderJSON.utf8))
+        #expect(decoded.agyAccount == nil)
+        #expect(decoded.agyReady == nil)
+
+        let current = DaemonEnvironment(agyAccount: "dev@example.com", agyReady: true)
+        let roundTripped = try JSONDecoder().decode(DaemonEnvironment.self, from: JSONEncoder().encode(current))
+        #expect(roundTripped.agyAccount == "dev@example.com")
+        #expect(roundTripped.agyReady == true)
+    }
 }
 
 enum FakeTools {

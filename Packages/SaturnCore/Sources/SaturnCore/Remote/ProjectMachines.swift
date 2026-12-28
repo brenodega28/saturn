@@ -37,6 +37,18 @@ final class ProjectMachines: ProjectMachineDirectory {
         try host.database.setChatMachine(chatId: chatID, daemonId: daemon.uuidString.lowercased())
     }
 
+    func taskMachine(of task: Chat) -> TaskMachine? {
+        guard let taskID = task.id, let id = (try? host.database.chatMachine(chatId: taskID))??.lowercased(), let daemon = DaemonID(uuidString: id) else { return nil }
+        if daemon == host.identity.id { return TaskMachine(daemonID: id, name: host.identity.name) }
+        let link = ((try? host.database.machineLinks(projectId: task.projectId)) ?? []).last { $0.daemon == daemon }
+        return TaskMachine(daemonID: id, name: link?.name ?? router?.name(of: daemon) ?? id)
+    }
+
+    func markRunsHere(_ task: Chat) throws {
+        guard let id = task.id, try host.database.activeHomeLink(projectId: task.projectId) != nil else { return }
+        try host.database.setChatMachine(chatId: id, daemonId: host.identity.id.uuidString)
+    }
+
     func homeMachine(of project: Project) -> ProjectMachine {
         ProjectMachine(
             daemonID: host.identity.id.uuidString.lowercased(), name: host.identity.name, path: project.path,

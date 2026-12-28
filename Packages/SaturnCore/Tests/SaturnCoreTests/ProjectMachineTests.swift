@@ -142,6 +142,14 @@ func commandFailure(_ body: () async throws -> Void) async -> CommandFailure? {
         let directory = try #require(trio.home.host.fleetServices.machines)
         try directory.setChatMachine(chatID: chat.id!, daemon: trio.memberID)
         #expect(directory.chatMachine(chatID: chat.id!) == trio.memberID)
+        let switches = SwitchRecorder()
+        let homeHost = trio.home.host
+        let homeProjectID = trio.homeProject.id!
+        homeHost.router.register(RecordedSetMachine.self) { command in
+            let linked = (try? homeHost.database.activeMachineLinks(projectId: homeProjectID).count) ?? 0
+            switches.calls.append(.init(chatID: command.chatID, daemonID: command.daemonID, linkedMachines: linked))
+            return Done()
+        }
 
         let homeRemoval = await commandFailure {
             _ = try await trio.home.host.perform(ProjectMachineCommands.RemoveMachine(
@@ -155,6 +163,7 @@ func commandFailure(_ body: () async throws -> Void) async -> CommandFailure? {
         #expect(try trio.home.host.database.activeMachineLinks(projectId: trio.homeProject.id!).isEmpty)
         #expect(try trio.home.host.database.machineLinks(projectId: trio.homeProject.id!).first?.removedAt != nil)
         #expect(try trio.member.host.database.activeHomeLink(projectId: machine.memberProjectID) == nil)
+        #expect(switches.calls == [.init(chatID: chat.id!, daemonID: nil, linkedMachines: 1)])
         #expect(directory.chatMachine(chatID: chat.id!) == nil)
         #expect(directory.machines(projectID: trio.homeProject.id!).isEmpty)
         let listed = try await trio.home.host.perform(ProjectMachineCommands.Machines(projectID: trio.homeProject.id!))
@@ -164,6 +173,52 @@ func commandFailure(_ body: () async throws -> Void) async -> CommandFailure? {
         let again = try await trio.addMachine(trio.member)
         #expect(again.memberProjectID == machine.memberProjectID)
         #expect(try trio.home.host.database.activeMachineLinks(projectId: trio.homeProject.id!).count == 1)
+    }
+
+    @Test func anAppOnAnSSHHomeAddsItsOwnMacByDaemonID() async throws {
+        let trio = try await FleetTrio.make()
+        defer { Task { await trio.cleanUp() } }
+        let sshProject = try await trio.member.host.perform(ProjectCommands.Open(path: trio.member.repo.root.path))
+        let app = try await trio.member.connectedClient("app")
+        defer { app.stop() }
+
+        let added = try await app.send(ProjectMachineCommands.AddMachine(
+            projectID: sshProject.id!, machine: .init(daemonID: trio.homeID), path: trio.home.repo.root.path
+        )).machine
+
+        #expect(added.daemonID == trio.homeID.uuidString.lowercased())
+        #expect(added.path == trio.home.repo.root.standardizedFileURL.path)
+        let home = try #require(try trio.home.host.database.activeHomeLink(projectId: added.memberProjectID))
+        #expect(home.homeDaemon == trio.memberID && home.homeProjectId == sshProject.id!)
+        let listed = try await app.send(ProjectMachineCommands.Machines(projectID: sshProject.id!))
+        #expect(listed.home.daemonID == trio.memberID.uuidString.lowercased())
+        #expect(listed.machines.map(\.daemonID) == [trio.homeID.uuidString.lowercased()])
+    }
+
+    @Test func aTaskCreatedOnAMachineCarriesThatMachineInItsRowAndSummary() async throws {
+        let trio = try await FleetTrio.make()
+        defer { Task { await trio.cleanUp() } }
+        let machine = try await trio.addMachine(trio.member)
+        let router = try #require(trio.home.host.fleetRouter)
+        let spec = SpecDocument(
+            title: "Runs on the member", status: .approved, summary: "Add a line.", acceptanceCriteria: [SpecCriterion(text: "it exists")],
+            verification: "true"
+        ).markdown
+        let homeChat = try trio.home.host.database.ensureMainChat(projectId: trio.homeProject.id!)
+
+        let created = try await router.send(ChatCommands.CreateTaskFromSpec(
+            projectId: machine.memberProjectID, spec: spec, origin: TaskOriginRef(daemon: trio.homeID, chatId: homeChat.id!)
+        ), to: trio.memberID)
+
+        let memberID = trio.memberID.uuidString.lowercased()
+        #expect(try trio.member.host.database.chatMachine(chatId: created.taskId) == memberID)
+        let summaries = try await router.send(ChatCommands.TaskSummaries(taskIds: [created.taskId]), to: trio.memberID)
+        #expect(summaries.first?.machine == TaskMachine(daemonID: memberID, name: trio.member.host.identity.name))
+
+        let local = try await trio.home.host.perform(ChatCommands.CreateTaskFromSpec(
+            projectId: trio.homeProject.id!, spec: spec, origin: TaskOriginRef(daemon: trio.memberID, chatId: 1)
+        ))
+        #expect(try trio.home.host.database.chatMachine(chatId: local.taskId) == nil)
     }
 
     @Test func linksSurviveRestartingEveryDaemon() async throws {
@@ -180,4 +235,21 @@ func commandFailure(_ body: () async throws -> Void) async -> CommandFailure? {
         #expect(trio.relay.host.fleetServices.machines?.home(ofLocalProject: relay.memberProjectID)?.daemon == trio.homeID)
         await trio.cleanUp()
     }
+}
+
+struct RecordedSetMachine: DaemonCommand {
+    static let name = "chat.setMachine"
+    var chatID: Int64
+    var daemonID: DaemonID?
+}
+
+@MainActor
+final class SwitchRecorder {
+    struct Call: Equatable {
+        var chatID: Int64
+        var daemonID: DaemonID?
+        var linkedMachines: Int
+    }
+
+    var calls: [Call] = []
 }

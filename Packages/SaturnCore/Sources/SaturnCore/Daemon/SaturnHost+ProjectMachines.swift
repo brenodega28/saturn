@@ -266,10 +266,18 @@ extension SaturnHost {
                 projectId: command.projectID
             )
         }
+        await switchChatsHome(projectId: command.projectID, from: link.daemonId)
         try database.removeMachineLink(id: linkID)
         try database.moveChatsHome(projectId: command.projectID, from: link.daemonId)
         publishLive()
         return Done()
+    }
+
+    private func switchChatsHome(projectId: Int64, from daemonId: String) async {
+        for chatID in (try? database.chatIDs(projectId: projectId, onMachine: daemonId)) ?? [] {
+            guard let args = try? CommandCoding.encoder.encode(ChatHomeSwitch(chatID: chatID)) else { continue }
+            _ = await handle(CommandEnvelope(name: ChatHomeSwitch.command, args: args))
+        }
     }
 
     private func machineList(_ command: ProjectMachineCommands.Machines) async throws -> ProjectMachineList {
@@ -282,4 +290,9 @@ extension SaturnHost {
         ), machines: []) }
         return await machines.listing(of: project)
     }
+}
+
+private struct ChatHomeSwitch: Encodable {
+    static let command = "chat.setMachine"
+    var chatID: Int64
 }

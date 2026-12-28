@@ -20,7 +20,7 @@ import Yams
     }
 
     @Test func optionLooksUpAliasesPinnedAndAntigravityIDs() {
-        #expect(ModelCatalog.option(for: "opus")?.title == "Opus")
+        #expect(ModelCatalog.option(for: "opus")?.title == "Opus 5.5")
         #expect(ModelCatalog.option(for: "opus")?.detail == "Best plans and specs")
         #expect(ModelCatalog.option(for: "claude-sonnet-5-5")?.detail == "Pinned")
         #expect(ModelCatalog.option(for: "agy:gemini-4-neon-high")?.title == "Gemini 4 Neon (High)")

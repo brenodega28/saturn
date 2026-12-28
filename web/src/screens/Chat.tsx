@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { ChatSummary } from '../chats'
-import { chatOwner, ownerKind, ownerTitle, projectLabel, STAGE_TITLES, STAGE_TONE, visibleProjects, withoutGlobal } from '../chats'
+import { chatOwner, ownerKind, ownerTitle, projectLabel, stageLabel, STAGE_TONE, visibleProjects, withoutGlobal } from '../chats'
 import { formatCost, hostTitle, plural } from '../format'
 import type { LiveState } from '../protocol'
 import type { Records } from '../records'
@@ -11,6 +11,7 @@ import { ClearedHistoryEntry } from './ClearedHistory'
 import { MergeQueueCard, shownMergeQueue } from '../components/MergeQueueCard'
 import { Avatar, Dots, IconButton, ProjectTile, StatusDot, usePendingAction } from '../ui'
 import { Composer } from '../components/Composer'
+import { WaitingBadge } from '../components/WaitingBadge'
 import { ReviewCard, ThreadRow } from '../components/ThreadRow'
 
 export function ChatScreen({ composing, onComposed }: { composing: boolean; onComposed: () => void }) {
@@ -80,9 +81,10 @@ function ChatHeading({ summary }: { summary: ChatSummary }) {
   return (
     <div className="chat-heading">
       <span className="chat-title-line">
-        <StatusDot tone={tone} label={STAGE_TITLES[summary.stage]} pulse={pulse} />
+        <StatusDot tone={tone} label={stageLabel(summary.stage, summary.waitingOn)} pulse={pulse} />
         <h1 className="chat-title">{summary.chat.title || 'New chat'}</h1>
       </span>
+      <WaitingBadge summary={summary} />
       <span className="chat-subtitle">
         <span className="owner-tier">{ownerTitle(summary)}</span> ·
         <ProjectTile name={projectLabel(summary)} size={12} />

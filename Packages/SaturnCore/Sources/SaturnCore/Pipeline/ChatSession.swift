@@ -36,6 +36,7 @@ public final class ChatSession {
     var pendingPlanNotes: [Int64: PlanOptionsNote] = [:]
     var pendingSpecNotes: [Int64: [String]] = [:]
     public internal(set) var guest: GuestCommander?
+    var startingDependents: Set<Int64> = []
 
     public init(runtime: AgentRuntime, engine: RunEngine, driver: AgentRunDriver, titler: ChatTitler? = nil) {
         self.runtime = runtime
@@ -52,6 +53,9 @@ public final class ChatSession {
         driver.taskHost = self
         engine.pilotShouldHandle = { [weak self] run, hold, brief in self?.handOff(hold, of: run, brief: brief) }
         engine.mergeFailed = { [weak self] run, error in self?.handOffMergeFailure(of: run, error: error) }
+        engine.merged = { [weak self] run in
+            Task { [weak self] in await self?.startReadyDependents(afterMerging: run.taskId) }
+        }
         taskReport.start()
     }
 
@@ -324,7 +328,7 @@ public final class ChatSession {
         Task { await deleteAgents(ofClosedTask: taskId, in: project, git: git) }
     }
 
-    private func hasActiveRun(taskId: Int64) throws -> Bool {
+    func hasActiveRun(taskId: Int64) throws -> Bool {
         try database.runs(taskId: taskId).contains { (engine.runs[$0.id ?? -1] ?? $0).isActive }
     }
 

@@ -204,6 +204,7 @@ public enum CommandErrorCode: String, Codable, Sendable {
     case invalidArguments
     case failed
     case forbidden
+    case hasDependents
 }
 
 public struct CommandFailure: Codable, Sendable, Error, LocalizedError, Equatable {

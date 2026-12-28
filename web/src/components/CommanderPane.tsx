@@ -1,5 +1,5 @@
 import type { ChatSummary } from '../chats'
-import { STAGE_TONE } from '../chats'
+import { STAGE_TONE, waitingLabel } from '../chats'
 import { TASK_GROUP_TITLES, projectSpend, stepText, taskGroups } from '../commanderPanel'
 import { formatCost } from '../format'
 import type { MergeQueueEntry, PlanLimits } from '../protocol'
@@ -46,7 +46,7 @@ export function CommanderPane({ summary }: { summary: ChatSummary }) {
 function TaskRow({ task, group, showProject }: { task: ChatSummary; group: string; showProject: boolean }) {
   const openChat = useApp((state) => state.openChat)
   const live = useApp(selectLive)
-  const sub = group === 'running' ? stepText(task, live) : null
+  const sub = group === 'running' ? stepText(task, live) : group === 'waiting' ? waitingLabel(task.waitingOn) : null
   return (
     <button type="button" className="task-row" onClick={() => openChat(task.chat.id, task.daemonID)}>
       <StageGlyph stage={task.stage} />

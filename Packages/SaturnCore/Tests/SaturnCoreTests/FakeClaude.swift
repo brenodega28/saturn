@@ -321,7 +321,9 @@ enum FakeClaude {
       fi
     }
     init() {
-      printf '{"type":"system","subtype":"init","session_id":"%s","model":"claude-fake-1","cwd":"%s","claude_code_version":"9.9.9","apiKeySource":"%s","permissionMode":"%s"}\n' "$session" "$PWD" "$source" "$reported_permission"
+      init_model=claude-fake-1
+      [ -f "$FAKE_DIR/init-model" ] && init_model="$(cat "$FAKE_DIR/init-model")"
+      printf '{"type":"system","subtype":"init","session_id":"%s","model":"%s","cwd":"%s","claude_code_version":"9.9.9","apiKeySource":"%s","permissionMode":"%s"}\n' "$session" "$init_model" "$PWD" "$source" "$reported_permission"
       if [ "$mode" = "wrongsource" ]; then sleep 5; fi
     }
     ledger_open() {

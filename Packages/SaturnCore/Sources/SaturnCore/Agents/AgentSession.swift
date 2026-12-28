@@ -613,6 +613,9 @@ public final class AgentSession: Identifiable {
             for event in events {
                 if case .sessionStarted(let info) = event {
                     sessionStartedInProcess = true
+                    if launchedProvider == .claude, let launchedModel {
+                        runtime.recordClaudeModel(info.model, launchedWith: launchedModel)
+                    }
                     if launchedProvider == .antigravity, !info.sessionID.isEmpty, agent.sessionId != info.sessionID {
                         agent.sessionId = info.sessionID
                         persist()
@@ -855,8 +858,7 @@ public final class AgentSession: Identifiable {
         model: String,
         turn: AgentTurn
     ) -> AgentTurn {
-        let providers = ModelCatalog.providers(antigravityModels: runtime.availableAntigravityModels)
-        let title = ModelCatalog.title(for: model, in: providers)
+        let title = ModelCatalog.title(for: model, in: runtime.modelProviders)
         let handoff = ProviderFailover.handoffTurn(
             from: source,
             to: target,

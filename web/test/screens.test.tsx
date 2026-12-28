@@ -44,7 +44,7 @@ describe('Chat screen', () => {
     expect(within(log).queryByRole('region', { name: 'Approval' })).not.toBeInTheDocument()
 
     expect(screen.queryByText('Feature delivery')).not.toBeInTheDocument()
-    expect(screen.getByText('Opus · Medium')).toBeInTheDocument()
+    expect(screen.getByText('Opus 5.5 · Medium')).toBeInTheDocument()
   })
 
   it('shows a typing line while a worker runs', async () => {

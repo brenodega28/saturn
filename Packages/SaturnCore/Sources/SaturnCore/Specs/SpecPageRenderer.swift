@@ -49,11 +49,26 @@ public struct SpecPageRenderer: Sendable {
         if !document.outOfScope.isEmpty { parts.append(section("Out of scope", Self.list(document.outOfScope))) }
         parts.append(section("Acceptance criteria", criteria(document.acceptanceCriteria)))
         if !document.verification.isEmpty { parts.append(section("Verification", Self.blocks(document.verification))) }
+        if document.isRoadmap { parts.append(section("Tasks", tasks(document.tasks))) }
         parts.append(section(Self.planHeading, SpecPlanSection(document: document).html))
         for extra in document.extraSections where !extra.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             parts.append(section(extra.heading, Self.blocks(extra.body)))
         }
         return parts.joined(separator: "\n")
+    }
+
+    private func tasks(_ tasks: [SpecTask]) -> String {
+        let titles = Dictionary(tasks.map { ($0.key, $0.title) }, uniquingKeysWith: { first, _ in first })
+        return tasks.map { task in
+            let dependencies = task.dependsOn.map { titles[$0] ?? $0 }
+            var parts = ["<h3>\(Self.escape(task.title))</h3>"]
+            if !task.brief.isEmpty { parts.append("<p class=\"brief\">\(Self.inline(task.brief))</p>") }
+            if !task.summary.isEmpty { parts.append(Self.blocks(task.summary)) }
+            if !task.acceptanceCriteria.isEmpty { parts.append("<h4>Acceptance criteria</h4>\n" + Self.list(task.acceptanceCriteria)) }
+            parts.append("<h4>Depends on</h4>\n" + (dependencies.isEmpty ? "<p>Nothing; it starts when you approve.</p>" : Self.list(dependencies)))
+            parts.append("<h4>Workers</h4>\n" + SpecPlanSection.workersTable(task.workers))
+            return "<article class=\"task\" id=\"task-\(Self.escape(task.key))\" data-task=\"\(Self.escape(task.key))\">\n" + parts.joined(separator: "\n") + "\n</article>"
+        }.joined(separator: "\n")
     }
 
     private func header(_ document: SpecDocument) -> String {

@@ -1,6 +1,6 @@
 ---
 title: Spend card shows only the plan limits that were used
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Developer, reason: "Applies the same small filter in the macOS sidebar model and the web Commander pane, with tests and screenshots", model: sonnet, model_reason: Small UI tweak in two files with no protocol change}
@@ -31,11 +31,11 @@ The Spend card in the Commander sidebar (macOS `ChatSideBarCommanderModel`, web 
 
 ## Acceptance criteria
 
-- [ ] With Claude above 0% and every Antigravity group at 0%, the macOS and web Spend cards show only the Claude 5-hour and Claude weekly rows
-- [ ] When an Antigravity group's 5-hour or weekly usage rises above 0%, both of that group's rows appear, and other unused groups stay hidden
-- [ ] A group with one window at 0% and the other above 0% shows both its rows
-- [ ] When every group is at 0%, the card shows `No plan usage yet`, and an existing sign-in or keychain note still takes priority
-- [ ] Unit tests cover the rule in both clients, and the SaturnUI/SaturnCore and web suites stay green
+- [x] With Claude above 0% and every Antigravity group at 0%, the macOS and web Spend cards show only the Claude 5-hour and Claude weekly rows
+- [x] When an Antigravity group's 5-hour or weekly usage rises above 0%, both of that group's rows appear, and other unused groups stay hidden
+- [x] A group with one window at 0% and the other above 0% shows both its rows
+- [x] When every group is at 0%, the card shows `No plan usage yet`, and an existing sign-in or keychain note still takes priority
+- [x] Unit tests cover the rule in both clients, and the SaturnUI/SaturnCore and web suites stay green
 
 ## Verification
 

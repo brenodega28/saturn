@@ -1,11 +1,6 @@
 import AppKit
 import SaturnCore
 
-private struct ResetAllDataRequest: DaemonCommand {
-    static let name = "reset_all_data"
-    let confirm: String
-}
-
 enum ClearAllDataError: LocalizedError {
     case daemonDidNotExit
 
@@ -27,7 +22,7 @@ extension AppModel {
     func clearAllData() async throws {
         let paths = LocalDaemon.paths
         let connection = local.connection
-        _ = try await connection.send(ResetAllDataRequest(confirm: "RESET"))
+        _ = try await connection.send(SettingsCommands.ResetAllData(confirm: SettingsCommands.ResetAllData.confirmation))
         stopAllConnections()
         guard await Self.waitUntilStopped(paths, timeout: .seconds(10)) else { throw ClearAllDataError.daemonDidNotExit }
         Self.removeDefaults()
@@ -48,6 +43,7 @@ extension AppModel {
         let domain = AppDefaults.suiteName(for: environment) ?? Bundle.main.bundleIdentifier
         guard let domain else { return }
         UserDefaults().removePersistentDomain(forName: domain)
+        AppDefaults.store.set(true, forKey: LegacyMigration.doneKey)
     }
 
     private func relaunch() {

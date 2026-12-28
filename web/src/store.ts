@@ -7,7 +7,7 @@ import type { ConnectionStatus } from './connection'
 import { CommandError, Connection } from './connection'
 import type { MachineSlice } from './fleet'
 import { machineName } from './health'
-import type { DaemonEvent, DiagnosticsReport, FleetHostStatus, LiveState, MachineApp, MachineDetail, MachineFixID, TaskActivityLine } from './protocol'
+import type { DaemonEvent, DiagnosticsReport, FleetHostStatus, LiveState, MachineApp, MachineDetail, MachineFixID, TaskActivityLine, TaskMachine } from './protocol'
 import { decodeActivityLine, diagnosticsFromEvent, emptyLive, planLimitGuardsFromEvent } from './protocol'
 import type { Records } from './records'
 import { readRecords } from './records'
@@ -481,24 +481,31 @@ export function selectRecords(state: AppState): Records {
 }
 
 type Summaries = { open: ChatSummary[]; closed: ChatSummary[] }
-const summaryCache = new WeakMap<Records, { live: LiveState; daemonID: string; machine?: string; value: Summaries }>()
+const summaryCache = new WeakMap<Records, { live: LiveState; daemonID: string; machine?: string; views: MachineView[]; value: Summaries }>()
 
-function tagged(records: Records, live: LiveState, daemonID: string, machine?: string): Summaries {
+function tagged(records: Records, live: LiveState, daemonID: string, views: MachineView[], machine?: string): Summaries {
   const cached = summaryCache.get(records)
-  if (cached && cached.live === live && cached.daemonID === daemonID && cached.machine === machine) return cached.value
+  if (cached && cached.live === live && cached.daemonID === daemonID && cached.machine === machine && cached.views === views) return cached.value
   const raw = chatSummaries(records, live)
-  const tag = (summary: ChatSummary): ChatSummary => ({ ...summary, daemonID, ...(machine ? { machine } : {}) })
+  const taskMachine = (summary: ChatSummary): TaskMachine | undefined => {
+    const id = summary.chat.machineDaemonId
+    const view = id ? views.find((candidate) => candidate.daemonID === id) : undefined
+    if (id && view) return { daemonID: id, name: viewName(view) }
+    return machine && summary.chat.kind === 'task' ? { daemonID, name: machine } : undefined
+  }
+  const tag = (summary: ChatSummary): ChatSummary => ({ ...summary, daemonID, ...(machine ? { machine } : {}), ...(taskMachine(summary) ? { taskMachine: taskMachine(summary) } : {}) })
   const value = { open: raw.open.map(tag), closed: raw.closed.map(tag) }
-  summaryCache.set(records, { live, daemonID, machine, value })
+  summaryCache.set(records, { live, daemonID, machine, views, value })
   return value
 }
 
 function sessionSummaries(state: AppState, session: MachineSession | null): Summaries {
+  const views = selectMachines(state)
   if (!session || session.primary) {
     const records = sessionRecords(session ? { replica: session.replica, version: state.version } : null)
-    return tagged(records, state.live, state.daemonID)
+    return tagged(records, state.live, state.daemonID, views)
   }
-  return tagged(sessionRecords(session), session.live, session.daemonID, viewName(session))
+  return tagged(sessionRecords(session), session.live, session.daemonID, views, viewName(session))
 }
 
 export function selectSummaries(state: AppState): Summaries {

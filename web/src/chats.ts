@@ -1,4 +1,4 @@
-import type { AgentProvider, LiveState, MergeQueueEntry, MergeReportState } from './protocol'
+import type { AgentProvider, LiveState, MergeQueueEntry, MergeReportState, TaskMachine } from './protocol'
 import { providersOf } from './providers'
 import { MERGE_QUEUE_GROUP_STATES, MERGE_REPORT_MARKER } from './protocol'
 import type { Agent, AgentKind, Chat, PipelineStep, Project, Records, Run, RunHold } from './records'
@@ -161,6 +161,7 @@ export interface ChatSummary {
   queueEntry: MergeQueueEntry | null
   daemonID?: string
   machine?: string
+  taskMachine?: TaskMachine
 }
 
 function later(left: Date | undefined, right: Date): Date {

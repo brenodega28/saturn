@@ -47,12 +47,13 @@ function TaskRow({ task, group, showProject }: { task: ChatSummary; group: strin
   const openChat = useApp((state) => state.openChat)
   const live = useApp(selectLive)
   const sub = group === 'running' ? stepText(task, live) : group === 'waiting' ? waitingLabel(task.waitingOn) : null
+  const detail = [showProject ? task.project.name : null, task.taskMachine?.name ?? null, sub].filter(Boolean).join(' · ')
   return (
     <button type="button" className="task-row" onClick={() => openChat(task.chat.id, task.daemonID)}>
       <StageGlyph stage={task.stage} />
       <span className="body">
         <span className="main">{task.chat.title || 'New chat'}</span>
-        {(showProject || sub) && <span className="sub">{[showProject ? task.project.name : null, sub].filter(Boolean).join(' · ')}</span>}
+        {detail && <span className="sub">{detail}</span>}
       </span>
       <Icon name="chevronRight" size={16} />
       <span className="sr-only">{STAGE_TONE[task.stage]}</span>

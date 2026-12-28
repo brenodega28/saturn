@@ -118,6 +118,7 @@ final class AppModel {
     var isClonePresented = false
     var isOpenPanelPresented = false
     var isRemoteFolderPresented = false
+    var addMachineProject: ProjectRef?
     var remoteHostInfos: [String: RemoteHostInfo] = [:]
     var alert: AppAlert?
     var chatHighlight: ChatLink?
@@ -198,6 +199,10 @@ final class AppModel {
 
     var hasOpenProjects: Bool {
         workspaces.values.contains { !$0.openProjects.isEmpty }
+    }
+
+    var linkedMemberKeys: Set<String> {
+        workspaces.values.reduce(into: Set<String>()) { $0.formUnion($1.linkedMemberKeys) }
     }
 
     func projectsChanged(in workspace: DaemonWorkspace) {

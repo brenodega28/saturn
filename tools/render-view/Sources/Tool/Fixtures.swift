@@ -163,6 +163,33 @@ enum FixtureCatalog {
             )
             .padding(16)
         },
+        ViewFixture(view: "AddMachineSheet", name: "this-mac", size: CGSize(width: 600, height: 300)) {
+            AddMachineFixtures.sheet(error: nil)
+        },
+        ViewFixture(view: "AddMachineSheet", name: "different-history", size: CGSize(width: 600, height: 380)) {
+            AddMachineFixtures.sheet(error: "That folder has a different history. Saturn root commit 3f9c2ab71d04e8c5a6b0f1d2e3a4b5c6d7e8f901, build-box root commit 9a1b2c3d4e5f60718293a4b5c6d7e8f9012a3b4c. Nothing was linked.")
+        },
+        ViewFixture(view: "ChatComposerToolbar", name: "machine-picker", size: ComposerToolbarFixtures.size) {
+            ComposerToolbarFixtures.toolbar(plan: PlanOptions(mode: .spec, grill: .standard), machines: AddMachineFixtures.machines, machine: AddMachineFixtures.machines[1])
+        },
+        ViewFixture(view: "CommanderMachineCaption", name: "away", size: CGSize(width: 420, height: 64)) {
+            CommanderMachineCaption(machineName: "build-box").padding(16)
+        },
+        ViewFixture(view: "TaskChatRowLabel", name: "machine", size: CGSize(width: Tokens.Size.sidebar, height: 130)) {
+            VStack(spacing: 1) {
+                TaskChatRowLabel(summary: MergeQueueFixtures.summary(31, "Queue backend", stage: .building, minutesAgo: 12, cost: 0.84), crew: nil, machineName: "build-box")
+                TaskChatRowLabel(summary: MergeQueueFixtures.summary(32, "Refunds via Stripe", stage: .building, minutesAgo: 30, cost: 1.2), crew: nil)
+            }
+            .padding(10)
+            .background(Tokens.side)
+        },
+        ViewFixture(view: "TaskHeading", name: "machine", size: CGSize(width: 420, height: 170)) {
+            TaskHeading(
+                chat: Chat(projectId: 1, title: "Hamburger menu for mobile", body: "A 3-bar menu that folds into an X, with a focus trap.", source: .chat, status: .running, kind: .task, createdAt: .now.addingTimeInterval(-3600), updatedAt: .now),
+                stage: .building, owner: AgentKind.pilot.name, machineName: "build-box"
+            )
+            .padding(16)
+        },
         ViewFixture(view: "ProviderBadges", name: "claude-only", size: CGSize(width: 260, height: 50)) {
             ProviderBadges([.claude]).padding(16)
         },
@@ -358,14 +385,29 @@ enum ProjectRowFixtures {
     }
 }
 
+@MainActor
+enum AddMachineFixtures {
+    static let machines = [
+        ProjectMachine(daemonID: "home", name: "This Mac", path: "/Users/me/code/saturn", memberProjectID: 1, isHome: true, isReachable: true),
+        ProjectMachine(daemonID: "box", name: "build-box", path: "/home/me/saturn", memberProjectID: 4, isHome: false, isReachable: true),
+    ]
+
+    static func sheet(error: String?) -> some View {
+        AddMachineSheetContent(projectName: "Saturn", kind: .constant(.thisMac), error: error, onAdd: {}, onCancel: {}) {
+            ThisMacFolderSection(path: "/Users/me/code/saturn-clone", choose: {})
+        }
+        .background(Tokens.raised)
+    }
+}
+
 enum ComposerToolbarFixtures {
     static let size = CGSize(width: 560, height: 96)
 
-    static func toolbar(plan: PlanOptions?, busy: Set<ChatSetting> = []) -> some View {
+    static func toolbar(plan: PlanOptions?, busy: Set<ChatSetting> = [], machines: [ProjectMachine] = [], machine: ProjectMachine? = nil) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "plus").font(.system(size: 15, weight: .medium)).foregroundStyle(Tokens.text2).frame(width: 30, height: 30)
             Spacer()
-            if let plan { PlanPickers(options: plan, busy: busy, onChange: { _ in }) }
+            if let plan { PlanPickers(options: plan, busy: busy, machines: machines, machine: machine, onChange: { _ in }) }
             ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelCatalog.providers, isBusy: busy.contains(.model))
             Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).foregroundStyle(Tokens.primaryForeground)
                 .frame(width: 32, height: 32).background(Tokens.primaryBackground, in: Circle())

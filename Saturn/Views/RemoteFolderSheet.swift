@@ -158,7 +158,7 @@ struct RemoteFolderSheet: View {
     }
 }
 
-private struct HostSummary: View {
+struct HostSummary: View {
     let destination: String
     let info: RemoteHostInfo
 
@@ -185,7 +185,7 @@ private struct HostSummary: View {
     }
 }
 
-private struct FolderNavigator<Field: Hashable>: View {
+struct FolderNavigator<Field: Hashable>: View {
     @Bindable var browser: RemoteFolderBrowser
     var focus: FocusState<Field?>.Binding
     let pathField: Field

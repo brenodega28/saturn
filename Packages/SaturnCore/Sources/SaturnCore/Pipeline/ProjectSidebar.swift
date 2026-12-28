@@ -49,7 +49,7 @@ public enum ProjectSidebar {
         public let needsYouTotal: Int
     }
 
-    static let activeOrder: [ChatStage] = [.needsYou, .stuck, .building, .inReview, .queuedToMerge, .idle]
+    static let activeOrder: [ChatStage] = [.needsYou, .stuck, .building, .inReview, .queuedToMerge, .idle, .waiting]
 
     public static func isActive(_ stage: ChatStage) -> Bool {
         activeOrder.contains(stage)

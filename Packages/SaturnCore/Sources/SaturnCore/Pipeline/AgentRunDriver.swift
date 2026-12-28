@@ -316,8 +316,8 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
             return reply
         case .resolveRunHold(let runID, let action, let note):
             return try resolveRunHold(runID, action: action, note: note, from: agent)
-        case .createTask(let draftId, let inline):
-            return try await createTask(fromDraft: draftId, inline: inline, from: agent)
+        case .createTask(let draftId, let inline, let dependsOn):
+            return try await createTask(fromDraft: draftId, inline: inline, dependsOn: dependsOn, from: agent)
         case .listTasks:
             return try await listTasks(from: agent)
         case .messageTask(let taskID, let message, let daemon):

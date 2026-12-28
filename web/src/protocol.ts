@@ -336,6 +336,35 @@ export interface SpecWorkerArgs {
   model_reason?: string
 }
 
+export interface SpecTaskInfo {
+  key: string
+  title: string
+  brief: string
+  dependsOn: string[]
+  workers: SpecWorkerArgs[]
+}
+
+export interface ChatDependent {
+  id: number
+  title: string
+}
+
+export const CHAT_DEPENDENTS = 'chat.dependents'
+export const HAS_DEPENDENTS = 'hasDependents'
+
+export interface ChatDependentsArgs {
+  chatID: number
+}
+
+export interface ChatDependentsReply {
+  dependents: ChatDependent[]
+}
+
+export interface DeleteChatArgs {
+  chatID: number
+  withDependents?: boolean
+}
+
 export interface SpecDraftInfo {
   version: number
   criteria: number
@@ -348,6 +377,7 @@ export interface SpecDraftInfo {
   projectName?: string
   host?: string
   workers?: SpecWorkerArgs[]
+  tasks?: SpecTaskInfo[]
 }
 
 export const GENERAL_CHAT = 'chat.generalChat'
@@ -375,7 +405,7 @@ export interface ChatReply {
   lastClearedAt?: ISODate | null
 }
 
-type CommandErrorCode = 'alreadyAnswered' | 'notFound' | 'unknownCommand' | 'invalidArguments' | 'failed' | 'forbidden'
+type CommandErrorCode = 'alreadyAnswered' | 'notFound' | 'unknownCommand' | 'invalidArguments' | 'failed' | 'forbidden' | 'hasDependents'
 
 export interface CommandFailure {
   code: CommandErrorCode

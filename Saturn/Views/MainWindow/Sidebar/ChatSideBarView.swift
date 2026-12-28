@@ -14,13 +14,14 @@ struct ChatSideBar: View {
     var body: some View {
         @Bindable var pages = model.pages
         let tab = pages.sideBarTab
-        let stage = workspace.summary(of: chat)?.stage ?? .idle
+        let summary = workspace.summary(of: chat)
+        let stage = summary?.stage ?? .idle
         let log = workspace.chatLog(for: chat, in: project)
         VStack(spacing: 0) {
             SideBarHeader(selection: $pages.sideBarTab, news: news(stage: stage, log: log)) { pages.isSideBarOpen = false }
             switch tab {
             case .task:
-                if chat.isTask { TaskPane(project: project, chat: chat, stage: stage) } else { CommanderPane(project: project, chat: chat) }
+                if chat.isTask { TaskPane(project: project, chat: chat, stage: stage, waitingOn: summary?.waitingOn ?? []) } else { CommanderPane(project: project, chat: chat) }
             case .project: ProjectPane(project: project)
             case .log: LogPane(project: project, chat: chat, entries: log)
             }

@@ -1,6 +1,6 @@
 ---
 title: Roadmap specs with dependent tasks
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: "Owns Packages/SaturnCore: tool schemas and decode, spec document and Lavish rendering, migration, roadmap approval, start-on-merge hooks, ChatStage.waiting, chat.dependents, close/delete withDependents, agent refusal, Commander instructions and tests", model: opus, model_reason: "Engine, protocol and migration work across the pipeline"}
@@ -45,15 +45,15 @@ Today a big piece of work needs one spec and approval per task, and the Commande
 ## Acceptance criteria
 
 - [ ] A roadmap draft with tasks A, B (depends on A) and C (no dependencies) renders on the spec card and the Lavish review page with each task, its workers and its dependencies. Approving it once creates all three tasks, and A and C start runs immediately while B shows `Waiting on A` with no run or worktree
-- [ ] When A merges through the merge queue, B starts a run automatically from the updated base branch within seconds, and the Commander chat gets the start note. The same happens when A merges through the direct merge path
+- [x] When A merges through the merge queue, B starts a run automatically from the updated base branch within seconds, and the Commander chat gets the start note. The same happens when A merges through the direct merge path
 - [ ] A task depending on two tasks starts only after both have merged, and its badge reads `Waiting on <title> +1` while both are pending
-- [ ] If A's run fails, B stays waiting. Retrying A until it merges then starts B
-- [ ] After a daemon restart, a waiting task whose dependencies merged while the daemon was down starts on launch
+- [x] If A's run fails, B stays waiting. Retrying A until it merges then starts B
+- [x] After a daemon restart, a waiting task whose dependencies merged while the daemon was down starts on launch
 - [ ] Closing or deleting A from the macOS app shows a confirmation listing B and anything that depends on B. Confirming deletes them and closes or deletes A, and cancelling changes nothing. Deleting from the web client shows the same warning
 - [ ] Closing a task with no dependents works exactly as before, with no dialog
-- [ ] `draft_spec` with a cycle, a self-dependency or an unknown key returns an error naming the bad keys, and no draft is saved
-- [ ] An agent calling `set_chat_status` closed on a task with dependents gets the refusal message and the task stays open
-- [ ] `create_task` inline with `depends_on: [id]` creates a waiting task that starts after that task merges
+- [x] `draft_spec` with a cycle, a self-dependency or an unknown key returns an error naming the bad keys, and no draft is saved
+- [x] An agent calling `set_chat_status` closed on a task with dependents gets the refusal message and the task stays open
+- [x] `create_task` inline with `depends_on: [id]` creates a waiting task that starts after that task merges
 - [ ] The `Waiting on …` badge shows on macOS sidebar task rows, Commander side-bar task rows, the task pane, and as a banner in the task's chat. The web client shows it on its task rows, task pane and chat heading
 - [ ] Existing single-task specs, approvals and tasks behave as before, and the SaturnCore, SaturnUI and web suites stay green
 

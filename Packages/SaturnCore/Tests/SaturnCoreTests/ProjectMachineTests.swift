@@ -175,6 +175,37 @@ func commandFailure(_ body: () async throws -> Void) async -> CommandFailure? {
         #expect(try trio.home.host.database.activeMachineLinks(projectId: trio.homeProject.id!).count == 1)
     }
 
+    @Test func theAppReadsAChatsMachineFromItsReplicaAndStaleSavesKeepIt() async throws {
+        let trio = try await FleetTrio.make()
+        defer { Task { await trio.cleanUp() } }
+        _ = try await trio.addMachine(trio.member)
+        let database = trio.home.host.database
+        let stale = try database.insert(Chat(
+            projectId: trio.homeProject.id!, title: "On the member", body: "", source: .chat, status: .incoming, kind: .task, createdAt: .now, updatedAt: .now
+        ))
+        #expect(stale.machineDaemonId == nil)
+        let directory = try #require(trio.home.host.fleetServices.machines)
+        try directory.setChatMachine(chatID: stale.id!, daemon: trio.memberID)
+        let memberID = trio.memberID.uuidString.lowercased()
+
+        var renamed = stale
+        renamed.title = "Renamed"
+        let staleCopy = renamed
+        try await database.writer.write { db in try staleCopy.update(db) }
+        #expect(try database.chatMachine(chatId: stale.id!) == memberID)
+
+        let app = try await trio.home.connectedClient("app")
+        func replicaMachine(_ client: DaemonClient) -> String? {
+            ((try? client.read { db in try Chat.fetchOne(db, key: stale.id!) }) ?? nil)?.machineDaemonId
+        }
+        try await waitUntil { replicaMachine(app) == memberID }
+        app.stop()
+
+        let restarted = try await trio.home.connectedClient("app")
+        defer { restarted.stop() }
+        #expect(replicaMachine(restarted) == memberID)
+    }
+
     @Test func anAppOnAnSSHHomeAddsItsOwnMacByDaemonID() async throws {
         let trio = try await FleetTrio.make()
         defer { Task { await trio.cleanUp() } }

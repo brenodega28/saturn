@@ -191,6 +191,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var lastClearedAt: Date?
     public var createdAt: Date
     public var updatedAt: Date
+    public private(set) var machineDaemonId: String?
 
     public init(
         id: Int64? = nil, projectId: Int64, title: String, body: String, source: ChatSource,
@@ -241,6 +242,10 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         case isOnboarding, kind, parentChatId, lastClearedAt, createdAt, updatedAt
     }
 
+    private enum ReadOnlyKeys: String, CodingKey {
+        case machineDaemonId
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeIfPresent(Int64.self, forKey: .id)
@@ -266,6 +271,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         lastClearedAt = try container.decodeIfPresent(Date.self, forKey: .lastClearedAt)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        machineDaemonId = try decoder.container(keyedBy: ReadOnlyKeys.self).decodeIfPresent(String.self, forKey: .machineDaemonId)
     }
 
     public mutating func didInsert(_ inserted: InsertionSuccess) {

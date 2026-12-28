@@ -37,6 +37,7 @@ struct RequestChat: View {
                     if task.isClosed {
                         ClosedChatBanner(chat: task)
                     }
+                    WaitingBanner(waitingOn: workspace.summary(of: task)?.waitingOn ?? [])
                     if let data {
                         ForEach(data.thread.items) { item in
                             row(item, data: data)

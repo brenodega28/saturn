@@ -15,6 +15,7 @@ struct ChatSummary: Identifiable, Hashable {
     let costUSD: Double
     var detail: String?
     var queueEntry: MergeQueueEntry?
+    var waitingOn: [String] = []
 
     var id: String { "\(daemon.uuidString)-\(chat.id ?? -1)" }
     var statusTitle: String { detail ?? stage.title }
@@ -100,6 +101,8 @@ extension DaemonWorkspace {
         for project in openProjects {
             guard let projectID = project.id else { continue }
             let chats = chats(in: project)
+            let chatsByID = Dictionary(chats.compactMap { chat in chat.id.map { ($0, chat) } }, uniquingKeysWith: { first, _ in first })
+            let dependencies = WaitingOn.dependencies(in: database, projectID: projectID)
             let activity = lastActivity(in: projectID)
             let proposals = (try? database.openProposalChatIDs(projectId: projectID)) ?? []
             let runs = ((try? database.runs(projectId: projectID)) ?? [])
@@ -125,11 +128,13 @@ extension DaemonWorkspace {
                 )
                 let last = activity[chatID] ?? chat.updatedAt
                 let queued = chat.isTask ? queue.first { $0.taskId == chatID } : nil
+                let waitingOn = chat.isClosed || latest != nil ? [] : WaitingOn.titles(dependsOn: dependencies[chatID] ?? [], chats: chatsByID)
                 let summary = ChatSummary(
                     daemon: id, chat: chat, project: project, stage: ChatStage.of(facts), lastActivity: max(last, chat.createdAt),
                     workers: workersByChat[chatID] ?? [],
                     isUnread: ChatActivity.isUnread(viewedAt: chat.viewedAt, createdAt: chat.createdAt, lastActivity: activity[chatID]),
-                    costUSD: spend[chatID] ?? 0, detail: queued?.state.title ?? ChatStage.detail(facts), queueEntry: queued
+                    costUSD: spend[chatID] ?? 0, detail: queued?.state.title ?? WaitingOn.detail(waitingOn) ?? ChatStage.detail(facts),
+                    queueEntry: queued, waitingOn: waitingOn
                 )
                 if chat.isClosed { closed.append(summary) } else { open.append(summary) }
             }
@@ -247,10 +252,11 @@ extension DaemonWorkspace {
         chatRevision += 1
     }
 
-    func deleteChat(_ chat: Chat) async {
+    func deleteChat(_ chat: Chat, withDependents: Bool = false) async {
         guard project(withID: chat.projectId) != nil, let id = chat.id else { return }
+        if !withDependents, await promptForDependents(of: chat, action: .delete) { return }
         do {
-            try await send(ChatCommands.Delete(chatID: id))
+            try await send(DeleteChatWithDependents(chatID: id, withDependents: withDependents))
             chatRevision += 1
             pages.retain { !$0.kind.shows(chat: id, on: self.id) }
             draftStore.clearChatDraft(chatID: id)

@@ -7,6 +7,7 @@ struct TaskPane: View {
     let project: Project
     let chat: Chat
     let stage: ChatStage
+    var waitingOn: [String] = []
     @State private var data = TaskPaneData()
 
     var body: some View {
@@ -16,7 +17,7 @@ struct TaskPane: View {
         live.workers = workers
         live.hasPlanned = data.hasPlanned || !workers.isEmpty
         return TaskPaneContent(
-            project: project, chat: chat, stage: stage, owner: workspace.ownerName(of: chat, in: project),
+            project: project, chat: chat, stage: stage, waitingOn: waitingOn, owner: workspace.ownerName(of: chat, in: project),
             hasRun: run != nil, data: live,
             openChanges: { workspace.open(.changes, in: project) },
             openFile: { path in
@@ -46,6 +47,7 @@ struct TaskPaneContent: View {
     let project: Project
     let chat: Chat
     let stage: ChatStage
+    var waitingOn: [String] = []
     let owner: String
     let hasRun: Bool
     let data: TaskPaneData
@@ -59,7 +61,7 @@ struct TaskPaneContent: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    TaskHeading(chat: chat, stage: stage, owner: owner, providers: chat.badgeProviders)
+                    TaskHeading(chat: chat, stage: stage, owner: owner, providers: chat.badgeProviders, waitingOn: waitingOn)
                     StageBar(current: StageBar.current(stage, hasRun: hasRun), color: stage.color)
                     CriteriaSection(criteria: data.criteria, expanded: expandedCriteria)
                     LiveWorkersSection(workers: data.workers, hasPlanned: data.hasPlanned, open: openWorker)
@@ -88,6 +90,7 @@ struct TaskHeading: View {
     let stage: ChatStage
     let owner: String
     var providers: [BadgeProvider] = []
+    var waitingOn: [String] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -129,7 +132,7 @@ struct TaskHeading: View {
     }
 
     private var pillTitle: String {
-        guard chat.isMainChat else { return "\(owner) · \(stage.title)" }
+        guard chat.isMainChat else { return "\(owner) · \(WaitingOn.detail(waitingOn) ?? stage.title)" }
         return chat.isArchived ? "\(owner) chat · history" : "\(owner) chat"
     }
 

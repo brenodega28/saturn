@@ -26,11 +26,30 @@ struct EvalScratch {
         let fileManager = FileManager.default
         try? fileManager.removeItem(at: directory)
         try fileManager.createDirectory(at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try await setup("clone the repository") {
-            try await git.run(["clone", "--no-hardlinks", "--quiet", repository.standardizedFileURL.path, directory.path], in: directory.deletingLastPathComponent())
+        let source = repository.standardizedFileURL
+        var sha = commit
+        try await setup("find \(commit) in the repository") {
+            sha = try await git.run(["rev-parse", "--verify", "--quiet", "\(commit)^{commit}"], in: source)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        try await setup("detach the clone from its origin") { try await git.run(["remote", "remove", "origin"], in: directory) }
-        try await setup("check out \(commit)") { try await git.run(["checkout", "--quiet", "-B", Self.baseBranch, commit], in: directory) }
+        try await setup("create the scratch repository") {
+            try await git.run(["init", "--quiet", directory.path], in: directory.deletingLastPathComponent())
+        }
+        try await setup("fetch \(commit)") {
+            try await git.run([
+                "fetch", "--quiet", "--no-tags", "--depth", "1",
+                "--upload-pack", "git -c uploadpack.allowAnySHA1InWant=true upload-pack",
+                source.path, sha,
+            ], in: directory)
+        }
+        try await setup("check out \(commit)") {
+            try await git.run(["checkout", "--quiet", "--detach", "FETCH_HEAD"], in: directory)
+            try await git.run(["checkout", "--quiet", "-B", Self.baseBranch], in: directory)
+        }
+        try await setup("drop everything after \(commit)") {
+            try await git.run(["reflog", "expire", "--expire=now", "--all"], in: directory)
+            try await git.run(["gc", "--quiet", "--prune=now"], in: directory)
+        }
         try await git.run(["config", "user.name", "Saturn Eval"], in: directory)
         try await git.run(["config", "user.email", "eval@localhost"], in: directory)
     }

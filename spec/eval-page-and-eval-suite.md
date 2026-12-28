@@ -1,6 +1,6 @@
 ---
 title: Eval page and eval suite
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Metrics Engine Dev, reason: "Owns run outcome and config tagging (migration run-eval-tags, hooks where runs start, merge, close and fail), eval.metrics, and EvalReportRenderer (Core/Quality/Eval*, Core/Rendering/EvalReport*), with tests", model: opus, model_reason: Migration and pipeline hooks in the engine}
@@ -41,18 +41,18 @@ Saturn has no way to tell whether a prompt, model or crew-sizing change made it 
 
 ## Acceptance criteria
 
-- [ ] New runs get a configTag at start and an outcome when they merge, close or fail. Existing runs are backfilled with outcomes and show as `untagged`
-- [ ] In a Debug build the Eval entry and page exist. A Release build (`-configuration Release`) contains no Eval symbols or UI (checked with `nm`/strings on the built binary)
-- [ ] The Metrics tab shows every connected machine's projects. Filtering to one project and a date range updates every number and the chart, and per-config rows let two config tags be compared
-- [ ] Export HTML writes one self-contained file that opens offline and shows the same numbers as the page in light and dark
-- [ ] `evals/` holds at least 8 replay, 4 rubric and 8 planted-bug cases from real Saturn tasks, each pinned to an existing commit, plus a README
-- [ ] Running a suite first shows the estimate and runs nothing until confirmed. Progress updates per case and cancel stops it
-- [ ] A replay case runs the real pipeline in a scratch clone, grades it with its hidden tests, and leaves no trace in the sidebar, the merge queue, git remotes or the metrics
-- [ ] A question the case script can't answer fails that case with `unansweredQuestion` instead of hanging
-- [ ] Rubric cases report a judge score per criterion, and the results show judge agreement against the labelled examples
-- [ ] Planted-bug cases report pin recall and precision, and a pin overlapping the expected lines counts as a hit
-- [ ] Export to docs/evals writes `docs/evals/<version>/index.html` and `results.json` and an updated `docs/evals/index.html` listing every version, without committing
-- [ ] The SaturnCore and SaturnUI suites stay green, and the suite runner has unit tests using the fake `claude`
+- [x] New runs get a configTag at start and an outcome when they merge, close or fail. Existing runs are backfilled with outcomes and show as `untagged`
+- [x] In a Debug build the Eval entry and page exist. A Release build (`-configuration Release`) contains no Eval symbols or UI (checked with `nm`/strings on the built binary)
+- [x] The Metrics tab shows every connected machine's projects. Filtering to one project and a date range updates every number and the chart, and per-config rows let two config tags be compared
+- [x] Export HTML writes one self-contained file that opens offline and shows the same numbers as the page in light and dark
+- [x] `evals/` holds at least 8 replay, 4 rubric and 8 planted-bug cases from real Saturn tasks, each pinned to an existing commit, plus a README
+- [x] Running a suite first shows the estimate and runs nothing until confirmed. Progress updates per case and cancel stops it
+- [x] A replay case runs the real pipeline in a scratch clone, grades it with its hidden tests, and leaves no trace in the sidebar, the merge queue, git remotes or the metrics
+- [x] A question the case script can't answer fails that case with `unansweredQuestion` instead of hanging
+- [x] Rubric cases report a judge score per criterion, and the results show judge agreement against the labelled examples
+- [x] Planted-bug cases report pin recall and precision, and a pin overlapping the expected lines counts as a hit
+- [x] Export to docs/evals writes `docs/evals/<version>/index.html` and `results.json` and an updated `docs/evals/index.html` listing every version, without committing
+- [x] The SaturnCore and SaturnUI suites stay green, and the suite runner has unit tests using the fake `claude`
 
 ## Verification
 

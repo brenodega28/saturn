@@ -19,6 +19,24 @@ struct PlanModePicker: View {
     }
 }
 
+struct MachinePicker: View {
+    let machines: [ProjectMachine]
+    let selection: ProjectMachine
+    let onSelect: (ProjectMachine) -> Void
+
+    var body: some View {
+        ComposerMenu(title: selection.name, accessibilityTitle: "Machine: \(selection.name)", identifier: "machine-picker-trigger") {
+            ForEach(machines) { option in
+                Button { onSelect(option) } label: {
+                    if option.daemonID == selection.daemonID { Label(option.name, systemImage: "checkmark") } else { Text(option.name) }
+                }
+                .disabled(!option.isReachable)
+            }
+        }
+        .help("Which machine runs this chat’s Commander and creates its tasks")
+    }
+}
+
 struct ComposerMenu<Items: View>: View {
     let title: String
     let accessibilityTitle: String

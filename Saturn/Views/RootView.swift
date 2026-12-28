@@ -28,6 +28,11 @@ struct RootView: View {
             .sheet(isPresented: $model.isRemoteFolderPresented) {
                 RemoteFolderSheet()
             }
+            .sheet(item: $model.addMachineProject) { ref in
+                if let workspace = model.workspace(for: ref.daemon), let project = workspace.project(withID: ref.id) {
+                    AddMachineSheet(project: project).environment(workspace).actionTracker(workspace)
+                }
+            }
             .overlay {
                 if model.isPalettePresented {
                     CommandPalette(entrance: model.paletteEntrance)

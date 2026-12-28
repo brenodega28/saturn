@@ -17,7 +17,7 @@ struct TaskPane: View {
         live.workers = workers
         live.hasPlanned = data.hasPlanned || !workers.isEmpty
         return TaskPaneContent(
-            project: project, chat: chat, stage: stage, waitingOn: waitingOn, owner: workspace.ownerName(of: chat, in: project),
+            project: project, chat: chat, stage: stage, waitingOn: waitingOn, owner: workspace.ownerName(of: chat, in: project), machineName: workspace.machineLabel(of: chat),
             hasRun: run != nil, data: live,
             openChanges: { workspace.open(.changes, in: project) },
             openFile: { path in
@@ -49,6 +49,7 @@ struct TaskPaneContent: View {
     let stage: ChatStage
     var waitingOn: [String] = []
     let owner: String
+    var machineName: String?
     let hasRun: Bool
     let data: TaskPaneData
     let openChanges: () -> Void
@@ -61,7 +62,7 @@ struct TaskPaneContent: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    TaskHeading(chat: chat, stage: stage, owner: owner, providers: chat.badgeProviders, waitingOn: waitingOn)
+                    TaskHeading(chat: chat, stage: stage, owner: owner, providers: chat.badgeProviders, machineName: machineName, waitingOn: waitingOn)
                     StageBar(current: StageBar.current(stage, hasRun: hasRun), color: stage.color)
                     CriteriaSection(criteria: data.criteria, expanded: expandedCriteria)
                     LiveWorkersSection(workers: data.workers, hasPlanned: data.hasPlanned, open: openWorker)
@@ -90,6 +91,7 @@ struct TaskHeading: View {
     let stage: ChatStage
     let owner: String
     var providers: [BadgeProvider] = []
+    var machineName: String?
     var waitingOn: [String] = []
 
     var body: some View {
@@ -114,6 +116,7 @@ struct TaskHeading: View {
                 }
             }
             if !providers.isEmpty { ProviderBadges(providers) }
+            if let machineName { TaskMachineLabel(name: machineName, size: 12) }
             Text(chat.title)
                 .font(.system(size: 15.5, weight: .semibold))
                 .foregroundStyle(Tokens.text)

@@ -59,7 +59,7 @@ struct ChatSidebar: View {
     }
 
     private func sidebarSections(_ open: [ChatSummary], merge: [String: ProjectMerge]) -> (projects: [SidebarProject], needsYouTotal: Int) {
-        let projects = model.allOpenProjects
+        let projects = model.allOpenProjects.filter { !$0.workspace.isLinkedMember($0.project) }
         let result = ProjectSidebar.sections(
             projects: projects, chats: open, needsYouOnly: needsYouOnly,
             projectLastActivity: { $0.workspace.lastUsed($0.project) },

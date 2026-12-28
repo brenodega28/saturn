@@ -9,6 +9,8 @@ struct ProjectRef: Hashable, Codable, Sendable {
     var id: Int64
 }
 
+extension ProjectRef: Identifiable {}
+
 @MainActor
 @Observable
 final class DaemonWorkspace: Identifiable, ActionTracker {
@@ -39,6 +41,8 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     var runTargetSelections: [Int64: String] = [:]
     var newChatOptionsByProject: [Int64: NewChatOptions] = [:]
     var chatSettingOverrides = ChatSettingOverrides()
+    var projectMachines: [Int64: ProjectMachineList] = [:]
+    var chatMachineOverrides: [Int64: String?] = [:]
     var projectFileLists: [Int64: [String]] = [:]
     var setupAttempts: Set<Int64> = []
     var setupsInFlight: Set<Int64> = []
@@ -250,6 +254,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
             alert = AppAlert(title: "Couldn’t load projects", message: error.localizedDescription)
         }
         app.projectsChanged(in: self)
+        Task { await refreshProjectMachines() }
     }
 
     func project(withID id: Int64) -> Project? {

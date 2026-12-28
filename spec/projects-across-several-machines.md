@@ -1,6 +1,6 @@
 ---
 title: Projects across several machines
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: "Fleet & Sync Dev", reason: "Owns Core/Remote (FleetBridge, router, relay), Core/Git root commit and pull, Storage migrations and records (projectMachine, projectHome, task.machineDaemonId, project.rootCommit), project.addMachine/removeMachine/machines/baseAdvanced/pullBase handlers, and push-after-merge hooks in MergeQueue and the direct merge", model: opus, model_reason: "Daemon-to-daemon protocol, migrations and git sync"}

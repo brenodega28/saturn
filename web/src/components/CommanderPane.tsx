@@ -65,20 +65,32 @@ function QueueSection({ entries }: { entries: MergeQueueEntry[] }) {
   return <MergeQueueCard entries={entries} />
 }
 
-function SpendSection({ today, week, limits }: { today: number; week: number; limits: PlanLimits | null }) {
+type LimitBarData = { label: string; used: number; reset: string | null }
+
+export function usedLimitGroups(limits: PlanLimits | null): { groups: LimitBarData[][]; reported: number } {
+  const reported: LimitBarData[][] = []
   const claude = limits?.claude
-  const bars: Array<{ label: string; used: number; reset: string | null }> = []
   if (claude && !claude.needsSignIn) {
-    if (claude.session) bars.push({ label: 'Claude 5-hour', used: claude.session.utilization, reset: resetText(claude.session.resetsAt, false) })
-    if (claude.week) bars.push({ label: 'Claude weekly', used: claude.week.utilization, reset: resetText(claude.week.resetsAt, true) })
+    const group: LimitBarData[] = []
+    if (claude.session) group.push({ label: 'Claude 5-hour', used: claude.session.utilization, reset: resetText(claude.session.resetsAt, false) })
+    if (claude.week) group.push({ label: 'Claude weekly', used: claude.week.utilization, reset: resetText(claude.week.resetsAt, true) })
+    if (group.length > 0) reported.push(group)
   }
   const antigravity = limits?.antigravity
   if (antigravity && !antigravity.needsSignIn && !antigravity.notInstalled) {
-    for (const group of quotaGroups(antigravity.quotas)) {
-      if (group.fiveHour) bars.push({ label: `${group.name} 5-hour`, used: 100 - group.fiveHour.remaining, reset: resetText(group.fiveHour.resetsAt, false) })
-      if (group.weekly) bars.push({ label: `${group.name} weekly`, used: 100 - group.weekly.remaining, reset: resetText(group.weekly.resetsAt, true) })
+    for (const quota of quotaGroups(antigravity.quotas)) {
+      const group: LimitBarData[] = []
+      if (quota.fiveHour) group.push({ label: `${quota.name} 5-hour`, used: 100 - quota.fiveHour.remaining, reset: resetText(quota.fiveHour.resetsAt, false) })
+      if (quota.weekly) group.push({ label: `${quota.name} weekly`, used: 100 - quota.weekly.remaining, reset: resetText(quota.weekly.resetsAt, true) })
+      if (group.length > 0) reported.push(group)
     }
   }
+  return { groups: reported.filter((group) => group.some((bar) => Math.round(bar.used) > 0)), reported: reported.length }
+}
+
+export function SpendSection({ today, week, limits }: { today: number; week: number; limits: PlanLimits | null }) {
+  const { groups, reported } = usedLimitGroups(limits)
+  const bars = groups.flat()
   return (
     <section className="section" aria-label="Spend">
       <h3>Spend</h3>
@@ -86,6 +98,7 @@ function SpendSection({ today, week, limits }: { today: number; week: number; li
         <div className="stat"><span className="value mono">{formatCost(today)}</span><span className="key">Today</span></div>
         <div className="stat"><span className="value mono">{formatCost(week)}</span><span className="key">This week</span></div>
       </div>
+      {reported > 0 && bars.length === 0 && <p className="muted-text">No plan usage yet</p>}
       {bars.map((bar) => (
         <div key={bar.label} className="limit-bar" role="meter" aria-label={bar.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(Math.max(Math.round(bar.used), 0), 100)}>
           <span className="limit-bar-head"><span>{bar.label}</span><span className="mono">{percent(bar.used)} used</span></span>

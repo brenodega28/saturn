@@ -66,7 +66,7 @@ extension AppDatabase {
     public func openProjects() throws -> [Project] {
         try writer.read { db in
             try Project
-                .filter(Project.Columns.isOpen == true && Project.Columns.kind != ProjectKind.global.rawValue)
+                .filter(Project.Columns.isOpen == true && Project.Columns.kind != ProjectKind.global.rawValue && Project.Columns.kind != ProjectKind.eval.rawValue)
                 .order(Project.Columns.name.collating(.localizedCaseInsensitiveCompare))
                 .fetchAll(db)
         }
@@ -75,7 +75,7 @@ extension AppDatabase {
     public func recentProjects(limit: Int = 10) throws -> [Project] {
         try writer.read { db in
             try Project
-                .filter(Project.Columns.kind != ProjectKind.global.rawValue)
+                .filter(Project.Columns.kind != ProjectKind.global.rawValue && Project.Columns.kind != ProjectKind.eval.rawValue)
                 .order(Project.Columns.lastOpenedAt.desc)
                 .limit(limit)
                 .fetchAll(db)

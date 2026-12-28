@@ -1,0 +1,12 @@
+diff --git a/Packages/SaturnCore/Sources/SaturnCore/Pipeline/ProjectSidebar.swift b/Packages/SaturnCore/Sources/SaturnCore/Pipeline/ProjectSidebar.swift
+--- a/Packages/SaturnCore/Sources/SaturnCore/Pipeline/ProjectSidebar.swift
++++ b/Packages/SaturnCore/Sources/SaturnCore/Pipeline/ProjectSidebar.swift
+@@ -17,7 +17,7 @@
+         items.enumerated()
+             .map { (offset: $0.offset, item: $0.element, attention: attention($0.element), date: lastActivity($0.element), name: name($0.element)) }
+             .sorted { lhs, rhs in
+-                if lhs.attention != rhs.attention { return lhs.attention }
++                if lhs.attention != rhs.attention { return rhs.attention }
+                 if lhs.date != rhs.date { return lhs.date > rhs.date }
+                 let order = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+                 if order != .orderedSame { return order == .orderedAscending }

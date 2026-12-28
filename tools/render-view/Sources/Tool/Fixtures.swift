@@ -10,6 +10,55 @@ enum FixtureCatalog {
         ViewFixture(view: "NotificationSettings", name: "default", size: CGSize(width: 560, height: 620)) {
             NotificationSettings()
         },
+        ViewFixture(view: "AccountsSettingsContent", name: "verified", size: CGSize(width: 640, height: 520)) {
+            SettingsPage("Accounts", subtitle: "Applies to every project. A change takes effect on each agent’s next turn.") {
+                AccountsSettingsContent(
+                    provider: .claudeSignIn(account: "dev@example.com", isSignedIn: true),
+                    antigravityStatus: .signedIn(account: "dev@example.com", authMethod: "Google OAuth", verified: true, modelCount: 12, problem: nil),
+                    agyCheck: .found(path: URL(fileURLWithPath: "/Users/me/.local/bin/agy"), version: "1.5.28"),
+                    lastVerifiedAt: Date(timeIntervalSince1970: 1_765_702_800)
+                )
+            }
+            .padding(24)
+            .background(Theme.windowBackground)
+        },
+        ViewFixture(view: "AccountsSettingsContent", name: "signed-out", size: CGSize(width: 640, height: 560)) {
+            SettingsPage("Accounts", subtitle: "Applies to every project. A change takes effect on each agent’s next turn.") {
+                AccountsSettingsContent(
+                    provider: .apiKey(isStored: true),
+                    antigravityStatus: .signedOut(problem: "Antigravity isn’t signed in. Sign in with Google or run `agy login` in Terminal."),
+                    agyCheck: .found(path: URL(fileURLWithPath: "/Users/me/.local/bin/agy"), version: "1.5.28"),
+                    busyAction: .signingIn
+                )
+            }
+            .padding(24)
+            .background(Theme.windowBackground)
+        },
+        ViewFixture(view: "FirstRunAntigravityRow", name: "states", size: CGSize(width: 620, height: 520)) {
+            VStack(spacing: 0) {
+                FirstRunAntigravityRow(
+                    agy: .found(path: URL(fileURLWithPath: "/Users/me/.local/bin/agy"), version: "1.5.28"),
+                    status: .signedIn(account: "dev@example.com", authMethod: "Google OAuth", verified: true, modelCount: 12, problem: nil),
+                    isReady: true
+                )
+                Divider().overlay(Theme.hairline)
+                FirstRunAntigravityRow(
+                    agy: .found(path: URL(fileURLWithPath: "/Users/me/.local/bin/agy"), version: "1.5.28"),
+                    status: .signedOut(problem: nil),
+                    isReady: false
+                )
+                Divider().overlay(Theme.hairline)
+                FirstRunAntigravityRow(
+                    agy: .found(path: URL(fileURLWithPath: "/Users/me/.local/bin/agy"), version: "1.5.28"),
+                    status: .signedIn(account: "dev@example.com", authMethod: "Google OAuth", verified: false, modelCount: 0, problem: "Credentials expired."),
+                    isReady: false,
+                    error: "Antigravity sign-in timed out. Try again and complete sign-in in your browser."
+                )
+            }
+            .card(cornerRadius: 16)
+            .padding(20)
+            .background(Theme.windowBackground)
+        },
         ViewFixture(view: "RemoteAccessSettingsView", name: "tailnet", size: CGSize(width: 760, height: 560)) {
             RemoteAccessSettingsView(previewStatus: try? JSONDecoder().decode(RemoteAccessStatus.self, from: Data("""
             {"enabled": true, "port": 7878, "addresses": ["127.0.0.1", "192.168.1.24", "100.101.102.103"], "pairedDevices": []}
@@ -101,6 +150,14 @@ enum FixtureCatalog {
         },
         ViewFixture(view: "ProjectPane", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 520)) {
             ProjectPaneFixtures.pane()
+        },
+        ViewFixture(view: "SpendSection", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 220)) {
+            SpendSection(spend: CommanderSpend(today: 3.42, week: 24.15), limits: CommanderFixtures.limits, refresh: {})
+                .padding(16).background(Tokens.side)
+        },
+        ViewFixture(view: "SpendSection", name: "refreshing", size: CGSize(width: Tokens.Size.sidebar, height: 220)) {
+            SpendSection(spend: CommanderSpend(today: 3.42, week: 24.15), limits: CommanderFixtures.limits, refresh: {}, isRefreshing: true)
+                .padding(16).background(Tokens.side)
         },
         ViewFixture(view: "CommanderPane", name: "commander", size: CGSize(width: Tokens.Size.sidebar, height: 1180)) {
             CommanderFixtures.pane(isGeneral: false)
@@ -270,6 +327,9 @@ enum FixtureCatalog {
         ViewFixture(view: "ModelPicker", name: "default", size: CGSize(width: 260, height: 60)) {
             ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelCatalog.providers)
         },
+        ViewFixture(view: "ModelPicker", name: "observed-opus-5-6", size: CGSize(width: 260, height: 60)) {
+            ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelPickerFixtures.observed)
+        },
         ViewFixture(view: "ChatComposerToolbar", name: "commander", size: ComposerToolbarFixtures.size) {
             ComposerToolbarFixtures.toolbar(plan: PlanOptions(mode: .spec, grill: .high))
         },
@@ -292,6 +352,26 @@ enum FixtureCatalog {
             ModelPickerPopover(
                 selection: "opus",
                 providers: ModelCatalog.providers,
+                onSelect: { _ in },
+                effort: nil,
+                defaultOptionTitle: nil,
+                onDismiss: {}
+            )
+        },
+        ViewFixture(view: "ModelPickerPopover", name: "pinned-expanded", size: CGSize(width: 368, height: 356)) {
+            ModelPickerPopover(
+                selection: "claude-opus-5-5",
+                providers: ModelCatalog.providers,
+                onSelect: { _ in },
+                effort: nil,
+                defaultOptionTitle: nil,
+                onDismiss: {}
+            )
+        },
+        ViewFixture(view: "ModelPickerPopover", name: "observed-opus-5-6", size: CGSize(width: 368, height: 348)) {
+            ModelPickerPopover(
+                selection: "opus",
+                providers: ModelPickerFixtures.observed,
                 onSelect: { _ in },
                 effort: nil,
                 defaultOptionTitle: nil,
@@ -371,6 +451,10 @@ enum ProjectRowFixtures {
         )
         return SidebarProject(daemon: UUID(), project: project, remoteHost: host, badge: badge, isSelected: false, entry: entry)
     }
+}
+
+enum ModelPickerFixtures {
+    static let observed = ModelCatalog.providers(antigravityModels: nil, claudeAliasVersions: ["opus": "claude-opus-5-6"])
 }
 
 enum ComposerToolbarFixtures {

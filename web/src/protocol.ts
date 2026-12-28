@@ -474,6 +474,8 @@ interface DaemonEnvironment {
   agyPath?: string
   agyProblem?: string
   agyModels?: ModelOption[]
+  agyAccount?: string
+  agyReady?: boolean
   [key: string]: unknown
 }
 
@@ -483,6 +485,7 @@ export interface LiveStateWire {
   waitingForCapacity: number[]
   apiCooldownUntil?: ISODate
   providerLimits?: Record<string, ISODate>
+  claudeModelVersions?: Record<string, string>
   usageRevision: number
   environment: DaemonEnvironment
   mcpReady: boolean
@@ -656,6 +659,7 @@ export interface LiveState {
   agyModels: ModelOption[]
   autoFailover: boolean
   providerLimits: Record<string, ISODate>
+  claudeModelVersions: Record<string, string>
   mergeQueue: MergeQueueEntry[]
   hostHealth: HostHealth | null
   finishProgress: FinishProgress[]
@@ -680,6 +684,7 @@ export type DaemonEvent =
   | { readChat: Record<string, unknown> }
   | { taskActivity: { taskId: number; lines: TaskActivityLineWire[] } }
   | { machineDiagnostics: DiagnosticsReport | { _0: DiagnosticsReport } }
+  | { evalProgress: { _0: { runID: string; caseID: string; attempt: number; status: 'queued' | 'running' | 'passed' | 'failed' | 'cancelled'; costUSD: number } } }
   | { shuttingDown: Record<string, never> }
 
 export type MessageKind = 'event' | 'hello' | 'welcome' | 'refused' | 'resync' | 'snapshotBegin' | 'snapshotChunk'
@@ -737,6 +742,7 @@ export function decodeLive(wire: LiveStateWire): LiveState {
     agyModels: wire.environment?.agyModels ?? [],
     autoFailover: wire.environment?.autoFailover ?? true,
     providerLimits: wire.providerLimits ?? {},
+    claudeModelVersions: wire.claudeModelVersions ?? {},
     mergeQueue: wire.mergeQueue ?? [],
     hostHealth: wire.hostHealth ?? null,
     finishProgress: wire.finishProgress ?? [],
@@ -757,6 +763,7 @@ export function emptyLive(): LiveState {
     agyModels: [],
     autoFailover: true,
     providerLimits: {},
+    claudeModelVersions: {},
     mergeQueue: [],
     hostHealth: null,
     finishProgress: [],

@@ -183,4 +183,16 @@ enum LocalDaemon {
     static func stop(_ connection: DaemonConnection) async throws {
         try await connection.send(SettingsCommands.Shutdown())
     }
+
+    static func signInAntigravity(_ connection: DaemonConnection) async throws -> DaemonEnvironment {
+        try await connection.send(SettingsCommands.SignInAntigravity())
+    }
+
+    static func signOutAntigravity(_ connection: DaemonConnection) async throws -> DaemonEnvironment {
+        try await connection.send(SettingsCommands.SignOutAntigravity())
+    }
+
+    static func verifyAntigravity(_ connection: DaemonConnection) async throws -> DaemonEnvironment {
+        try await connection.send(SettingsCommands.CheckEnvironment())
+    }
 }

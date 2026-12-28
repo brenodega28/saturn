@@ -5,14 +5,17 @@ public struct DaemonSettings: Codable, Sendable, Hashable {
     public var remoteAccess: RemoteAccessSettings?
     public var autoFailover: Bool?
     public var planLimitThreshold: Double?
+    public var claudeModelVersions: [String: String]?
 
     public init(
-        providerMode: ProviderMode? = nil, remoteAccess: RemoteAccessSettings? = nil, autoFailover: Bool? = nil, planLimitThreshold: Double? = nil
+        providerMode: ProviderMode? = nil, remoteAccess: RemoteAccessSettings? = nil, autoFailover: Bool? = nil, planLimitThreshold: Double? = nil,
+        claudeModelVersions: [String: String]? = nil
     ) {
         self.providerMode = providerMode
         self.remoteAccess = remoteAccess
         self.autoFailover = autoFailover
         self.planLimitThreshold = planLimitThreshold
+        self.claudeModelVersions = claudeModelVersions
     }
 
     public var isAutoFailoverEnabled: Bool { autoFailover ?? true }

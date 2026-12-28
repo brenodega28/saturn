@@ -1,0 +1,21 @@
+id: replay-finished-task-wakes-parent
+kind: replay
+title: Finished tasks wake the parent chat
+sourceTask: crew/builder-128/finished-tasks-wake-the-parent-chat
+repoCommit: 78d2a5fa38112233e04a3205e1ebaba5ae956264
+request: |
+  SaturnCore only. When a task finishes, wake the Commander or General that owns its parent chat,
+  for local and remote tasks, with a follow-up prompt: read the task, check the merge queue, follow
+  up, and always end with a short message to the user (the prompt must contain the sentence
+  "Always end with a short message to the user"). TaskReportState.finished now wakes the Commander
+  (wakesCommander and wakesCommanderForRemoteTask are true), the wake is sent once, and the finished
+  task no longer lands in the pending task-updates note. Update the Commander and General monitor
+  text to say so. Add tests.
+answers:
+  - match: "remote|daemon"
+    answer: Remote tasks wake too, with a prompt that tells the owner which daemon to pass.
+hiddenTests: hidden-tests.patch
+checks:
+  - timeout 1500 swift test --package-path Packages/SaturnCore --filter 'TaskReportTests|GeneralTests|FleetTests'
+timeoutMinutes: 75
+baselineCostUSD: 3.5

@@ -1,0 +1,12 @@
+diff --git a/Packages/SaturnCore/Sources/SaturnCore/Pipeline/TaskReport.swift b/Packages/SaturnCore/Sources/SaturnCore/Pipeline/TaskReport.swift
+--- a/Packages/SaturnCore/Sources/SaturnCore/Pipeline/TaskReport.swift
++++ b/Packages/SaturnCore/Sources/SaturnCore/Pipeline/TaskReport.swift
+@@ -28,7 +28,7 @@
+         }
+     }
+ 
+-    public var wakesCommander: Bool { self == .failed || self == .finished }
++    public var wakesCommander: Bool { self != .needsYou }
+ 
+     public var wakesCommanderForRemoteTask: Bool {
+         switch self {

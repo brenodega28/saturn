@@ -1,0 +1,22 @@
+id: replay-spec-deny
+kind: replay
+title: Deny specs and close them on chat clear
+sourceTask: crew/builder-143/saturncore-deny-specs-and-close-them
+repoCommit: 94cdef0e26793146eb07ed7c5ba0c22fa058006b
+request: |
+  SaturnCore only. Add ProposalStatus.denied and a chat.denySpec daemon command
+  (ChatCommands.DenySpec(chatID:draftID:) with draftID optional, meaning the open spec). Denying a spec
+  card marks it denied, sets its draft file's status to rejected, ends its review and queues a note
+  for the chat's agent. Clearing a main chat now denies its open spec cards and clears them; run
+  proposals, setup proposals and pending permission cards still survive a clear. Approval and
+  create_task refuse a denied spec with SpecDenyError.denied. Add tests.
+answers:
+  - match: "web|app|button|macOS"
+    answer: Core only; the Deny buttons are a separate task.
+  - match: "note|tell the agent|message"
+    answer: Queue a short note telling the agent the user denied the spec so it does not build it.
+hiddenTests: hidden-tests.patch
+checks:
+  - timeout 1500 swift test --package-path Packages/SaturnCore --filter 'SpecDenyTests|ChatClearTests'
+timeoutMinutes: 75
+baselineCostUSD: 4.0

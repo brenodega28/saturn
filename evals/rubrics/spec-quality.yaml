@@ -1,0 +1,18 @@
+id: spec-quality
+target: spec
+criteria:
+  - name: userFlow
+    scale: 0-2
+    guidance: 2 if the spec walks through what the user sees and does from start to finish; 1 if the flow is partial; 0 if it only lists implementation steps.
+  - name: scope
+    scale: 0-2
+    guidance: 2 if it says what is in and out of scope and stays inside the request; 1 if scope is implied; 0 if it adds unrequested features or misses a requested one.
+  - name: acceptance
+    scale: 0-2
+    guidance: 2 if every behaviour has a concrete, testable acceptance check; 1 if some checks are vague; 0 if there are none.
+  - name: edgeCases
+    scale: 0-2
+    guidance: 2 if it covers empty, error, offline or concurrent cases that matter for this feature; 1 if it names a few; 0 if none.
+  - name: noImplementationLeak
+    scale: pass/fail
+    guidance: Pass when it describes behaviour rather than prescribing file names, classes or SQL; fail when most of it is code design.

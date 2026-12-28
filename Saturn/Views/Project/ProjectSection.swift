@@ -1,7 +1,20 @@
 import SaturnCore
 import Foundation
 
-extension SettingsSection: Codable {}
+extension SettingsSection: Codable {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        if raw == "claudeAccess" {
+            self = .accounts
+            return
+        }
+        guard let value = SettingsSection(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unknown SettingsSection: \(raw)")
+        }
+        self = value
+    }
+}
 
 enum ProjectSection: Codable, Hashable, Sendable {
     case overview

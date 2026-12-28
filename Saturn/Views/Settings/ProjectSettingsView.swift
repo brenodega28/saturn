@@ -12,7 +12,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case checks
     case permissions
     case learnedRules
-    case claudeAccess
+    case accounts
     case tools
 
     var id: Self { self }
@@ -27,7 +27,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .checks: "Checks"
         case .permissions: "Permissions"
         case .learnedRules: "Learned rules"
-        case .claudeAccess: "Claude access"
+        case .accounts: "Accounts"
         case .tools: "Tools"
         }
     }
@@ -42,12 +42,12 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .checks: "checkmark.square"
         case .permissions: "shield"
         case .learnedRules: "brain"
-        case .claudeAccess: "key"
+        case .accounts: "person.crop.circle"
         case .tools: "wrench.and.screwdriver"
         }
     }
 
-    static let displayOrder: [SettingsSection] = [.agents, .checks, .permissions, .documentation, .skills, .workspaces, .general, .learnedRules, .claudeAccess, .tools]
+    static let displayOrder: [SettingsSection] = [.agents, .checks, .permissions, .documentation, .skills, .workspaces, .general, .learnedRules, .accounts, .tools]
 }
 
 struct ProjectSettingsView: View {
@@ -86,7 +86,7 @@ struct SettingsContainer: View {
                 case .checks: ChecksSettingsView(project: project)
                 case .permissions: PermissionsSettingsView(project: project)
                 case .learnedRules: LearnedRulesView(project: project)
-                case .claudeAccess: ClaudeAccessSettings()
+                case .accounts: AccountsSettingsView()
                 case .tools: ToolsSettings()
                 }
             }
@@ -408,20 +408,6 @@ private struct RoleRow: View {
                 workspace.setRolePermissionMode($0, role: role.kind, in: project)
             }
             .padding(.leading, 48)
-        }
-    }
-}
-
-struct ClaudeAccessSettings: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        SettingsPage("Claude access", subtitle: "Applies to every project. A change takes effect on each agent’s next turn.") {
-            if let environment = model.environment {
-                ProviderChoice(status: environment.provider)
-                    .padding(16)
-                    .sectionCard()
-            }
         }
     }
 }

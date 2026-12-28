@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public struct HostOptions: Sendable {
     public var claudeExecutable: URL?
@@ -112,6 +113,7 @@ public final class SaturnHost {
     )
     public internal(set) var hostHealth: HostHealth?
     private var stopped = false
+    private var isAntigravityAuthRunning = false
     private var spendCache: (key: SpendKey, summary: SpendSummary)?
     public var onStop: (@MainActor () -> Void)?
 
@@ -421,6 +423,8 @@ public final class SaturnHost {
             agyPath: (options.agyExecutable ?? report.agy?.path)?.path,
             agyProblem: report.agy.flatMap { Self.problem($0, tool: "Antigravity") } ?? report.agyProblem,
             agyModels: report.agyModels,
+            agyAccount: report.agyStatus?.account,
+            agyReady: report.isAntigravityReady,
             providerMode: settings.providerMode,
             providerReady: report.provider.isOK,
             providerProblem: Self.describe(report.provider),
@@ -565,6 +569,145 @@ public final class SaturnHost {
     func antigravityExecutable() -> URL? {
         if let agy = options.agyExecutable ?? environment.agyPath.map({ URL(fileURLWithPath: $0) }) { return agy }
         return ToolLocator(environment: runtime.processEnvironment).locate("agy")
+    }
+
+    public func signInAntigravity(timeout: Duration = .seconds(180)) async throws -> DaemonEnvironment {
+        try await runAntigravityAuthCommand(
+            arguments: ["login"],
+            action: "sign-in",
+            timeout: timeout,
+            timeoutMessage: "Antigravity sign-in timed out. Try again and complete sign-in in your browser."
+        )
+    }
+
+    public func signOutAntigravity(timeout: Duration = .seconds(15)) async throws -> DaemonEnvironment {
+        try await runAntigravityAuthCommand(
+            arguments: ["logout"],
+            action: "sign-out",
+            timeout: timeout,
+            timeoutMessage: "Antigravity sign-out timed out."
+        )
+    }
+
+    private func runAntigravityAuthCommand(
+        arguments: [String],
+        action: String,
+        timeout: Duration,
+        timeoutMessage: String
+    ) async throws -> DaemonEnvironment {
+        guard !isAntigravityAuthRunning else {
+            throw CommandFailure(code: .failed, message: "An Antigravity sign-in or sign-out is already in progress.")
+        }
+        guard let agy = antigravityExecutable() else {
+            throw CommandFailure(code: .failed, message: "Antigravity isn’t installed on this machine. Install the `agy` CLI first.")
+        }
+        guard FileManager.default.isExecutableFile(atPath: agy.path) else {
+            throw CommandFailure(code: .failed, message: "Antigravity at \(agy.path) isn’t executable.")
+        }
+
+        isAntigravityAuthRunning = true
+        defer { isAntigravityAuthRunning = false }
+
+        let env = runtime.processEnvironment
+        let outcome = try await Self.runProcessWithTimeout(
+            executable: agy,
+            arguments: arguments,
+            environment: env,
+            timeout: timeout
+        )
+        if outcome.timedOut {
+            throw CommandFailure(code: .failed, message: timeoutMessage)
+        }
+        guard outcome.result.succeeded else {
+            let detail = (outcome.result.standardError + "\n" + outcome.result.standardOutput).trimmed
+            let message = detail.isEmpty
+                ? "Antigravity \(action) failed (exit code \(outcome.result.exitCode))."
+                : detail
+            throw CommandFailure(code: .failed, message: message)
+        }
+
+        let updated = await checkEnvironment()
+        Task { @MainActor [weak self] in
+            _ = await self?.planLimits.refreshNow()
+        }
+        return updated
+    }
+
+    private nonisolated static func runProcessWithTimeout(
+        executable: URL,
+        arguments: [String],
+        environment: [String: String],
+        timeout: Duration
+    ) async throws -> (result: CommandResult, timedOut: Bool) {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
+        process.environment = environment
+        process.standardInput = FileHandle.nullDevice
+
+        let outputPipe = Pipe()
+        let errorPipe = Pipe()
+        process.standardOutput = outputPipe
+        process.standardError = errorPipe
+
+        let termination = AsyncStream<Int32> { continuation in
+            process.terminationHandler = { finished in
+                continuation.yield(finished.terminationStatus)
+                continuation.finish()
+            }
+        }
+
+        do {
+            try process.run()
+        } catch {
+            throw CommandFailure(code: .failed, message: "Couldn’t run Antigravity: \(error.localizedDescription)")
+        }
+
+        let timedOut = Mutex(false)
+        let timer = Task {
+            try? await Task.sleep(for: timeout)
+            guard !Task.isCancelled else { return }
+            timedOut.withLock { $0 = true }
+            if process.isRunning {
+                process.terminate()
+            }
+        }
+
+        async let output = readPipeToEnd(outputPipe.fileHandleForReading)
+        async let error = readPipeToEnd(errorPipe.fileHandleForReading)
+
+        var exitCode: Int32 = -1
+        for await status in termination {
+            exitCode = status
+        }
+        timer.cancel()
+
+        let result = CommandResult(
+            exitCode: exitCode,
+            standardOutput: String(decoding: await output, as: UTF8.self),
+            standardError: String(decoding: await error, as: UTF8.self)
+        )
+        return (result, timedOut.withLock { $0 })
+    }
+
+    private nonisolated static func readPipeToEnd(_ handle: FileHandle) async -> Data {
+        await withCheckedContinuation { continuation in
+            let state = Mutex<(data: Data, continuation: CheckedContinuation<Data, Never>?)>((Data(), continuation))
+            handle.readabilityHandler = { fh in
+                let chunk = fh.availableData
+                if chunk.isEmpty {
+                    fh.readabilityHandler = nil
+                    let finished = state.withLock { box -> (Data, CheckedContinuation<Data, Never>?) in
+                        let cont = box.continuation
+                        box.continuation = nil
+                        return (box.data, cont)
+                    }
+                    finished.1?.resume(returning: finished.0)
+                } else {
+                    state.withLock { $0.data.append(chunk) }
+                }
+            }
+        }
     }
 
     func currentSpend(at date: Date = .now, calendar: Calendar = .current) -> SpendSummary? {

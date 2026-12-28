@@ -106,6 +106,12 @@ public final class PlanLimitsPoller {
         return result
     }
 
+    @discardableResult
+    public func refreshNow() async -> PlanLimits {
+        if let inFlight { _ = await inFlight.value }
+        return await refresh()
+    }
+
     private enum Outcome {
         case claude(Result<PlanLimits.Claude, Error>)
         case antigravity(Result<AntigravityLimits, Error>)

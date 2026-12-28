@@ -57,6 +57,8 @@ public struct DaemonEnvironment: Codable, Sendable, Hashable {
     public var agyPath: String?
     public var agyProblem: String?
     public var agyModels: [ModelOption]?
+    public var agyAccount: String?
+    public var agyReady: Bool?
     public var gitProblem: String?
     public var providerMode: ProviderMode?
     public var providerReady: Bool
@@ -73,6 +75,7 @@ public struct DaemonEnvironment: Codable, Sendable, Hashable {
     public init(
         gitPath: String? = nil, claudePath: String? = nil, claudeProblem: String? = nil, gitProblem: String? = nil,
         agyPath: String? = nil, agyProblem: String? = nil, agyModels: [ModelOption]? = nil,
+        agyAccount: String? = nil, agyReady: Bool? = nil,
         providerMode: ProviderMode? = nil, providerReady: Bool = false, providerProblem: String? = nil,
         autoFailover: Bool? = nil,
         hostName: String = ProcessInfo.processInfo.hostName, homeDirectory: String = NSHomeDirectory(), fileVaultOn: Bool? = nil
@@ -83,6 +86,8 @@ public struct DaemonEnvironment: Codable, Sendable, Hashable {
         self.agyPath = agyPath
         self.agyProblem = agyProblem
         self.agyModels = agyModels
+        self.agyAccount = agyAccount
+        self.agyReady = agyReady
         self.gitProblem = gitProblem
         self.providerMode = providerMode
         self.providerReady = providerReady

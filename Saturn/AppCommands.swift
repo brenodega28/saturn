@@ -86,6 +86,14 @@ struct AppCommands: Commands {
             Button("Recover Worktrees") {
                 Task { for workspace in model.orderedWorkspaces { await workspace.refreshAllProjects() } }
             }
+            #if DEBUG
+            Divider()
+            Button("Record Demo…") { DemoController.shared.start(model: model) }
+                .keyboardShortcut("r", modifiers: [.command, .option])
+                .disabled(DemoController.shared.isRecording)
+            Button("Stop Demo Recording") { DemoController.shared.stop() }
+                .disabled(!DemoController.shared.isRecording)
+            #endif
         }
     }
 }

@@ -15,8 +15,10 @@ function quoted(name: string): string {
 }
 
 export function sqliteSnapshotReader(config?: SqlJsConfig): SnapshotReader {
+  const loading = loadEngine(config)
+  loading.catch(() => {})
   return async (bytes) => {
-    const SQL = await loadEngine(config)
+    const SQL = await loading
     const db = new SQL.Database(bytes)
     try {
       const tables: Tables = new Map()

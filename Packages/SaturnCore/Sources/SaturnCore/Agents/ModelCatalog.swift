@@ -115,7 +115,14 @@ public enum AntigravityModels {
 }
 
 public enum ModelCatalog {
-    public static let fullNames = ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+    public static let defaultAliasVersions: [String: String] = [
+        "opus": "claude-opus-5-5",
+        "sonnet": "claude-sonnet-5-5",
+        "haiku": "claude-haiku-5-5",
+        "fable": "claude-fable-5-2",
+    ]
+
+    public static let fullNames = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
 
     public static let claudeProviderID = AgentProvider.claude.rawValue
     public static let antigravityProviderID = AgentProvider.antigravity.rawValue
@@ -123,10 +130,17 @@ public enum ModelCatalog {
     public static let providers: [ModelProvider] = [claude, antigravity()]
 
     public static func providers(antigravityModels: [ModelOption]?) -> [ModelProvider] {
-        [claude, antigravity(models: antigravityModels)]
+        providers(antigravityModels: antigravityModels, claudeAliasVersions: [:])
     }
 
-    public static let claude: ModelProvider = {
+    public static func providers(antigravityModels: [ModelOption]?, claudeAliasVersions: [String: String]) -> [ModelProvider] {
+        [claude(aliasVersions: claudeAliasVersions), antigravity(models: antigravityModels)]
+    }
+
+    public static let claude: ModelProvider = claude(aliasVersions: [:])
+
+    public static func claude(aliasVersions: [String: String]) -> ModelProvider {
+        let versions = resolvedAliasVersions(aliasVersions)
         let aliases: [(AgentModel, String)] = [
             (.opus, "Best plans and specs"),
             (.sonnet, "Faster, good for small changes"),
@@ -136,10 +150,31 @@ public enum ModelCatalog {
         return ModelProvider(
             id: claudeProviderID,
             title: "Claude",
-            models: aliases.map { ModelOption(id: $0.0.rawValue, title: $0.0.title, detail: $0.1, providerID: claudeProviderID) },
-            pinned: fullNames.map { ModelOption(id: $0, title: $0, detail: "Pinned", providerID: claudeProviderID) }
+            models: aliases.map { alias, detail in
+                ModelOption(id: alias.rawValue, title: aliasTitle(alias, versions: versions), detail: detail, providerID: claudeProviderID)
+            },
+            pinned: fullNames.map { ModelOption(id: $0, title: displayTitle(forFullID: $0), detail: "Pinned", providerID: claudeProviderID) }
         )
-    }()
+    }
+
+    public static func resolvedAliasVersions(_ overrides: [String: String]) -> [String: String] {
+        defaultAliasVersions.merging(overrides) { _, observed in observed }
+    }
+
+    static func aliasTitle(_ alias: AgentModel, versions: [String: String] = defaultAliasVersions) -> String {
+        versions[alias.rawValue].map(displayTitle(forFullID:)) ?? alias.title
+    }
+
+    private static func isVersionNumber(_ part: String) -> Bool {
+        !part.isEmpty && part.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
+    public static func displayTitle(forFullID id: String) -> String {
+        let parts = id.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count >= 4, parts[0] == "claude", !parts[1].isEmpty,
+              isVersionNumber(parts[2]), isVersionNumber(parts[3]) else { return id }
+        return "\(parts[1].prefix(1).uppercased())\(parts[1].dropFirst()) \(parts[2]).\(parts[3])"
+    }
 
     public static func antigravity(models: [ModelOption]? = nil) -> ModelProvider {
         let resolved = (models?.isEmpty == false) ? models! : AntigravityModels.defaultModels
@@ -256,7 +291,8 @@ public enum ModelCatalog {
 
     public static func title(for model: String, in providers: [ModelProvider] = ModelCatalog.providers) -> String {
         if let option = option(for: model, in: providers) { return option.title }
-        if let alias = AgentModel(rawValue: model) { return alias.title }
+        if let alias = AgentModel(rawValue: model) { return aliasTitle(alias) }
+        if model.hasPrefix("claude-") { return displayTitle(forFullID: model) }
         return cliModelName(for: model)
     }
 

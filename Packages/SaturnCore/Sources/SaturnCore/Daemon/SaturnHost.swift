@@ -160,6 +160,7 @@ public final class SaturnHost {
             processEnvironment: environment, stopGracePeriod: options.stopGracePeriod
         )
         self.runtime.autoFailover = settings.isAutoFailoverEnabled
+        self.runtime.restoreClaudeModelVersions(settings.claudeModelVersions ?? [:])
         self.driver = AgentRunDriver(runtime: runtime)
         if let pollInterval = options.pollInterval { driver.pollInterval = pollInterval }
         self.engine = RunEngine(database: database, driver: driver)
@@ -202,6 +203,7 @@ public final class SaturnHost {
         updater.observe(engine)
         mergeQueue.wakeCommander = { [weak chatSession] chat, prompt in chatSession?.wakeCommander(chat, with: prompt) }
         mergeQueue.onChange = { [weak self] in self?.publishLive() }
+        runtime.onClaudeModelVersionsChange = { [weak self] versions in self?.saveClaudeModelVersions(versions) }
         driver.onFinishProgress = { [weak self] in self?.publishLive() }
         wirePlanLimits()
         wireSpecReviews()
@@ -374,6 +376,13 @@ public final class SaturnHost {
         if planLimits.limits != nil { updatePlanLimitGuards(planLimits.guards) }
     }
 
+    func saveClaudeModelVersions(_ versions: [String: String]) {
+        FailureLog.attempt("save observed Claude model versions") {
+            try updateSettings { $0.claudeModelVersions = versions.isEmpty ? nil : versions }
+        }
+        publishLive()
+    }
+
     private func applyFastEnvironment() {
         let baseEnvironment = options.processEnvironment ?? locator.environment()
         let checkLocator = options.processEnvironment.map { ToolLocator(environment: $0) } ?? locator
@@ -475,6 +484,7 @@ public final class SaturnHost {
         state.apiCooldownUntil = runtime.apiCooldownUntil
         let limits = runtime.activeProviderLimits
         state.providerLimits = limits.isEmpty ? nil : limits
+        state.claudeModelVersions = runtime.claudeModelVersions.isEmpty ? nil : runtime.claudeModelVersions
         state.waitingForCapacity = engine.waitingForCapacity
         state.drivingRunIDs = Set(engine.runs.keys.filter { engine.isDriving(runID: $0) })
         state.mcpReady = runtime.mcpServer != nil

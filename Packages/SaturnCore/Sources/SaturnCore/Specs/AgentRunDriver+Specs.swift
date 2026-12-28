@@ -5,7 +5,10 @@ extension AgentRunDriver {
 
     func draftSpec(_ request: SpecDraftRequest, from agent: Agent) throws -> SpecDocument {
         guard let taskId = agent.taskId else { throw HandoffError.notAllowed("Only a chat’s Commander or Pilot can draft its spec.") }
-        try checkCrewModels(request.workers, agent: agent, taskId: taskId)
+        if request.isRoadmap, mainChat(of: agent) == nil {
+            throw HandoffError.notAllowed("Only the Commander chat drafts roadmaps with tasks. Draft this task’s spec without tasks.")
+        }
+        try checkCrewModels(request.workers + (request.tasks ?? []).flatMap(\.workers), agent: agent, taskId: taskId)
         let store = specStore
         let url = store.draftURL(projectId: agent.projectId, taskId: taskId, draftId: request.draftId)
         var document = SpecDocument(title: request.title, owner: request.owner ?? "")
@@ -33,6 +36,7 @@ extension AgentRunDriver {
             SpecCriterion(text: text, checked: document.acceptanceCriteria.contains { $0.checked && SpecCriteria.normalized($0.text) == SpecCriteria.normalized(text) })
         }
         document.verification = request.verification
+        document.tasks = request.tasks ?? []
         try store.write(document, to: url)
         return document
     }

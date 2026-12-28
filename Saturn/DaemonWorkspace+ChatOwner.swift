@@ -55,9 +55,25 @@ extension DaemonWorkspace {
         return ((try? database.runs(taskId: id)) ?? []).contains { run in (run).isActive }
     }
 
-    func closeRequest(_ task: Chat, as reason: RequestCloseReason, in project: Project) async {
+    func promptForDependents(of chat: Chat, action: DependentsPrompt.Action) async -> Bool {
+        guard let id = chat.id, let response = try? await send(ChatCommands.Dependents(chatID: id)), !response.dependents.isEmpty else { return false }
+        app.dependentsPrompt = DependentsPrompt(daemon: self.id, chat: chat, action: action, dependents: response.dependents)
+        return true
+    }
+
+    func confirm(_ prompt: DependentsPrompt) async {
+        switch prompt.action {
+        case .close(let reason, let project): await closeRequest(prompt.chat, as: reason, in: project, withDependents: true)
+        case .delete: await deleteChat(prompt.chat, withDependents: true)
+        }
+        chatRevision += 1
+        app.dropStalePages()
+    }
+
+    func closeRequest(_ task: Chat, as reason: RequestCloseReason, in project: Project, withDependents: Bool = false) async {
         guard let chatID = task.id else { return }
-        guard await command("Couldn’t close the request", ChatCommands.Close(chatID: chatID, reason: reason)) != nil else { return }
+        if !withDependents, await promptForDependents(of: task, action: .close(reason, project)) { return }
+        guard await command("Couldn’t close the request", ChatCommands.Close(chatID: chatID, reason: reason, withDependents: withDependents)) != nil else { return }
         chatRevision += 1
         if selectedAgent(in: project) == nil { select(nil, in: project) }
         guard let projectID = project.id else { return }

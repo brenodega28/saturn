@@ -1,4 +1,4 @@
-import type { FinishProgress, LiveState, SpecDraftInfo, SpecWorkerArgs, TaskActivityLine } from './protocol'
+import type { FinishProgress, LiveState, SpecDraftInfo, SpecTaskInfo, SpecWorkerArgs, TaskActivityLine } from './protocol'
 import type { ChatStage, ChatSummary } from './chats'
 import { hostDisplayName } from './format'
 import { chatOfAgent, chatOwner, needsAttention, ownerKind, ownerTitle } from './chats'
@@ -7,7 +7,7 @@ import { agentKind, isActiveRun, ownsChat, PIPELINE_MAX_ROUNDS, runPipeline } fr
 
 export type Tone = 'need' | 'stuck' | 'build' | 'review' | 'done' | 'idle'
 
-export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText' | 'draftId' | 'projectName' | 'host' | 'workers'>
+export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText' | 'draftId' | 'projectName' | 'host' | 'workers' | 'tasks'>
 
 export type ThreadItem =
   | { type: 'user'; id: string; at: Date; message: ChatMessage }
@@ -120,11 +120,23 @@ function specInfo(message: ChatMessage): SpecInfo {
       version: info.version ?? 1, criteria: info.criteria ?? 0, url: info.url,
       brief: typeof info.brief === 'string' && info.brief.trim() ? info.brief : undefined,
       criteriaText: criteriaText.length > 0 ? criteriaText : undefined,
-      draftId: info.draftId, projectName: info.projectName, host: info.host, workers: specWorkers(info.workers),
+      draftId: info.draftId, projectName: info.projectName, host: info.host, workers: specWorkers(info.workers), tasks: specTasks(info.tasks),
     }
   } catch {
     return { version: 1, criteria: 0 }
   }
+}
+
+function specTasks(value: unknown): SpecTaskInfo[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const tasks = value
+    .filter((task) => typeof task?.key === 'string' && typeof task?.title === 'string')
+    .map((task): SpecTaskInfo => ({
+      key: task.key, title: task.title, brief: typeof task.brief === 'string' ? task.brief : '',
+      dependsOn: Array.isArray(task.dependsOn) ? task.dependsOn.filter((key: unknown): key is string => typeof key === 'string') : [],
+      workers: specWorkers(task.workers) ?? [],
+    }))
+  return tasks.length > 0 ? tasks : undefined
 }
 
 function specWorkers(value: unknown): SpecWorkerArgs[] | undefined {
@@ -332,6 +344,7 @@ export const STAGE_NAMES = ['Plan', 'Build', 'Review', 'Merge']
 export function stageIndex(stage: ChatStage, hasRun: boolean): number {
   switch (stage) {
     case 'idle':
+    case 'waiting':
     case 'dropped':
       return 0
     case 'needsYou':

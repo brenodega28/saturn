@@ -222,7 +222,7 @@ struct StageGlyph: View {
         }
     }
 
-    private var isDashed: Bool { stage == .idle || stage == .dropped }
+    private var isDashed: Bool { stage == .idle || stage == .dropped || stage == .waiting }
 
     private var pie: Double? {
         switch stage {

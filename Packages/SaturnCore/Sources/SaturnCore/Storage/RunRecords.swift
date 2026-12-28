@@ -325,3 +325,48 @@ extension AppDatabase {
         }
     }
 }
+
+public struct RunEvalTags: Sendable, Hashable {
+    public var outcome: EvalOutcome?
+    public var configTag: EvalConfigTag?
+
+    public init(outcome: EvalOutcome? = nil, configTag: EvalConfigTag? = nil) {
+        self.outcome = outcome
+        self.configTag = configTag
+    }
+
+    init(row: Row) {
+        self.outcome = (row["evalOutcome"] as String?).flatMap(EvalOutcome.init(rawValue:))
+        self.configTag = (row["configTag"] as String?).flatMap { try? JSONDecoder().decode(EvalConfigTag.self, from: Data($0.utf8)) }
+    }
+
+    static func encode(_ tag: EvalConfigTag) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return String(decoding: try encoder.encode(tag), as: UTF8.self)
+    }
+}
+
+extension AppDatabase {
+    public func evalTags(runId: Int64) throws -> RunEvalTags {
+        try writer.read { db in
+            try Row.fetchOne(db, sql: "SELECT evalOutcome, configTag FROM run WHERE id = ?", arguments: [runId]).map(RunEvalTags.init(row:)) ?? RunEvalTags()
+        }
+    }
+
+    public func evalTags(runIds: [Int64]) throws -> [Int64: RunEvalTags] {
+        guard !runIds.isEmpty else { return [:] }
+        return try writer.read { db in
+            let placeholders = Array(repeating: "?", count: runIds.count).joined(separator: ",")
+            let rows = try Row.fetchAll(db, sql: "SELECT id, evalOutcome, configTag FROM run WHERE id IN (\(placeholders))", arguments: StatementArguments(runIds))
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0["id"] as Int64, RunEvalTags(row: $0)) })
+        }
+    }
+
+    public func setConfigTag(_ tag: EvalConfigTag, runId: Int64) throws {
+        let text = try RunEvalTags.encode(tag)
+        try writer.write { db in
+            try db.execute(sql: "UPDATE run SET configTag = ? WHERE id = ? AND configTag IS NULL", arguments: [text, runId])
+        }
+    }
+}

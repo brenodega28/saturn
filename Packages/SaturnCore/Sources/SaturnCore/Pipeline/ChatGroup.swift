@@ -13,7 +13,7 @@ public enum ChatGroup: String, CaseIterable, Sendable {
         case .readyToMerge: .readyToMerge
         case .needsYou, .stuck: .needsYou
         case .queuedToMerge, .inReview, .building: .inProgress
-        case .idle: .notStarted
+        case .idle, .waiting: .notStarted
         case .finished: .finished
         case .done, .dropped: nil
         }
@@ -67,7 +67,7 @@ private extension ChatStage {
         case .queuedToMerge: 3
         case .inReview: 3
         case .building: 4
-        case .idle: 5
+        case .idle, .waiting: 5
         case .finished: 6
         case .done: 7
         case .dropped: 8

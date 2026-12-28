@@ -24,32 +24,10 @@ struct EvalProjectOption: Identifiable, Hashable {
     var id: String { key.id }
 }
 
-struct EvalHeadline: Equatable {
-    var runs = 0
-    var outcomes = EvalOutcomeCounts()
-    var costUSD = 0.0
-    var userInterventions = 0
-    var firstTryRate: Double?
-    var reworkRate: Double?
-    var checkFailFirstRate: Double?
-    var sentBackRate: Double?
-    var costPerApprovedUSD: Double?
-    var medianMinutesToMerge: Double?
+typealias EvalHeadline = EvalMetricsSummary.Totals
 
+extension EvalMetricsSummary.Totals {
     var approved: Int { outcomes.mergedFirstTry + outcomes.mergedAfterRework }
-}
-
-enum EvalWeighted {
-    static func mean(_ samples: [(value: Double?, weight: Int)]) -> Double? {
-        let present = samples.compactMap { sample in sample.value.map { (value: $0, weight: sample.weight) } }
-        let total = present.reduce(0) { $0 + $1.weight }
-        guard total > 0 else { return nil }
-        return present.reduce(0) { $0 + $1.value * Double($1.weight) } / Double(total)
-    }
-
-    static func costPerApproved(cost: Double, approved: Int) -> Double? {
-        approved > 0 ? cost / Double(approved) : nil
-    }
 }
 
 struct EvalMetricsBoard: Equatable {
@@ -62,17 +40,16 @@ struct EvalMetricsBoard: Equatable {
     var isEmpty: Bool { projects.isEmpty }
 
     init(reports: [EvalMetrics], selection: EvalProjectKey? = nil) {
-        let merged = Self.mergeByMachine(reports)
-        let rows = merged.flatMap { report in
-            report.projects.map { EvalProjectRow(machine: report.machine, metrics: $0) }
-        }
-        .filter { selection == nil || $0.key == selection }
-        let included = merged.filter { report in selection == nil || report.machine.daemonID == selection?.daemonID }
-        machines = included.map(\.machine)
-        projects = rows
-        weeks = Self.mergeWeeks(included.flatMap(\.weeks))
-        configs = Self.mergeConfigs(included.flatMap(\.byConfig))
-        headline = Self.headline(rows.map(\.metrics))
+        let latest = Self.latestPerMachine(reports)
+        let filter = EvalFilter(
+            daemonID: selection?.daemonID, projectID: selection?.projectID, since: .distantPast, until: .distantFuture
+        )
+        let summary = EvalMetricsSummary(latest, filter: filter)
+        machines = latest.filter { selection == nil || $0.machine.daemonID == selection?.daemonID }.map(\.machine)
+        projects = summary.projects.map { EvalProjectRow(machine: $0.machine, metrics: $0.metrics) }
+        weeks = summary.weeks
+        configs = summary.configs
+        headline = summary.totals
     }
 
     var options: [EvalProjectOption] {
@@ -82,66 +59,12 @@ struct EvalMetricsBoard: Equatable {
         }
     }
 
-    static func mergeByMachine(_ reports: [EvalMetrics]) -> [EvalMetrics] {
+    static func latestPerMachine(_ reports: [EvalMetrics]) -> [EvalMetrics] {
         var latest: [String: EvalMetrics] = [:]
         for report in reports { latest[report.machine.daemonID] = report }
         return latest.values.sorted {
             ($0.machine.name, $0.machine.daemonID) < ($1.machine.name, $1.machine.daemonID)
         }
-    }
-
-    static func headline(_ projects: [EvalProjectMetrics]) -> EvalHeadline {
-        var result = EvalHeadline()
-        for project in projects {
-            result.runs += project.runs
-            result.costUSD += project.costUSD
-            result.userInterventions += project.userInterventions
-            result.outcomes.mergedFirstTry += project.outcomes.mergedFirstTry
-            result.outcomes.mergedAfterRework += project.outcomes.mergedAfterRework
-            result.outcomes.closed += project.outcomes.closed
-            result.outcomes.failed += project.outcomes.failed
-        }
-        func mean(_ value: KeyPath<EvalProjectMetrics, Double?>) -> Double? {
-            EvalWeighted.mean(projects.map { ($0[keyPath: value], $0.runs) })
-        }
-        result.firstTryRate = mean(\.firstTryRate)
-        result.reworkRate = mean(\.reworkRate)
-        result.checkFailFirstRate = mean(\.checkFailFirstRate)
-        result.sentBackRate = mean(\.sentBackRate)
-        result.medianMinutesToMerge = mean(\.medianMinutesToMerge)
-        result.costPerApprovedUSD = EvalWeighted.costPerApproved(cost: result.costUSD, approved: result.approved)
-        return result
-    }
-
-    static func mergeWeeks(_ weeks: [EvalWeekMetrics]) -> [EvalWeekMetrics] {
-        Dictionary(grouping: weeks, by: \.start).map { start, group in
-            let cost = group.reduce(0) { $0 + $1.costUSD }
-            let approved = group.reduce(0) { $0 + $1.approvedChanges }
-            func mean(_ value: KeyPath<EvalWeekMetrics, Double?>) -> Double? {
-                EvalWeighted.mean(group.map { ($0[keyPath: value], $0.runs) })
-            }
-            return EvalWeekMetrics(
-                start: start, runs: group.reduce(0) { $0 + $1.runs }, approvedChanges: approved,
-                firstTryRate: mean(\.firstTryRate), reworkRate: mean(\.reworkRate),
-                checkFailFirstRate: mean(\.checkFailFirstRate), costUSD: cost,
-                costPerApprovedUSD: EvalWeighted.costPerApproved(cost: cost, approved: approved)
-            )
-        }
-        .sorted { $0.start < $1.start }
-    }
-
-    static func mergeConfigs(_ configs: [EvalConfigMetrics]) -> [EvalConfigMetrics] {
-        Dictionary(grouping: configs, by: \.configTag).map { tag, group in
-            func mean(_ value: KeyPath<EvalConfigMetrics, Double?>) -> Double? {
-                EvalWeighted.mean(group.map { ($0[keyPath: value], $0.runs) })
-            }
-            return EvalConfigMetrics(
-                configTag: tag, runs: group.reduce(0) { $0 + $1.runs },
-                firstTryRate: mean(\.firstTryRate), reworkRate: mean(\.reworkRate),
-                costPerApprovedUSD: mean(\.costPerApprovedUSD), medianMinutesToMerge: mean(\.medianMinutesToMerge)
-            )
-        }
-        .sorted { ($0.runs, $0.label) > ($1.runs, $1.label) }
     }
 }
 

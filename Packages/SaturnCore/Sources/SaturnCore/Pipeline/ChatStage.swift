@@ -11,6 +11,7 @@ public enum ChatStage: String, Sendable, Hashable, CaseIterable {
     case done
     case dropped
     case idle
+    case waiting
 
     public var needsAttention: Bool { self == .needsYou || self == .stuck }
 
@@ -25,12 +26,14 @@ public enum ChatStage: String, Sendable, Hashable, CaseIterable {
         public var pendingPermissions: Int
         public var hasOpenProposal: Bool
         public var commanderIsWorking: Bool
+        public var waitingOn: [String]
 
         public init(
             closeReason: RequestCloseReason? = nil, isClosed: Bool = false, isFinished: Bool = false, latestRun: Run? = nil, currentStep: PipelineStep? = nil,
             hold: RunHold? = nil, openRequests: [ChatRequestKind] = [], pendingPermissions: Int = 0, hasOpenProposal: Bool = false,
-            commanderIsWorking: Bool = false
+            commanderIsWorking: Bool = false, waitingOn: [String] = []
         ) {
+            self.waitingOn = waitingOn
             self.closeReason = closeReason
             self.isClosed = isClosed
             self.isFinished = isFinished
@@ -46,11 +49,12 @@ public enum ChatStage: String, Sendable, Hashable, CaseIterable {
 
     public static func facts(
         for chat: Chat, latestRun: Run?, currentStep: PipelineStep?, hold: RunHold?, openRequests: [ChatRequestKind],
-        pendingPermissions: Int, hasOpenProposal: Bool, commanderIsWorking: Bool
+        pendingPermissions: Int, hasOpenProposal: Bool, commanderIsWorking: Bool, waitingOn: [String] = []
     ) -> Facts {
         Facts(
             closeReason: chat.closeReason, isClosed: chat.isClosed, isFinished: chat.isFinished, latestRun: latestRun, currentStep: currentStep,
-            hold: hold, openRequests: openRequests, pendingPermissions: pendingPermissions, hasOpenProposal: hasOpenProposal, commanderIsWorking: commanderIsWorking
+            hold: hold, openRequests: openRequests, pendingPermissions: pendingPermissions, hasOpenProposal: hasOpenProposal, commanderIsWorking: commanderIsWorking,
+            waitingOn: waitingOn
         )
     }
 
@@ -59,11 +63,19 @@ public enum ChatStage: String, Sendable, Hashable, CaseIterable {
     static let readyToMergeKinds: Set<ChatRequestKind> = [.notice, .pinReview, .approval]
 
     public static func detail(_ facts: Facts) -> String? {
-        facts.isClosed ? nil : facts.hold?.pilotFixingTitle
+        if facts.isClosed { return nil }
+        if let waiting = waitingDetail(facts.waitingOn) { return waiting }
+        return facts.hold?.pilotFixingTitle
+    }
+
+    public static func waitingDetail(_ titles: [String]) -> String? {
+        guard let first = titles.first else { return nil }
+        return titles.count == 1 ? "Waiting on \(first)" : "Waiting on \(first) +\(titles.count - 1)"
     }
 
     public static func of(_ facts: Facts) -> ChatStage {
         if facts.isClosed { return facts.closeReason == .dropped ? .dropped : .done }
+        if !facts.waitingOn.isEmpty { return .waiting }
         let hold = facts.hold.flatMap { $0.isPilotFixing ? nil : $0 }
         if let hold, stuckHolds.contains(hold.reason) { return .stuck }
         if facts.openRequests.contains(where: stuckKinds.contains) { return .stuck }

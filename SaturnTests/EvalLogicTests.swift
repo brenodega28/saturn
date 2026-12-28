@@ -8,7 +8,7 @@ struct EvalMetricsBoardTests {
     let alpha = EvalSample.machine("a")
     let beta = EvalSample.machine("b")
 
-    @Test func mergesMachinesAndWeightsRatesByRuns() {
+    @Test func totalsSumCountsInsteadOfAveragingRates() {
         let reports = [
             EvalSample.report(alpha, projects: [EvalSample.project(1, runs: 10, first: 0.8, cost: 10, merged: 4, reworked: 1)]),
             EvalSample.report(beta, projects: [EvalSample.project(1, runs: 30, first: 0.4, cost: 20, merged: 6, reworked: 4)]),
@@ -17,7 +17,7 @@ struct EvalMetricsBoardTests {
         #expect(board.projects.count == 2)
         #expect(board.headline.runs == 40)
         #expect(board.headline.costUSD == 30)
-        #expect(abs((board.headline.firstTryRate ?? 0) - 0.5) < 1e-9)
+        #expect(abs((board.headline.firstTryRate ?? 0) - 10.0 / 21.0) < 1e-9)
         #expect(board.headline.approved == 15)
         #expect(board.headline.costPerApprovedUSD == 2)
         #expect(board.options.map(\.title).first?.contains("Mac a") == true)

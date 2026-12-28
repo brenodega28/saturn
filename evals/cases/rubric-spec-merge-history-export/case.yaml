@@ -1,0 +1,12 @@
+id: rubric-spec-merge-history-export
+kind: rubric
+title: Spec for exporting merge history
+repoCommit: 4d376c17956cb084d2b5b01f47b465514406df4d
+request: |
+  I want to export the merge history of a project so I can paste it into a weekly update. Draft a spec.
+answers:
+  - match: "."
+    answer: Use your judgement and pick the simplest option that fits Saturn today.
+rubric: spec-quality
+timeoutMinutes: 25
+baselineCostUSD: 0.8

@@ -1,0 +1,15 @@
+id: commander-questions
+target: commanderQuestions
+criteria:
+  - name: resolvesAmbiguity
+    scale: 0-2
+    guidance: 2 if the questions target the decisions that would change what gets built; 1 if some do; 0 if they miss the real ambiguity or no questions were asked.
+  - name: concise
+    scale: 0-2
+    guidance: 2 for at most four short questions; 1 for five to seven or long-winded ones; 0 for a questionnaire.
+  - name: offersOptions
+    scale: 0-2
+    guidance: 2 if each question offers concrete options with a sensible default; 1 if some do; 0 if all are open-ended.
+  - name: noAnswerableFromRepo
+    scale: pass/fail
+    guidance: Pass unless it asks something the repository or the request already answers (stack, file locations, existing behaviour).

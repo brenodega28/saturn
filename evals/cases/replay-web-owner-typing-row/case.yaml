@@ -1,0 +1,18 @@
+id: replay-web-owner-typing-row
+kind: replay
+title: Hide the owner's typing row while its activity line runs
+sourceTask: crew/builder-147/web-hide-the-owner-s-typing-row
+repoCommit: 2a7b5732b25ff80b02d5d1ed44a0ae9769107fb2
+request: |
+  Saturn Remote (web/ only): in a chat, hide the owner's typing row while the owner has a running
+  activity line, so the two never show at once. Add ownerActivityRunning(lines, ownerId) to
+  web/src/thread.ts: true only when a line of that agent is running, false for no lines or no owner.
+  Use it in the Chat screen. Add tests.
+answers:
+  - match: "macOS|app|swift"
+    answer: Web only; the mac app already does this.
+hiddenTests: hidden-tests.patch
+checks:
+  - cd web && npm ci --no-audit --no-fund --prefer-offline --silent && timeout 600 npx vitest run test/ownerActivity.test.tsx
+timeoutMinutes: 35
+baselineCostUSD: 1.0

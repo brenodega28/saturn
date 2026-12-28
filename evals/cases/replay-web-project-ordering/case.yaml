@@ -1,0 +1,20 @@
+id: replay-web-project-ordering
+kind: replay
+title: Saturn Remote orders projects by attention then activity
+sourceTask: crew/builder-120/mirror-ordering-in-saturn-remote-chats-ts
+repoCommit: 93b36e7c87f9817ef62cd6d659bc7284b23197f0
+request: |
+  Mirror SaturnCore's new ProjectSidebar.ordered in Saturn Remote (web/ only). In web/src/chats.ts,
+  projects that need attention come first, then the most recent activity, then name; a running
+  project is no longer promoted over a more recent idle one (rank is 0 for attention, else 1).
+  mergeProjectSections interleaves projects from every machine by that order instead of grouping by
+  machine. Export opensByDefault(attention, running), true when either is set, and use it so those
+  projects start expanded in the chats drawer. Update the tests.
+answers:
+  - match: "swift|SaturnCore|macOS"
+    answer: Web only; SaturnCore already has ProjectSidebar.ordered.
+hiddenTests: hidden-tests.patch
+checks:
+  - cd web && npm ci --no-audit --no-fund --prefer-offline --silent && timeout 600 npx vitest run test/projectSections.test.ts test/fleet.test.tsx test/chatsDrawer.test.tsx
+timeoutMinutes: 45
+baselineCostUSD: 2.0

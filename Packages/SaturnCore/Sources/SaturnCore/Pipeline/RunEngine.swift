@@ -328,7 +328,10 @@ public final class RunEngine {
         merged.mergedAt = clock()
         merged.outcome = summary.isEmpty ? "Merged \(branch) into \(current.baseBranch ?? "the base branch")." : summary
         let updated = merged
-        try await database.writer.write { db in try updated.update(db) }
+        try await database.writer.write { db in
+            try updated.update(db)
+            try RunOutcome.settle(runId: runID, db)
+        }
         refresh(updated, state: try database.engineState(runId: runID))
         self.merged?(updated)
     }
@@ -548,6 +551,7 @@ extension RunEngine {
             try run.update(db)
             try db.execute(sql: "UPDATE run SET engineState = ? WHERE id = ?", arguments: [try RunEngineState.encode(state), runID])
             for step in steps { try step.update(db) }
+            try RunOutcome.settle(runId: runID, db)
             try db.execute(sql: "UPDATE task SET status = ?, updatedAt = ? WHERE id = ?", arguments: [taskStatus.rawValue, now, run.taskId])
             return state
         }

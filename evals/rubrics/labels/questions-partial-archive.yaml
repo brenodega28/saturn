@@ -1,0 +1,15 @@
+id: questions-partial-archive
+rubric: commander-questions
+sample: |
+  - Should archiving apply to task chats, main chats or both?
+  - What should happen to an archived chat's worktree and branch?
+  - Anything else I should know?
+scores:
+  - name: resolvesAmbiguity
+    score: 2
+  - name: concise
+    score: 2
+  - name: offersOptions
+    score: 0
+  - name: noAnswerableFromRepo
+    score: 1

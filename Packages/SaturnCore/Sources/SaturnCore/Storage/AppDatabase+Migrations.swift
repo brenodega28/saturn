@@ -470,6 +470,8 @@ extension AppDatabase {
         migrator.registerMigration("v43-task-dependencies") { db in
             try db.alter(table: "task") { t in t.add(column: "dependsOnTaskIds", .text) }
         }
+        migrator.registerMigration(RunOutcome.migrationName, migrate: RunOutcome.migrate)
+        migrator.registerMigration("v45-eval-runs", migrate: EvalRunStore.migrate)
 
         return migrator
     }

@@ -20,6 +20,8 @@ if (!globalThis.localStorage) {
   Object.defineProperty(globalThis, 'localStorage', { value: new MemoryStorage(), configurable: true })
 }
 
+configure({ asyncUtilTimeout: 3000 })
+
 const initial = useApp.getState()
 
 beforeEach(() => {

@@ -77,6 +77,8 @@ public final class DaemonClient {
     public private(set) var lastError: String?
     @ObservationIgnored public var onEvent: (@MainActor (DaemonEvent) -> Void)?
     @ObservationIgnored public var onReplicaReady: (@MainActor (ReplicaDatabase) -> Void)?
+    @ObservationIgnored public var peer: DaemonIdentity?
+    @ObservationIgnored public var onCommand: (@MainActor (CommandEnvelope) async -> ResultEnvelope)?
     @ObservationIgnored public var commandConnectTimeout: Duration = .seconds(15)
     @ObservationIgnored public var backoff:[Duration] = [.milliseconds(250), .milliseconds(500), .seconds(1), .seconds(2), .seconds(5), .seconds(10)]
     @ObservationIgnored private var channel: LineChannel?
@@ -133,7 +135,10 @@ public final class DaemonClient {
     }
 
     public func send<C: DaemonCommand>(_ command: C) async throws -> C.Response {
-        let envelope = try CommandCoding.envelope(command)
+        try CommandCoding.response(of: C.self, from: try await send(envelope: try CommandCoding.envelope(command)))
+    }
+
+    public func send(envelope: CommandEnvelope) async throws -> ResultEnvelope {
         if state != .connected, isRunning {
             try? await waitUntilConnected(timeout: commandConnectTimeout)
         }
@@ -149,7 +154,7 @@ public final class DaemonClient {
                 continuation.resume(throwing: error)
             }
         }
-        return try CommandCoding.response(of: C.self, from: result)
+        return result
     }
 
     public func file(_ kind: FileKind, id: String, offset: Int64 = 0, follow: Bool = false) -> AsyncThrowingStream<Data, Error> {
@@ -206,7 +211,7 @@ public final class DaemonClient {
                 let (channel, process) = try transport.open()
                 self.channel = channel
                 self.process = process
-                try channel.send(.hello(Hello(clientID: clientID, daemonID: identity?.id, lastSeq: replica?.seq, replicaSchema: replica?.schema)))
+                try channel.send(.hello(Hello(clientID: clientID, daemonID: identity?.id, lastSeq: replica?.seq, replicaSchema: replica?.schema, peer: peer)))
                 state = .syncing
                 attempt = 0
                 await receive(from: channel)
@@ -295,6 +300,8 @@ public final class DaemonClient {
             onEvent?(event)
         case .result(let result):
             pending.removeValue(forKey: result.id)?.resume(returning: result)
+        case .command(let envelope):
+            answer(envelope, on: channel)
         case .fileChunk(let chunk):
             guard let continuation = files[chunk.requestID] else { return }
             if !chunk.data.isEmpty { continuation.yield(.data(chunk.data)) }
@@ -312,7 +319,18 @@ public final class DaemonClient {
         }
     }
 
-    private func becameConnected(_ replica: ReplicaDatabase) {
+    private func answer(_ envelope: CommandEnvelope, on channel: LineChannel) {
+        guard let onCommand else {
+            try? channel.send(.result(ResultEnvelope(id: envelope.id, error: CommandFailure(code: .forbidden, message: "This client doesn’t accept commands."))))
+            return
+        }
+        Task { @MainActor in
+            let result = await onCommand(envelope)
+            try? channel.send(.result(result))
+        }
+    }
+
+        private func becameConnected(_ replica: ReplicaDatabase) {
         guard state != .connected else { return }
         state = .connected
         onReplicaReady?(replica)

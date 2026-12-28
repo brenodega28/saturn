@@ -27,6 +27,7 @@ export interface Hello {
   protocolVersion: number
   daemonID?: UUID
   lastSeq?: number
+  peer?: DaemonIdentity
 }
 
 export interface Welcome {
@@ -375,7 +376,18 @@ export interface ChatReply {
   lastClearedAt?: ISODate | null
 }
 
-type CommandErrorCode = 'alreadyAnswered' | 'notFound' | 'unknownCommand' | 'invalidArguments' | 'failed' | 'forbidden'
+type CommandErrorCode =
+  | 'alreadyAnswered'
+  | 'notFound'
+  | 'unknownCommand'
+  | 'invalidArguments'
+  | 'failed'
+  | 'forbidden'
+  | 'differentHistory'
+  | 'notARepository'
+  | 'alreadyLinked'
+  | 'unreachable'
+  | 'isHome'
 
 export interface CommandFailure {
   code: CommandErrorCode

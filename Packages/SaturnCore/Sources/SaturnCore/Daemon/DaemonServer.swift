@@ -70,6 +70,14 @@ public final class DaemonServer {
         }
     }
 
+    func peerSession(daemon: DaemonID) -> ClientSession? {
+        sessions.values.first { $0.peer?.id == daemon && $0.isHandshaken }
+    }
+
+    var peers: [DaemonIdentity] {
+        sessions.values.filter(\.isHandshaken).compactMap(\.peer)
+    }
+
     private func pumpAll() {
         for session in sessions.values where session.isStreaming {
             session.pump()
@@ -107,6 +115,8 @@ final class ClientSession {
     private(set) var isStreaming = false
     private(set) var isHandshaken = false
     private(set) var clientID: UUID?
+    private(set) var peer: DaemonIdentity?
+    private var pending: [UUID: CheckedContinuation<ResultEnvelope, Error>] = [:]
 
     init(host: SaturnHost, channel: LineChannel, origin: ClientOrigin = .local) {
         self.host = host
@@ -131,7 +141,26 @@ final class ClientSession {
                 self.receive(message)
             }
             self?.closeFiles()
+            self?.failPending()
         }
+    }
+
+    func send(envelope: CommandEnvelope) async throws -> ResultEnvelope {
+        try await withCheckedThrowingContinuation { continuation in
+            pending[envelope.id] = continuation
+            do {
+                try channel.send(.command(envelope))
+            } catch {
+                pending[envelope.id] = nil
+                continuation.resume(throwing: error)
+            }
+        }
+    }
+
+    private func failPending() {
+        let waiting = pending
+        pending = [:]
+        waiting.values.forEach { $0.resume(throwing: ChannelError.closed) }
     }
 
     func send(_ message: ProtocolMessage) {
@@ -144,6 +173,7 @@ final class ClientSession {
 
     func close() {
         closeFiles()
+        failPending()
         channel.close()
     }
 
@@ -175,6 +205,8 @@ final class ClientSession {
             }
             files[request.requestID]?.cancel()
             files[request.requestID] = stream(request)
+        case .result(let result):
+            pending.removeValue(forKey: result.id)?.resume(returning: result)
         case .fileCancel(let request):
             files.removeValue(forKey: request.requestID)?.cancel()
         case .bye:
@@ -205,6 +237,7 @@ final class ClientSession {
             return
         }
         clientID = hello.clientID
+        if origin == .local, let peer = hello.peer, peer.id == hello.clientID, peer.id != identity.id { self.peer = peer }
         send(.welcome(Welcome(
             daemon: identity, protocolVersion: SaturnProtocol.version, buildVersion: SaturnProtocol.buildVersion,
             daemonVersion: SaturnProtocol.displayVersion(build: .own)

@@ -66,6 +66,7 @@ public struct HostOptions: Sendable {
 
 @MainActor
 public final class SaturnHost {
+    public let fleetServices = FleetServices()
     public let paths: AppPaths
     public let identity: DaemonIdentity
     public let database: AppDatabase
@@ -207,6 +208,7 @@ public final class SaturnHost {
         wireSpecReviews()
         wireChatRelay()
         wireFleet()
+        wireProjectMachines()
         machine.onProgress = { [weak self] report in self?.server?.broadcast(.event(.machineDiagnostics(report))) }
         registerCommands()
     }

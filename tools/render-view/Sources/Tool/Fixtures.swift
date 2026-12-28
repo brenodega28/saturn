@@ -270,6 +270,9 @@ enum FixtureCatalog {
         ViewFixture(view: "ModelPicker", name: "default", size: CGSize(width: 260, height: 60)) {
             ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelCatalog.providers)
         },
+        ViewFixture(view: "ModelPicker", name: "observed-opus-5-6", size: CGSize(width: 260, height: 60)) {
+            ModelPicker(selection: "opus", onSelect: { _ in }, providers: ModelPickerFixtures.observed)
+        },
         ViewFixture(view: "ChatComposerToolbar", name: "commander", size: ComposerToolbarFixtures.size) {
             ComposerToolbarFixtures.toolbar(plan: PlanOptions(mode: .spec, grill: .high))
         },
@@ -292,6 +295,26 @@ enum FixtureCatalog {
             ModelPickerPopover(
                 selection: "opus",
                 providers: ModelCatalog.providers,
+                onSelect: { _ in },
+                effort: nil,
+                defaultOptionTitle: nil,
+                onDismiss: {}
+            )
+        },
+        ViewFixture(view: "ModelPickerPopover", name: "pinned-expanded", size: CGSize(width: 368, height: 356)) {
+            ModelPickerPopover(
+                selection: "claude-opus-5-5",
+                providers: ModelCatalog.providers,
+                onSelect: { _ in },
+                effort: nil,
+                defaultOptionTitle: nil,
+                onDismiss: {}
+            )
+        },
+        ViewFixture(view: "ModelPickerPopover", name: "observed-opus-5-6", size: CGSize(width: 368, height: 348)) {
+            ModelPickerPopover(
+                selection: "opus",
+                providers: ModelPickerFixtures.observed,
                 onSelect: { _ in },
                 effort: nil,
                 defaultOptionTitle: nil,
@@ -356,6 +379,10 @@ enum ProjectRowFixtures {
         )
         return SidebarProject(daemon: UUID(), project: project, remoteHost: host, badge: badge, isSelected: false, entry: entry)
     }
+}
+
+enum ModelPickerFixtures {
+    static let observed = ModelCatalog.providers(antigravityModels: nil, claudeAliasVersions: ["opus": "claude-opus-5-6"])
 }
 
 enum ComposerToolbarFixtures {

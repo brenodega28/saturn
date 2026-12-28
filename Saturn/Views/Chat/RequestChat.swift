@@ -526,7 +526,7 @@ struct AgentBubble<Content: View>: View {
             HStack(spacing: 8) {
                 RobotFace(kind: role.map { RobotFace.Kind(icon: $0.icon) } ?? .commander, size: 20)
                 Text(name).fontWeight(.semibold).foregroundStyle(Tokens.text)
-                if let modelName = role?.model.modelTitle {
+                if let modelName = role.map({ model.modelTitle($0.model) }) {
                     Text("· \(modelName)").foregroundStyle(Tokens.text2)
                 }
                 Text("· \(date.formatted(date: .omitted, time: .shortened))").foregroundStyle(Tokens.text3)

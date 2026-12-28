@@ -16,6 +16,7 @@ extension SaturnHost {
         registerMachineCommands()
         registerMergeQueueCommands()
         registerOriginCommands()
+        registerEvalSuiteCommands()
     }
 
     private func registerMergeQueueCommands() {

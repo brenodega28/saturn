@@ -1,0 +1,12 @@
+diff --git a/Packages/SaturnCore/Sources/SaturnCore/Pipeline/SpecDeny.swift b/Packages/SaturnCore/Sources/SaturnCore/Pipeline/SpecDeny.swift
+--- a/Packages/SaturnCore/Sources/SaturnCore/Pipeline/SpecDeny.swift
++++ b/Packages/SaturnCore/Sources/SaturnCore/Pipeline/SpecDeny.swift
+@@ -20,7 +20,7 @@
+ 
+     public func isSpecDenied(chatId: Int64, draftId: String?) throws -> Bool {
+         let key = SpecKey.normalized(draftId)
+-        let latest = try allChatMessages(taskId: chatId).last { $0.kind == .specDraft && SpecKey.normalized($0.specDraft?.draftId) == key }
++        let latest = try allChatMessages(taskId: chatId).first { $0.kind == .specDraft && SpecKey.normalized($0.specDraft?.draftId) == key }
+         return latest?.status == .denied
+     }
+ 

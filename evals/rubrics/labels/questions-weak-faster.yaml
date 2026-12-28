@@ -1,0 +1,20 @@
+id: questions-weak-faster
+rubric: commander-questions
+sample: |
+  - What language is Saturn written in?
+  - Which database does it use?
+  - Can you describe your machine?
+  - What does fast mean to you?
+  - How many projects do you have?
+  - Do you use the web client?
+  - Should I profile it?
+  - What is your budget?
+scores:
+  - name: resolvesAmbiguity
+    score: 0
+  - name: concise
+    score: 0
+  - name: offersOptions
+    score: 0
+  - name: noAnswerableFromRepo
+    score: 0

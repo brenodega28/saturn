@@ -650,6 +650,7 @@ export type DaemonEvent =
   | { readChat: Record<string, unknown> }
   | { taskActivity: { taskId: number; lines: TaskActivityLineWire[] } }
   | { machineDiagnostics: DiagnosticsReport | { _0: DiagnosticsReport } }
+  | { evalProgress: { _0: { runID: string; caseID: string; attempt: number; status: 'queued' | 'running' | 'passed' | 'failed' | 'cancelled'; costUSD: number } } }
   | { shuttingDown: Record<string, never> }
 
 export type MessageKind = 'event' | 'hello' | 'welcome' | 'refused' | 'resync' | 'snapshotBegin' | 'snapshotChunk'

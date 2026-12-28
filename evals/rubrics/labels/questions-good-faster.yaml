@@ -1,0 +1,15 @@
+id: questions-good-faster
+rubric: commander-questions
+sample: |
+  Before I plan this, two quick choices:
+  - Where does it feel slow? (options: opening a chat, the sidebar while tasks run, Saturn Remote on the phone, starting a task)
+  - Is this on this Mac or over SSH? (options: this Mac, an SSH host, both)
+scores:
+  - name: resolvesAmbiguity
+    score: 2
+  - name: concise
+    score: 2
+  - name: offersOptions
+    score: 2
+  - name: noAnswerableFromRepo
+    score: 1

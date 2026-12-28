@@ -1,0 +1,21 @@
+id: spec-partial-quiet-hours
+rubric: spec-quality
+sample: |
+  # Quiet hours for notifications
+  The user sets a start and end time in Saturn Remote settings (default 22:00 to 07:00).
+  During quiet hours no push notifications are sent; requests still show in the app.
+  When quiet hours end, one summary notification lists what needed them.
+  ## Acceptance
+  - A question asked at 23:00 sends no push.
+  - At 07:00 a single summary push arrives.
+scores:
+  - name: userFlow
+    score: 1
+  - name: scope
+    score: 1
+  - name: acceptance
+    score: 1
+  - name: edgeCases
+    score: 0
+  - name: noImplementationLeak
+    score: 1

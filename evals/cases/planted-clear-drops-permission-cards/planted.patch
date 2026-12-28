@@ -1,0 +1,12 @@
+diff --git a/Packages/SaturnCore/Sources/SaturnCore/Pipeline/ChatClear.swift b/Packages/SaturnCore/Sources/SaturnCore/Pipeline/ChatClear.swift
+--- a/Packages/SaturnCore/Sources/SaturnCore/Pipeline/ChatClear.swift
++++ b/Packages/SaturnCore/Sources/SaturnCore/Pipeline/ChatClear.swift
+@@ -35,7 +35,7 @@
+                     UPDATE chatMessage SET clearedAt = ?
+                     WHERE taskId = ? AND clearedAt IS NULL
+                       AND NOT (kind IN (?, ?) AND status IN (?, ?))
+-                      AND NOT (kind = ? AND ifnull(permissionStatus, '') = ?)
++                      AND NOT (kind = ? AND ifnull(permissionStatus, '') != ?)
+                     """,
+                 arguments: [
+                     date, chatId,

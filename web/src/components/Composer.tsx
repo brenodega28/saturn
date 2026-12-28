@@ -3,7 +3,7 @@ import type { ChatSummary } from '../chats'
 import { ownerTitle, visibleProjects } from '../chats'
 import type { ChatAttachment, Commands, SlashCommand } from '../commands'
 import { CLEAR_COMMAND, slashCommand, slashSuggestions } from '../commands'
-import { effortTitle, modelSupportsEffort, modelTitle } from '../format'
+import { CLAUDE_FULL_NAMES, displayTitle, effortTitle, modelSupportsEffort, modelTitle } from '../format'
 import type { GrillLevel, PlanMode } from '../protocol'
 import { newUUID, toBase64 } from '../protocol'
 import { type SettingField, isPending, shownValue, usePendingSettings } from '../pendingSettings'
@@ -154,7 +154,7 @@ export function Composer({ summary, onComposed }: { summary: ChatSummary | null;
           {chat && chat.kind === 'chat' && <PlanPickers chat={chat} />}
           {chat && chat.kind === 'chat' ? <ModelPickers chat={chat} /> : (
             <span>
-              {modelTitle(chat?.chatModel, selectLive(state).agyModels)}
+              {modelTitle(chat?.chatModel, selectLive(state).agyModels, selectLive(state).claudeModelVersions)}
               {modelSupportsEffort(chat?.chatModel) && <> · {effortTitle(chat?.chatEffort)}</>}
             </span>
           )}
@@ -217,10 +217,15 @@ const EFFORTS = ['low', 'medium', 'high']
 
 function ModelPickers({ chat }: { chat: Chat }) {
   const agyModels = useApp((state) => selectLive(state).agyModels)
+  const versions = useApp((state) => selectLive(state).claudeModelVersions)
   const model = useSetting(chat.id, 'model', chat.chatModel ?? 'opus')
   const effort = useSetting(chat.id, 'effort', chat.chatEffort ?? 'medium')
-  const options = [...CLAUDE_MODELS.map((id) => ({ id, title: modelTitle(id) })), ...(agyModels ?? []).map(({ id, title }) => ({ id, title }))]
-  if (!options.some((option) => option.id === model.shown)) options.push({ id: model.shown, title: modelTitle(model.shown, agyModels) })
+  const options = [
+    ...CLAUDE_MODELS.map((id) => ({ id, title: modelTitle(id, undefined, versions) })),
+    ...CLAUDE_FULL_NAMES.map((id) => ({ id, title: `${displayTitle(id)} · Pinned` })),
+    ...(agyModels ?? []).map(({ id, title }) => ({ id, title })),
+  ]
+  if (!options.some((option) => option.id === model.shown)) options.push({ id: model.shown, title: modelTitle(model.shown, agyModels, versions) })
   return (
     <>
       <span className="picker-wrap">

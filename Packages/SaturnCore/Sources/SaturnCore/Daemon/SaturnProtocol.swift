@@ -206,12 +206,12 @@ public enum CommandErrorCode: String, Codable, Sendable {
     case invalidArguments
     case failed
     case forbidden
+    case hasDependents
     case differentHistory
     case notARepository
     case alreadyLinked
     case unreachable
     case isHome
-    case hasDependents
 }
 
 public struct CommandFailure: Codable, Sendable, Error, LocalizedError, Equatable {

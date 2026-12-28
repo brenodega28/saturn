@@ -184,7 +184,7 @@ export const useApp = create<AppState>((set, get) => ({
   refreshFleet: async () => {
     const options = sessionOptions
     const primary = get().sessions[get().daemonID]
-    if (!options?.fleetURL || !primary || primary.status !== 'online') return
+    if (!options?.fleetURL || !primary || !isConnected(primary.status)) return
     let hosts: FleetHostStatus[]
     try {
       hosts = await primary.commands.fleetList()
@@ -338,9 +338,9 @@ function openSession(seed: { url: string; primary: boolean; daemonID: string; na
     socket: options.socket,
     delays: options.delays,
     onStatus: (status, detail) => {
-      let cameOnline = false
+      let cameConnected = false
       patchSession(connection, (entry) => {
-        cameOnline = status === 'online' && entry.status !== 'online'
+        cameConnected = isConnected(status) && !isConnected(entry.status)
         return {
           status, statusDetail: detail, everOnline: entry.everOnline || status === 'online',
           offlineSince: status === 'online' ? null : entry.offlineSince ?? (entry.status === 'online' || (!entry.primary && status === 'offline') ? new Date() : null),
@@ -348,7 +348,7 @@ function openSession(seed: { url: string; primary: boolean; daemonID: string; na
       })
       if (!seed.primary) return
       if (status === 'unauthorized') useApp.getState().setToken(null)
-      if (cameOnline) void useApp.getState().refreshFleet()
+      if (cameConnected) void useApp.getState().refreshFleet()
     },
     onReplica: () => patchSession(connection, { version: replica.version }),
     onLive: (live) => patchSession(connection, { live }),
@@ -361,6 +361,10 @@ function openSession(seed: { url: string; primary: boolean; daemonID: string; na
     connection, replica, commands: commands(connection), daemonID: seed.daemonID, primary: seed.primary, name: seed.name,
     status: 'connecting', everOnline: false, offlineSince: null, live: emptyLive(), version: 0, activity: {}, diffs: {},
   }
+}
+
+function isConnected(status: ConnectionStatus): boolean {
+  return status === 'syncing' || status === 'online'
 }
 
 function patchSession(connection: Connection, patch: Partial<MachineSession> | ((entry: MachineSession) => Partial<MachineSession>)) {

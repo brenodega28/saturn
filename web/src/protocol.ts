@@ -413,12 +413,12 @@ type CommandErrorCode =
   | 'invalidArguments'
   | 'failed'
   | 'forbidden'
+  | 'hasDependents'
   | 'differentHistory'
   | 'notARepository'
   | 'alreadyLinked'
   | 'unreachable'
   | 'isHome'
-  | 'hasDependents'
 
 export interface CommandFailure {
   code: CommandErrorCode

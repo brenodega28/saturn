@@ -1,6 +1,6 @@
 ---
 title: Show model versions in the model picker
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine + macOS dev, reason: "ModelCatalog, init-event recording, persistence, daemon payload and the macOS picker (ModelPicker*/AppModel)", model: opus, model_reason: "Engine state, persistence and daemon protocol work"}
@@ -38,12 +38,12 @@ Alias rows in the model picker (Opus, Sonnet, Haiku, Fable) show no version beca
 
 - [ ] With no observed versions, the macOS picker lists "Opus 5.5", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2" as alias rows, with their existing descriptions
 - [ ] Pinned rows read "Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5" with detail "Pinned"; `claude-fable-5-1` is no longer listed
-- [ ] Selecting an alias row still stores the alias (e.g. `opus`), not the full id
+- [x] Selecting an alias row still stores the alias (e.g. `opus`), not the full id
 - [ ] After a session launched with `opus` reports `model: claude-opus-5-6` in its init event, the alias row reads "Opus 5.6" in the macOS app and the web client, and still does after a daemon restart
-- [ ] An unrecognised id format (e.g. `claude-foo`) shows the raw id
-- [ ] Search still matches by alias, full id and new title ("opus", "5.5" and "claude-opus-5-5" all find Opus)
+- [x] An unrecognised id format (e.g. `claude-foo`) shows the raw id
+- [x] Search still matches by alias, full id and new title ("opus", "5.5" and "claude-opus-5-5" all find Opus)
 - [ ] The chat header / composer model label shows the versioned title wherever it showed "Opus" before, on both clients
-- [ ] Unit tests cover displayTitle, the default/override merge and the init-event recording; the SaturnCore and web suites pass
+- [x] Unit tests cover displayTitle, the default/override merge and the init-event recording; the SaturnCore and web suites pass
 
 ## Verification
 

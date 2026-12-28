@@ -70,6 +70,9 @@ enum FixtureCatalog {
             {"enabled": true, "port": 7878, "addresses": ["127.0.0.1", "192.168.1.24", "100.101.102.103"], "pairedDevices": []}
             """.utf8)))
         },
+        ViewFixture(view: "DemoStopButton", name: "default", size: CGSize(width: 360, height: 70)) {
+            DemoStopButton(startedAt: Date().addingTimeInterval(-754)) {}
+        },
         ViewFixture(view: "EmptyState", name: "default", size: CGSize(width: 520, height: 360)) {
             EmptyState("No tasks yet", message: "Describe what you want built and the Commander plans it.")
         },

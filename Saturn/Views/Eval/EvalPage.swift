@@ -15,6 +15,7 @@ struct EvalPage: View {
     @State private var tab: EvalTab
     @State private var metrics: EvalMetricsModel
     @State private var suite: EvalSuiteModel
+    @State private var progressToken: UUID?
 
     init(backend: any EvalBackend, tab: EvalTab = .metrics) {
         _tab = State(initialValue: tab)
@@ -42,6 +43,22 @@ struct EvalPage: View {
             case .suite: EvalSuiteTab(model: suite)
             }
         }
+        .onAppear { subscribeToProgress() }
+        .onDisappear { unsubscribeFromProgress() }
+    }
+}
+
+private extension EvalPage {
+    func subscribeToProgress() {
+        guard progressToken == nil else { return }
+        let model = suite
+        progressToken = EvalProgressRelay.shared.subscribe { model.receive($0) }
+    }
+
+    func unsubscribeFromProgress() {
+        guard let progressToken else { return }
+        EvalProgressRelay.shared.unsubscribe(progressToken)
+        self.progressToken = nil
     }
 }
 

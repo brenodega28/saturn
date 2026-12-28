@@ -315,6 +315,26 @@ struct EvalSuiteModelTests {
         #expect(model.comparison?.previous.runID == "prev")
     }
 
+    @Test func progressEventRefreshesWithoutWaitingForPoll() async {
+        let backend = StubEvalBackend()
+        let live = EvalSample.run("run-new", state: .running, started: 100)
+        let done = EvalSample.run("run-new", state: .finished, started: 100)
+        backend.resultsQueue = [live, done]
+        backend.history = [done]
+        let model = EvalSuiteModel(backend: backend, pollInterval: .seconds(60), cases: EvalSample.cases(), selected: ["r1"])
+        await model.requestEstimate()
+        await model.confirmRun()
+        for _ in 0..<400 where model.liveRun == nil { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(backend.resultsCalls == 1)
+        model.receive(EvalProgress(runID: "other", caseID: "r1", attempt: 1, status: .running, costUSD: 0))
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(backend.resultsCalls == 1)
+        model.receive(EvalProgress(runID: "run-new", caseID: "r1", attempt: 1, status: .passed, costUSD: 1))
+        for _ in 0..<400 where model.phase != .idle { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(model.phase == .idle)
+        #expect(backend.resultsCalls == 2)
+    }
+
     @Test func failedStartReturnsToIdleWithError() async {
         let backend = StubEvalBackend()
         backend.startFails = true

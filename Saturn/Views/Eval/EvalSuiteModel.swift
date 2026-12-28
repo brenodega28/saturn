@@ -167,18 +167,29 @@ final class EvalSuiteModel {
 
     func poll(_ runID: String) async {
         while !Task.isCancelled {
-            do {
-                let run = try await backend.results(runID)
-                liveRun = run
-                if run.state != .running {
-                    await finish(run)
-                    return
-                }
-            } catch {
-                errorMessage = error.localizedDescription
-            }
+            if await refresh(runID) { return }
             try? await Task.sleep(for: pollInterval)
         }
+    }
+
+    func receive(_ progress: EvalProgress) {
+        guard activeRunID == progress.runID else { return }
+        Task { _ = await refresh(progress.runID) }
+    }
+
+    private func refresh(_ runID: String) async -> Bool {
+        do {
+            let run = try await backend.results(runID)
+            guard activeRunID == runID else { return true }
+            liveRun = run
+            if run.state != .running {
+                await finish(run)
+                return true
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        return false
     }
 
     private func finish(_ run: EvalSuiteRun) async {

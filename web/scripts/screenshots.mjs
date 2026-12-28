@@ -336,7 +336,7 @@ for (const scheme of ['dark', 'light']) {
   await page.screenshot({ path: `${out}/cleared-chat-${scheme}.png` })
   await page.getByRole('combobox', { name: 'Grill level' }).waitFor()
   await page.locator('.composer').screenshot({ path: `${out}/composer-pickers-${scheme}.png` })
-  await page.getByRole('combobox', { name: 'Model' }).selectOption({ label: 'Sonnet' })
+  await page.getByRole('combobox', { name: 'Model' }).selectOption({ label: 'Sonnet 5.5' })
   await page.getByRole('status', { name: 'Saving' }).waitFor()
   await page.locator('.composer').screenshot({ path: `${out}/composer-pickers-pending-${scheme}.png` })
   await clearedEntry.click()

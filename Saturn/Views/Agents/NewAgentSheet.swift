@@ -83,7 +83,7 @@ struct NewAgentSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Tokens.fill, in: .rect(cornerRadius: 8, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline))
-                        .help("Choose any Claude or Antigravity model. The default is \(ModelCatalog.title(for: role.model, in: model.modelProviders)).")
+                        .help("Choose any Claude or Antigravity model. The default is \(model.modelTitle(role.model)).")
                 }
                 .frame(width: 240)
                 VStack(alignment: .leading, spacing: 8) {

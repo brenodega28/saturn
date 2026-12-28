@@ -101,8 +101,6 @@ extension DaemonWorkspace {
         for project in openProjects {
             guard let projectID = project.id else { continue }
             let chats = chats(in: project)
-            let chatsByID = Dictionary(chats.compactMap { chat in chat.id.map { ($0, chat) } }, uniquingKeysWith: { first, _ in first })
-            let dependencies = WaitingOn.dependencies(in: database, projectID: projectID)
             let activity = lastActivity(in: projectID)
             let proposals = (try? database.openProposalChatIDs(projectId: projectID)) ?? []
             let runs = ((try? database.runs(projectId: projectID)) ?? [])
@@ -124,17 +122,17 @@ extension DaemonWorkspace {
                     currentStep: latest.flatMap { run in run.currentStep.flatMap { runPipeline(run).step($0) } },
                     hold: hold, openRequests: openRequests[chatID]?.map(\.kind) ?? [],
                     pendingPermissions: pendingPermissions.count(taskId: chatID), hasOpenProposal: proposals.contains(chatID),
-                    commanderIsWorking: owner.map { $0.isRunning || $0.isQueued } ?? false
+                    commanderIsWorking: owner.map { $0.isRunning || $0.isQueued } ?? false,
+                    waitingOn: chat.isClosed ? [] : database.waitingOn(chat)
                 )
                 let last = activity[chatID] ?? chat.updatedAt
                 let queued = chat.isTask ? queue.first { $0.taskId == chatID } : nil
-                let waitingOn = chat.isClosed || latest != nil ? [] : WaitingOn.titles(dependsOn: dependencies[chatID] ?? [], chats: chatsByID)
                 let summary = ChatSummary(
                     daemon: id, chat: chat, project: project, stage: ChatStage.of(facts), lastActivity: max(last, chat.createdAt),
                     workers: workersByChat[chatID] ?? [],
                     isUnread: ChatActivity.isUnread(viewedAt: chat.viewedAt, createdAt: chat.createdAt, lastActivity: activity[chatID]),
-                    costUSD: spend[chatID] ?? 0, detail: queued?.state.title ?? WaitingOn.detail(waitingOn) ?? ChatStage.detail(facts),
-                    queueEntry: queued, waitingOn: waitingOn
+                    costUSD: spend[chatID] ?? 0, detail: queued?.state.title ?? ChatStage.detail(facts),
+                    queueEntry: queued, waitingOn: facts.waitingOn
                 )
                 if chat.isClosed { closed.append(summary) } else { open.append(summary) }
             }
@@ -256,7 +254,7 @@ extension DaemonWorkspace {
         guard project(withID: chat.projectId) != nil, let id = chat.id else { return }
         if !withDependents, await promptForDependents(of: chat, action: .delete) { return }
         do {
-            try await send(DeleteChatWithDependents(chatID: id, withDependents: withDependents))
+            try await send(ChatCommands.Delete(chatID: id, withDependents: withDependents))
             chatRevision += 1
             pages.retain { !$0.kind.shows(chat: id, on: self.id) }
             draftStore.clearChatDraft(chatID: id)
@@ -307,6 +305,7 @@ extension ChatStage {
         case .done: "Resolved"
         case .dropped: "Closed"
         case .idle: "Open"
+        case .waiting: "Waiting"
         }
     }
 
@@ -318,7 +317,7 @@ extension ChatStage {
         case .building: Tokens.build
         case .inReview: Tokens.review
         case .finished, .done: Tokens.done
-        case .idle: Tokens.idle
+        case .idle, .waiting: Tokens.idle
         case .dropped: Tokens.text2
         }
     }
@@ -331,7 +330,7 @@ extension ChatStage {
         case .building: Tokens.buildBackground
         case .inReview: Tokens.reviewBackground
         case .finished: Tokens.doneBackground
-        case .done, .dropped, .idle: Tokens.fill
+        case .done, .dropped, .idle, .waiting: Tokens.fill
         }
     }
 }

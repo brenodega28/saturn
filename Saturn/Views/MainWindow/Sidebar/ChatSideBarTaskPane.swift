@@ -132,7 +132,7 @@ struct TaskHeading: View {
     }
 
     private var pillTitle: String {
-        guard chat.isMainChat else { return "\(owner) · \(WaitingOn.detail(waitingOn) ?? stage.title)" }
+        guard chat.isMainChat else { return "\(owner) · \(ChatStage.waitingDetail(waitingOn) ?? stage.title)" }
         return chat.isArchived ? "\(owner) chat · history" : "\(owner) chat"
     }
 
@@ -175,7 +175,7 @@ struct StageBar: View {
 
     static func current(_ stage: ChatStage, hasRun: Bool) -> Int {
         switch stage {
-        case .idle, .dropped: 0
+        case .idle, .dropped, .waiting: 0
         case .needsYou, .stuck: hasRun ? 1 : 0
         case .building: 1
         case .inReview: 2

@@ -1,35 +1,7 @@
 import Foundation
-import GRDB
 import SaturnCore
 
-struct DependentTask: Codable, Sendable, Hashable, Identifiable {
-    var id: Int64
-    var title: String
-}
-
-struct DependentsResponse: Codable, Sendable {
-    var dependents: [DependentTask]
-}
-
-struct ChatDependents: DaemonCommand {
-    static let name = "chat.dependents"
-    typealias Response = DependentsResponse
-    var chatID: Int64
-}
-
-struct CloseChatWithDependents: DaemonCommand {
-    static let name = "chat.close"
-    typealias Response = Chat
-    var chatID: Int64
-    var reason: RequestCloseReason
-    var withDependents: Bool
-}
-
-struct DeleteChatWithDependents: DaemonCommand {
-    static let name = "chat.delete"
-    var chatID: Int64
-    var withDependents: Bool
-}
+typealias DependentTask = ChatCommands.DependentTasks.Task
 
 struct DependentsPrompt: Identifiable {
     enum Action {
@@ -67,48 +39,15 @@ struct DependentsPrompt: Identifiable {
     }
 }
 
-enum WaitingOn {
-    static func titles(dependsOn: [Int64], chats: [Int64: Chat]) -> [String] {
-        dependsOn.compactMap { id in chats[id].flatMap { isMerged($0) ? nil : $0.title } }
-    }
+extension DependentTask: Identifiable {}
 
-    static func isMerged(_ chat: Chat) -> Bool {
-        chat.isClosed && chat.closeReason == .done
-    }
-
-    static func detail(_ titles: [String]) -> String? {
-        guard let first = titles.first else { return nil }
-        return titles.count > 1 ? "Waiting on \(first) +\(titles.count - 1)" : "Waiting on \(first)"
-    }
-
-    static func dependencies(in database: AppDatabase, projectID: Int64) -> [Int64: [Int64]] {
-        let rows = try? database.writer.read { db in
-            try Row.fetchAll(db, sql: "SELECT id, dependsOnTaskIds FROM task WHERE projectId = ? AND dependsOnTaskIds IS NOT NULL", arguments: [projectID])
-        }
-        var result: [Int64: [Int64]] = [:]
-        for row in rows ?? [] {
-            let id: Int64 = row["id"]
-            let json: String = row["dependsOnTaskIds"]
-            if let ids = try? JSONDecoder().decode([Int64].self, from: Data(json.utf8)), !ids.isEmpty { result[id] = ids }
-        }
-        return result
-    }
-}
-
-struct RoadmapTask: Codable, Sendable, Hashable, Identifiable {
-    var key: String
-    var title: String
-    var brief: String
-    var dependsOn: [String]
-    var workers: [SpecWorker]
-
-    var id: String { key }
+extension SpecDraftTask: Identifiable {
+    public var id: String { key }
 }
 
 extension ChatMessage {
-    var roadmapTasks: [RoadmapTask] {
-        struct Payload: Decodable { var tasks: [RoadmapTask]? }
-        guard kind == .specDraft else { return [] }
-        return (try? JSONDecoder().decode(Payload.self, from: Data(text.utf8)))?.tasks ?? []
+    var roadmapTasks: [SpecDraftTask] {
+        guard kind == .specDraft, let data = text.data(using: .utf8) else { return [] }
+        return (try? JSONDecoder().decode(SpecDraftInfo.self, from: data))?.tasks ?? []
     }
 }

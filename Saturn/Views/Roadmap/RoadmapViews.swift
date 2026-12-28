@@ -17,7 +17,7 @@ struct WaitingBadge: View {
         .padding(.vertical, 2)
         .background(Tokens.fill, in: Capsule())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(WaitingOn.detail(waitingOn) ?? "")
+        .accessibilityLabel(ChatStage.waitingDetail(waitingOn) ?? "")
     }
 }
 
@@ -25,7 +25,7 @@ struct WaitingBanner: View {
     let waitingOn: [String]
 
     var body: some View {
-        if let detail = WaitingOn.detail(waitingOn) {
+        if let detail = ChatStage.waitingDetail(waitingOn) {
             HStack(spacing: 10) {
                 Image(systemName: "hourglass").foregroundStyle(Tokens.text2).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -45,7 +45,7 @@ struct WaitingBanner: View {
 }
 
 struct RoadmapTaskList: View {
-    let tasks: [RoadmapTask]
+    let tasks: [SpecDraftTask]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -75,7 +75,7 @@ struct RoadmapTaskList: View {
         .accessibilityLabel("Roadmap tasks")
     }
 
-    private func dependsOnText(_ task: RoadmapTask) -> String {
+    private func dependsOnText(_ task: SpecDraftTask) -> String {
         guard !task.dependsOn.isEmpty else { return "Starts right away" }
         let titles = task.dependsOn.map { key in tasks.first { $0.key == key }?.title ?? key }
         return "Depends on \(titles.joined(separator: ", "))"

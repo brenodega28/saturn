@@ -27,7 +27,7 @@ struct SpecCard: View {
         return nil
     }
 
-    private var roadmapTasks: [RoadmapTask] { card.roadmapTasks }
+    private var roadmapTasks: [SpecDraftTask] { card.roadmapTasks }
 
     var body: some View {
         let info = card.specDraft

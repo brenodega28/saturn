@@ -13,16 +13,12 @@ struct RoadmapDependenciesTests {
         return chat
     }
 
-    @Test func detailNamesTheFirstPendingDependencyAndCountsTheRest() {
-        #expect(WaitingOn.detail([]) == nil)
-        #expect(WaitingOn.detail(["A"]) == "Waiting on A")
-        #expect(WaitingOn.detail(["A", "B"]) == "Waiting on A +1")
-        #expect(WaitingOn.detail(["A", "B", "C"]) == "Waiting on A +2")
-    }
-
-    @Test func mergedDependenciesAreNotPending() {
-        let chats: [Int64: Chat] = [1: Self.chat(1, "A"), 2: Self.chat(2, "B", closeReason: .done), 3: Self.chat(3, "C", closeReason: .dropped)]
-        #expect(WaitingOn.titles(dependsOn: [1, 2, 3, 9], chats: chats) == ["A", "C"])
+    @Test func waitingFactsGiveTheWaitingStageAndDetail() {
+        let facts = ChatStage.Facts(waitingOn: ["A", "B"])
+        #expect(ChatStage.of(facts) == .waiting)
+        #expect(ChatStage.detail(facts) == "Waiting on A +1")
+        #expect(ChatStage.waitingDetail(["A"]) == "Waiting on A")
+        #expect(ChatStage.waitingDetail([]) == nil)
     }
 
     @Test func dependentsPromptListsEveryDependent() {
@@ -37,7 +33,7 @@ struct RoadmapDependenciesTests {
 
     @Test func dependentsResponseDecodes() throws {
         let json = #"{"dependents":[{"id":2,"title":"B"}]}"#
-        let response = try JSONDecoder().decode(DependentsResponse.self, from: Data(json.utf8))
+        let response = try JSONDecoder().decode(ChatCommands.DependentTasks.self, from: Data(json.utf8))
         #expect(response.dependents == [DependentTask(id: 2, title: "B")])
     }
 

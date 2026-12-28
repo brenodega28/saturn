@@ -406,7 +406,7 @@ enum PendingFixtures {
         title: "Refunds endpoint", status: .open, createdAt: .now
     )
 
-    static func specCard(_ status: ProposalStatus, tasks: [RoadmapTask] = []) -> some View {
+    static func specCard(_ status: ProposalStatus, tasks: [SpecDraftTask] = []) -> some View {
         let info = SpecDraftInfo(version: 2, criteria: 4, review: SpecReviewStatus(), draftId: "refunds")
         var json = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(info)) as! [String: Any]
         if !tasks.isEmpty { json["tasks"] = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(tasks)) }
@@ -1161,9 +1161,9 @@ enum RoadmapFixtures {
     static let checker = SpecWorker(role: "checker", name: "Checker", model: "claude-opus-5-5")
 
     static let tasks = [
-        RoadmapTask(key: "schema", title: "Add the refunds table", brief: "Migration and record type for refunds.", dependsOn: [], workers: [builder]),
-        RoadmapTask(key: "api", title: "Ship the API", brief: "POST /refunds with validation and tests.", dependsOn: ["schema"], workers: [builder, checker]),
-        RoadmapTask(key: "docs", title: "Document refunds", brief: "Add the refunds page to the docs site.", dependsOn: [], workers: [builder]),
+        SpecDraftTask(key: "schema", title: "Add the refunds table", brief: "Migration and record type for refunds.", dependsOn: [], workers: [builder]),
+        SpecDraftTask(key: "api", title: "Ship the API", brief: "POST /refunds with validation and tests.", dependsOn: ["schema"], workers: [builder, checker]),
+        SpecDraftTask(key: "docs", title: "Document refunds", brief: "Add the refunds page to the docs site.", dependsOn: [], workers: [builder]),
     ]
 
     static var waitingRows: some View {

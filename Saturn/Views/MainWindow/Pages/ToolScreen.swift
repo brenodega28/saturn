@@ -64,7 +64,7 @@ struct MiddleColumn: View {
                     if let workspace = model.workspace(of: page.kind) {
                         PageHost(page: page, isNarrow: isNarrow)
                             .environment(workspace).actionTracker(workspace)
-                    } else if case .tool(.usage, _) = page.kind {
+                    } else if case .tool(let tool, nil) = page.kind, tool.isGlobal {
                         PageHost(page: page, isNarrow: isNarrow)
                     } else {
                         MachineOffline(name: model.knownDaemons.first { $0.id == page.kind.daemon }?.displayName) { model.pages.close(page.id) }
@@ -144,6 +144,10 @@ private struct PageContent: View {
         switch page.kind {
         case .tool(.usage, _):
             ToolScreen(title: MainTool.usage.title) { UsageView() }
+#if DEBUG
+        case .tool(.eval, _):
+            ToolScreen(title: MainTool.eval.title) { EvalPageHost() }
+#endif
         case .machine:
             MachinePage { model.pages.close(page.id) }
         case .machineTerminal:

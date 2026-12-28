@@ -331,7 +331,7 @@ enum FixtureCatalog {
         ViewFixture(view: "TaskPane", name: "before-planning", size: CGSize(width: 340, height: 520)) {
             TaskPaneFixtures.pane(data: TaskPaneFixtures.empty, openCriterion: nil)
         },
-    ]
+    ] + EvalFixtures.all
 
     static func approvalCard(_ progress: FinishProgress?) -> some View {
         ApprovalCardContent(

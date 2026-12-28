@@ -123,6 +123,26 @@ public struct RunProposal: Sendable, Hashable, Codable {
     }
 }
 
+public struct SpecDraftTask: Codable, Sendable, Hashable {
+    public var key: String
+    public var title: String
+    public var brief: String
+    public var dependsOn: [String]
+    public var workers: [SpecWorker]
+
+    public init(key: String, title: String, brief: String, dependsOn: [String] = [], workers: [SpecWorker] = []) {
+        self.key = key
+        self.title = title
+        self.brief = brief
+        self.dependsOn = dependsOn
+        self.workers = workers
+    }
+
+    public init(_ task: SpecTask) {
+        self.init(key: task.key, title: task.title, brief: task.brief, dependsOn: task.dependsOn, workers: task.workers)
+    }
+}
+
 public struct SpecDraftInfo: Codable, Sendable, Hashable {
     public var version: Int
     public var criteria: Int
@@ -135,11 +155,13 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
     public var projectName: String?
     public var host: String?
     public var workers: [SpecWorker]?
+    public var tasks: [SpecDraftTask]?
 
     public init(
         version: Int, criteria: Int, review: SpecReviewStatus, draftId: String? = nil, brief: String? = nil, criteriaText: [String]? = nil,
-        target: Project? = nil, workers: [SpecWorker]? = nil
+        target: Project? = nil, workers: [SpecWorker]? = nil, tasks: [SpecDraftTask]? = nil
     ) {
+        self.tasks = tasks.flatMap { $0.isEmpty ? nil : $0 }
         self.workers = workers.flatMap { $0.isEmpty ? nil : $0 }
         self.draftId = draftId
         self.projectId = target?.id
@@ -157,7 +179,8 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
         let texts = document.acceptanceCriteria.map(\.text)
         self.init(
             version: document.version, criteria: texts.count, review: review, draftId: draftId,
-            brief: document.brief, criteriaText: texts.isEmpty ? nil : texts, target: target, workers: document.workers
+            brief: document.brief, criteriaText: texts.isEmpty ? nil : texts, target: target, workers: document.workers,
+            tasks: document.tasks.map(SpecDraftTask.init)
         )
     }
 
@@ -325,6 +348,7 @@ extension AppDatabase {
                 sql: "UPDATE task SET closedAt = ?, closeReason = ?, finishedAt = NULL, updatedAt = ? WHERE id = ?",
                 arguments: [reason == nil ? nil : date, reason?.rawValue, date, taskId]
             )
+            if reason != nil { try RunOutcome.settle(taskId: taskId, db) }
             return try Chat.fetchOne(db, id: taskId)
         }
     }

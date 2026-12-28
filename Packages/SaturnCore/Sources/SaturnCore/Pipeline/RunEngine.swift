@@ -35,6 +35,7 @@ public final class RunEngine {
     @ObservationIgnored public var pilotShouldHandle: (@MainActor (_ run: Run, _ hold: RunHold, _ brief: String) -> Void)?
     @ObservationIgnored public var mergeFailed: (@MainActor (_ run: Run, _ error: String) -> Void)?
     @ObservationIgnored public var queuedToMerge: (@MainActor (_ run: Run) -> Void)?
+    @ObservationIgnored public var merged: (@MainActor (_ run: Run) -> Void)?
 
     public internal(set) var planLimitGuards: [PlanLimitGuard] = []
     @ObservationIgnored public var planLimitFailover: @MainActor (AgentProvider) -> Bool = { _ in false }
@@ -327,8 +328,12 @@ public final class RunEngine {
         merged.mergedAt = clock()
         merged.outcome = summary.isEmpty ? "Merged \(branch) into \(current.baseBranch ?? "the base branch")." : summary
         let updated = merged
-        try await database.writer.write { db in try updated.update(db) }
+        try await database.writer.write { db in
+            try updated.update(db)
+            try RunOutcome.settle(runId: runID, db)
+        }
         refresh(updated, state: try database.engineState(runId: runID))
+        self.merged?(updated)
     }
 
     @discardableResult
@@ -352,6 +357,7 @@ public final class RunEngine {
         loaded.run.lastError = nil
         loaded.run.endedAt = now
         try commit(loaded, steps: steps)
+        merged?(loaded.run)
         return loaded.run
     }
 
@@ -545,6 +551,7 @@ extension RunEngine {
             try run.update(db)
             try db.execute(sql: "UPDATE run SET engineState = ? WHERE id = ?", arguments: [try RunEngineState.encode(state), runID])
             for step in steps { try step.update(db) }
+            try RunOutcome.settle(runId: runID, db)
             try db.execute(sql: "UPDATE task SET status = ?, updatedAt = ? WHERE id = ?", arguments: [taskStatus.rawValue, now, run.taskId])
             return state
         }

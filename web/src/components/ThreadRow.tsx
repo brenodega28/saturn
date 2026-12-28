@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import type { ChatSummary } from '../chats'
 import { clockTime, plural } from '../format'
-import type { ActivityAction, FinishProgress, SpecWorkerArgs, TaskActivityLine } from '../protocol'
+import type { ActivityAction, FinishProgress, SpecTaskInfo, SpecWorkerArgs, TaskActivityLine } from '../protocol'
 import type { AgentKind, Chat, ChatRequest, ChatMessage } from '../records'
 import { guardPercent, guardResetLabel, guardWindowTitle, PROVIDER_TITLES } from '../providers'
 import { KIND_NAMES, runHold } from '../records'
@@ -193,7 +193,7 @@ function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
       {info.projectName && <div className="kv"><span>Project</span><span>in {specTargetLabel(info)}</span></div>}
       <div className="kv"><span>Version</span><span>v{version}</span></div>
       <div className="kv"><span>Done when</span><span>{criteria} acceptance criteri{criteria === 1 ? 'on' : 'a'}</span></div>
-      {info.workers && <SpecWorkers workers={info.workers} />}
+      {info.tasks ? <SpecTasks tasks={info.tasks} /> : info.workers && <SpecWorkers workers={info.workers} />}
       <SpecQuickView brief={info.brief} criteria={info.criteriaText ?? []} />
       {text !== null && <pre className="spec-text">{text}</pre>}
       <div className="card-actions">
@@ -207,6 +207,24 @@ function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
       </div>
       {message.status === 'open' && <p className="muted-text">To change it, say what to change below.</p>}
     </section>
+  )
+}
+
+function SpecTasks({ tasks }: { tasks: SpecTaskInfo[] }) {
+  const titles = new Map(tasks.map((task) => [task.key, task.title]))
+  return (
+    <ul className="spec-tasks" aria-label="Roadmap tasks">
+      {tasks.map((task) => (
+        <li key={task.key} className="spec-task">
+          <span className="spec-task-title">{task.title}</span>
+          {task.brief && <p className="spec-task-brief">{task.brief}</p>}
+          <span className="spec-task-depends">
+            {task.dependsOn.length > 0 ? `Depends on ${task.dependsOn.map((key) => titles.get(key) ?? key).join(', ')}` : 'Starts right away'}
+          </span>
+          {task.workers.length > 0 && <SpecWorkers workers={task.workers} />}
+        </li>
+      ))}
+    </ul>
   )
 }
 

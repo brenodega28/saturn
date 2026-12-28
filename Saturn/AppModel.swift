@@ -91,6 +91,7 @@ final class AppModel {
     var isAppOutputShown = false
     var composerPrefill: String?
     var pendingChatDeletion: DaemonChat?
+    var dependentsPrompt: DependentsPrompt?
     var activeClones: [String: Date] = [:]
     var isOffline = false
     var pinPrompt: PinPrompt?

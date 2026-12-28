@@ -1,0 +1,142 @@
+diff --git a/web/test/chatsDrawer.test.tsx b/web/test/chatsDrawer.test.tsx
+index 4a8242f4b0c928f68b7fe7e2fef5b03f55c54f4e..16bd5256ab99f906a969a83b96a009d2f063ffb5 100644
+--- a/web/test/chatsDrawer.test.tsx
++++ b/web/test/chatsDrawer.test.tsx
+@@ -23,15 +23,15 @@ describe('Chats drawer', () => {
+     const user = userEvent.setup()
+     await user.click(screen.getByRole('button', { name: 'Open chats' }))
+     const drawer = screen.getByRole('navigation', { name: 'Chats' })
+-    expect(within(drawer).getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['Projects', 'Finished', 'Machines'])
++    expect(within(drawer).getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['Projects', 'monorepo Ready to merge', 'Finished', 'Machines'])
+     expect(within(drawer).queryByRole('region', { name: 'Ready to merge' })).toBeNull()
+-    await user.click(within(drawer).getByRole('button', { name: 'Expand monorepo' }))
++    expect(within(drawer).getByRole('button', { name: 'Collapse monorepo' })).toBeInTheDocument()
+     const ready = within(drawer).getByRole('region', { name: 'monorepo Ready to merge' })
+     expect(within(ready).getByRole('button', { name: /^Hamburger menu for mobile/ })).toBeInTheDocument()
+     const projects = within(within(drawer).getByRole('region', { name: 'Projects' }))
+     expect(projects.getByRole('heading', { name: 'Projects 4 Active first' })).toBeInTheDocument()
+     const names = projects.getAllByRole('button', { name: /, Commander · / }).map((row) => row.getAttribute('aria-label')!.split(',')[0])
+-    expect(names).toEqual(['perigee', 'ensemble', 'monorepo', 'atlas'])
++    expect(names).toEqual(['monorepo', 'perigee', 'ensemble', 'atlas'])
+     expect(projects.getByRole('button', { name: 'perigee, Commander · Local, 2 need you' })).toBeInTheDocument()
+     expect(projects.getByRole('button', { name: 'ensemble, Commander · SSH · dev@buildbox, 1 running' })).toBeInTheDocument()
+     const titles = (project: string) => within(projects.getByRole('list', { name: `${project} chats` })).queryAllByRole('button', { name: /,/ }).map((row) => row.querySelector('.name')?.textContent)
+diff --git a/web/test/fleet.test.tsx b/web/test/fleet.test.tsx
+index 215b768130957a936d0bd08fa1364102adbd284c..abc5f8b5b843f007b4da07e0171364ac744c6dbb 100644
+--- a/web/test/fleet.test.tsx
++++ b/web/test/fleet.test.tsx
+@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event'
+ import { afterEach, describe, expect, it, vi } from 'vitest'
+ import { App } from '../src/App'
+ import { socketURL } from '../src/connection'
++import type { ChatSummary } from '../src/chats'
+ import { mergeProjectSections, projectSubtitle } from '../src/fleet'
++import type { Records } from '../src/records'
+ import { FLEET_LIST, REMOTE_DEVICE_DENIED_COMMANDS, UNREACHABLE_CLOSE } from '../src/protocol'
+ import { selectSlices, useApp } from '../src/store'
+ import { FixtureServer, readFixture, upsert } from './fixtureServer'
+@@ -119,7 +121,6 @@ describe('fleet sessions', () => {
+     await renderMachines()
+     const drawer = await openDrawer()
+     const user = userEvent.setup()
+-    await user.click(drawer.getByRole('button', { name: 'Expand orbit' }))
+     await user.click(drawer.getByRole('button', { name: 'Hamburger menu for mobile, Ready to merge, orbit' }))
+     expect(useApp.getState().chatDaemonID).toBe(FLEET_ID)
+     expect(await screen.findByText(/orbit · macserver/)).toBeInTheDocument()
+@@ -130,7 +131,6 @@ describe('fleet sessions', () => {
+     expect(fleet!.commands.some((command) => command.name === 'chat.markViewed')).toBe(true)
+ 
+     await user.click(screen.getByRole('button', { name: 'Open chats' }))
+-    await user.click(screen.getByRole('button', { name: 'Expand monorepo' }))
+     await user.click(screen.getByRole('button', { name: 'Hamburger menu for mobile, Ready to merge, monorepo' }))
+     expect(useApp.getState().chatDaemonID).toBeNull()
+     await user.type(screen.getByRole('textbox', { name: /message/i }), 'Local one')
+@@ -210,6 +210,21 @@ describe('mergeProjectSections', () => {
+     expect(projectSubtitle({ primary: false, machine: 'macserver', offline: true, project })).toBe('macserver offline')
+   })
+ 
++  it('interleaves machines by activity, with attention first', () => {
++    const minutes = (value: number) => new Date(Date.UTC(2026, 11, 10, 9, value))
++    const project = (id: number, name: string) => ({ id, name, path: `/code/${name}`, host: null, isOpen: true, runCommand: '', kind: 'project' as const })
++    const summary = (daemonID: string, projectId: number, stage: string, value: number) => ({
++      chat: { id: projectId, projectId, kind: 'task', closedAt: null }, project: project(projectId, ''), stage, lastActivity: minutes(value), daemonID,
++    }) as unknown as ChatSummary
++    const slice = (daemonID: string, primary: boolean, projects: ReturnType<typeof project>[]) => (
++      { daemonID, machine: daemonID, primary, offline: false, records: { projects } as unknown as Records, open: [] }
++    )
++    const slices = [slice('local', true, [project(1, 'alpha'), project(2, 'gamma')]), slice('ssh', false, [project(1, 'beta'), project(2, 'delta')])]
++    const chats = [summary('local', 1, 'idle', 10), summary('local', 2, 'building', 30), summary('ssh', 1, 'idle', 20), summary('ssh', 2, 'readyToMerge', 1)]
++    const { projects } = mergeProjectSections(slices, chats, false)
++    expect(projects.map((entry) => `${entry.daemonID}:${entry.project.name}`)).toEqual(['ssh:delta', 'local:gamma', 'ssh:beta', 'local:alpha'])
++  })
++
+   it('returns nothing extra for a primary with no fleet', () => {
+     const state = useApp.getState()
+     const slices = selectSlices(state)
+diff --git a/web/test/projectSections.test.ts b/web/test/projectSections.test.ts
+index a5403c7ffcd66963e7ebbadfc7d942d13fc145a0..724fc0b31b24d7313f1c537833489063eda3ed47 100644
+--- a/web/test/projectSections.test.ts
++++ b/web/test/projectSections.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from 'vitest'
+ import type { ChatStage, SidebarItem } from '../src/chats'
+-import { historyCounts, projectMergeGroups, projectSections } from '../src/chats'
++import { historyCounts, opensByDefault, projectMergeGroups, projectSections } from '../src/chats'
+ import type { MergeQueueState } from '../src/protocol'
+ import type { Chat, Project } from '../src/records'
+ 
+@@ -23,11 +23,23 @@ describe('projectSections', () => {
+     expect(ids(projectSections(projects, chats, false).projects)).toEqual([1, 2, 3])
+   })
+ 
+-  it('puts a running project ahead of an idle one', () => {
++  it('does not promote a running project over a more recent idle one', () => {
+     const chats = [item(1, 'task', 'idle', 50), item(2, 'task', 'inReview', 1)]
+     const result = projectSections(projects, chats, false).projects
+-    expect(ids(result).slice(0, 2)).toEqual([2, 1])
+-    expect(result.map((entry) => entry.rank)).toEqual([1, 2, 2])
++    expect(ids(result)).toEqual([1, 2, 3])
++    expect(result.map((entry) => entry.rank)).toEqual([1, 1, 1])
++  })
++
++  it('puts a ready-to-merge project ahead of newer projects', () => {
++    const chats = [item(1, 'task', 'readyToMerge', 1), item(2, 'task', 'idle', 50)]
++    const result = projectSections(projects, chats, false).projects
++    expect(ids(result)).toEqual([1, 2, 3])
++    expect(result.map((entry) => entry.rank)).toEqual([0, 1, 1])
++  })
++
++  it('orders the attention tier by recency', () => {
++    const chats = [item(1, 'task', 'needsYou', 1), item(3, 'task', 'stuck', 9), item(2, 'task', 'readyToMerge', 5)]
++    expect(ids(projectSections(projects, chats, false).projects)).toEqual([3, 2, 1])
+   })
+ 
+   it('breaks ties by latest activity, then by name ignoring case', () => {
+@@ -60,7 +72,9 @@ describe('projectSections', () => {
+     const result = projectSections(projects, [item(2, 'task', 'building', 1)], false)
+     const idle = result.projects.find((entry) => entry.projectId === 3)!
+     expect(idle.chats).toEqual([])
+-    expect(idle.rank).toBe(2)
++    expect(idle.rank).toBe(1)
++    expect(opensByDefault(idle)).toBe(false)
++    expect(opensByDefault(result.projects.find((entry) => entry.projectId === 2)!)).toBe(true)
+   })
+ 
+   it('orders chats by stage, then newest first', () => {
+@@ -101,12 +115,13 @@ describe('per-project merge groups', () => {
+     expect(result.projects.find((entry) => entry.projectId === 2)!.queuedCount).toBe(0)
+   })
+ 
+-  it('ranks a project with a queued task as running, but needs-you still wins, ready keeps its rank', () => {
++  it('does not rank a queued project up, needs-you and ready-to-merge are attention', () => {
+     const queued = projectSections(projects, [queuedItem(2, 'queued', 1), item(1, 'task', 'idle', 50)], false).projects
+-    expect(queued.map((entry) => [entry.projectId, entry.rank])).toEqual([[2, 1], [1, 2], [3, 2]])
++    expect(queued.map((entry) => [entry.projectId, entry.rank])).toEqual([[1, 1], [2, 1], [3, 1]])
++    expect(opensByDefault(queued[1])).toBe(true)
+     const needsYou = projectSections(projects, [queuedItem(1, 'queued', 1), item(1, 'task', 'needsYou', 2)], false).projects[0]
+     expect(needsYou.rank).toBe(0)
+-    expect(projectSections(projects, [item(1, 'task', 'readyToMerge', 1)], false).projects[0].rank).toBe(2)
++    expect(projectSections(projects, [item(1, 'task', 'readyToMerge', 1)], false).projects[0].rank).toBe(0)
+     expect(projectMergeGroups([item(1, 'chat', 'idle', 1)]).rest).toHaveLength(1)
+   })
+ })

@@ -120,12 +120,6 @@ struct StatusLabel: View {
     }
 }
 
-extension String {
-    var modelTitle: String {
-        ModelCatalog.title(for: self)
-    }
-}
-
 struct ExternalApp: Identifiable, Hashable {
     let name: String
     let bundleIdentifier: String

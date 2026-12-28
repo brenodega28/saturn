@@ -1,0 +1,206 @@
+diff --git a/Packages/SaturnCore/Tests/SaturnCoreTests/ChatClearTests.swift b/Packages/SaturnCore/Tests/SaturnCoreTests/ChatClearTests.swift
+index 011c4563e6d1e07455a970d07f0999145d44a229..649ad133c01da781a5444d68523e2f73e0a1fe6f 100644
+--- a/Packages/SaturnCore/Tests/SaturnCoreTests/ChatClearTests.swift
++++ b/Packages/SaturnCore/Tests/SaturnCoreTests/ChatClearTests.swift
+@@ -150,7 +150,7 @@ import Testing
+         }
+     }
+ 
+-    @Test func clearingKeepsOpenSpecDraftsAndProposalsInTheThread() async throws {
++    @Test func clearingDeniesOpenSpecsButKeepsProposalsSetupAndPermissionCards() async throws {
+         try await withHarness { h in
+             let main = try commanderChat(h)
+             let db = h.host.database
+@@ -158,23 +158,64 @@ import Testing
+             try db.insert(ChatMessage(projectId: main.projectId, taskId: main.id!, kind: .user, text: "draft a spec", createdAt: now))
+             try db.insert(ChatMessage(projectId: main.projectId, taskId: main.id!, kind: .proposal, text: "old idea", title: "Old", status: .dismissed, createdAt: now))
+             let proposal = try db.insert(ChatMessage(projectId: main.projectId, taskId: main.id!, kind: .proposal, text: "build it", title: "Build", status: .open, createdAt: now))
++            let setup = try db.insert(ChatMessage(projectId: main.projectId, taskId: main.id!, kind: .setupProposal, text: "{}", title: "Project setup", status: .open, createdAt: now))
++            let permission = try db.insert(ChatMessage(projectId: main.projectId, taskId: main.id!, kind: .permission, text: "curl example.com", createdAt: now, permissionStatus: .pending))
++            let store = SpecStore(paths: h.paths, database: db)
++            let document = SpecDocument(title: "Refunds")
++            try store.write(document, to: store.draftURL(projectId: main.projectId, taskId: main.id!, draftId: "refunds"))
+             let draft = try db.insertSpecDraft(
+                 projectId: main.projectId, taskId: main.id!, title: "Refunds",
+-                info: SpecDraftInfo(document: SpecDocument(title: "Refunds"), review: SpecReviewStatus(), draftId: "refunds"), at: now
++                info: SpecDraftInfo(document: document, review: SpecReviewStatus(), draftId: "refunds"), at: now
+             )
+ 
+             _ = try await h.host.perform(ChatCommands.Clear(chatID: main.id!))
+ 
+             let ids = try db.chatMessages(taskId: main.id!).map(\.id)
+-            #expect(ids.contains(proposal.id) && ids.contains(draft.id))
++            #expect(ids.contains(proposal.id) && ids.contains(setup.id) && ids.contains(permission.id))
++            #expect(!ids.contains(draft.id))
+             #expect(try visible(h, main).filter { $0 == "draft a spec" || $0 == "old idea" }.isEmpty)
+-            #expect(try db.openSpecDraft(taskId: main.id!)?.id == draft.id)
++            #expect(try db.openSpecDraft(taskId: main.id!) == nil)
++            #expect(try db.openSpecDrafts(chatId: main.id!).isEmpty)
++            #expect(try db.chatMessage(id: draft.id!)?.status == .denied)
++            #expect(try store.draft(projectId: main.projectId, taskId: main.id!, draftId: "refunds")?.status == .rejected)
++            let history = try await h.host.perform(ChatCommands.ClearedHistory(chatID: main.id!))
++            #expect(history.sections.first?.messages.contains { $0.id == draft.id && $0.status == .denied } == true)
+             #expect(try db.openProposalChatIDs(projectId: main.projectId).contains(main.id!))
+             let cleared = try #require(try db.task(id: main.id!))
+             let thread = RequestThread(task: cleared, messages: try db.chatMessages(taskId: main.id!), runs: [], timelines: [:], requests: [], heldRunIDs: [])
+             let threadIDs = thread.items.map(\.id)
+             #expect(threadIDs.contains("message-\(proposal.id!)"))
+-            #expect(threadIDs.contains("message-\(draft.id!)"))
++            #expect(!threadIDs.contains("message-\(draft.id!)"))
++
++            await #expect(throws: (any Error).self) {
++                _ = try await h.host.perform(ChatCommands.ApproveSpec(chatID: main.id!, draftID: "refunds"))
++            }
++        }
++    }
++
++    @Test func denySpecThroughTheDaemonClosesTheCardAndBlocksApproval() async throws {
++        try await withHarness { h in
++            let main = try commanderChat(h)
++            let db = h.host.database
++            let store = SpecStore(paths: h.paths, database: db)
++            let document = SpecDocument(title: "Refunds")
++            try store.write(document, to: store.draftURL(projectId: main.projectId, taskId: main.id!, draftId: "refunds"))
++            let draft = try db.insertSpecDraft(
++                projectId: main.projectId, taskId: main.id!, title: "Refunds",
++                info: SpecDraftInfo(document: document, review: SpecReviewStatus(), draftId: "refunds")
++            )
++
++            _ = try await h.host.perform(ChatCommands.DenySpec(chatID: main.id!))
++
++            #expect(try db.chatMessage(id: draft.id!)?.status == .denied)
++            #expect(try store.draft(projectId: main.projectId, taskId: main.id!, draftId: "refunds")?.status == .rejected)
++            do {
++                _ = try await h.host.perform(ChatCommands.ApproveSpec(chatID: main.id!, draftID: "refunds"))
++                Issue.record("Approving a denied spec should fail")
++            } catch {
++                #expect(error.localizedDescription.contains(SpecDenyError.denied.errorDescription!))
++            }
++            #expect(try db.tasks(parentChatId: main.id!).isEmpty)
+         }
+     }
+ 
+diff --git a/Packages/SaturnCore/Tests/SaturnCoreTests/SpecDenyTests.swift b/Packages/SaturnCore/Tests/SaturnCoreTests/SpecDenyTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..14650a31b04a6982536351f96e3f850ebc75f4fa
+--- /dev/null
++++ b/Packages/SaturnCore/Tests/SaturnCoreTests/SpecDenyTests.swift
+@@ -0,0 +1,118 @@
++import Foundation
++import Testing
++@testable import SaturnCore
++
++@MainActor
++@Suite(.serialized) struct SpecDenyTests {
++    typealias Setup = RunDriverTests.Setup
++    let base = MainChatTaskTests()
++
++    func card(_ setup: Setup, _ chat: Chat, draftId: String) -> ChatMessage? {
++        base.messages(setup, chat).last { $0.kind == .specDraft && $0.specDraft?.draftId == draftId }
++    }
++
++    func draftStatus(_ setup: Setup, _ chat: Chat, draftId: String) throws -> SpecStatus? {
++        let store = SpecStore(paths: setup.harness.runtime.paths, database: setup.harness.database)
++        return try store.draft(projectId: chat.projectId, taskId: chat.id!, draftId: draftId)?.status
++    }
++
++    @Test func denyingClosesTheOnlyOpenSpec() async throws {
++        let (setup, chat, reviews, _) = try await base.make()
++        defer { reviews.stopListening(); setup.harness.cleanUp() }
++        let (main, owner) = try await base.mainChat(setup, chat)
++        _ = try await setup.driver.receive(.draftSpec(base.spec("Alpha", draftId: "alpha")), from: owner.id!)
++
++        try await chat.denySpec(chatId: main.id!, draftId: nil)
++
++        #expect(card(setup, main, draftId: "alpha")?.status == .denied)
++        #expect(try draftStatus(setup, main, draftId: "alpha") == .rejected)
++        #expect(reviews.session(taskId: main.id!, draftId: "alpha") == nil)
++        #expect(try setup.harness.database.openSpecDrafts(chatId: main.id!).isEmpty)
++    }
++
++    @Test func denyingByDraftIdLeavesTheOtherSpecsOpen() async throws {
++        let (setup, chat, reviews, _) = try await base.make()
++        defer { reviews.stopListening(); setup.harness.cleanUp() }
++        let (main, owner) = try await base.mainChat(setup, chat)
++        _ = try await setup.driver.receive(.draftSpec(base.spec("Alpha", draftId: "alpha")), from: owner.id!)
++        _ = try await setup.driver.receive(.draftSpec(base.spec("Beta", draftId: "beta")), from: owner.id!)
++        _ = try await setup.driver.receive(.draftSpec(base.spec("Gamma", draftId: "gamma")), from: owner.id!)
++
++        try await chat.denySpec(chatId: main.id!, draftId: "alpha")
++
++        #expect(card(setup, main, draftId: "alpha")?.status == .denied)
++        #expect(card(setup, main, draftId: "beta")?.status == .open)
++        #expect(card(setup, main, draftId: "gamma")?.status == .open)
++        #expect(try draftStatus(setup, main, draftId: "alpha") == .rejected)
++        #expect(try draftStatus(setup, main, draftId: "beta") == .draft)
++
++        try await chat.denySpec(chatId: main.id!, draftId: nil)
++        #expect(card(setup, main, draftId: "gamma")?.status == .denied)
++        #expect(card(setup, main, draftId: "beta")?.status == .open)
++        await #expect(throws: SpecDenyError.noOpenSpec) { try await chat.denySpec(chatId: main.id!, draftId: "alpha") }
++    }
++
++    @Test func theAgentHearsTheSpecWasDeniedOnItsNextTurn() async throws {
++        let (setup, chat, reviews, _) = try await base.make()
++        defer { reviews.stopListening(); setup.harness.cleanUp() }
++        let (main, owner) = try await base.mainChat(setup, chat)
++        _ = try await setup.driver.receive(.draftSpec(base.spec("Alpha", draftId: "alpha")), from: owner.id!)
++
++        try await chat.denySpec(chatId: main.id!, draftId: "alpha")
++        try await chat.send("CHAT what next", to: main, in: setup.project)
++
++        try await waitUntil { base.sent(setup, to: owner).contains { $0.contains("what next") } }
++        let turn = try #require(base.sent(setup, to: owner).last { $0.contains("what next") })
++        #expect(turn.contains("The user denied the spec “Alpha”. Don't create a task from it."))
++        #expect(!turn.contains("This message says why"))
++        #expect(chat.takeSpecNotes(chatId: main.id!) == nil)
++    }
++
++    @Test func approvingADeniedSpecIsRefused() async throws {
++        let (setup, chat, reviews, _) = try await base.make()
++        defer { reviews.stopListening(); setup.harness.cleanUp() }
++        let (main, owner) = try await base.mainChat(setup, chat)
++        _ = try await setup.driver.receive(.draftSpec(base.spec("Alpha", draftId: "alpha")), from: owner.id!)
++        try await chat.denySpec(chatId: main.id!, draftId: "alpha")
++
++        await #expect(throws: SpecDenyError.denied) { _ = try await chat.approveMainChatSpec(chatId: main.id!, draftId: "alpha", in: setup.project) }
++
++        #expect(try draftStatus(setup, main, draftId: "alpha") == .rejected)
++        #expect(try setup.harness.database.tasks(parentChatId: main.id!).isEmpty)
++    }
++
++    @Test func createTaskRefusesADeniedSpecEvenIfItsFileSaysApproved() async throws {
++        let (setup, chat, reviews, _) = try await base.make()
++        defer { reviews.stopListening(); setup.harness.cleanUp() }
++        let (main, owner) = try await base.mainChat(setup, chat)
++        _ = try await setup.driver.receive(.draftSpec(base.spec("Beta", draftId: "beta")), from: owner.id!)
++        try await chat.denySpec(chatId: main.id!, draftId: "beta")
++        let store = SpecStore(paths: setup.harness.runtime.paths, database: setup.harness.database)
++        var approved = try #require(try store.draft(projectId: main.projectId, taskId: main.id!, draftId: "beta"))
++        approved.status = .approved
++        try store.write(approved, to: store.draftURL(projectId: main.projectId, taskId: main.id!, draftId: "beta"))
++
++        do {
++            _ = try await setup.driver.receive(.createTask(draftId: "beta"), from: owner.id!)
++            Issue.record("create_task should refuse a denied spec")
++        } catch {
++            #expect(error.localizedDescription.contains(SpecDenyError.denied.errorDescription!))
++        }
++        #expect(try setup.harness.database.tasks(parentChatId: main.id!).isEmpty)
++    }
++
++    @Test func aRedraftAfterDenyCanBeApproved() async throws {
++        let (setup, chat, reviews, _) = try await base.make()
++        defer { reviews.stopListening(); setup.harness.cleanUp() }
++        let (main, owner) = try await base.mainChat(setup, chat)
++        _ = try await setup.driver.receive(.draftSpec(base.spec("Alpha", draftId: "alpha")), from: owner.id!)
++        try await chat.denySpec(chatId: main.id!, draftId: "alpha")
++        _ = try await setup.driver.receive(.draftSpec(base.spec("Alpha v2", draftId: "alpha")), from: owner.id!)
++
++        #expect(card(setup, main, draftId: "alpha")?.status == .open)
++        #expect(try draftStatus(setup, main, draftId: "alpha") == .draft)
++        let task = try await chat.approveMainChatSpec(chatId: main.id!, draftId: "alpha", in: setup.project)
++        #expect(task.title == "Alpha v2")
++        if let run = try setup.harness.database.runs(taskId: task.id!).first { try await setup.engine.cancel(run) }
++    }
++}

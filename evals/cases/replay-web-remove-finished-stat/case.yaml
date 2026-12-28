@@ -1,0 +1,16 @@
+id: replay-web-remove-finished-stat
+kind: replay
+title: Remove the Finished stat from the web details drawer
+sourceTask: crew/builder-152/remove-finished-stat-from-web-details
+repoCommit: f219e401df806e7c1697272395d3e6be5a03183b
+request: |
+  In Saturn Remote (web/ only), remove the "Finished" stat from the chat details drawer, and the
+  thread helper that only fed it. The macOS app already hides it. Update the test.
+answers:
+  - match: "macOS|app|swift"
+    answer: Web only.
+hiddenTests: hidden-tests.patch
+checks:
+  - cd web && npm ci --no-audit --no-fund --prefer-offline --silent && timeout 600 npx vitest run test/detailsAndReview.test.tsx
+timeoutMinutes: 30
+baselineCostUSD: 0.6

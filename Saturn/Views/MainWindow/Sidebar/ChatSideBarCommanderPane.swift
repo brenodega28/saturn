@@ -13,6 +13,7 @@ struct CommanderContent: View {
     var open: (ChatSummary) -> Void = { _ in }
     var queueActions = QueueActions()
     var push: () -> Void = {}
+    var refreshSpend: () async -> Void = {}
 
     var body: some View {
         ScrollView {
@@ -20,7 +21,7 @@ struct CommanderContent: View {
                 TasksSection(groups: groups, emptyMessage: emptyMessage, open: open)
                 if let queue { QueueSection(entries: queue, actions: queueActions) }
                 if let origin { OriginSection(state: origin, push: push) }
-                SpendSection(spend: spend, limits: limits)
+                SpendSection(spend: spend, limits: limits, refresh: refreshSpend)
                 if let runProject {
                     RunRow(project: runProject, isFlat: true).sideCard()
                 }
@@ -51,7 +52,8 @@ struct CommanderPane: View {
             runProject: isGeneral ? nil : project,
             open: { summary in (model.workspace(for: summary.daemon) ?? workspace).openChat(summary.chat) },
             queueActions: QueueActions(remove: { workspace.removeFromMergeQueue($0) }, reorder: reorder),
-            push: { Task { await pushMain() } }
+            push: { Task { await pushMain() } },
+            refreshSpend: { await model.refreshPlanLimits() }
         )
         .task(id: project.id) { await refreshOrigin() }
         .task { await model.refreshPlanLimits() }

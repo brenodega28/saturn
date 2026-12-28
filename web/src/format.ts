@@ -64,14 +64,36 @@ export function modelSupportsEffort(model: string | null | undefined): boolean {
   return !model.startsWith('agy:') && !model.startsWith('gemini-')
 }
 
-export function modelTitle(model: string | null | undefined, availableModels?: ModelOption[]): string {
-  if (!model) return 'Opus'
+export const DEFAULT_ALIAS_VERSIONS: Record<string, string> = {
+  opus: 'claude-opus-5-5',
+  sonnet: 'claude-sonnet-5-5',
+  haiku: 'claude-haiku-5-5',
+  fable: 'claude-fable-5-2',
+}
+
+export const CLAUDE_FULL_NAMES = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+
+export function displayTitle(fullID: string): string {
+  const match = /^claude-([a-z]+)-(\d+)-(\d+)(?:-.+)?$/.exec(fullID)
+  if (!match) return fullID
+  return `${match[1].charAt(0).toUpperCase()}${match[1].slice(1)} ${match[2]}.${match[3]}`
+}
+
+export function mergedAliasVersions(overrides?: Record<string, string>): Record<string, string> {
+  return { ...DEFAULT_ALIAS_VERSIONS, ...overrides }
+}
+
+export function modelTitle(model: string | null | undefined, availableModels?: ModelOption[], claudeModelVersions?: Record<string, string>): string {
+  const versions = mergedAliasVersions(claudeModelVersions)
+  if (!model) return displayTitle(versions.opus)
   const discovered = availableModels?.find((option) => option.id === model || option.id === `agy:${model}`)
   if (discovered) return discovered.title
   const stripped = model.startsWith('agy:') ? model.slice(4) : model
   if (ANTIGRAVITY_TITLES[stripped]) return ANTIGRAVITY_TITLES[stripped]
   if (model.startsWith('agy:') || model.startsWith('gemini-')) return stripped
   const lower = model.toLowerCase()
+  if (versions[lower]) return displayTitle(versions[lower])
+  if (lower.startsWith('claude-')) return displayTitle(model)
   const known = Object.keys(MODELS).find((key) => lower.includes(key))
   return known ? MODELS[known] : model
 }

@@ -1,0 +1,20 @@
+id: replay-web-unused-limit-groups
+kind: replay
+title: Hide unused plan-limit groups in the web Spend section
+sourceTask: crew/builder/hide-unused-plan-limit-groups-in-the
+repoCommit: a7ec60384643aac70ec3b43bd2a54a30227e9eb3
+request: |
+  The Spend section of the Commander pane in Saturn Remote (web/src/components/CommanderPane.tsx,
+  SpendSection) should show only the plan limits that were used. A provider group (Claude, or an
+  Antigravity quota group such as "Gemini Models") is shown with both its 5-hour and weekly meters
+  when either window is above 0%, and hidden when both are at 0%. Web only. Add tests.
+answers:
+  - match: "macOS|app|swift"
+    answer: Web only; the mac card is a separate task.
+  - match: "all.*(zero|0)|nothing used|empty"
+    answer: If nothing was used, show no limit meters at all.
+hiddenTests: hidden-tests.patch
+checks:
+  - cd web && npm ci --no-audit --no-fund --prefer-offline --silent && timeout 600 npx vitest run test/commanderSpend.test.tsx
+timeoutMinutes: 40
+baselineCostUSD: 1.0

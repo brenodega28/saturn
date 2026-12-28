@@ -471,6 +471,7 @@ extension AppDatabase {
             try db.alter(table: "task") { t in t.add(column: "dependsOnTaskIds", .text) }
         }
         migrator.registerMigration(RunOutcome.migrationName, migrate: RunOutcome.migrate)
+        migrator.registerMigration("v45-eval-runs", migrate: EvalRunStore.migrate)
 
         return migrator
     }

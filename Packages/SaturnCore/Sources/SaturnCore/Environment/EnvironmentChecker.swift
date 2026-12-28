@@ -40,6 +40,42 @@ public enum ProviderStatus: Sendable, Hashable, Codable {
     }
 }
 
+public enum AntigravityStatus: Sendable, Hashable, Codable {
+    case notInstalled
+    case broken(message: String)
+    case signedOut(problem: String?)
+    case signedIn(account: String?, authMethod: String?, verified: Bool, modelCount: Int, problem: String?)
+
+    public var isSignedIn: Bool {
+        if case .signedIn = self { return true }
+        return false
+    }
+
+    public var isOK: Bool {
+        if case .signedIn(_, _, let verified, let modelCount, let problem) = self {
+            return verified && modelCount > 0 && problem == nil
+        }
+        return false
+    }
+
+    public var account: String? {
+        if case .signedIn(let account, _, _, _, _) = self { return account }
+        return nil
+    }
+}
+
+public struct AntigravityAuthStatus: Sendable, Equatable {
+    public let isSignedIn: Bool
+    public let account: String?
+    public let authMethod: String?
+
+    public init(isSignedIn: Bool, account: String?, authMethod: String?) {
+        self.isSignedIn = isSignedIn
+        self.account = account
+        self.authMethod = authMethod
+    }
+}
+
 public struct EnvironmentReport: Sendable, Hashable, Codable {
     public let git: ToolCheck
     public let claude: ToolCheck
@@ -48,6 +84,7 @@ public struct EnvironmentReport: Sendable, Hashable, Codable {
     public var agy: ToolCheck?
     public var agyModels: [ModelOption]?
     public var agyProblem: String?
+    public var agyStatus: AntigravityStatus?
 
     public init(
         git: ToolCheck,
@@ -56,7 +93,8 @@ public struct EnvironmentReport: Sendable, Hashable, Codable {
         node: ToolCheck? = nil,
         agy: ToolCheck? = nil,
         agyModels: [ModelOption]? = nil,
-        agyProblem: String? = nil
+        agyProblem: String? = nil,
+        agyStatus: AntigravityStatus? = nil
     ) {
         self.git = git
         self.claude = claude
@@ -65,11 +103,17 @@ public struct EnvironmentReport: Sendable, Hashable, Codable {
         self.agy = agy
         self.agyModels = agyModels
         self.agyProblem = agyProblem
+        self.agyStatus = agyStatus
     }
 
     public var isClaudeReady: Bool { claude.isOK && provider.isOK }
 
-    public var isAntigravityReady: Bool { (agy?.isOK ?? false) && agyProblem == nil }
+    public var isAntigravityReady: Bool {
+        if let agyStatus {
+            return (agy?.isOK ?? false) && agyStatus.isOK
+        }
+        return (agy?.isOK ?? false) && agyProblem == nil
+    }
 
     public var isReady: Bool { git.isOK && (isClaudeReady || isAntigravityReady) }
 
@@ -115,8 +159,8 @@ public struct EnvironmentChecker: Sendable {
         let claudeCheck = await claude
         let agyCheck = await agy
         async let provider = providerStatus(claude: claudeCheck)
-        async let agyDiscovery = discoverAntigravityModels(agy: agyCheck)
-        let (models, problem) = await agyDiscovery
+        async let agyDiscovery = checkAntigravity(agy: agyCheck)
+        let (agyStatus, models, problem) = await agyDiscovery
         return EnvironmentReport(
             git: await git,
             claude: claudeCheck,
@@ -124,30 +168,141 @@ public struct EnvironmentChecker: Sendable {
             node: await node,
             agy: agyCheck,
             agyModels: models,
-            agyProblem: problem
+            agyProblem: problem,
+            agyStatus: agyStatus
         )
     }
 
-    func discoverAntigravityModels(agy: ToolCheck) async -> (models: [ModelOption]?, problem: String?) {
-        guard case .found(let path, _) = agy else { return (nil, nil) }
-        do {
-            let result = try await runner.run(path, ["models"])
-            let models = AntigravityModels.parse(result.standardOutput)
-            if result.succeeded, !models.isEmpty {
-                return (models, nil)
+    static let antigravitySignedOutMessage = "Antigravity isn’t signed in. Sign in with Google or run `agy login` in Terminal."
+
+    func checkAntigravity(agy: ToolCheck) async -> (status: AntigravityStatus, models: [ModelOption]?, problem: String?) {
+        switch agy {
+        case .missing:
+            return (.notInstalled, nil, nil)
+        case .broken(_, let message):
+            return (.broken(message: message), nil, nil)
+        case .found(let path, _):
+            do {
+                let statusResult = try await runner.run(path, ["login", "--status"])
+                let statusCombined = (statusResult.standardOutput + "\n" + statusResult.standardError).trimmed
+                let auth = Self.antigravityAuthStatus(from: statusResult.standardOutput)
+                    ?? Self.antigravityAuthStatus(from: statusCombined)
+
+                if let auth, !auth.isSignedIn {
+                    return (.signedOut(problem: Self.antigravitySignedOutMessage), nil, Self.antigravitySignedOutMessage)
+                }
+
+                if auth == nil, !statusResult.succeeded {
+                    let lower = statusCombined.lowercased()
+                    if Self.looksLikeAntigravityAuthError(lower) {
+                        return (.signedOut(problem: Self.antigravitySignedOutMessage), nil, Self.antigravitySignedOutMessage)
+                    }
+                    let message = statusCombined.isEmpty ? "Couldn’t check Antigravity sign-in status." : statusCombined
+                    return (.broken(message: message), nil, message)
+                }
+
+                let modelsResult = try await runner.run(path, ["models"])
+                let models = AntigravityModels.parse(modelsResult.standardOutput)
+                if modelsResult.succeeded, !models.isEmpty {
+                    return (
+                        .signedIn(
+                            account: auth?.account,
+                            authMethod: auth?.authMethod,
+                            verified: true,
+                            modelCount: models.count,
+                            problem: nil
+                        ),
+                        models,
+                        nil
+                    )
+                }
+
+                let combined = (modelsResult.standardError + "\n" + modelsResult.standardOutput).trimmed
+                let lower = combined.lowercased()
+                if Self.looksLikeAntigravityAuthError(lower) {
+                    if auth?.isSignedIn == true {
+                        return (
+                            .signedIn(
+                                account: auth?.account,
+                                authMethod: auth?.authMethod,
+                                verified: false,
+                                modelCount: 0,
+                                problem: Self.antigravitySignedOutMessage
+                            ),
+                            nil,
+                            Self.antigravitySignedOutMessage
+                        )
+                    }
+                    return (.signedOut(problem: Self.antigravitySignedOutMessage), nil, Self.antigravitySignedOutMessage)
+                }
+                let problem: String
+                if !modelsResult.succeeded {
+                    problem = combined.isEmpty ? "Couldn’t list Antigravity models." : combined
+                } else {
+                    problem = "Antigravity returned no available models."
+                }
+                return (
+                    .signedIn(
+                        account: auth?.account,
+                        authMethod: auth?.authMethod,
+                        verified: false,
+                        modelCount: 0,
+                        problem: problem
+                    ),
+                    nil,
+                    problem
+                )
+            } catch {
+                return (.broken(message: error.localizedDescription), nil, error.localizedDescription)
             }
-            let combined = (result.standardError + "\n" + result.standardOutput).trimmed
-            let lower = combined.lowercased()
-            if lower.contains("authentication") || lower.contains("login") || lower.contains("sign in") {
-                return (nil, "Antigravity isn’t signed in. Run `agy login` in Terminal.")
-            }
-            if !result.succeeded {
-                return (nil, combined.isEmpty ? "Couldn’t list Antigravity models." : combined)
-            }
-            return (nil, nil)
-        } catch {
-            return (nil, error.localizedDescription)
         }
+    }
+
+    private static func looksLikeAntigravityAuthError(_ lower: String) -> Bool {
+        lower.contains("authentication")
+            || lower.contains("not signed in")
+            || lower.contains("not logged in")
+            || lower.contains("signed out")
+            || lower.contains("logged out")
+            || lower.contains("login")
+            || lower.contains("sign in")
+            || lower.contains("unauthorized")
+    }
+
+    public static func antigravityAuthStatus(from output: String) -> AntigravityAuthStatus? {
+        let cleaned = stripANSI(output)
+        let lines = cleaned
+            .split(whereSeparator: \.isNewline)
+            .compactMap { raw -> String? in
+                let segment = raw.split(separator: "\r").last.map(String.init) ?? String(raw)
+                let trimmed = segment.trimmed
+                return trimmed.isEmpty ? nil : trimmed
+            }
+
+        for line in lines {
+            let lower = line.lowercased()
+            if lower.contains("not signed in")
+                || lower.contains("not logged in")
+                || lower.contains("signed out")
+                || lower.contains("logged out")
+                || lower.contains("no active session")
+            {
+                return AntigravityAuthStatus(isSignedIn: false, account: nil, authMethod: nil)
+            }
+
+            if let match = line.firstMatch(of: /(?i)(?:signed|logged)\s+in(?:\s+as\s+([^\(\n]+?))?(?:\s*\(([^)\n]+)\))?\.?\s*$/) {
+                let rawAccount = match.output.1.map { String($0).trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "."))) }
+                let account = rawAccount.flatMap { $0.isEmpty ? nil : $0 }
+                let rawMethod = match.output.2.map { String($0).trimmed }
+                let authMethod = rawMethod.flatMap { $0.isEmpty ? nil : $0 }
+                return AntigravityAuthStatus(isSignedIn: true, account: account, authMethod: authMethod)
+            }
+        }
+        return nil
+    }
+
+    private static func stripANSI(_ text: String) -> String {
+        text.replacing(/\u{001B}\[[0-9;]*[A-Za-z]/, with: "")
     }
 
     func checkTool(_ name: String, versionArguments: [String]) async -> ToolCheck {

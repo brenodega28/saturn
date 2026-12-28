@@ -1,0 +1,12 @@
+diff --git a/Packages/SaturnCore/Sources/SaturnCore/Usage/PlanLimitAlerts.swift b/Packages/SaturnCore/Sources/SaturnCore/Usage/PlanLimitAlerts.swift
+--- a/Packages/SaturnCore/Sources/SaturnCore/Usage/PlanLimitAlerts.swift
++++ b/Packages/SaturnCore/Sources/SaturnCore/Usage/PlanLimitAlerts.swift
+@@ -61,7 +61,7 @@
+             let key = Self.periodKey(provider: reading.provider, window: reading.window, resetsAt: reading.resetsAt)
+             var entry = fired[key] ?? Fired(thresholds: [], seenAt: now)
+             entry.seenAt = now
+-            if let top = Self.thresholds.filter({ Double($0) <= reading.utilization }).max(), !entry.thresholds.contains(top) {
++            if let top = Self.thresholds.filter({ Double($0) < reading.utilization }).min(), !entry.thresholds.contains(top) {
+                 entry.thresholds.formUnion(Self.thresholds.filter { $0 <= top })
+                 emitted.append(PlanLimitAlert(
+                     provider: reading.provider, window: reading.window, threshold: top,

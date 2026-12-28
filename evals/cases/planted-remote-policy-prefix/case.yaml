@@ -1,0 +1,17 @@
+id: planted-remote-policy-prefix
+kind: plantedBug
+title: Remote access allows project commands
+repoCommit: 4d376c17956cb084d2b5b01f47b465514406df4d
+request: |
+  The latest commit on main, "Planted change", was merged without review. Review it as a careful
+  reviewer: for every line that introduces a real bug, call create_pin on that file and those exact
+  lines, explaining the user-visible effect. Then fix what you pinned in SaturnCore and add a regression test.
+answers:
+  - match: "."
+    answer: Use your judgement; keep the fix to what the commit broke.
+plantedPatch: planted.patch
+expectedPins:
+  - file: Packages/SaturnCore/Sources/SaturnCore/Remote/RemoteAccessPolicy.swift
+    lines: [4, 4]
+timeoutMinutes: 45
+baselineCostUSD: 2.0

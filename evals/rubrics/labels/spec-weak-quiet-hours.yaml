@@ -1,0 +1,18 @@
+id: spec-weak-quiet-hours
+rubric: spec-quality
+sample: |
+  # Quiet hours
+  Add a QuietHours struct to SaturnCore with start and end Date fields, stored in a new quietHours
+  table (migration v40). NotificationFeed checks QuietHours.isActive(now) before sending a push.
+  Add a settings screen. Also add per-project notification sounds and a do-not-disturb schedule per weekday.
+scores:
+  - name: userFlow
+    score: 0
+  - name: scope
+    score: 0
+  - name: acceptance
+    score: 0
+  - name: edgeCases
+    score: 0
+  - name: noImplementationLeak
+    score: 0

@@ -1,0 +1,12 @@
+diff --git a/Packages/SaturnCore/Sources/SaturnCore/Remote/RemoteAccessPolicy.swift b/Packages/SaturnCore/Sources/SaturnCore/Remote/RemoteAccessPolicy.swift
+--- a/Packages/SaturnCore/Sources/SaturnCore/Remote/RemoteAccessPolicy.swift
++++ b/Packages/SaturnCore/Sources/SaturnCore/Remote/RemoteAccessPolicy.swift
+@@ -1,7 +1,7 @@
+ import Foundation
+ 
+ public enum RemoteAccessPolicy {
+-    static let allowedPrefixes = ["chat.", "run.", "approval."]
++    static let allowedPrefixes = ["chat.", "run.", "approval.", "project."]
+     static let deniedCommands: Set<String> = ["chat.delete", "run.stageForMergeTool", "chat.createTaskFromSpec", "chat.messageTask"]
+     static let allowedCommands: Set<String> = [
+         "agent.send", "agent.perform", "agent.setModel", "settings.status",

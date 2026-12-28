@@ -108,7 +108,7 @@ describe('Details drawer', () => {
     expect(stat('Workers running')).toBe('0')
     const agents = within(drawer).getByRole('region', { name: 'Agents' })
     expect(within(agents).getByText('Front-end Dev')).toBeInTheDocument()
-    expect(within(agents).getByText('Opus · Checker')).toBeInTheDocument()
+    expect(within(agents).getByText('Opus 5.5 · Checker')).toBeInTheDocument()
   })
 
   it('shows the Log tab timeline', async () => {

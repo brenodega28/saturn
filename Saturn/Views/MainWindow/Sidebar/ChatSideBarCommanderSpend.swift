@@ -5,10 +5,22 @@ import SwiftUI
 struct SpendSection: View {
     let spend: CommanderSpend
     let limits: CommanderLimits
+    let refresh: () async -> Void
+    @State private var isRefreshing: Bool
+
+    init(spend: CommanderSpend, limits: CommanderLimits, refresh: @escaping () async -> Void, isRefreshing: Bool = false) {
+        self.spend = spend
+        self.limits = limits
+        self.refresh = refresh
+        _isRefreshing = State(initialValue: isRefreshing)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(title: "Spend")
+            SectionTitle(title: "Spend") {
+                Spacer(minLength: 0)
+                refreshButton
+            }
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     figure("Today", spend.today)
@@ -21,6 +33,30 @@ struct SpendSection: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .sideCard()
         }
+    }
+
+    private var refreshButton: some View {
+        Button {
+            Task {
+                isRefreshing = true
+                await refresh()
+                isRefreshing = false
+            }
+        } label: {
+            ZStack {
+                if isRefreshing {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold))
+                }
+            }
+            .frame(width: 16, height: 16)
+            .foregroundStyle(Tokens.text3)
+        }
+        .buttonStyle(.plain)
+        .disabled(isRefreshing)
+        .accessibilityLabel("Refresh spend")
+        .help("Refresh spend")
     }
 
     private func figure(_ title: String, _ amount: Double) -> some View {

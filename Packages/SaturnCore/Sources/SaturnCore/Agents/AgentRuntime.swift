@@ -95,6 +95,8 @@ public final class AgentRuntime {
     public var apiRetryDelays: [Duration] = [.seconds(60), .seconds(300), .seconds(900), .seconds(1800), .seconds(3600)]
     public var autoFailover = true
     public var availableAntigravityModels: [ModelOption]?
+    public private(set) var claudeModelVersions: [String: String] = [:]
+    @ObservationIgnored public var onClaudeModelVersionsChange: (@MainActor ([String: String]) -> Void)?
     public var isClaudeAccountReady = true
     public var isAntigravityAccountReady = true
     public var providerLimitCooldown: Duration = .seconds(900)
@@ -638,8 +640,22 @@ public final class AgentRuntime {
         return result
     }
 
+    public var modelProviders: [ModelProvider] {
+        ModelCatalog.providers(antigravityModels: availableAntigravityModels, claudeAliasVersions: claudeModelVersions)
+    }
+
+    public func restoreClaudeModelVersions(_ versions: [String: String]) {
+        claudeModelVersions = versions.filter { AgentModel(rawValue: $0.key) != nil && $0.value.hasPrefix("claude-") }
+    }
+
+    func recordClaudeModel(_ reported: String, launchedWith launched: String) {
+        guard AgentModel(rawValue: launched) != nil, reported.hasPrefix("claude-"), claudeModelVersions[launched] != reported else { return }
+        claudeModelVersions[launched] = reported
+        onClaudeModelVersionsChange?(claudeModelVersions)
+    }
+
     func recordProviderFailover(for agent: Agent, from source: AgentProvider, to target: AgentProvider, newModel: String) {
-        let title = ModelCatalog.title(for: newModel, in: ModelCatalog.providers(antigravityModels: availableAntigravityModels))
+        let title = ModelCatalog.title(for: newModel, in: modelProviders)
         if agent.ownsChat, let taskId = agent.taskId {
             let existingEffort = (try? database.task(id: taskId))??.chatEffort
             try? database.setChatModel(model: newModel, effort: existingEffort, chatId: taskId)

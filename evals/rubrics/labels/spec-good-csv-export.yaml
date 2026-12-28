@@ -1,0 +1,29 @@
+id: spec-good-csv-export
+rubric: spec-quality
+sample: |
+  # Export merge history
+  ## Flow
+  1. In the Commander pane the user opens the merge queue's history and taps Export.
+  2. They pick a range: last 7 days (default), last 30 days or all time.
+  3. Saturn copies a Markdown list to the clipboard, one line per merge: date, task title, branch, author agent.
+  4. A toast says "Copied 12 merges".
+  ## Out of scope
+  CSV files, other projects in one export, editing entries.
+  ## Acceptance
+  - With 3 merges in range the clipboard holds exactly 3 lines, newest first.
+  - With none in range Export is disabled and says "No merges in this range".
+  - A merge done on a remote daemon appears with its host name.
+  - The web client offers the same Export with the same output.
+  ## Edge cases
+  Daemon offline: Export shows "Reconnect to export". Titles with Markdown characters are escaped.
+scores:
+  - name: userFlow
+    score: 2
+  - name: scope
+    score: 2
+  - name: acceptance
+    score: 2
+  - name: edgeCases
+    score: 2
+  - name: noImplementationLeak
+    score: 1

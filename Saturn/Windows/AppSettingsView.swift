@@ -94,7 +94,7 @@ private struct GeneralSettings: View {
 private struct AccountsSettings: View {
     var body: some View {
         SettingsPane {
-            ClaudeAccessSettings()
+            AccountsSettingsView()
         }
     }
 }

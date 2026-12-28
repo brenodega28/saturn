@@ -6,7 +6,7 @@ import Testing
         let suggestions = ModelCatalog.suggestions(matching: "")
         #expect(suggestions.prefix(8) == [
             "sonnet", "opus", "haiku", "fable",
-            "claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
+            "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
         ])
         #expect(suggestions.contains("agy:gemini-4-neon-high"))
         #expect(suggestions.contains("agy:gemini-pro-orchestrator-neon"))
@@ -24,7 +24,7 @@ import Testing
 
     @Test func projectModelsAreSuggestedOnceAndOnlyWhenValid() {
         let suggestions = ModelCatalog.suggestions(matching: "claude", including: ["claude-opus-4-1", "opus", "gpt-4", "claude-opus-5-5"])
-        #expect(suggestions.prefix(4) == ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
+        #expect(suggestions.prefix(4) == ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
         #expect(suggestions.contains("claude-opus-4-1"))
         #expect(suggestions.contains("agy:claude-opus-5-5-high"))
         #expect(!suggestions.contains("gpt-4"))

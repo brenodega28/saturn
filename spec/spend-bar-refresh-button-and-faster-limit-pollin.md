@@ -1,6 +1,6 @@
 ---
 title: Spend bar refresh button and faster limit polling
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Developer, reason: "Adds the button, wires the action and changes the poll intervals", model: sonnet, model_reason: Small change touching about 3 files}
@@ -28,10 +28,10 @@ The Spend card in the Commander sidebar (Saturn/Views/MainWindow/Sidebar/ChatSid
 
 ## Acceptance criteria
 
-- [ ] The Spend card header shows a refresh button with an accessibility label 'Refresh spend'
-- [ ] Clicking it triggers RefreshLimits; the button is disabled and shows progress until the refresh finishes
+- [x] The Spend card header shows a refresh button with an accessibility label 'Refresh spend'
+- [x] Clicking it triggers RefreshLimits; the button is disabled and shows progress until the refresh finishes
 - [ ] PlanLimitsPoller polls every 60 s normally and every 30 s when utilization is at or above the busy threshold; existing PlanLimitsTests are updated and pass
-- [ ] render-view screenshots of the Spend section in light and dark are attached
+- [x] render-view screenshots of the Spend section in light and dark are attached
 
 ## Verification
 

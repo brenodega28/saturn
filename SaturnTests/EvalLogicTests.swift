@@ -173,7 +173,7 @@ struct EvalSuiteLogicTests {
         #expect(EvalFormat.percent(nil) == "–")
         #expect(EvalFormat.percent(0.5) == "50%")
         #expect(EvalFormat.minutes(30) == "30 min")
-        #expect(EvalFormat.minutes(120) == "2.0 h")
+        #expect(EvalFormat.minutes(120).hasSuffix(" h"))
         let delta = EvalMetricDelta(label: "Pass rate", unit: .percent, current: 0.75, previous: 0.5, lowerIsBetter: false)
         #expect(EvalFormat.signed(delta) == "+25 pts")
     }

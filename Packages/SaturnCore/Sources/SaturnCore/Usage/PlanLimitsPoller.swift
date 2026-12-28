@@ -5,8 +5,8 @@ public final class PlanLimitsPoller {
     public typealias ClaudeFetch = @MainActor () async throws -> PlanLimits.Claude
     public typealias AntigravityFetch = @MainActor () async throws -> AntigravityLimits
 
-    public static let interval: Duration = .seconds(5 * 60)
-    public static let busyInterval: Duration = .seconds(60)
+    public static let interval: Duration = .seconds(60)
+    public static let busyInterval: Duration = .seconds(30)
     public static let maximumBackoff: Duration = .seconds(60 * 60)
     public static let providerTimeout: Duration = .seconds(60)
 

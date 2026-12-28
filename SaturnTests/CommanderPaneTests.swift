@@ -61,6 +61,50 @@ struct CommanderPaneTests {
         #expect(CommanderLimits(nil).note != nil)
     }
 
+    private func antigravity(_ gemini: (fiveHour: Double, weekly: Double), _ other: (fiveHour: Double, weekly: Double)) -> AntigravityLimits {
+        AntigravityLimits(quotas: [
+            AntigravityQuota(group: "Gemini Models", window: .fiveHour, remaining: gemini.fiveHour),
+            AntigravityQuota(group: "Gemini Models", window: .weekly, remaining: gemini.weekly),
+            AntigravityQuota(group: "Claude and GPT models", window: .fiveHour, remaining: other.fiveHour),
+            AntigravityQuota(group: "Claude and GPT models", window: .weekly, remaining: other.weekly),
+        ])
+    }
+
+    @Test func unusedAntigravityGroupsAreHiddenWhenOnlyClaudeIsUsed() {
+        let limits = PlanLimits(claude: .init(session: .init(utilization: 42), week: .init(utilization: 86)), antigravity: antigravity((100, 100), (100, 100)))
+        #expect(CommanderLimits(limits).bars.map(\.title) == ["Claude 5-hour", "Claude weekly"])
+    }
+
+    @Test func aUsedAntigravityGroupShowsBothRowsAndOthersStayHidden() {
+        let limits = PlanLimits(claude: .init(session: .init(utilization: 10), week: .init(utilization: 20)), antigravity: antigravity((100, 60), (100, 100)))
+        #expect(CommanderLimits(limits).bars.map(\.title) == ["Claude 5-hour", "Claude weekly", "Gemini Models 5-hour", "Gemini Models weekly"])
+    }
+
+    @Test func onlyGeminiUsedHidesClaude() {
+        let limits = PlanLimits(claude: .init(session: .init(utilization: 0), week: .init(utilization: 0)), antigravity: antigravity((90, 100), (100, 100)))
+        #expect(CommanderLimits(limits).bars.map(\.title) == ["Gemini Models 5-hour", "Gemini Models weekly"])
+    }
+
+    @Test func aGroupWithOneUsedWindowShowsBothRows() {
+        let limits = PlanLimits(claude: .init(session: .init(utilization: 0), week: .init(utilization: 5)))
+        #expect(CommanderLimits(limits).bars.map(\.percent) == [0, 5])
+    }
+
+    @Test func noUsageShowsTheYetNote() {
+        let limits = PlanLimits(claude: .init(session: .init(utilization: 0), week: .init(utilization: 0.2)), antigravity: antigravity((100, 100), (100, 100)))
+        let result = CommanderLimits(limits)
+        #expect(result.bars.isEmpty)
+        #expect(result.note == "No plan usage yet")
+        #expect(CommanderLimits(PlanLimits()).note == "No plan usage reported")
+    }
+
+    @Test func signInAndKeychainNotesWinOverTheYetNote() {
+        let signedOut = PlanLimits(claude: .init(session: .init(utilization: 0), needsSignIn: true))
+        #expect(CommanderLimits(signedOut).note == "Claude is not signed in")
+        let locked = PlanLimits(claude: .init(session: .init(utilization: 0), needsKeychainAccess: true))
+        #expect(CommanderLimits(locked).note == "Claude needs keychain access")
+    }
+
     @Test func originCountsReadAsNotPushedAndBehind() {
         let status = OriginStatus(branch: "main", upstream: "origin/main", ahead: 3, behind: 1, recent: [], checkedAt: .now)
         #expect(OriginSummary.counts(status) == "3 commits not pushed / 1 behind")

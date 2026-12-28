@@ -132,7 +132,7 @@ struct CommanderLimits: Equatable {
             self.init(note: "Checking plan limits…")
             return
         }
-        var bars: [LimitBar] = []
+        var reported: [[LimitBar]] = []
         var note: String?
         if let claude = limits.claude {
             if claude.needsKeychainAccess {
@@ -140,16 +140,23 @@ struct CommanderLimits: Equatable {
             } else if claude.needsSignIn {
                 note = "Claude is not signed in"
             }
-            if let session = claude.session { bars.append(Self.bar("Claude 5-hour", session, showsDay: false)) }
-            if let week = claude.week { bars.append(Self.bar("Claude weekly", week, showsDay: true)) }
+            var group: [LimitBar] = []
+            if let session = claude.session { group.append(Self.bar("Claude 5-hour", session, showsDay: false)) }
+            if let week = claude.week { group.append(Self.bar("Claude weekly", week, showsDay: true)) }
+            reported.append(group)
         }
         if let antigravity = limits.antigravity, !antigravity.notInstalled, !antigravity.needsSignIn {
-            for group in PlanLimitsDisplay.groups(antigravity.quotas) {
-                if let quota = group.fiveHour { bars.append(Self.bar("\(group.name) 5-hour", quota, showsDay: false)) }
-                if let quota = group.weekly { bars.append(Self.bar("\(group.name) weekly", quota, showsDay: true)) }
+            for quotaGroup in PlanLimitsDisplay.groups(antigravity.quotas) {
+                var group: [LimitBar] = []
+                if let quota = quotaGroup.fiveHour { group.append(Self.bar("\(quotaGroup.name) 5-hour", quota, showsDay: false)) }
+                if let quota = quotaGroup.weekly { group.append(Self.bar("\(quotaGroup.name) weekly", quota, showsDay: true)) }
+                reported.append(group)
             }
         }
-        self.init(bars: bars, note: bars.isEmpty ? note ?? "No plan usage reported" : note)
+        reported.removeAll(where: \.isEmpty)
+        let bars = reported.filter { group in group.contains { $0.percent > 0 } }.flatMap { $0 }
+        let emptyNote = reported.isEmpty ? "No plan usage reported" : "No plan usage yet"
+        self.init(bars: bars, note: bars.isEmpty ? note ?? emptyNote : note)
     }
 
     private static func bar(_ title: String, _ window: PlanLimits.Window, showsDay: Bool) -> LimitBar {

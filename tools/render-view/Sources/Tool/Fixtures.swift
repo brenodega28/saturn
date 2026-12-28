@@ -102,6 +102,14 @@ enum FixtureCatalog {
         ViewFixture(view: "ProjectPane", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 520)) {
             ProjectPaneFixtures.pane()
         },
+        ViewFixture(view: "SpendSection", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 220)) {
+            SpendSection(spend: CommanderSpend(today: 3.42, week: 24.15), limits: CommanderFixtures.limits, refresh: {})
+                .padding(16).background(Tokens.side)
+        },
+        ViewFixture(view: "SpendSection", name: "refreshing", size: CGSize(width: Tokens.Size.sidebar, height: 220)) {
+            SpendSection(spend: CommanderSpend(today: 3.42, week: 24.15), limits: CommanderFixtures.limits, refresh: {}, isRefreshing: true)
+                .padding(16).background(Tokens.side)
+        },
         ViewFixture(view: "CommanderPane", name: "commander", size: CGSize(width: Tokens.Size.sidebar, height: 1180)) {
             CommanderFixtures.pane(isGeneral: false)
         },

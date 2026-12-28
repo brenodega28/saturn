@@ -100,6 +100,7 @@ public struct LiveState: Codable, Sendable, Hashable {
     public var waitingForCapacity: Set<Int64> = []
     public var apiCooldownUntil: Date?
     public var providerLimits: [String: Date]?
+    public var claudeModelVersions: [String: String]?
     public var usageRevision = 0
     public var environment = DaemonEnvironment()
     public var mcpReady = false
@@ -122,6 +123,7 @@ public struct LiveState: Codable, Sendable, Hashable {
         waitingForCapacity = try container.decode(.waitingForCapacity, or: defaults.waitingForCapacity)
         apiCooldownUntil = try container.decodeIfPresent(Date.self, forKey: .apiCooldownUntil)
         providerLimits = try container.decodeIfPresent([String: Date].self, forKey: .providerLimits)
+        claudeModelVersions = try? container.decodeIfPresent([String: String].self, forKey: .claudeModelVersions)
         usageRevision = try container.decode(.usageRevision, or: defaults.usageRevision)
         environment = try container.decode(.environment, or: defaults.environment)
         mcpReady = try container.decode(.mcpReady, or: defaults.mcpReady)

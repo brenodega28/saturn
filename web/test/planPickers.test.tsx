@@ -26,7 +26,7 @@ describe('Plan pickers in the composer', () => {
     expect(grill).toHaveDisplayValue('Grill: Default')
     expect(mode).toHaveDisplayValue('Development: Spec')
     expect(grill.compareDocumentPosition(mode) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(mode.compareDocumentPosition(screen.getByText(/Opus/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(mode.compareDocumentPosition(screen.getByRole('combobox', { name: 'Model' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('hides both pickers on a Pilot task chat', async () => {
@@ -91,9 +91,9 @@ describe('Optimistic composer pickers', () => {
     await renderApp(server, 1)
     const user = userEvent.setup()
     const model = screen.getByRole('combobox', { name: 'Model' })
-    await user.selectOptions(model, 'Sonnet')
+    await user.selectOptions(model, 'Sonnet 5.5')
     await waitFor(() => expect(useApp.getState().notice).toContain('Couldn’t change the model'))
-    expect(model).toHaveDisplayValue('Opus')
+    expect(model).toHaveDisplayValue('Opus 5.5')
     expect(lastCommand('chat.setModel')?.args).toEqual({ chatID: 1, model: 'sonnet', effort: 'high' })
   })
 
@@ -103,7 +103,7 @@ describe('Optimistic composer pickers', () => {
     const user = userEvent.setup()
     await user.selectOptions(screen.getByRole('combobox', { name: 'Effort' }), 'High')
     await waitFor(() => expect(lastCommand('chat.setModel')?.args).toEqual({ chatID: 1, model: 'opus', effort: 'high' }))
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'Sonnet')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'Sonnet 5.5')
     await waitFor(() => expect(lastCommand('chat.setModel')?.args).toEqual({ chatID: 1, model: 'sonnet', effort: 'high' }))
   })
 })

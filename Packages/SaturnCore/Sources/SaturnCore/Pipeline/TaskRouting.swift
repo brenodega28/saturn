@@ -2,8 +2,8 @@ import Foundation
 
 @MainActor
 public protocol TaskHost: AnyObject {
-    func createTask(fromDraft draftId: String?, inChat chatId: Int64) async throws -> Chat
-    func createVibeTask(draftId: String, target: Project?, inChat chatId: Int64) async throws -> Chat
+    func createTasks(fromDraft draftId: String?, dependsOn: [Int64], inChat chatId: Int64) async throws -> [Chat]
+    func createVibeTask(draftId: String, target: Project?, dependsOn: [Int64], inChat chatId: Int64) async throws -> Chat
     func deliverToTask(_ task: Chat, message: String) async throws
     func approveTaskSpec(taskId: Int64) async throws
     func startProposal(_ proposal: ChatMessage) async throws
@@ -35,24 +35,58 @@ extension AgentRunDriver {
         return chat
     }
 
-    func createTask(fromDraft draftId: String?, inline: SpecDraftRequest? = nil, from agent: Agent) async throws -> String {
+    func createTask(fromDraft draftId: String?, inline: SpecDraftRequest? = nil, dependsOn: [Int64] = [], from agent: Agent) async throws -> String {
         let chat = try requireMainChat(agent)
         guard let chatId = chat.id, let taskHost else { throw HandoffError.notAllowed("Saturn can’t create tasks here.") }
         let mode = chat.effectivePlanMode
         let vibe = mode == .vibe || (mode == .auto && inline != nil)
         if !vibe, inline != nil { throw HandoffError.notAllowed(Self.inlineInSpecMode) }
-        let task: Chat
+        try checkDependencies(dependsOn, in: chat)
+        let tasks: [Chat]
         do {
             if vibe {
                 let (draftId, target) = try writeVibeSpec(inline, mode: mode, from: agent)
-                task = try await taskHost.createVibeTask(draftId: draftId, target: target, inChat: chatId)
+                tasks = [try await taskHost.createVibeTask(draftId: draftId, target: target, dependsOn: dependsOn, inChat: chatId)]
             } else {
-                task = try await taskHost.createTask(fromDraft: draftId, inChat: chatId)
+                tasks = try await taskHost.createTasks(fromDraft: draftId, dependsOn: dependsOn, inChat: chatId)
             }
         } catch let error as HandoffError {
             throw error
         } catch {
             throw HandoffError.notAllowed("Saturn couldn’t create the task: \(error.localizedDescription)")
+        }
+        return createdReply(tasks)
+    }
+
+    private func checkDependencies(_ ids: [Int64], in chat: Chat) throws {
+        let database = runtime.database
+        var problems: [String] = []
+        for id in ids {
+            guard let task = try database.task(id: id), task.isTask, !task.isMainChat else {
+                problems.append("Task \(id) doesn’t exist.")
+                continue
+            }
+            if !isGlobal(chat), task.projectId != chat.projectId { problems.append("Task \(id) “\(task.title)” is in another project.") }
+            if task.isClosed, try !database.hasMerged(taskId: id) { problems.append("Task \(id) “\(task.title)” was closed without merging.") }
+        }
+        guard problems.isEmpty else { throw HandoffError.notAllowed((["depends_on can’t use these tasks:"] + problems).joined(separator: "\n")) }
+    }
+
+    private func createdReply(_ tasks: [Chat]) -> String {
+        let database = runtime.database
+        func line(_ task: Chat) -> String {
+            let waiting = database.waitingOn(task)
+            let state = waiting.isEmpty ? "its run started" : "waiting on " + waiting.map { "“\($0)”" }.joined(separator: ", ")
+            return "task \(task.id ?? 0) “\(task.title)”: \(state)"
+        }
+        guard tasks.count == 1, let task = tasks.first else {
+            let lines = tasks.map { "- " + line($0) }.joined(separator: "\n")
+            return "Created \(tasks.count) tasks from the roadmap:\n\(lines)\nEach Pilot has its spec and brief. A waiting task starts on its own once everything it depends on has merged. They report back here. End your turn now."
+        }
+        let waiting = database.waitingOn(task)
+        guard waiting.isEmpty else {
+            let titles = waiting.map { "“\($0)”" }.joined(separator: ", ")
+            return "Created task \(task.id ?? 0) “\(task.title)”. It waits on \(titles) and starts on its own once they merge. It reports back here. End your turn now."
         }
         return "Created task \(task.id ?? 0) “\(task.title)”. Its Pilot has the spec and brief, and its run started. It reports back here when it finishes, needs the user or fails. End your turn now."
     }
@@ -73,6 +107,7 @@ extension AgentRunDriver {
             ("acceptance_criteria", request.acceptanceCriteria.isEmpty), ("workers", request.workers.isEmpty),
         ]
         if let missing = required.first(where: \.1) { throw HandoffError.missing(missing.0) }
+        if request.isRoadmap { throw HandoffError.notAllowed("create_task takes one task. Draft a roadmap of several tasks with `\(HandoffTool.draftSpec.qualifiedName)` instead.") }
         let target = try specTarget(request.project, for: agent)
         if generalChat(of: agent) != nil, try remoteTasks?.remoteTarget(request.project, local: GlobalTargets.taskProjects(runtime.database)) != nil { throw HandoffError.notAllowed(Self.vibeOnSSHHost(mode)) }
         let draftId = "vibe-" + UUID().uuidString.prefix(8).lowercased()
@@ -142,7 +177,7 @@ extension AgentRunDriver {
             for: task, latestRun: latest,
             currentStep: latest.flatMap { run in run.currentStep.flatMap { engine?.pipeline(for: run).step($0) } },
             hold: hold, openRequests: open.map(\.kind), pendingPermissions: permissions, hasOpenProposal: proposals.contains(taskId),
-            commanderIsWorking: owner.map { $0.isRunning || $0.isQueued } ?? false
+            commanderIsWorking: owner.map { $0.isRunning || $0.isQueued } ?? false, waitingOn: database.waitingOn(task)
         )
     }
 

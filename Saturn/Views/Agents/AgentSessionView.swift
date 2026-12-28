@@ -60,7 +60,7 @@ struct AgentSessionView: View {
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) {
-                        Text("\(workspace.role(for: agent, in: project)?.name ?? "Builder")\(agent.skills.isEmpty ? "" : " · \(agent.skills.joined(separator: ", "))") ·\(session.transcript.session?.model ?? agent.model.modelTitle)")
+                        Text("\(workspace.role(for: agent, in: project)?.name ?? "Builder")\(agent.skills.isEmpty ? "" : " · \(agent.skills.joined(separator: ", "))") ·\(session.transcript.session?.model ?? model.modelTitle(agent.model))")
                         Text(agent.tokensAndCost).font(.system(size: 12, design: .monospaced))
                         Text("started \(Text(agent.createdAt, style: .relative)) ago")
                     }

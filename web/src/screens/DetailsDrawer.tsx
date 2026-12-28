@@ -111,7 +111,7 @@ function ProjectPane({ summary }: { summary: ChatSummary }) {
               <Avatar kind={agentKind(agent)} name={agent.name} size={36} busy={worker === 'working'} />
               <span className="body">
                 <span className="name" style={{ fontWeight: 600 }}>{agent.name}</span>
-                <span className="sub">{modelTitle(agent.model, selectLive(state).agyModels)} · {KIND_NAMES[agentKind(agent)]}</span>
+                <span className="sub">{modelTitle(agent.model, selectLive(state).agyModels, selectLive(state).claudeModelVersions)} · {KIND_NAMES[agentKind(agent)]}</span>
               </span>
               <span className={`state tone-${tone}`}><span className={`fill-${tone}`} aria-hidden="true" />{WORKER_LABEL[worker]}</span>
             </div>

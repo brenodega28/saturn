@@ -206,6 +206,7 @@ public enum CommandErrorCode: String, Codable, Sendable {
     case invalidArguments
     case failed
     case forbidden
+    case hasDependents
     case differentHistory
     case notARepository
     case alreadyLinked

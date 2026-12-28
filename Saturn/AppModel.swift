@@ -91,6 +91,7 @@ final class AppModel {
     var isAppOutputShown = false
     var composerPrefill: String?
     var pendingChatDeletion: DaemonChat?
+    var dependentsPrompt: DependentsPrompt?
     var activeClones: [String: Date] = [:]
     var isOffline = false
     var pinPrompt: PinPrompt?
@@ -240,8 +241,16 @@ final class AppModel {
         environment?.agyModels ?? local.connection.live.environment.agyModels
     }
 
+    var claudeModelVersions: [String: String] {
+        local.connection.live.claudeModelVersions ?? [:]
+    }
+
     var modelProviders: [ModelProvider] {
-        ModelCatalog.providers(antigravityModels: availableAntigravityModels)
+        ModelCatalog.providers(antigravityModels: availableAntigravityModels, claudeAliasVersions: claudeModelVersions)
+    }
+
+    func modelTitle(_ model: String) -> String {
+        ModelCatalog.title(for: model, in: modelProviders)
     }
 
     var autoFailover: Bool {

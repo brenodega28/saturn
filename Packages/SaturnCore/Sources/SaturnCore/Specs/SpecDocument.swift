@@ -110,12 +110,15 @@ public struct SpecDocument: Sendable, Hashable {
     public var preamble: String
     public var extraSections: [SpecSection]
     public var extraFrontMatter: String
+    public var tasks: [SpecTask]
 
     public init(
         title: String, status: SpecStatus = .draft, version: Int = 1, workers: [SpecWorker] = [], owner: String = "", linkedRuns: [Int64] = [], created: Date = .now,
         summary: String = "", brief: String = "", interfaces: [String] = [], outOfScope: [String] = [], acceptanceCriteria: [SpecCriterion] = [],
-        verification: String = "", preamble: String = "", extraSections: [SpecSection] = [], extraFrontMatter: String = ""
+        verification: String = "", preamble: String = "", extraSections: [SpecSection] = [], extraFrontMatter: String = "",
+        tasks: [SpecTask] = []
     ) {
+        self.tasks = tasks
         self.title = title
         self.status = status
         self.version = max(1, version)
@@ -148,7 +151,9 @@ public struct SpecDocument: Sendable, Hashable {
         }
     }
 
-    static let knownKeys: Set<String> = ["title", "status", "version", "workers", "workflow", "owner", "linked_runs", "created", "brief"]
+    static let knownKeys: Set<String> = ["title", "status", "version", "workers", "workflow", "owner", "linked_runs", "created", "brief", "tasks"]
+
+    public var isRoadmap: Bool { !tasks.isEmpty }
 
     public init(markdown: String) throws {
         let (frontMatter, body) = Self.splitFrontMatter(markdown)
@@ -169,10 +174,13 @@ public struct SpecDocument: Sendable, Hashable {
         let heading = preamble.split(separator: "\n").first { $0.hasPrefix("# ") }.map { String($0.dropFirst(2)).trimmingCharacters(in: .whitespaces) }
         guard let title = Self.string(fields["title"])?.nilIfEmpty ?? heading?.nilIfEmpty else { throw SpecDocumentError.missingTitle }
 
+        var tasks = Self.tasks(fields["tasks"])
         var known: [Heading: String] = [:]
         var extra: [SpecSection] = []
         for section in sections {
-            if let kind = Heading(lenient: section.heading), known[kind] == nil {
+            if let index = Self.taskIndex(for: section.heading, in: tasks) {
+                Self.fill(&tasks[index], from: section.body)
+            } else if let kind = Heading(lenient: section.heading), known[kind] == nil {
                 known[kind] = section.body
             } else {
                 extra.append(section)
@@ -195,7 +203,8 @@ public struct SpecDocument: Sendable, Hashable {
             verification: Self.paragraph(known[.verification]),
             preamble: preamble.trimmingCharacters(in: .whitespacesAndNewlines),
             extraSections: extra,
-            extraFrontMatter: frontMatter.map(Self.unknownFrontMatter) ?? ""
+            extraFrontMatter: frontMatter.map(Self.unknownFrontMatter) ?? "",
+            tasks: tasks
         )
     }
 
@@ -219,6 +228,7 @@ public struct SpecDocument: Sendable, Hashable {
             front.insert(contentsOf: lines, at: 3)
         }
         if !brief.isEmpty { front.append("brief: \(Self.yamlScalar(brief))") }
+        if !tasks.isEmpty { front += ["tasks:"] + tasks.flatMap(Self.frontMatterLines) }
         let extraFront = extraFrontMatter.trimmingCharacters(in: .newlines)
         if !extraFront.isEmpty { front.append(extraFront) }
 
@@ -229,6 +239,7 @@ public struct SpecDocument: Sendable, Hashable {
         parts.append(Self.section(.outOfScope, outOfScope.map { "- \($0)" }.joined(separator: "\n")))
         parts.append(Self.section(.acceptanceCriteria, acceptanceCriteria.map { "- [\($0.checked ? "x" : " ")] \($0.text)" }.joined(separator: "\n")))
         parts.append(Self.section(.verification, verification))
+        parts += tasks.map(taskSection)
         for section in extraSections {
             let body = section.body.trimmingCharacters(in: .newlines)
             parts.append("## \(section.heading)" + (body.isEmpty ? "" : "\n\n" + body))
@@ -241,6 +252,71 @@ public struct SpecDocument: Sendable, Hashable {
     }
 
     public var checkedCount: Int { acceptanceCriteria.count(where: \.checked) }
+
+    static let taskHeadingPrefix = "Task:"
+
+    private static func frontMatterLines(_ task: SpecTask) -> [String] {
+        var lines = ["  - key: \(yamlScalar(task.key))", "    title: \(yamlScalar(task.title))"]
+        if !task.brief.isEmpty { lines.append("    brief: \(yamlScalar(task.brief))") }
+        lines.append("    depends_on: [\(task.dependsOn.map(yamlScalar).joined(separator: ", "))]")
+        if !task.workers.isEmpty { lines += ["    workers:"] + task.workers.map { "      - \(workerLine($0))" } }
+        if !task.interfaces.isEmpty { lines += ["    interfaces:"] + task.interfaces.map { "      - \(yamlScalar($0))" } }
+        if !task.outOfScope.isEmpty { lines += ["    out_of_scope:"] + task.outOfScope.map { "      - \(yamlScalar($0))" } }
+        if !task.verification.isEmpty { lines.append("    verification: \(yamlScalar(task.verification))") }
+        return lines
+    }
+
+    private static func workerLine(_ worker: SpecWorker) -> String {
+        let reason = worker.reason.map { ", reason: \(yamlScalar($0))" } ?? ""
+        let skills = worker.skills.isEmpty ? "" : ", skills: [\(worker.skills.map(yamlScalar).joined(separator: ", "))]"
+        let model = worker.model.map { ", model: \(yamlScalar($0))" } ?? ""
+        let modelReason = worker.modelReason.map { ", model_reason: \(yamlScalar($0))" } ?? ""
+        return "{role: \(yamlScalar(worker.role)), name: \(yamlScalar(worker.name))\(reason)\(skills)\(model)\(modelReason)}"
+    }
+
+    private func taskSection(_ task: SpecTask) -> String {
+        let titles = Dictionary(tasks.map { ($0.key, $0.title) }, uniquingKeysWith: { first, _ in first })
+        var parts = ["## \(Self.taskHeadingPrefix) \(task.title)"]
+        if !task.summary.isEmpty { parts.append("### Summary\n\n\(task.summary)") }
+        if !task.acceptanceCriteria.isEmpty {
+            parts.append("### Acceptance criteria\n\n" + task.acceptanceCriteria.map { "- [ ] \($0)" }.joined(separator: "\n"))
+        }
+        let dependencies = task.dependsOn.map { titles[$0] ?? $0 }
+        parts.append("### Depends on\n\n" + (dependencies.isEmpty ? "Nothing; it starts when the spec is approved." : dependencies.map { "- \($0)" }.joined(separator: "\n")))
+        return parts.joined(separator: "\n\n")
+    }
+
+    private static func taskIndex(for heading: String, in tasks: [SpecTask]) -> Int? {
+        guard heading.lowercased().hasPrefix(taskHeadingPrefix.lowercased()) else { return nil }
+        let title = heading.dropFirst(taskHeadingPrefix.count).trimmingCharacters(in: .whitespaces)
+        return tasks.firstIndex { $0.title == title } ?? tasks.firstIndex { $0.title.lowercased() == title.lowercased() }
+    }
+
+    private static func fill(_ task: inout SpecTask, from body: String) {
+        var parts: [String: [String]] = [:]
+        var current: String?
+        for line in body.components(separatedBy: "\n") {
+            if line.hasPrefix("### ") {
+                current = line.dropFirst(4).trimmingCharacters(in: .whitespaces).lowercased()
+                continue
+            }
+            if let current { parts[current, default: []].append(line) }
+        }
+        task.summary = paragraph(parts["summary"]?.joined(separator: "\n"))
+        task.acceptanceCriteria = checklist(parts["acceptance criteria"]?.joined(separator: "\n")).map(\.text)
+    }
+
+    private static func tasks(_ value: Any?) -> [SpecTask] {
+        guard let items = value as? [Any] else { return [] }
+        return items.compactMap { item in
+            guard let map = item as? [String: Any], let key = string(map["key"])?.nilIfEmpty, let title = string(map["title"])?.nilIfEmpty else { return nil }
+            return SpecTask(
+                key: key, title: title, brief: string(map["brief"]) ?? "", interfaces: strings(map["interfaces"]),
+                outOfScope: strings(map["out_of_scope"]), verification: string(map["verification"]) ?? "",
+                workers: workers(map["workers"]), dependsOn: strings(map["depends_on"])
+            )
+        }
+    }
 
     private static func section(_ heading: Heading, _ body: String) -> String {
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)

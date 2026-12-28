@@ -21,7 +21,15 @@ extension SaturnHost {
         router.register(ChatCommands.Close.self) { [unowned self] command in
             let chat = try requireChat(command.chatID)
             let project = try requireProject(chat.projectId)
-            return try await chatSession.close(chat, as: command.reason, in: project, git: try requireGit(for: project))
+            let git = try requireGit(for: project)
+            return try await Self.refusingDependents {
+                try await chatSession.close(chat, as: command.reason, withDependents: command.withDependents, in: project, git: git)
+            }
+        }
+        router.register(ChatCommands.Dependents.self) { [unowned self] command in
+            _ = try requireChat(command.chatID)
+            let dependents = try database.openDependents(of: command.chatID)
+            return ChatCommands.DependentTasks(dependents: dependents.compactMap { task in task.id.map { .init(id: $0, title: task.title) } })
         }
         router.register(ChatCommands.ReviewSpec.self) { [unowned self] command in
             _ = try requireChat(command.chatID)
@@ -80,7 +88,10 @@ extension SaturnHost {
         router.register(ChatCommands.Delete.self) { [unowned self] command in
             let chat = try requireChat(command.chatID)
             let project = try requireProject(chat.projectId)
-            try await chatSession.delete(chat, in: project, git: try requireGit(for: project))
+            let git = try requireGit(for: project)
+            try await Self.refusingDependents {
+                try await chatSession.delete(chat, withDependents: command.withDependents, in: project, git: git)
+            }
             return Done()
         }
         router.register(ChatCommands.Rename.self) { [unowned self] command in
@@ -190,5 +201,13 @@ extension SaturnHost {
             }
         }
         return run
+    }
+
+    static func refusingDependents<T>(_ body: () async throws -> T) async throws -> T {
+        do {
+            return try await body()
+        } catch let error as TaskDependencyError {
+            throw CommandFailure(code: .hasDependents, message: error.localizedDescription)
+        }
     }
 }

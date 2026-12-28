@@ -467,6 +467,9 @@ extension AppDatabase {
             }
         }
         migrator.registerMigration("v42-chat-providers", migrate: ChatProviders.migrate)
+        migrator.registerMigration("v43-task-dependencies") { db in
+            try db.alter(table: "task") { t in t.add(column: "dependsOnTaskIds", .text) }
+        }
 
         return migrator
     }

@@ -98,6 +98,11 @@ import Testing
 
 @MainActor
 @Suite struct PlanLimitPollerGuardTests {
+    @Test func defaultIntervalsAreSixtyAndThirtySeconds() {
+        #expect(PlanLimitsPoller.interval == .seconds(60))
+        #expect(PlanLimitsPoller.busyInterval == .seconds(30))
+    }
+
     @Test func pollsEveryMinuteWhileAnyWindowIsBusy() async {
         var week = 80.0
         let poller = PlanLimitsPoller(
@@ -105,10 +110,10 @@ import Testing
             antigravity: { .notInstalledLimits }
         )
         _ = await poller.refresh()
-        #expect(poller.pollInterval == .seconds(60))
+        #expect(poller.pollInterval == .seconds(30))
         week = 20
         _ = await poller.refresh()
-        #expect(poller.pollInterval == .seconds(300))
+        #expect(poller.pollInterval == .seconds(60))
     }
 
     @Test func publishesGuardsAndClearsThemAtReset() async {
@@ -122,7 +127,7 @@ import Testing
         poller.onGuardsChange = { changes.append($0) }
         _ = await poller.refresh()
         #expect(poller.guards.map(\.window) == ["week"])
-        #expect(poller.delayUntilNextCheck == .seconds(60))
+        #expect(poller.delayUntilNextCheck == .seconds(30))
         poller.threshold = 0.95
         #expect(poller.guards.isEmpty)
         poller.threshold = 0.9

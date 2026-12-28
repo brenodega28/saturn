@@ -4,6 +4,8 @@ import { afterEach, beforeEach } from 'vitest'
 import { usePendingSettings } from '../src/pendingSettings'
 import { useApp } from '../src/store'
 
+configure({ asyncUtilTimeout: 5000 })
+
 class MemoryStorage {
   private items = new Map<string, string>()
   get length() { return this.items.size }

@@ -29,11 +29,19 @@ struct FirstRunView: View {
                     }
                     Divider().overlay(Theme.hairline)
                     ProviderRow(status: report.provider)
-                    if let agy = report.agy {
+                    if report.agy != nil || report.agyStatus != nil {
                         Divider().overlay(Theme.hairline)
-                        ToolRow(name: "Antigravity", check: agy) {
-                            Text("Install the \(Text("agy").font(Theme.monospaced)) CLI and run \(Text("agy login").font(Theme.monospaced)), then check again.")
-                        }
+                        FirstRunAntigravityRow(
+                            agy: report.agy,
+                            status: report.resolvedAntigravityStatus,
+                            isReady: report.isAntigravityReady,
+                            busyAction: model.antigravityAuthAction,
+                            error: model.antigravityAuthError,
+                            lastVerifiedAt: model.antigravityLastVerifiedAt,
+                            onSignIn: { Task { await model.signInAntigravity() } },
+                            onSignOut: { Task { await model.signOutAntigravity() } },
+                            onVerify: { Task { await model.verifyAntigravity() } }
+                        )
                     }
                     if let node = report.node {
                         Divider().overlay(Theme.hairline)
@@ -147,6 +155,58 @@ private struct NodeRow: View {
     }
 }
 
+struct FirstRunAntigravityRow: View {
+    let agy: ToolCheck?
+    let status: AntigravityStatus
+    let isReady: Bool
+    var busyAction: AntigravityAuthAction?
+    var error: String?
+    var lastVerifiedAt: Date?
+    var onSignIn: () -> Void = {}
+    var onSignOut: () -> Void = {}
+    var onVerify: () -> Void = {}
+
+    var body: some View {
+        CheckRow(title: "Antigravity", isOK: isReady, summary: summary) {
+            VStack(alignment: .leading, spacing: 8) {
+                if case .found(let path, _) = agy {
+                    Text(path.path.abbreviatingHome)
+                        .font(Theme.monospaced)
+                        .foregroundStyle(Theme.tertiaryText)
+                }
+                AntigravityAccountContent(
+                    status: status,
+                    agyCheck: agy,
+                    busyAction: busyAction,
+                    error: error,
+                    lastVerifiedAt: lastVerifiedAt,
+                    showsHeader: false,
+                    onSignIn: onSignIn,
+                    onSignOut: onSignOut,
+                    onVerify: onVerify
+                )
+            }
+        }
+    }
+
+    private var summary: String {
+        switch (agy, status) {
+        case (.found(_, let version)?, .signedIn(_, _, true, let count, nil)) where count > 0:
+            return "\(version) · Verified"
+        case (.found(_, let version)?, .signedOut):
+            return "\(version) · Not signed in"
+        case (.found(_, let version)?, .signedIn):
+            return "\(version) · Needs attention"
+        case (.missing?, _), (nil, .notInstalled):
+            return "Not found"
+        case (.broken?, _), (_, .broken):
+            return "Fails to run"
+        default:
+            return "Not ready"
+        }
+    }
+}
+
 private struct ProviderRow: View {
     let status: ProviderStatus
 
@@ -160,6 +220,22 @@ private struct ProviderRow: View {
 struct ProviderChoice: View {
     @Environment(AppModel.self) private var model
     let status: ProviderStatus
+
+    var body: some View {
+        ProviderChoiceContent(
+            status: status,
+            onChoose: { mode in Task { await model.chooseProvider(mode) } },
+            onSaveKey: { key in Task { await model.saveAPIKey(key) } },
+            onRemoveKey: { Task { await model.removeAPIKey() } }
+        )
+    }
+}
+
+struct ProviderChoiceContent: View {
+    let status: ProviderStatus
+    var onChoose: (ProviderMode) -> Void = { _ in }
+    var onSaveKey: (String) -> Void = { _ in }
+    var onRemoveKey: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -179,11 +255,11 @@ struct ProviderChoice: View {
                     HStack {
                         Label("Key stored in your Keychain", systemImage: "key.fill").foregroundStyle(Theme.successText)
                         Spacer()
-                        Button("Remove Key", role: .destructive) { Task { await model.removeAPIKey() } }
+                        Button("Remove Key", role: .destructive, action: onRemoveKey)
                             .buttonStyle(.pill)
                     }
                 } else {
-                    APIKeyField()
+                    APIKeyField(onSave: onSaveKey)
                 }
             case .claudeSignIn(let account, let isSignedIn):
                 if isSignedIn {
@@ -201,7 +277,7 @@ struct ProviderChoice: View {
     private func option(_ mode: ProviderMode) -> some View {
         let isSelected = status.mode == mode
         return Button {
-            Task { await model.chooseProvider(mode) }
+            onChoose(mode)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
@@ -228,7 +304,7 @@ struct ProviderChoice: View {
 }
 
 struct APIKeyField: View {
-    @Environment(AppModel.self) private var model
+    var onSave: (String) -> Void
     @State private var key = ""
 
     var body: some View {
@@ -245,7 +321,7 @@ struct APIKeyField: View {
     private func save() {
         let value = key
         key = ""
-        Task { await model.saveAPIKey(value) }
+        onSave(value)
     }
 }
 

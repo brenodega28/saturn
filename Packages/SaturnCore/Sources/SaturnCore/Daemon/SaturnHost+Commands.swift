@@ -434,6 +434,12 @@ extension SaturnHost {
             try secrets.delete(.anthropicAPIKey)
             return await checkEnvironment()
         }
+        router.register(SettingsCommands.SignInAntigravity.self) { [unowned self] _ in
+            try await signInAntigravity()
+        }
+        router.register(SettingsCommands.SignOutAntigravity.self) { [unowned self] _ in
+            try await signOutAntigravity()
+        }
         router.register(SettingsCommands.CheckEnvironment.self) { [unowned self] _ in
             await checkEnvironment()
         }

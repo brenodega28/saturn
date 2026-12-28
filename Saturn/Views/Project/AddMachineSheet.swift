@@ -181,7 +181,7 @@ struct AddMachineSheet: View {
         switch kind {
         case .thisMac:
             guard let localPath else { return }
-            target = .thisMac
+            target = workspace.isRemote ? ProjectMachineCommands.MachineSpec(daemonID: workspace.app.localID) : .thisMac
             path = localPath
         case .ssh:
             guard let connection, let browser else { return }

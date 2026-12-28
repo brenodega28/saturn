@@ -36,7 +36,8 @@ extension DaemonWorkspace {
     func chatMachineChoice(_ chat: Chat?) -> String? {
         guard let chat else { return nil }
         if let id = chat.id, let override = chatMachineOverrides[id] { return override }
-        return chat.machineDaemonId
+        guard let id = chat.id else { return nil }
+        return (try? database.chatMachine(chatId: id)) ?? nil
     }
 
     func chatMachine(_ chat: Chat?, in project: Project) -> ProjectMachine? {

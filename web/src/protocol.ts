@@ -394,36 +394,6 @@ export interface CommandFailure {
   message: string
 }
 
-export interface ProjectMachine {
-  daemonID: UUID
-  name: string
-  path: string
-  memberProjectID: number
-  isHome: boolean
-  isReachable: boolean
-  removedAt?: ISODate | null
-}
-
-export type MachineSpec = { local: true } | { destination: string }
-
-export interface AddMachineArgs {
-  projectID: number
-  machine: MachineSpec
-  path: string
-}
-
-export interface AddedMachine { machine: ProjectMachine }
-
-export interface RemoveMachineArgs {
-  projectID: number
-  daemonID: UUID
-}
-
-export interface ProjectMachineList {
-  home: ProjectMachine
-  machines: ProjectMachine[]
-}
-
 export interface ResultEnvelope {
   id: UUID
   ok?: Base64

@@ -71,10 +71,39 @@ public enum ChatCommands {
         public typealias Response = Chat
         public var chatID: Int64
         public var reason: RequestCloseReason
-        public init(chatID: Int64, reason: RequestCloseReason) {
+        public var withDependents: Bool
+        public init(chatID: Int64, reason: RequestCloseReason, withDependents: Bool = false) {
             self.chatID = chatID
             self.reason = reason
+            self.withDependents = withDependents
         }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            chatID = try container.decode(Int64.self, forKey: .chatID)
+            reason = try container.decode(RequestCloseReason.self, forKey: .reason)
+            withDependents = try container.decodeIfPresent(Bool.self, forKey: .withDependents) ?? false
+        }
+    }
+
+    public struct Dependents: DaemonCommand {
+        public static let name = "chat.dependents"
+        public typealias Response = DependentTasks
+        public var chatID: Int64
+        public init(chatID: Int64) { self.chatID = chatID }
+    }
+
+    public struct DependentTasks: Codable, Sendable, Equatable {
+        public struct Task: Codable, Sendable, Equatable {
+            public var id: Int64
+            public var title: String
+            public init(id: Int64, title: String) {
+                self.id = id
+                self.title = title
+            }
+        }
+        public var dependents: [Task]
+        public init(dependents: [Task]) { self.dependents = dependents }
     }
 
     public struct ReviewSpec: DaemonCommand {
@@ -171,7 +200,17 @@ public enum ChatCommands {
     public struct Delete: DaemonCommand {
         public static let name = "chat.delete"
         public var chatID: Int64
-        public init(chatID: Int64) { self.chatID = chatID }
+        public var withDependents: Bool
+        public init(chatID: Int64, withDependents: Bool = false) {
+            self.chatID = chatID
+            self.withDependents = withDependents
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            chatID = try container.decode(Int64.self, forKey: .chatID)
+            withDependents = try container.decodeIfPresent(Bool.self, forKey: .withDependents) ?? false
+        }
     }
 
     public struct Rename: DaemonCommand {

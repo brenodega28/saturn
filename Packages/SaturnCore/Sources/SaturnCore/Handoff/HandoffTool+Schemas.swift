@@ -128,6 +128,14 @@ extension HandoffTool {
                 "limit": .object(["type": .string("integer"), "minimum": .number(1), "description": .string("How many items to show; defaults to \(ChatReader.defaultLimit)")]),
             ], required: ["request_id"])
         case .draftSpec:
+            let worker = object([
+                "role": string("The role id from .saturn/roles that does this part"),
+                "name": string("The worker's display name, such as Django Dev 1"),
+                "reason": string("One short line on what this worker does and why it is needed"),
+                "skills": array(string("An installed skill this worker loads")),
+                "model": string("The model this worker runs. Builders and checkers take one from your provider's crew pair, such as sonnet or opus on Claude"),
+                "model_reason": string("One short line on why this worker gets this model"),
+            ], required: ["role", "name"])
             return object([
                 "title": string("Short title of the spec; it also names the file"),
                 "owner": string("Who owns the spec, if the user said"),
@@ -139,15 +147,20 @@ extension HandoffTool {
                 "verification": string("How to verify the whole change end to end"),
                 "draft_id": string("In the Commander chat: a short kebab-case id naming this draft, one per prospective task, so several specs can be drafted side by side. Reuse it to revise that draft"),
                 "project": string("In the General chat (required there): the name or id of the open project the task runs in, from list_projects; for a project on an SSH host pass name@host, such as api@build-box. Leave it out in a project's chat"),
-                "workers": array(object([
-                    "role": string("The role id from .saturn/roles that does this part"),
-                    "name": string("The worker's display name, such as Django Dev 1"),
-                    "reason": string("One short line on what this worker does and why it is needed"),
-                    "skills": array(string("An installed skill this worker loads")),
-                    "model": string("The model this worker runs. Builders and checkers take one from your provider's crew pair, such as sonnet or opus on Claude"),
-                    "model_reason": string("One short line on why this worker gets this model"),
-                ], required: ["role", "name"])),
-            ], required: ["title", "summary", "acceptance_criteria", "workers"])
+                "workers": array(worker),
+                "tasks": array(object([
+                    "key": string("Kebab-case id of this task, unique in the roadmap, such as engine-api"),
+                    "title": string("Short title of this task"),
+                    "brief": string("One or two plain sentences on what this task changes"),
+                    "summary": string("One paragraph: what this task does"),
+                    "interfaces": array(string("An interface this task adds or changes, frozen so dependent tasks can build on it")),
+                    "out_of_scope": array(string("Something this task deliberately doesn't do")),
+                    "acceptance_criteria": array(string("A checkable statement that is true when this task is done")),
+                    "verification": string("How to verify this task end to end"),
+                    "workers": array(worker),
+                    "depends_on": array(string("The key of a task in this roadmap that must merge before this one starts")),
+                ], required: ["key", "title", "brief", "summary", "acceptance_criteria", "workers"])),
+            ], required: ["title", "summary", "acceptance_criteria"])
         case .proposeSetup:
             let kinds = JSONValue.array(AgentKind.spawnable.map { JSONValue.string($0.rawValue) })
             return object([
@@ -195,6 +208,11 @@ extension HandoffTool {
             if case .object(let spec) = HandoffTool.draftSpec.inputSchema, case .object(let fields)? = spec["properties"] { properties = fields }
             properties["draft_id"] = string("Spec mode, or Auto mode for drafted work: the approved draft's draft_id; leave it out for the draft without one. Ignored in Vibe mode")
             properties["title"] = string("Vibe mode, or Auto mode for small work (required there): short title of the task; it also names the spec file")
+            properties["tasks"] = nil
+            properties["depends_on"] = array(.object([
+                "type": .string("integer"),
+                "description": .string("The id of a task in this project, from list_tasks, that must merge before this one starts"),
+            ]))
             return object(properties, required: [])
         case .listTasks, .listProjects, .mergeQueue:
             return object([:], required: [])

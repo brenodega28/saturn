@@ -474,6 +474,8 @@ interface DaemonEnvironment {
   agyPath?: string
   agyProblem?: string
   agyModels?: ModelOption[]
+  agyAccount?: string
+  agyReady?: boolean
   [key: string]: unknown
 }
 

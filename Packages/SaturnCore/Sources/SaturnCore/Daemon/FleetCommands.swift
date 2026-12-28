@@ -49,6 +49,32 @@ public enum FleetCommands {
         public typealias Response = [FleetHostStatus]
         public init() {}
     }
+
+    public struct Relay: DaemonCommand {
+        public static let name = "fleet.relay"
+        public typealias Response = RelayedResult
+        public var target: DaemonID
+        public var command: String
+        public var args: JSONValue
+        public var origin: DaemonID?
+
+        public init(target: DaemonID, command: String, args: JSONValue, origin: DaemonID? = nil) {
+            self.target = target
+            self.command = command
+            self.args = args
+            self.origin = origin
+        }
+    }
+}
+
+public struct RelayedResult: Codable, Sendable {
+    public var ok: JSONValue?
+    public var error: CommandFailure?
+
+    public init(ok: JSONValue? = nil, error: CommandFailure? = nil) {
+        self.ok = ok
+        self.error = error
+    }
 }
 
 public struct FleetHostStatus: Codable, Sendable, Hashable {

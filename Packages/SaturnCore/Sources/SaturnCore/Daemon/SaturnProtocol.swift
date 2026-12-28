@@ -118,16 +118,18 @@ public struct Hello: Codable, Sendable {
     public var daemonID: DaemonID?
     public var lastSeq: Int64?
     public var replicaSchema: String?
+    public var peer: DaemonIdentity?
 
     public init(
         clientID: UUID, protocolVersion: Int = SaturnProtocol.version, daemonID: DaemonID? = nil, lastSeq: Int64? = nil,
-        replicaSchema: String? = nil
+        replicaSchema: String? = nil, peer: DaemonIdentity? = nil
     ) {
         self.clientID = clientID
         self.protocolVersion = protocolVersion
         self.daemonID = daemonID
         self.lastSeq = lastSeq
         self.replicaSchema = replicaSchema
+        self.peer = peer
     }
 }
 
@@ -204,6 +206,11 @@ public enum CommandErrorCode: String, Codable, Sendable {
     case invalidArguments
     case failed
     case forbidden
+    case differentHistory
+    case notARepository
+    case alreadyLinked
+    case unreachable
+    case isHome
 }
 
 public struct CommandFailure: Codable, Sendable, Error, LocalizedError, Equatable {

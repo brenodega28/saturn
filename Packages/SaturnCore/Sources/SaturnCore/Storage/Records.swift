@@ -13,12 +13,14 @@ public struct Project: Codable, Sendable, Hashable, Identifiable, FetchableRecor
     public var lastOpenedAt: Date
     public var settings: ProjectSettings
     public var kind: ProjectKind
+    public var rootCommit: String?
 
     public init(
         id: Int64? = nil, name: String, path: String, host: String? = nil, isOpen: Bool, createdAt: Date, lastOpenedAt: Date,
-        settings: ProjectSettings = ProjectSettings(), kind: ProjectKind = .project
+        settings: ProjectSettings = ProjectSettings(), kind: ProjectKind = .project, rootCommit: String? = nil
     ) {
         self.id = id
+        self.rootCommit = rootCommit
         self.kind = kind
         self.name = name
         self.path = path
@@ -44,7 +46,7 @@ public struct Project: Codable, Sendable, Hashable, Identifiable, FetchableRecor
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, path, host, isOpen, createdAt, lastOpenedAt, settings, kind
+        case id, name, path, host, isOpen, createdAt, lastOpenedAt, settings, kind, rootCommit
     }
 
     public enum Columns {
@@ -54,6 +56,7 @@ public struct Project: Codable, Sendable, Hashable, Identifiable, FetchableRecor
         public static let isOpen = Column(CodingKeys.isOpen)
         public static let lastOpenedAt = Column(CodingKeys.lastOpenedAt)
         public static let kind = Column(CodingKeys.kind)
+        public static let rootCommit = Column(CodingKeys.rootCommit)
     }
 }
 
@@ -69,7 +72,8 @@ extension Project {
             createdAt: try container.decode(Date.self, forKey: .createdAt),
             lastOpenedAt: try container.decode(Date.self, forKey: .lastOpenedAt),
             settings: try container.decode(ProjectSettings.self, forKey: .settings),
-            kind: try container.decodeIfPresent(ProjectKind.self, forKey: .kind) ?? .project
+            kind: try container.decodeIfPresent(ProjectKind.self, forKey: .kind) ?? .project,
+            rootCommit: try container.decodeIfPresent(String.self, forKey: .rootCommit)
         )
     }
 
@@ -84,6 +88,7 @@ extension Project {
         try container.encode(lastOpenedAt, forKey: .lastOpenedAt)
         try container.encode(settings, forKey: .settings)
         if kind != .project { try container.encode(kind, forKey: .kind) }
+        if let rootCommit { try container.encode(rootCommit, forKey: .rootCommit) }
     }
 }
 
@@ -184,6 +189,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var kind: RequestKind
     public var parentChatId: Int64?
     public var lastClearedAt: Date?
+    public var machineDaemonId: String?
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -233,7 +239,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         case id, projectId, title, body, source, status, labels, closedAt, closeReason, finishedAt, viewedAt
         case chatModel = "chatModel", chatEffort = "chatEffort"
         case planMode, grillLevel, autoMerge, providers
-        case isOnboarding, kind, parentChatId, lastClearedAt, createdAt, updatedAt
+        case isOnboarding, kind, parentChatId, lastClearedAt, machineDaemonId, createdAt, updatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -259,6 +265,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         kind = try container.decodeIfPresent(RequestKind.self, forKey: .kind) ?? .chat
         parentChatId = try container.decodeIfPresent(Int64.self, forKey: .parentChatId)
         lastClearedAt = try container.decodeIfPresent(Date.self, forKey: .lastClearedAt)
+        machineDaemonId = try container.decodeIfPresent(String.self, forKey: .machineDaemonId)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
     }

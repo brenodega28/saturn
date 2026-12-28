@@ -200,6 +200,10 @@ extension AgentRunDriver {
     }
 
     public func mergeDelivery(_ run: Run, method: MergeMethod) async throws -> String {
+        try await mergeDelivery(run, method: method, afterRejectedPush: false)
+    }
+
+    private func mergeDelivery(_ run: Run, method: MergeMethod, afterRejectedPush: Bool) async throws -> String {
         let git = try requireGit(forRun: run)
         guard let project = try runtime.database.project(id: run.projectId) else { throw RunDriverError.notReady("The project is gone.") }
         guard let branch = run.deliveryBranch, let base = run.baseBranch else {
@@ -237,6 +241,19 @@ extension AgentRunDriver {
             throw error
         }
 
+        if let baseSync = mergeQueue?.baseSync {
+            switch await baseSync.push(base: base, project: project, git: git) {
+            case .skipped:
+                break
+            case .pushed(let sha):
+                baseSync.advanced(project: project, base: base, sha: sha)
+            case .rejected where !afterRejectedPush:
+                try await restore(repository, to: original, git: git)
+                return try await mergeDelivery(run, method: method, afterRejectedPush: true)
+            case .rejected(let reason), .failed(let reason):
+                baseSync.note(MergeQueue.pushFailedNote(base: base, title: run.title.isEmpty ? branch : run.title, reason: reason), project: project)
+            }
+        }
         try await deleteBranch(branch, local: localBranch, in: repository, git: git)
         return "Merged \(branch) into \(base)."
     }

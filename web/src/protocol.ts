@@ -27,6 +27,7 @@ export interface Hello {
   protocolVersion: number
   daemonID?: UUID
   lastSeq?: number
+  peer?: DaemonIdentity
 }
 
 export interface Welcome {
@@ -375,11 +376,52 @@ export interface ChatReply {
   lastClearedAt?: ISODate | null
 }
 
-type CommandErrorCode = 'alreadyAnswered' | 'notFound' | 'unknownCommand' | 'invalidArguments' | 'failed' | 'forbidden'
+type CommandErrorCode =
+  | 'alreadyAnswered'
+  | 'notFound'
+  | 'unknownCommand'
+  | 'invalidArguments'
+  | 'failed'
+  | 'forbidden'
+  | 'differentHistory'
+  | 'notARepository'
+  | 'alreadyLinked'
+  | 'unreachable'
+  | 'isHome'
 
 export interface CommandFailure {
   code: CommandErrorCode
   message: string
+}
+
+export interface ProjectMachine {
+  daemonID: UUID
+  name: string
+  path: string
+  memberProjectID: number
+  isHome: boolean
+  isReachable: boolean
+  removedAt?: ISODate | null
+}
+
+export type MachineSpec = { local: true } | { destination: string }
+
+export interface AddMachineArgs {
+  projectID: number
+  machine: MachineSpec
+  path: string
+}
+
+export interface AddedMachine { machine: ProjectMachine }
+
+export interface RemoveMachineArgs {
+  projectID: number
+  daemonID: UUID
+}
+
+export interface ProjectMachineList {
+  home: ProjectMachine
+  machines: ProjectMachine[]
 }
 
 export interface ResultEnvelope {

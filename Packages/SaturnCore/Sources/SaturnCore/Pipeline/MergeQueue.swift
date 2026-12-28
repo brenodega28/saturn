@@ -161,6 +161,8 @@ public final class MergeQueue {
     public var wakeCommander: Wake?
     public let mergeAgents: MergeAgents
     public var onChange: (@MainActor () -> Void)?
+    var baseSync: (any BaseSyncing)?
+    private var retriedPushes: Set<Int64> = []
     public private(set) var entries: [MergeQueueEntry] = []
     private var drains: [Int64: Task<Void, Never>] = [:]
     var clock: @MainActor () -> Date = { .now }
@@ -378,7 +380,11 @@ public final class MergeQueue {
         guard let run = try database.run(id: item.runId), run.status == .queuedToMerge else {
             return try drop(item)
         }
-        if item.state == .merged { return try await land(item, run: run, sha: nil) }
+        if item.state == .merged {
+            let target = try await mergeTarget(item)
+            _ = await shareBase(target, item: item, before: nil)
+            return try await land(item, run: run, sha: nil)
+        }
         let target = try await mergeTarget(item)
         item.state = .merging
         item.error = nil
@@ -401,9 +407,13 @@ public final class MergeQueue {
             return try conflict(item, files: files)
         case .clean(let sha):
             try await AgentRunDriver.requireSafeMerge(into: target.base, project: target.project, git: target.git)
+            let before = try await target.git.run(["rev-parse", target.base], in: repository).trimmed
             try await target.git.run(["merge", "--ff-only", sha], in: repository)
             item.state = .merged
             try save([item])
+            if await shareBase(target, item: item, before: before) == .requeued {
+                return try requeueAfterRejectedPush(item)
+            }
             return try await land(item, run: run, sha: sha)
         }
     }
@@ -466,6 +476,53 @@ public final class MergeQueue {
             engine.merged?(run)
         }
         return item
+    }
+
+    enum SharedBase: Equatable {
+        case shared
+        case requeued
+    }
+
+    private func shareBase(_ target: Target, item: MergeQueueItem, before: String?) async -> SharedBase {
+        guard let baseSync, let itemID = item.id else { return .shared }
+        switch await baseSync.push(base: target.base, project: target.project, git: target.git) {
+        case .skipped:
+            return .shared
+        case .pushed(let sha):
+            retriedPushes.remove(itemID)
+            baseSync.advanced(project: target.project, base: target.base, sha: sha)
+            return .shared
+        case .rejected(let message):
+            guard let before, retriedPushes.insert(itemID).inserted else {
+                retriedPushes.remove(itemID)
+                baseSync.note(Self.pushFailedNote(base: target.base, title: title(of: item), reason: message), project: target.project)
+                return .shared
+            }
+            do {
+                try await target.git.run(["reset", "--keep", before], in: target.project.url)
+                return .requeued
+            } catch {
+                retriedPushes.remove(itemID)
+                baseSync.note(Self.pushFailedNote(base: target.base, title: title(of: item), reason: error.localizedDescription), project: target.project)
+                return .shared
+            }
+        case .failed(let message):
+            retriedPushes.remove(itemID)
+            baseSync.note(Self.pushFailedNote(base: target.base, title: title(of: item), reason: message), project: target.project)
+            return .shared
+        }
+    }
+
+    private func requeueAfterRejectedPush(_ rejected: MergeQueueItem) throws -> MergeQueueItem {
+        var item = rejected
+        item.state = .queued
+        try save([item])
+        post("Another machine moved the base while “\(title(of: item))” merged. Saturn is merging it again on top of origin.", for: item)
+        return item
+    }
+
+    nonisolated static func pushFailedNote(base: String, title: String, reason: String) -> String {
+        "Merged “\(title)” into \(base), but couldn’t push \(base) to origin, so the project’s other machines don’t have it yet: \(reason)"
     }
 
     private func releaseHolds(waitingFor item: MergeQueueItem) throws {

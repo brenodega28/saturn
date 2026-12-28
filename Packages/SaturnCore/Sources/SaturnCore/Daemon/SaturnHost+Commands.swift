@@ -444,5 +444,20 @@ extension SaturnHost {
             }
             return Done()
         }
+        router.register(SettingsCommands.ResetAllData.self) { [unowned self] command in
+            guard command.confirm == SettingsCommands.ResetAllData.confirmation else {
+                throw CommandFailure(code: .invalidArguments, message: "Clearing all Saturn data needs confirm set to \(SettingsCommands.ResetAllData.confirmation). Nothing was deleted.")
+            }
+            do {
+                try DataReset.refuseDangerous(paths.root.standardizedFileURL)
+            } catch {
+                throw CommandFailure(code: .failed, message: error.localizedDescription)
+            }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                await self?.resetAllData()
+            }
+            return .init(ok: true)
+        }
     }
 }

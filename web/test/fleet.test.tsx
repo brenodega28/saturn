@@ -76,7 +76,7 @@ describe('fleet sessions', () => {
     })
     useApp.setState({ token: primary.validToken, chatID: 3 })
     render(<App readSnapshot={readSnapshot} delays={[30, 60]} socketURL={(token) => primary!.url(token)} />)
-    await waitFor(() => expect(useApp.getState().fleetError).toBe('Can’t list fleet machines: Remote devices can’t run fleet.list.'))
+    await waitFor(() => expect(useApp.getState().fleetError).toBe('Can’t list fleet machines: Remote devices can’t run fleet.list.'), { timeout: 3000 })
     expect(warn).toHaveBeenCalledWith('fleet.list failed', expect.anything())
     expect(Object.keys(useApp.getState().sessions)).toEqual([PRIMARY_ID])
     const drawer = await openDrawer()

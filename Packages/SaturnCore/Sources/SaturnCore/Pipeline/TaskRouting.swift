@@ -77,7 +77,7 @@ extension AgentRunDriver {
         func line(_ task: Chat) -> String {
             let waiting = database.waitingOn(task)
             let state = waiting.isEmpty ? "its run started" : "waiting on " + waiting.map { "“\($0)”" }.joined(separator: ", ")
-            return "task \(task.id ?? 0) “\(task.title)”: \(state)"
+            return "task \(task.id.map { "\($0) " } ?? "")“\(task.title)”: \(state)"
         }
         guard tasks.count == 1, let task = tasks.first else {
             let lines = tasks.map { "- " + line($0) }.joined(separator: "\n")
@@ -86,9 +86,9 @@ extension AgentRunDriver {
         let waiting = database.waitingOn(task)
         guard waiting.isEmpty else {
             let titles = waiting.map { "“\($0)”" }.joined(separator: ", ")
-            return "Created task \(task.id ?? 0) “\(task.title)”. It waits on \(titles) and starts on its own once they merge. It reports back here. End your turn now."
+            return "Created task \(task.id.map { "\($0) " } ?? "")“\(task.title)”. It waits on \(titles) and starts on its own once they merge. It reports back here. End your turn now."
         }
-        return "Created task \(task.id ?? 0) “\(task.title)”. Its Pilot has the spec and brief, and its run started. It reports back here when it finishes, needs the user or fails. End your turn now."
+        return "Created task \(task.id.map { "\($0) " } ?? "")“\(task.title)”. Its Pilot has the spec and brief, and its run started. It reports back here when it finishes, needs the user or fails. End your turn now."
     }
 
     static let inlineInSpecMode = "This chat is in Spec mode: draft the work with `\(HandoffTool.draftSpec.qualifiedName)`, and create_task takes only the approved draft's draft_id."
@@ -141,6 +141,10 @@ extension AgentRunDriver {
             return try await remoteTasks.messageRemoteTask(taskID, daemon: daemon, originChatId: chatId, message: text)
         }
         guard let task = try runtime.database.task(id: taskID), task.isTask, task.parentChatId == chat.id, task.projectId == chat.projectId || isGlobal(chat) else {
+            if let chatId = chat.id, let guest = (taskHost as? ChatSession)?.guest,
+               let sent = try await guest.messageTask(taskID, daemon: nil, originChatId: chatId, message: text) {
+                return sent
+            }
             throw HandoffError.notAllowed("Task \(taskID) isn’t a task of this Commander chat. Use list_tasks to see yours.")
         }
         guard let taskHost else { throw HandoffError.notAllowed("Saturn can’t message tasks here.") }

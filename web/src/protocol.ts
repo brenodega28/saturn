@@ -356,6 +356,22 @@ export const NEW_GENERAL_CHAT = 'chat.newGeneralChat'
 
 export type ProjectKind = 'project' | 'global'
 
+export interface TaskMachine { daemonID: string; name: string }
+
+export interface ProjectMachine {
+  daemonID: string
+  name: string
+  path: string
+  memberProjectID: number
+  isHome: boolean
+  isReachable: boolean
+  removedAt?: string
+}
+
+export interface ProjectMachinesResult { home: ProjectMachine; machines: ProjectMachine[] }
+
+export interface TaskSummaryWire { machine: TaskMachine }
+
 export interface ApproveSpecArgs {
   chatID: number
   draftID?: string

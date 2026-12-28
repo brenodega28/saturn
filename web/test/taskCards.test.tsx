@@ -13,7 +13,7 @@ const at = (minute: number) => new Date(Date.UTC(2026, 11, 10, 10, minute))
 function chat(id: number, extra: Partial<Chat> = {}): Chat {
   return {
     id, projectId: 1, title: `Chat ${id}`, status: 'running', closedAt: null, closeReason: null, finishedAt: null, viewedAt: null, chatModel: null,
-    chatEffort: null, planMode: null, grillLevel: null, autoMerge: false, kind: 'task', parentChatId: 1, createdAt: at(0), updatedAt: at(0), ...extra,
+    chatEffort: null, planMode: null, grillLevel: null, autoMerge: false, kind: 'task', parentChatId: 1, machineDaemonId: null, createdAt: at(0), updatedAt: at(0), ...extra,
   }
 }
 

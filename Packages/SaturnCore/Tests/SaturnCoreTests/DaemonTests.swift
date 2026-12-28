@@ -614,4 +614,110 @@ import Testing
         let legacy = try JSONDecoder().decode(DiffInfo.self, from: Data(#"{"paths":["a"],"added":2,"deleted":0}"#.utf8))
         #expect(legacy.files.isEmpty && legacy.added == 2)
     }
+
+    @Test func antigravitySignInAndSignOutRefreshEnvironmentAndPlanLimits() async throws {
+        let bin = try FakeTools.make([
+            "git": "echo 'git version 2.50.1'",
+            "agy": AntigravityEndToEndTests.fakeAgyScript,
+        ])
+        defer { try? FileManager.default.removeItem(at: bin) }
+        try "1".write(to: bin.appending(path: "agy-logged-out"), atomically: true, encoding: .utf8)
+
+        let data = DaemonTestPaths.shortDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        var agyLimitFetches = 0
+        let host = try await SaturnHost.start(
+            paths: AppPaths(root: data),
+            secrets: InMemorySecretStore(),
+            options: HostOptions(
+                agyExecutable: bin.appending(path: "agy"),
+                processEnvironment: ["FAKE_DIR": bin.path, "PATH": "\(bin.path):/usr/bin:/bin"],
+                listens: false,
+                runsBackgroundLoops: false,
+                claudeLimits: { .signedOut },
+                antigravityLimits: {
+                    agyLimitFetches += 1
+                    return .notInstalledLimits
+                },
+                skipsInitialEnvironmentCheck: true
+            )
+        )
+
+        let before = await host.checkEnvironment()
+        #expect(before.agyReady == false)
+        #expect(before.agyAccount == nil)
+
+        let signedIn = try await host.perform(SettingsCommands.SignInAntigravity())
+        #expect(signedIn.agyReady == true)
+        #expect(signedIn.agyAccount == "dev@example.com")
+        #expect(signedIn.report?.agyStatus == .signedIn(account: "dev@example.com", authMethod: "Google OAuth", verified: true, modelCount: 4, problem: nil))
+        try await waitUntil { agyLimitFetches >= 1 }
+
+        let signedOut = try await host.perform(SettingsCommands.SignOutAntigravity())
+        #expect(signedOut.agyReady == false)
+        #expect(signedOut.agyAccount == nil)
+        if case .signedOut = signedOut.report?.agyStatus {} else {
+            Issue.record("Expected .signedOut after logout, got \(String(describing: signedOut.report?.agyStatus))")
+        }
+        try await waitUntil { agyLimitFetches >= 2 }
+
+        await host.stop()
+    }
+
+    @Test func antigravityAuthHandlesFailureTimeoutAndConcurrency() async throws {
+        let bin = try FakeTools.make([
+            "git": "echo 'git version 2.50.1'",
+            "agy": AntigravityEndToEndTests.fakeAgyScript,
+        ])
+        defer { try? FileManager.default.removeItem(at: bin) }
+
+        let data = DaemonTestPaths.shortDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let host = try await SaturnHost.start(
+            paths: AppPaths(root: data),
+            secrets: InMemorySecretStore(),
+            options: HostOptions(
+                agyExecutable: bin.appending(path: "agy"),
+                processEnvironment: ["FAKE_DIR": bin.path, "PATH": "\(bin.path):/usr/bin:/bin"],
+                listens: false,
+                runsBackgroundLoops: false,
+                claudeLimits: { .signedOut },
+                antigravityLimits: { .notInstalledLimits },
+                skipsInitialEnvironmentCheck: true
+            )
+        )
+
+        // Non-zero exit reports error
+        try "1".write(to: bin.appending(path: "agy-login-fail"), atomically: true, encoding: .utf8)
+        do {
+            _ = try await host.perform(SettingsCommands.SignInAntigravity())
+            Issue.record("Expected sign-in failure")
+        } catch let failure as CommandFailure {
+            #expect(failure.message.contains("OAuth cancelled in browser"))
+        }
+        try? FileManager.default.removeItem(at: bin.appending(path: "agy-login-fail"))
+
+        // Concurrent call is rejected while first call is in flight
+        try "1".write(to: bin.appending(path: "agy-login-sleep"), atomically: true, encoding: .utf8)
+        let first = Task { try await host.signInAntigravity(timeout: .seconds(5)) }
+        try await Task.sleep(for: .milliseconds(100))
+        do {
+            _ = try await host.perform(SettingsCommands.SignOutAntigravity())
+            Issue.record("Expected concurrent auth guard failure")
+        } catch let failure as CommandFailure {
+            #expect(failure.message.contains("already in progress"))
+        }
+        _ = try await first.value
+
+        // Timeout terminates process and fails clearly
+        try "5".write(to: bin.appending(path: "agy-login-sleep"), atomically: true, encoding: .utf8)
+        do {
+            _ = try await host.signInAntigravity(timeout: .milliseconds(250))
+            Issue.record("Expected timeout failure")
+        } catch let failure as CommandFailure {
+            #expect(failure.message.contains("timed out"))
+        }
+
+        await host.stop()
+    }
 }

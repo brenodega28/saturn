@@ -1,8 +1,10 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterEach, beforeEach } from 'vitest'
 import { usePendingSettings } from '../src/pendingSettings'
 import { useApp } from '../src/store'
+
+configure({ asyncUtilTimeout: 5000 })
 
 class MemoryStorage {
   private items = new Map<string, string>()

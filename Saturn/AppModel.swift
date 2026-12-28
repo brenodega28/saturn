@@ -56,6 +56,12 @@ struct ProjectState {
     var recovery: WorktreeRecovery?
 }
 
+enum AntigravityAuthAction: Equatable {
+    case signingIn
+    case signingOut
+    case verifying
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -80,6 +86,11 @@ final class AppModel {
     private(set) var environment: EnvironmentReport?
     private(set) var providerMode: ProviderMode?
     private(set) var isCheckingEnvironment = false
+    private(set) var antigravityAuthAction: AntigravityAuthAction?
+    private(set) var antigravityAuthError: String?
+    private(set) var antigravityLastVerifiedAt: Date?
+
+    var isAntigravityAuthBusy: Bool { antigravityAuthAction != nil }
     var isNewAgentPresented = false
     var chatRevision = 0
     var composerFocusToken = 0
@@ -246,8 +257,16 @@ final class AppModel {
         environment?.agyModels ?? local.connection.live.environment.agyModels
     }
 
+    var claudeModelVersions: [String: String] {
+        local.connection.live.claudeModelVersions ?? [:]
+    }
+
     var modelProviders: [ModelProvider] {
-        ModelCatalog.providers(antigravityModels: availableAntigravityModels)
+        ModelCatalog.providers(antigravityModels: availableAntigravityModels, claudeAliasVersions: claudeModelVersions)
+    }
+
+    func modelTitle(_ model: String) -> String {
+        ModelCatalog.title(for: model, in: modelProviders)
     }
 
     var autoFailover: Bool {
@@ -282,10 +301,58 @@ final class AppModel {
         isCheckingEnvironment = true
         defer { isCheckingEnvironment = false }
         guard let daemonEnvironment = try? await local.send(SettingsCommands.CheckEnvironment()) else { return }
+        applyEnvironment(daemonEnvironment)
+    }
+
+    private func applyEnvironment(_ daemonEnvironment: DaemonEnvironment) {
         environment = daemonEnvironment.report
         if let mode = daemonEnvironment.providerMode, providerMode != mode {
             providerMode = mode
             AppDefaults.store.set(mode.rawValue, forKey: Self.providerModeKey)
+        }
+    }
+
+    func signInAntigravity() async {
+        guard !isAntigravityAuthBusy else { return }
+        antigravityAuthAction = .signingIn
+        antigravityAuthError = nil
+        defer { antigravityAuthAction = nil }
+        do {
+            let updated = try await LocalDaemon.signInAntigravity(local.connection)
+            applyEnvironment(updated)
+            if updated.report?.isAntigravityReady == true {
+                antigravityLastVerifiedAt = .now
+            }
+        } catch {
+            antigravityAuthError = error.localizedDescription
+        }
+    }
+
+    func signOutAntigravity() async {
+        guard !isAntigravityAuthBusy else { return }
+        antigravityAuthAction = .signingOut
+        antigravityAuthError = nil
+        defer { antigravityAuthAction = nil }
+        do {
+            let updated = try await LocalDaemon.signOutAntigravity(local.connection)
+            applyEnvironment(updated)
+            antigravityLastVerifiedAt = nil
+        } catch {
+            antigravityAuthError = error.localizedDescription
+        }
+    }
+
+    func verifyAntigravity() async {
+        guard !isAntigravityAuthBusy else { return }
+        antigravityAuthAction = .verifying
+        antigravityAuthError = nil
+        defer { antigravityAuthAction = nil }
+        do {
+            let updated = try await LocalDaemon.verifyAntigravity(local.connection)
+            applyEnvironment(updated)
+            antigravityLastVerifiedAt = .now
+        } catch {
+            antigravityAuthError = error.localizedDescription
         }
     }
 

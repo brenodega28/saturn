@@ -156,7 +156,7 @@ describe('Task details', () => {
     expect(within(drawer).getByRole('button', { name: 'Review changes' })).toBeInTheDocument()
     const workers = within(drawer).getByRole('region', { name: 'Workers' })
     expect(within(workers).getByText('Front-end Dev')).toBeInTheDocument()
-    expect(within(workers).getAllByText('Opus').length).toBeGreaterThan(0)
+    expect(within(workers).getAllByText('Opus 5.5').length).toBeGreaterThan(0)
   })
 
   it('opens the clicked file in the review instead of the whole review', async () => {

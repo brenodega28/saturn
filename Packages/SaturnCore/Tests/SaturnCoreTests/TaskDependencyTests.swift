@@ -428,6 +428,32 @@ enum Roadmaps {
         #expect(try database.task(id: b.id!) == nil && database.task(id: c.id!) == nil)
     }
 
+    @Test func closingAMergedTaskKeepsItsStartedAndWaitingDependents() async throws {
+        let (setup, chat, reviews, _) = try await base.make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let roadmap = try await approveRoadmap(setup, chat)
+        let (a, b, c) = (try #require(roadmap.tasks["a"]), try #require(roadmap.tasks["b"]), try #require(roadmap.tasks["c"]))
+        let database = setup.harness.database
+        let git = setup.harness.repo.git
+
+        _ = try await markMerged(setup, a)
+        await chat.startReadyDependents(afterMerging: a.id!)
+        #expect(runs(setup, b).count == 1)
+        #expect(try database.openDependents(of: a.id!).isEmpty)
+        #expect(try database.openDependents(of: b.id!).map(\.title) == ["Part C"])
+
+        let pilot = try #require(try database.chatOwner(taskId: a.id!))
+        _ = try setup.driver.setChatStatus(.closed, reason: nil, from: pilot)
+        #expect(try current(setup, a).isClosed)
+        #expect(try database.task(id: b.id!) != nil && database.task(id: c.id!) != nil)
+        #expect(runs(setup, b).count == 1)
+        try await stop(setup, [b])
+
+        _ = try await markMerged(setup, b)
+        try await chat.delete(try current(setup, b), withDependents: true, in: setup.project, git: git)
+        #expect(try database.task(id: c.id!) != nil)
+    }
+
     @Test func theAgentCantCloseATaskWithDependents() async throws {
         let (setup, chat, reviews, _) = try await base.make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }

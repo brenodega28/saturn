@@ -52,11 +52,13 @@ extension AppDatabase {
     }
 
     public func openDependents(of taskId: Int64) throws -> [Chat] {
+        guard try !hasMerged(taskId: taskId) else { return [] }
         var seen: Set<Int64> = [taskId]
         var ordered: [Chat] = []
         func visit(_ id: Int64) throws {
             for dependent in try tasks(dependingOn: id) where !dependent.isClosed {
-                guard let dependentId = dependent.id, seen.insert(dependentId).inserted else { continue }
+                guard let dependentId = dependent.id, try runs(taskId: dependentId).isEmpty,
+                      seen.insert(dependentId).inserted else { continue }
                 ordered.append(dependent)
                 try visit(dependentId)
             }

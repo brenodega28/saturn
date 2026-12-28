@@ -35,6 +35,12 @@ struct ChatColumn: View {
                     .padding(.horizontal, 28)
                     .padding(.vertical, 6)
             }
+            if let machine = workspace.awayMachine(of: selected, in: project) {
+                CommanderMachineCaption(machineName: machine.name)
+                    .frame(maxWidth: Tokens.Size.transcript, alignment: .leading)
+                    .padding(.horizontal, 28)
+                    .padding(.top, 8)
+            }
             if let selected, selected.isMainChat {
                 PlanLimitBanner()
                     .frame(maxWidth: Tokens.Size.transcript)

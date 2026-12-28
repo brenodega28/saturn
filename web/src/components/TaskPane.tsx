@@ -32,6 +32,7 @@ export function TaskPane({ summary }: { summary: ChatSummary }) {
           <span className="when">Started {clockTime(started)} · {elapsed(started, run?.endedAt ?? new Date())}</span>
         </span>
         <h3>{summary.chat.title || 'New chat'}</h3>
+        {summary.taskMachine && <span className="task-machine">Runs on {summary.taskMachine.name}</span>}
       </div>
       <ol className="stages" aria-label="Stages">
         {STAGE_NAMES.map((name, index) => {

@@ -35,6 +35,13 @@ extension ChatSession: TaskHost {
             throw HandoffError.notAllowed("The user denied the spec \(draftId.map { "“\($0)”" } ?? "without a draft_id"). \(SpecDenyError.denied.localizedDescription)")
         }
         let store = SpecStore(paths: runtime.paths, database: database)
+        if let guest, let machine = try guest.taskMachine(ofChat: chatId) {
+            let roadmap = try store.draft(projectId: chat.projectId, taskId: chatId, draftId: draftId)?.isRoadmap == true
+            if !dependsOn.isEmpty || roadmap {
+                throw HandoffError.notAllowed(Self.dependenciesOnSSHHost)
+            }
+            return [try await createMachineTask(fromDraft: draftId, in: chat, on: machine.daemon, machine: machine.machine, guest: guest, requiresApproval: true)]
+        }
         if home.isGlobal, let remote = try database.remoteDraftTarget(chatId: chatId, draftId: draftId) {
             let roadmap = try store.draft(projectId: chat.projectId, taskId: chatId, draftId: draftId)?.isRoadmap == true
             if !dependsOn.isEmpty || roadmap {
@@ -64,6 +71,10 @@ extension ChatSession: TaskHost {
     public func createVibeTask(draftId: String, target: Project?, dependsOn: [Int64] = [], inChat chatId: Int64) async throws -> Chat {
         guard let chat = try database.task(id: chatId), chat.isMainChat, let home = try database.project(id: chat.projectId) else {
             throw HandoffError.notAllowed("Tasks are created from a project’s Commander chat.")
+        }
+        if let guest, let machine = try guest.taskMachine(ofChat: chatId) {
+            if !dependsOn.isEmpty { throw HandoffError.notAllowed(Self.dependenciesOnSSHHost) }
+            return try await createMachineTask(fromDraft: draftId, in: chat, on: machine.daemon, machine: machine.machine, guest: guest, requiresApproval: false)
         }
         let project = home.isGlobal ? try GlobalTargets.resolve(target?.id.map(String.init), in: database) : home
         let store = SpecStore(paths: runtime.paths, database: database)

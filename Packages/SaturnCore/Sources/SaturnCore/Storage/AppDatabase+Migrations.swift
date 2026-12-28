@@ -472,6 +472,9 @@ extension AppDatabase {
         }
         migrator.registerMigration(RunOutcome.migrationName, migrate: RunOutcome.migrate)
         migrator.registerMigration("v45-eval-runs", migrate: EvalRunStore.migrate)
+        migrator.registerMigration("v44-project-machines", migrate: createProjectMachineTable)
+        migrator.registerMigration("v45-project-home", migrate: createProjectHomeTable)
+        migrator.registerMigration("v46-chat-machine", migrate: addChatMachine)
 
         return migrator
     }

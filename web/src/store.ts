@@ -7,7 +7,7 @@ import type { ConnectionStatus } from './connection'
 import { CommandError, Connection } from './connection'
 import type { MachineSlice } from './fleet'
 import { machineName } from './health'
-import type { DaemonEvent, DiagnosticsReport, FleetHostStatus, LiveState, MachineApp, MachineDetail, MachineFixID, TaskActivityLine } from './protocol'
+import type { DaemonEvent, DiagnosticsReport, FleetHostStatus, LiveState, MachineApp, MachineDetail, MachineFixID, TaskActivityLine, TaskMachine } from './protocol'
 import { decodeActivityLine, diagnosticsFromEvent, emptyLive, planLimitGuardsFromEvent } from './protocol'
 import type { Records } from './records'
 import { readRecords } from './records'
@@ -184,7 +184,7 @@ export const useApp = create<AppState>((set, get) => ({
   refreshFleet: async () => {
     const options = sessionOptions
     const primary = get().sessions[get().daemonID]
-    if (!options?.fleetURL || !primary || primary.status !== 'online') return
+    if (!options?.fleetURL || !primary || !isConnected(primary.status)) return
     let hosts: FleetHostStatus[]
     try {
       hosts = await primary.commands.fleetList()
@@ -338,9 +338,9 @@ function openSession(seed: { url: string; primary: boolean; daemonID: string; na
     socket: options.socket,
     delays: options.delays,
     onStatus: (status, detail) => {
-      let cameOnline = false
+      let cameConnected = false
       patchSession(connection, (entry) => {
-        cameOnline = status === 'online' && entry.status !== 'online'
+        cameConnected = isConnected(status) && !isConnected(entry.status)
         return {
           status, statusDetail: detail, everOnline: entry.everOnline || status === 'online',
           offlineSince: status === 'online' ? null : entry.offlineSince ?? (entry.status === 'online' || (!entry.primary && status === 'offline') ? new Date() : null),
@@ -348,7 +348,7 @@ function openSession(seed: { url: string; primary: boolean; daemonID: string; na
       })
       if (!seed.primary) return
       if (status === 'unauthorized') useApp.getState().setToken(null)
-      if (cameOnline) void useApp.getState().refreshFleet()
+      if (cameConnected) void useApp.getState().refreshFleet()
     },
     onReplica: () => patchSession(connection, { version: replica.version }),
     onLive: (live) => patchSession(connection, { live }),
@@ -361,6 +361,10 @@ function openSession(seed: { url: string; primary: boolean; daemonID: string; na
     connection, replica, commands: commands(connection), daemonID: seed.daemonID, primary: seed.primary, name: seed.name,
     status: 'connecting', everOnline: false, offlineSince: null, live: emptyLive(), version: 0, activity: {}, diffs: {},
   }
+}
+
+function isConnected(status: ConnectionStatus): boolean {
+  return status === 'syncing' || status === 'online'
 }
 
 function patchSession(connection: Connection, patch: Partial<MachineSession> | ((entry: MachineSession) => Partial<MachineSession>)) {
@@ -477,24 +481,31 @@ export function selectRecords(state: AppState): Records {
 }
 
 type Summaries = { open: ChatSummary[]; closed: ChatSummary[] }
-const summaryCache = new WeakMap<Records, { live: LiveState; daemonID: string; machine?: string; value: Summaries }>()
+const summaryCache = new WeakMap<Records, { live: LiveState; daemonID: string; machine?: string; views: MachineView[]; value: Summaries }>()
 
-function tagged(records: Records, live: LiveState, daemonID: string, machine?: string): Summaries {
+function tagged(records: Records, live: LiveState, daemonID: string, views: MachineView[], machine?: string): Summaries {
   const cached = summaryCache.get(records)
-  if (cached && cached.live === live && cached.daemonID === daemonID && cached.machine === machine) return cached.value
+  if (cached && cached.live === live && cached.daemonID === daemonID && cached.machine === machine && cached.views === views) return cached.value
   const raw = chatSummaries(records, live)
-  const tag = (summary: ChatSummary): ChatSummary => ({ ...summary, daemonID, ...(machine ? { machine } : {}) })
+  const taskMachine = (summary: ChatSummary): TaskMachine | undefined => {
+    const id = summary.chat.machineDaemonId
+    const view = id ? views.find((candidate) => candidate.daemonID === id) : undefined
+    if (id && view) return { daemonID: id, name: viewName(view) }
+    return machine && summary.chat.kind === 'task' ? { daemonID, name: machine } : undefined
+  }
+  const tag = (summary: ChatSummary): ChatSummary => ({ ...summary, daemonID, ...(machine ? { machine } : {}), ...(taskMachine(summary) ? { taskMachine: taskMachine(summary) } : {}) })
   const value = { open: raw.open.map(tag), closed: raw.closed.map(tag) }
-  summaryCache.set(records, { live, daemonID, machine, value })
+  summaryCache.set(records, { live, daemonID, machine, views, value })
   return value
 }
 
 function sessionSummaries(state: AppState, session: MachineSession | null): Summaries {
+  const views = selectMachines(state)
   if (!session || session.primary) {
     const records = sessionRecords(session ? { replica: session.replica, version: state.version } : null)
-    return tagged(records, state.live, state.daemonID)
+    return tagged(records, state.live, state.daemonID, views)
   }
-  return tagged(sessionRecords(session), session.live, session.daemonID, viewName(session))
+  return tagged(sessionRecords(session), session.live, session.daemonID, views, viewName(session))
 }
 
 export function selectSummaries(state: AppState): Summaries {

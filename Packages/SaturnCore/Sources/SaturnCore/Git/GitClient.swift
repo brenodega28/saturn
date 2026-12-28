@@ -77,6 +77,15 @@ public struct GitClient: Sendable {
         try await execute(["rev-parse", "--verify", "--quiet", "\(ref)^{commit}"], in: repository).succeeded
     }
 
+    public func rootCommit(at repository: URL) async throws -> String {
+        let roots = try await run(["rev-list", "--max-parents=0", "HEAD"], in: repository)
+            .split(whereSeparator: \.isNewline).map(String.init)
+        guard let oldest = roots.last else {
+            throw CommandError(command: "git rev-list --max-parents=0 HEAD", result: CommandResult(exitCode: 1, standardOutput: "", standardError: "No root commit"))
+        }
+        return oldest
+    }
+
     public func clone(_ remote: String, to destination: URL) async throws {
         try await run(["clone", "--", remote, destination.path], in: destination.deletingLastPathComponent())
     }

@@ -27,6 +27,7 @@ export interface Hello {
   protocolVersion: number
   daemonID?: UUID
   lastSeq?: number
+  peer?: DaemonIdentity
 }
 
 export interface Welcome {
@@ -386,6 +387,22 @@ export const NEW_GENERAL_CHAT = 'chat.newGeneralChat'
 
 export type ProjectKind = 'project' | 'global'
 
+export interface TaskMachine { daemonID: string; name: string }
+
+export interface ProjectMachine {
+  daemonID: string
+  name: string
+  path: string
+  memberProjectID: number
+  isHome: boolean
+  isReachable: boolean
+  removedAt?: string
+}
+
+export interface ProjectMachinesResult { home: ProjectMachine; machines: ProjectMachine[] }
+
+export interface TaskSummaryWire { machine: TaskMachine }
+
 export interface ApproveSpecArgs {
   chatID: number
   draftID?: string
@@ -405,7 +422,19 @@ export interface ChatReply {
   lastClearedAt?: ISODate | null
 }
 
-type CommandErrorCode = 'alreadyAnswered' | 'notFound' | 'unknownCommand' | 'invalidArguments' | 'failed' | 'forbidden' | 'hasDependents'
+type CommandErrorCode =
+  | 'alreadyAnswered'
+  | 'notFound'
+  | 'unknownCommand'
+  | 'invalidArguments'
+  | 'failed'
+  | 'forbidden'
+  | 'hasDependents'
+  | 'differentHistory'
+  | 'notARepository'
+  | 'alreadyLinked'
+  | 'unreachable'
+  | 'isHome'
 
 export interface CommandFailure {
   code: CommandErrorCode

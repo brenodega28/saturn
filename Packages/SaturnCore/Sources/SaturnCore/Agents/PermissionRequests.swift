@@ -180,6 +180,7 @@ extension AgentRuntime {
                 projectId: agent.projectId, taskId: taskId, kind: .permission, text: pending.request, title: name, runId: agent.runId,
                 createdAt: .now, permissionRequestId: record.id, permissionStatus: .pending, capability: pending.capability
             ))
+            permissionCardPosted(record, by: agent)
             if let owner = try database.chatOwner(taskId: taskId), owner.id != agent.id {
                 session(for: owner)?.send("\(name) asked to \(action). The user sees an Allow/Deny card in this chat; don’t answer it yourself.")
             }
@@ -258,6 +259,7 @@ extension AgentRuntime {
             card.permissionStatus = PermissionCardStatus(decision)
             try database.save(card)
         }
+        if relayedPermissionAnswer?(request, decision) == true { return }
         guard let agent = try database.agent(id: request.agentId) else { return }
         let action = request.capability.describe(request.request)
         let similar = Self.similar(request.rules)

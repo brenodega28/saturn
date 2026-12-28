@@ -242,6 +242,7 @@ private struct HistoryRowStyle: ButtonStyle {
 }
 
 struct ChatHistoryItems: View {
+    @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
     let project: Project
 
@@ -249,6 +250,15 @@ struct ChatHistoryItems: View {
         Button("New chat") { workspace.startNewMainChat(in: project) }
         if CommanderRow.opensProjectPage(project) {
             Button("Project Settings") { workspace.openProject(project, section: .settings(.general)) }
+        }
+        if !project.isGlobal, let id = project.id {
+            Divider()
+            Button("Add Machine…") { model.addMachineProject = workspace.ref(id) }
+            if let list = workspace.machines(in: project) {
+                ForEach(list.active.filter { !$0.isHome }) { machine in
+                    Button("Remove Machine “\(machine.name)”") { workspace.removeLinkedMachine(machine, from: project) }
+                }
+            }
         }
         let archived = workspace.archivedChats(in: project)
         if !archived.isEmpty {

@@ -183,6 +183,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var isOnboarding: Bool
     public var kind: RequestKind
     public var parentChatId: Int64?
+    public var dependsOnTaskIds: [Int64]?
     public var lastClearedAt: Date?
     public var createdAt: Date
     public var updatedAt: Date
@@ -192,8 +193,10 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         status: ChatStatus, labels: [String] = [], closedAt: Date? = nil, closeReason: RequestCloseReason? = nil,
         finishedAt: Date? = nil, viewedAt: Date? = nil, chatModel: String? = nil, chatEffort: ChatEffort? = nil,
         planMode: PlanMode? = nil, grillLevel: GrillLevel? = nil, autoMerge: Bool = false,
-        providers: [String] = [], isOnboarding: Bool = false, kind: RequestKind = .chat, parentChatId: Int64? = nil, createdAt: Date, updatedAt: Date
+        providers: [String] = [], isOnboarding: Bool = false, kind: RequestKind = .chat, parentChatId: Int64? = nil, dependsOnTaskIds: [Int64]? = nil,
+        createdAt: Date, updatedAt: Date
     ) {
+        self.dependsOnTaskIds = dependsOnTaskIds
         self.planMode = planMode
         self.grillLevel = grillLevel
         self.autoMerge = autoMerge
@@ -233,7 +236,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         case id, projectId, title, body, source, status, labels, closedAt, closeReason, finishedAt, viewedAt
         case chatModel = "chatModel", chatEffort = "chatEffort"
         case planMode, grillLevel, autoMerge, providers
-        case isOnboarding, kind, parentChatId, lastClearedAt, createdAt, updatedAt
+        case isOnboarding, kind, parentChatId, dependsOnTaskIds, lastClearedAt, createdAt, updatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -258,6 +261,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         isOnboarding = try container.decodeIfPresent(Bool.self, forKey: .isOnboarding) ?? false
         kind = try container.decodeIfPresent(RequestKind.self, forKey: .kind) ?? .chat
         parentChatId = try container.decodeIfPresent(Int64.self, forKey: .parentChatId)
+        dependsOnTaskIds = try container.decodeIfPresent([Int64].self, forKey: .dependsOnTaskIds)
         lastClearedAt = try container.decodeIfPresent(Date.self, forKey: .lastClearedAt)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)

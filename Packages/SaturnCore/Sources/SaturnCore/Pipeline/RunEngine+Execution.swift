@@ -176,6 +176,7 @@ extension RunEngine {
             try commit(done, steps: [row])
             loaded = done
             if finished.queuedToMerge { queuedToMerge?(done.run) }
+            if finished.mergedIntoBase { merged?(done.run) }
             return false
         }
     }

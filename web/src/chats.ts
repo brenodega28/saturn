@@ -4,16 +4,31 @@ import { MERGE_QUEUE_GROUP_STATES, MERGE_REPORT_MARKER } from './protocol'
 import type { Agent, AgentKind, Chat, PipelineStep, Project, Records, Run, RunHold } from './records'
 import { agentKind, isActiveRun, KIND_NAMES, ownsChat, runHold, runPipeline } from './records'
 
-export type ChatStage = 'readyToMerge' | 'queuedToMerge' | 'needsYou' | 'stuck' | 'building' | 'inReview' | 'finished' | 'done' | 'dropped' | 'idle'
+export type ChatStage = 'readyToMerge' | 'queuedToMerge' | 'needsYou' | 'stuck' | 'building' | 'inReview' | 'waiting' | 'finished' | 'done' | 'dropped' | 'idle'
 export type ChatGroup = 'mergeQueue' | 'readyToMerge' | 'needsYou' | 'inProgress' | 'notStarted' | 'finished'
 
 export const STAGE_TITLES: Record<ChatStage, string> = {
   readyToMerge: 'Ready to merge', queuedToMerge: 'Queued to merge', needsYou: 'Needs you', stuck: 'Stuck · needs you', building: 'Building', inReview: 'In review',
-  finished: 'Finished', done: 'Resolved', dropped: 'Closed', idle: 'Open',
+  waiting: 'Waiting', finished: 'Finished', done: 'Resolved', dropped: 'Closed', idle: 'Open',
 }
 
 export const STAGE_TONE: Record<ChatStage, string> = {
-  readyToMerge: 'ready', queuedToMerge: 'ready', needsYou: 'need', stuck: 'stuck', building: 'build', inReview: 'review', finished: 'done', done: 'done', idle: 'idle', dropped: 'text2',
+  readyToMerge: 'ready', queuedToMerge: 'ready', needsYou: 'need', stuck: 'stuck', building: 'build', inReview: 'review', waiting: 'idle', finished: 'done', done: 'done', idle: 'idle', dropped: 'text2',
+}
+
+export function waitingLabel(waitingOn: string[]): string {
+  if (waitingOn.length === 0) return STAGE_TITLES.waiting
+  return waitingOn.length === 1 ? `Waiting on ${waitingOn[0]}` : `Waiting on ${waitingOn[0]} +${waitingOn.length - 1}`
+}
+
+export function stageLabel(stage: ChatStage, waitingOn: string[] = []): string {
+  return stage === 'waiting' ? waitingLabel(waitingOn) : STAGE_TITLES[stage]
+}
+
+export function waitingOnTitles(chat: Pick<Chat, 'dependsOnTaskIds'>, chats: Chat[], runs: Pick<Run, 'taskId' | 'mergedAt'>[]): string[] {
+  const merged = new Set(runs.filter((run) => run.mergedAt).map((run) => run.taskId))
+  const titles = new Map(chats.map((candidate) => [candidate.id, candidate.title]))
+  return (chat.dependsOnTaskIds ?? []).filter((id) => titles.has(id) && !merged.has(id)).map((id) => titles.get(id) || 'Untitled task')
 }
 
 export interface StageFacts {
@@ -27,6 +42,7 @@ export interface StageFacts {
   pendingPermissions?: number
   hasOpenProposal?: boolean
   commanderIsWorking?: boolean
+  waitingOn?: string[]
 }
 
 const STUCK_KINDS = new Set(['failure', 'loop_limit'])
@@ -36,6 +52,7 @@ const READY_TO_MERGE_KINDS = new Set(['notice', 'pin_review', 'approval'])
 export function chatStage(facts: StageFacts): ChatStage {
   if (facts.isClosed) return facts.closeReason === 'dropped' ? 'dropped' : 'done'
   const requests = facts.openRequests ?? []
+  if ((facts.waitingOn?.length ?? 0) > 0 && !facts.latestRun) return 'waiting'
   if (facts.hold && STUCK_HOLDS.has(facts.hold.reason)) return 'stuck'
   if (requests.some((kind) => STUCK_KINDS.has(kind))) return 'stuck'
   const run = facts.latestRun
@@ -73,6 +90,7 @@ function groupOf(stage: ChatStage): ChatGroup | null {
     case 'building':
       return 'inProgress'
     case 'idle':
+    case 'waiting':
       return 'notStarted'
     case 'finished':
       return 'finished'
@@ -81,7 +99,7 @@ function groupOf(stage: ChatStage): ChatGroup | null {
   }
 }
 
-const GROUP_RANK: Record<ChatStage, number> = { readyToMerge: 0, needsYou: 1, stuck: 2, queuedToMerge: 3, inReview: 3, building: 4, idle: 5, finished: 6, done: 7, dropped: 8 }
+const GROUP_RANK: Record<ChatStage, number> = { readyToMerge: 0, needsYou: 1, stuck: 2, queuedToMerge: 3, inReview: 3, building: 4, idle: 5, waiting: 5, finished: 6, done: 7, dropped: 8 }
 
 function isInMergeQueue(entry: Pick<MergeQueueEntry, 'state'> | null | undefined): boolean {
   return !!entry && MERGE_QUEUE_GROUP_STATES.includes(entry.state)
@@ -132,6 +150,7 @@ export interface ChatSummary {
   chat: Chat
   project: Project
   stage: ChatStage
+  waitingOn: string[]
   lastActivity: Date
   workers: Agent[]
   providers: AgentProvider[]
@@ -252,7 +271,9 @@ export function chatSummaries(records: Records, live: LiveState): { open: ChatSu
     const owner = owners.get(chat.id)
     const liveOwner = owner ? live.agents.get(owner.id) : undefined
     const step = latest?.currentStep ? runPipeline(latest).steps.find((candidate) => candidate.id === latest.currentStep) : undefined
+    const waitingOn = waitingOnTitles(chat, records.chats, records.runs)
     const stage = chatStage({
+      waitingOn,
       closeReason: chat.closeReason, isClosed: chat.closedAt !== null, isFinished: chat.finishedAt !== null && chat.closedAt === null,
       latestRun: latest, currentStep: step, hold, openRequests: openRequests.get(chat.id) ?? [],
       pendingPermissions: permissions.get(chat.id) ?? 0, hasOpenProposal: proposals.has(chat.id),
@@ -260,7 +281,7 @@ export function chatSummaries(records: Records, live: LiveState): { open: ChatSu
     })
     const last = activity.get(chat.id)
     const summary: ChatSummary = {
-      chat, project, stage, lastActivity: later(last ?? chat.updatedAt, chat.createdAt), workers: workersByChat.get(chat.id) ?? [],
+      chat, project, stage, waitingOn, lastActivity: later(last ?? chat.updatedAt, chat.createdAt), workers: workersByChat.get(chat.id) ?? [],
       providers: providersOf(modelsByChat.get(chat.id) ?? []),
       isUnread: last ? last > (chat.viewedAt ?? chat.createdAt) : false, costUSD: spend.get(chat.id) ?? 0, latestRun: latest, hold,
       queueEntry: queueEntryOf(chat, live),
@@ -388,7 +409,7 @@ export function opensByDefault(entry: Pick<ProjectEntry<SidebarItem>, 'rank' | '
   return entry.rank === 0 || entry.runningCount > 0 || entry.queuedCount > 0
 }
 
-const TASK_STAGE_ORDER: ChatStage[] = ['needsYou', 'stuck', 'building', 'inReview', 'queuedToMerge', 'idle']
+const TASK_STAGE_ORDER: ChatStage[] = ['needsYou', 'stuck', 'building', 'inReview', 'queuedToMerge', 'waiting', 'idle']
 
 export function projectSections<T extends SidebarItem>(projects: Project[], chats: T[], needsYouOnly: boolean): ProjectSidebar<T> {
   const entries = projects.filter((project) => !isGlobalProject(project)).map((project) => projectEntry(project, chats.filter((item) => item.chat.projectId === project.id)))

@@ -3,7 +3,7 @@ import { STAGE_TITLES } from '../chats'
 
 const COLOR: Record<ChatStage, string> = {
   readyToMerge: 'var(--ready)', queuedToMerge: 'var(--ready)', needsYou: 'var(--need)', stuck: 'var(--stuck)', building: 'var(--build)', inReview: 'var(--review)',
-  finished: 'var(--done)', done: 'var(--done)', dropped: 'var(--idle)', idle: 'var(--idle)',
+  waiting: 'var(--idle)', finished: 'var(--done)', done: 'var(--done)', dropped: 'var(--idle)', idle: 'var(--idle)',
 }
 
 function pie(fraction: number): string {
@@ -14,7 +14,7 @@ function pie(fraction: number): string {
 export function StageGlyph({ stage }: { stage: ChatStage }) {
   const color = COLOR[stage]
   const solid = stage === 'stuck' || stage === 'finished' || stage === 'done'
-  const dashed = stage === 'idle' || stage === 'dropped' || stage === 'queuedToMerge' || stage === 'readyToMerge'
+  const dashed = stage === 'idle' || stage === 'waiting' || stage === 'dropped' || stage === 'queuedToMerge' || stage === 'readyToMerge'
   const mark = stage === 'needsYou' || stage === 'stuck' ? 'M8 4.8v3.6M8 11h.01' : solid ? 'M5.3 8.2l1.9 1.9 3.6-3.8' : ''
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" role="img" aria-label={STAGE_TITLES[stage]} className="stage-glyph">

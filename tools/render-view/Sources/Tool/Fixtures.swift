@@ -331,6 +331,21 @@ enum FixtureCatalog {
         ViewFixture(view: "TaskPane", name: "before-planning", size: CGSize(width: 340, height: 520)) {
             TaskPaneFixtures.pane(data: TaskPaneFixtures.empty, openCriterion: nil)
         },
+        ViewFixture(view: "TaskPane", name: "waiting", size: CGSize(width: 340, height: 520)) {
+            TaskPaneFixtures.pane(data: TaskPaneFixtures.empty, openCriterion: nil, waitingOn: ["Add the refunds table", "Ship the API"])
+        },
+        ViewFixture(view: "SpecCard", name: "roadmap", size: CGSize(width: 640, height: 640)) {
+            PendingFixtures.specCard(.open, tasks: RoadmapFixtures.tasks)
+        },
+        ViewFixture(view: "TaskChatRowLabel", name: "waiting", size: CGSize(width: Tokens.Size.sidebar, height: 160)) {
+            RoadmapFixtures.waitingRows
+        },
+        ViewFixture(view: "WaitingBanner", name: "default", size: CGSize(width: 640, height: 90)) {
+            WaitingBanner(waitingOn: ["Add the refunds table", "Ship the API"]).padding(16)
+        },
+        ViewFixture(view: "DependentsConfirmationCard", name: "close", size: CGSize(width: 460, height: 230)) {
+            DependentsConfirmationCard(prompt: RoadmapFixtures.prompt).padding(20)
+        },
     ]
 
     static func approvalCard(_ progress: FinishProgress?) -> some View {
@@ -391,10 +406,12 @@ enum PendingFixtures {
         title: "Refunds endpoint", status: .open, createdAt: .now
     )
 
-    static func specCard(_ status: ProposalStatus) -> some View {
+    static func specCard(_ status: ProposalStatus, tasks: [SpecDraftTask] = []) -> some View {
         let info = SpecDraftInfo(version: 2, criteria: 4, review: SpecReviewStatus(), draftId: "refunds")
+        var json = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(info)) as! [String: Any]
+        if !tasks.isEmpty { json["tasks"] = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(tasks)) }
         let card = ChatMessage(
-            id: 12, projectId: 1, taskId: 4, kind: .specDraft, text: String(decoding: try! JSONEncoder().encode(info), as: UTF8.self),
+            id: 12, projectId: 1, taskId: 4, kind: .specDraft, text: String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self),
             title: "Refunds endpoint", status: status, createdAt: .now
         )
         let chat = Chat(id: 4, projectId: 1, title: "Refunds", body: "", source: .chat, status: .running, kind: .task, createdAt: .now, updatedAt: .now)
@@ -1126,16 +1143,47 @@ enum TaskPaneFixtures {
 
     static let empty = TaskPaneData(checks: ChatChecks.make(run: nil, steps: [], hasWorkers: false))
 
-    static func pane(data: TaskPaneData, openCriterion: Int?) -> some View {
+    static func pane(data: TaskPaneData, openCriterion: Int?, waitingOn: [String] = []) -> some View {
         ProjectPaneFixtures.injected(
             TaskPaneContent(
-                project: project, chat: chat, stage: .building, owner: "Builder", hasRun: data.hasPlanned, data: data,
+                project: project, chat: chat, stage: waitingOn.isEmpty ? .building : .idle, waitingOn: waitingOn, owner: "Builder", hasRun: data.hasPlanned, data: data,
                 openChanges: {}, openRun: nil,
                 expandedCriteria: openCriterion.map { [criteria[$0].id] } ?? []
             )
             .background(Tokens.side)
         )
     }
+}
+
+@MainActor
+enum RoadmapFixtures {
+    static let builder = SpecWorker(role: "builder", name: "Builder", model: "claude-sonnet-5-5")
+    static let checker = SpecWorker(role: "checker", name: "Checker", model: "claude-opus-5-5")
+
+    static let tasks = [
+        SpecDraftTask(key: "schema", title: "Add the refunds table", brief: "Migration and record type for refunds.", dependsOn: [], workers: [builder]),
+        SpecDraftTask(key: "api", title: "Ship the API", brief: "POST /refunds with validation and tests.", dependsOn: ["schema"], workers: [builder, checker]),
+        SpecDraftTask(key: "docs", title: "Document refunds", brief: "Add the refunds page to the docs site.", dependsOn: [], workers: [builder]),
+    ]
+
+    static var waitingRows: some View {
+        var waiting = MergeQueueFixtures.summary(41, "Ship the API", stage: .idle, minutesAgo: 1)
+        var several = MergeQueueFixtures.summary(42, "Refund emails", stage: .idle, minutesAgo: 1)
+        waiting.waitingOn = ["Add the refunds table"]
+        several.waitingOn = ["Add the refunds table", "Ship the API"]
+        return VStack(alignment: .leading, spacing: 1) {
+            TaskChatRowLabel(summary: waiting, crew: nil)
+            TaskChatRowLabel(summary: several, crew: nil)
+        }
+        .padding(8)
+    }
+
+    static let prompt = DependentsPrompt(
+        daemon: MergeQueueFixtures.daemon,
+        chat: Chat(id: 41, projectId: 1, title: "Add the refunds table", body: "", source: .chat, status: .running, kind: .task, createdAt: .now, updatedAt: .now),
+        action: .close(.dropped, MergeQueueFixtures.saturn),
+        dependents: [DependentTask(id: 42, title: "Ship the API"), DependentTask(id: 43, title: "Refund emails")]
+    )
 }
 
 @MainActor

@@ -27,6 +27,8 @@ struct SpecCard: View {
         return nil
     }
 
+    private var roadmapTasks: [SpecDraftTask] { card.roadmapTasks }
+
     var body: some View {
         let info = card.specDraft
         let blocked = Self.approveHelp(hasActiveRun: hasActiveRun, isRequestClosed: task.isClosed, spec: spec)
@@ -49,6 +51,9 @@ struct SpecCard: View {
                 }
                 if let workers = info.workers {
                     SpecWorkerTable(workers: workers)
+                }
+                if !roadmapTasks.isEmpty {
+                    RoadmapTaskList(tasks: roadmapTasks)
                 }
                 if info.hasQuickView {
                     SpecQuickView(brief: info.brief, criteria: info.criteriaText ?? [])

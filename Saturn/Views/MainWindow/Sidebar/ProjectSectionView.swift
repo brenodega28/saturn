@@ -241,6 +241,10 @@ struct TaskChatRowLabel<Title: View>: View {
                         .fixedSize()
                 }
                 HStack(spacing: 6) {
+                    if !summary.waitingOn.isEmpty {
+                        WaitingBadge(waitingOn: summary.waitingOn)
+                        Text("·").foregroundStyle(Tokens.text3)
+                    }
                     if let state = summary.queueEntry?.state {
                         Text(state.title).fontWeight(.semibold).foregroundStyle(state.color).fixedSize()
                         Text("·").foregroundStyle(Tokens.text3)

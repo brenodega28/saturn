@@ -40,6 +40,19 @@ struct MainWindowView: View {
         } message: {
             Text("Its messages, runs and workers are deleted, and their worktrees and branches removed. This can’t be undone.")
         }
+        .confirmationDialog(
+            model.dependentsPrompt?.title ?? "",
+            isPresented: Binding(get: { model.dependentsPrompt != nil }, set: { if !$0 { model.dependentsPrompt = nil } }),
+            titleVisibility: .visible,
+            presenting: model.dependentsPrompt
+        ) { prompt in
+            Button(prompt.confirmTitle, role: .destructive) {
+                Task { await model.workspace(for: prompt.daemon)?.confirm(prompt) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { prompt in
+            Text(prompt.message)
+        }
         .background(MainWindowReader { model.mainWindowRef = $0 })
         .task(id: model.currentRef) {
             guard let project = model.currentProject else { return }

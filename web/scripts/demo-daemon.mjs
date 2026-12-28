@@ -112,6 +112,7 @@ function demoBatch(seq) {
       projectId: 1, taskId: 20, kind: 'specDraft', title: 'Tidy the footer', status: 'open', createdAt: '2026-11-25 14:44:00.000',
       text: JSON.stringify({ version: 1, criteria: 2, brief: 'Footer links come from the engine; the app shows them in a card.', criteriaText: ['The footer lists every link', 'The card fits a phone'], workers: SPEC_WORKERS }),
     }),
+    ...roadmapRows(),
     ...reviewRows(),
     ...mergeApprovalRows(),
     ...gateRows(),
@@ -195,6 +196,27 @@ function planLimitRows() {
     row('chatRequest', 92, { projectId: 1, taskId: 62, runId: 62, kind: 'plan_limit', title: 'Plan limit reached', body: 'The crew paused before the next step.', status: 'open', createdAt: '2026-11-25 14:20:00.000' }),
     agent(62, 'sonnet', 'Settings Dev'),
     agent(63, 'agy:gemini-3-pro', 'Antigravity Dev'),
+  ]
+}
+
+function roadmapRows() {
+  const tasks = [
+    { key: 'api', title: 'Add the usage API', brief: 'Endpoints that return per-project usage.', dependsOn: [], workers: [SPEC_WORKERS[0]] },
+    { key: 'screen', title: 'Build the usage screen', brief: 'Renders the usage API on the phone.', dependsOn: ['api'], workers: [SPEC_WORKERS[0]] },
+    { key: 'docs', title: 'Document usage limits', brief: 'Describe the limits in the docs.', dependsOn: [], workers: [SPEC_WORKERS[0]] },
+  ]
+  return [
+    row('task', 70, { projectId: 1, title: 'Add the usage API', body: '', source: 'chat', status: 'incoming', kind: 'task', parentChatId: 1, createdAt: '2026-11-25 14:46:00.000', updatedAt: '2026-11-25 14:46:00.000' }),
+    row('chatMessage', 700, { projectId: 1, taskId: 70, kind: 'note', text: 'Created from the roadmap.', createdAt: '2026-11-25 14:46:00.000' }),
+    row('task', 71, {
+      projectId: 1, title: 'Build the usage screen', body: '', source: 'chat', status: 'incoming', kind: 'task', parentChatId: 1,
+      dependsOnTaskIds: '[70]', createdAt: '2026-11-25 14:46:00.000', updatedAt: '2026-11-25 14:46:00.000',
+    }),
+    row('chatMessage', 710, { projectId: 1, taskId: 71, kind: 'note', text: 'Created from the roadmap. It starts when Add the usage API merges.', createdAt: '2026-11-25 14:46:00.000' }),
+    row('chatMessage', 202, {
+      projectId: 1, taskId: 20, kind: 'specDraft', title: 'Usage roadmap', status: 'open', createdAt: '2026-11-25 14:45:00.000',
+      text: JSON.stringify({ version: 1, criteria: 3, brief: 'Three tasks: the API, the screen on top of it, and the docs.', draftId: 'roadmap', tasks }),
+    }),
   ]
 }
 

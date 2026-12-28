@@ -83,7 +83,11 @@ extension HandoffTool {
             guard let text = arguments["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { throw HandoffError.missing("text") }
             return .replySpec(text, draftId: SpecKey.normalized(arguments["draft_id"]?.string))
         case .createTask:
-            return .createTask(draftId: SpecKey.normalized(arguments["draft_id"]?.string), inline: try Self.inlineSpec(arguments, decoder: decoder))
+            let dependsOn = try (arguments["depends_on"]?.array ?? []).map { try Self.taskID($0, field: "depends_on") }
+            return .createTask(
+                draftId: SpecKey.normalized(arguments["draft_id"]?.string), inline: try Self.inlineSpec(arguments, decoder: decoder),
+                dependsOn: Array(Set(dependsOn)).sorted()
+            )
         case .listTasks:
             return .listTasks
         case .listProjects:

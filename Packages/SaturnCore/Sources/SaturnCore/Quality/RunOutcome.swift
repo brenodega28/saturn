@@ -19,7 +19,7 @@ extension EvalOutcome {
 }
 
 enum RunOutcome {
-    static let migrationName = "v43-run-eval-tags"
+    static let migrationName = "v44-run-eval-tags"
 
     static func migrate(_ db: Database) throws {
         try db.alter(table: "run") { t in

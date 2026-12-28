@@ -132,6 +132,7 @@ extension MachineProject {
         case .stuck: count == 1 ? "Stuck" : "\(count) stuck"
         case .readyToMerge: "\(count) ready to merge"
         case .queuedToMerge: "\(count) queued to merge"
+        case .waiting: "\(count) waiting"
         default: "\(count) active"
         }
     }

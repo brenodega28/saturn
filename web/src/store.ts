@@ -486,7 +486,8 @@ function tagged(records: Records, live: LiveState, daemonID: string, views: Mach
   const taskMachine = (summary: ChatSummary): TaskMachine | undefined => {
     const id = summary.chat.machineDaemonId
     const view = id ? views.find((candidate) => candidate.daemonID === id) : undefined
-    return id && view ? { daemonID: id, name: viewName(view) } : undefined
+    if (id && view) return { daemonID: id, name: viewName(view) }
+    return machine && summary.chat.kind === 'task' ? { daemonID, name: machine } : undefined
   }
   const tag = (summary: ChatSummary): ChatSummary => ({ ...summary, daemonID, ...(machine ? { machine } : {}), ...(taskMachine(summary) ? { taskMachine: taskMachine(summary) } : {}) })
   const value = { open: raw.open.map(tag), closed: raw.closed.map(tag) }

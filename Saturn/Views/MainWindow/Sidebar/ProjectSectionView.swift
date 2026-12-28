@@ -223,6 +223,7 @@ private struct EmptyProjectHint: View {
 struct TaskChatRowLabel<Title: View>: View {
     let summary: ChatSummary
     let crew: RoleAppearance?
+    var machineName: String?
     let title: Title
 
     var body: some View {
@@ -254,6 +255,10 @@ struct TaskChatRowLabel<Title: View>: View {
                         Text("·").foregroundStyle(Tokens.text3)
                     }
                     TaskDurationText(chat: summary.chat)
+                    if let machineName {
+                        Text("·").foregroundStyle(Tokens.text3)
+                        TaskMachineLabel(name: machineName)
+                    }
                     Spacer(minLength: 4)
                     ProviderBadges(summary.chat.badgeProviders)
                     if let crew {
@@ -269,8 +274,8 @@ struct TaskChatRowLabel<Title: View>: View {
 }
 
 extension TaskChatRowLabel where Title == TaskChatTitle {
-    init(summary: ChatSummary, crew: RoleAppearance?) {
-        self.init(summary: summary, crew: crew, title: TaskChatTitle(summary: summary))
+    init(summary: ChatSummary, crew: RoleAppearance?, machineName: String? = nil) {
+        self.init(summary: summary, crew: crew, machineName: machineName, title: TaskChatTitle(summary: summary))
     }
 }
 
@@ -323,7 +328,7 @@ struct TaskChatRow: View {
     @ViewBuilder private var row: some View {
         let isSelected = summary.chat.id.map { model.activePage?.kind.shows(chat: $0, on: summary.daemon) == true } ?? false
         Button { workspace.openChat(summary.chat) } label: {
-            TaskChatRowLabel(summary: summary, crew: crew, title: title)
+            TaskChatRowLabel(summary: summary, crew: crew, machineName: workspace.machineLabel(of: summary.chat), title: title)
                 .background(isSelected ? Tokens.selection : isHovered ? Tokens.hover : .clear, in: .rect(cornerRadius: 9, style: .continuous))
                 .contentShape(.rect)
         }

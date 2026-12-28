@@ -93,6 +93,10 @@ public final class SaturnMCPServer: Sendable {
         URL(string: "http://127.0.0.1:\(port)\(MCPRequestHandler.hookPathPrefix)\(endpoint.token)") ?? URL(filePath: "/")
     }
 
+    public func setToolForwarder(_ forward: MCPToolForwarder?) {
+        registry.setForwarder(forward)
+    }
+
     public func revoke(token: String) {
         registry.revoke(token)
     }

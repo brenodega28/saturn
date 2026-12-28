@@ -102,6 +102,7 @@ function reviewRows() {
 
 function demoBatch(seq) {
   const changes = [
+    row('task', 3, { projectId: 1, title: 'Hamburger menu for mobile', body: '', source: 'chat', status: 'waitingOnYou', kind: 'task', chatModel: 'opus', chatEffort: 'medium', machineDaemonId: FLEET_ID, createdAt: '2026-11-25 13:43:00.000', updatedAt: '2026-11-25 14:22:00.000', viewedAt: '2026-11-25 14:22:00.000' }),
     row('task', 1, {
       projectId: 1, title: 'Rate-limit the public API before the launch', body: '', source: 'chat', status: 'waitingOnYou', kind: 'task',
       chatModel: 'opus', chatEffort: 'high', createdAt: '2026-11-25 13:30:00.000', updatedAt: '2026-11-25 13:40:00.000', viewedAt: '2026-11-25 13:31:00.000',

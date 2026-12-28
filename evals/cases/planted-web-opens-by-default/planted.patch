@@ -1,0 +1,12 @@
+diff --git a/web/src/chats.ts b/web/src/chats.ts
+--- a/web/src/chats.ts
++++ b/web/src/chats.ts
+@@ -385,7 +385,7 @@
+ }
+ 
+ export function opensByDefault(entry: Pick<ProjectEntry<SidebarItem>, 'rank' | 'runningCount' | 'queuedCount'>): boolean {
+-  return entry.rank === 0 || entry.runningCount > 0 || entry.queuedCount > 0
++  return entry.rank === 0 && (entry.runningCount > 0 || entry.queuedCount > 0)
+ }
+ 
+ const TASK_STAGE_ORDER: ChatStage[] = ['needsYou', 'stuck', 'building', 'inReview', 'queuedToMerge', 'idle']

@@ -49,6 +49,32 @@ public enum FleetCommands {
         public typealias Response = [FleetHostStatus]
         public init() {}
     }
+
+    public struct Relay: DaemonCommand {
+        public static let name = "fleet.relay"
+        public typealias Response = RelayedResult
+        public var target: DaemonID
+        public var command: String
+        public var args: JSONValue
+        public var origin: DaemonID?
+
+        public init(target: DaemonID, command: String, args: JSONValue, origin: DaemonID? = nil) {
+            self.target = target
+            self.command = command
+            self.args = args
+            self.origin = origin
+        }
+    }
+}
+
+public struct RelayedResult: Codable, Sendable {
+    public var ok: JSONValue?
+    public var error: CommandFailure?
+
+    public init(ok: JSONValue? = nil, error: CommandFailure? = nil) {
+        self.ok = ok
+        self.error = error
+    }
 }
 
 public struct FleetHostStatus: Codable, Sendable, Hashable {
@@ -103,8 +129,12 @@ public struct RemoteTaskSummary: Codable, Sendable, Hashable {
     public var step: String?
     public var report: String?
     public var cost: Double
+    public var machine: TaskMachine?
 
-    public init(taskId: Int64, projectId: Int64, title: String, status: String, stage: String, step: String? = nil, report: String? = nil, cost: Double = 0) {
+    public init(
+        taskId: Int64, projectId: Int64, title: String, status: String, stage: String, step: String? = nil, report: String? = nil, cost: Double = 0,
+        machine: TaskMachine? = nil
+    ) {
         self.taskId = taskId
         self.projectId = projectId
         self.title = title
@@ -113,6 +143,17 @@ public struct RemoteTaskSummary: Codable, Sendable, Hashable {
         self.step = step
         self.report = report
         self.cost = cost
+        self.machine = machine
+    }
+}
+
+public struct TaskMachine: Codable, Sendable, Hashable {
+    public var daemonID: String
+    public var name: String
+
+    public init(daemonID: String, name: String) {
+        self.daemonID = daemonID
+        self.name = name
     }
 }
 

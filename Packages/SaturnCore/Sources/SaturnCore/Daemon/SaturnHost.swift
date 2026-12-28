@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Synchronization
 
 public struct HostOptions: Sendable {
@@ -67,6 +68,7 @@ public struct HostOptions: Sendable {
 
 @MainActor
 public final class SaturnHost {
+    public let fleetServices = FleetServices()
     public let paths: AppPaths
     public let identity: DaemonIdentity
     public let database: AppDatabase
@@ -211,6 +213,7 @@ public final class SaturnHost {
         wireSpecReviews()
         wireChatRelay()
         wireFleet()
+        wireProjectMachines()
         machine.onProgress = { [weak self] report in self?.server?.broadcast(.event(.machineDiagnostics(report))) }
         registerCommands()
     }
@@ -321,7 +324,29 @@ public final class SaturnHost {
     }
 
     public func stop() async {
-        guard !stopped else { return }
+        guard await shutDown() else { return }
+        lock?.release()
+        lock = nil
+        onStop?()
+    }
+
+    func resetAllData() async {
+        guard await shutDown() else { return }
+        FailureLog.attempt("close the database") { try (database.writer as? DatabasePool)?.close() }
+        let socket = options.socketPath ?? paths.daemonSocket
+        let lockFile = InstanceLock.lockFile(in: paths)
+        FailureLog.attempt("clear Saturn’s data") {
+            try DataReset.perform(paths: paths, secrets: secrets, keeping: [socket, paths.daemonSocket, lockFile])
+        }
+        try? FileManager.default.removeItem(at: socket)
+        try? FileManager.default.removeItem(at: lockFile)
+        lock?.release()
+        lock = nil
+        onStop?()
+    }
+
+    private func shutDown() async -> Bool {
+        guard !stopped else { return false }
         stopped = true
         server?.broadcast(.event(.shuttingDown))
         server?.stop()
@@ -335,9 +360,7 @@ public final class SaturnHost {
         fleet.stop()
         await runtime.terminateAllAsync(gracePeriod: options.stopGracePeriod)
         changeLog.waitUntilFlushed()
-        lock?.release()
-        lock = nil
-        onStop?()
+        return true
     }
 
     public var isStopped: Bool { stopped }

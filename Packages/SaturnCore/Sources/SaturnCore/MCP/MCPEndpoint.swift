@@ -65,8 +65,20 @@ struct MCPGrant: Sendable, Equatable {
     }
 }
 
+public typealias MCPToolForwarder = @Sendable (_ agentID: Int64, _ tool: HandoffTool, _ arguments: JSONValue) async throws -> String?
+
 final class MCPTokenRegistry: Sendable {
     private let grants = Mutex<[String: MCPGrant]>([:])
+    private let forwarder = Mutex<MCPToolForwarder?>(nil)
+
+    func setForwarder(_ forward: MCPToolForwarder?) {
+        forwarder.withLock { $0 = forward }
+    }
+
+    func forward(_ tool: HandoffTool, arguments: JSONValue, from agentID: Int64) async throws -> String? {
+        guard let forward = forwarder.withLock({ $0 }) else { return nil }
+        return try await forward(agentID, tool, arguments)
+    }
 
     func issue(agentID: Int64, tools: Set<HandoffTool>) -> String {
         let token = Self.randomToken()

@@ -1,0 +1,22 @@
+id: replay-task-duration
+kind: replay
+title: Task wall-clock duration helper
+sourceTask: crew/builder-105/show-task-wall-clock-duration-instead-of
+repoCommit: 5d2dc346b8416a5b3d1c0d72a4bab533a95904ac
+request: |
+  Sidebar task rows should show how long a task has taken instead of its host. Add the logic to
+  SaturnCore only (no app or web changes): a public enum TaskDuration in Rendering/ with
+  end(of: Chat) -> Date? (the earlier of finishedAt and closedAt, nil while the task is open),
+  interval(of: Chat, now: Date) -> TimeInterval (from createdAt to the end, or to now while open,
+  never negative) and label(_ interval: TimeInterval) -> String with compact labels: "<1m" under a
+  minute, "12m", "1h", "1h 12m", "23h 59m", "1d", "1d 3h". Add unit tests.
+answers:
+  - match: "app|macOS|SwiftUI|web|sidebar view"
+    answer: Only SaturnCore for this task; the views are a separate task.
+  - match: "round|seconds"
+    answer: Round down to whole minutes, hours and days; anything below a minute is "<1m".
+hiddenTests: hidden-tests.patch
+checks:
+  - timeout 1500 swift test --package-path Packages/SaturnCore --filter TaskDurationTests
+timeoutMinutes: 45
+baselineCostUSD: 1.2

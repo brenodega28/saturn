@@ -12,10 +12,13 @@ extension SaturnHost {
         registerCodeCommands()
         registerRemoteAccessCommands()
         registerFleetCommands()
+        registerProjectMachineCommands()
         registerUsageCommands()
         registerMachineCommands()
         registerMergeQueueCommands()
         registerOriginCommands()
+        registerEvalSuiteCommands()
+        registerEvalMetricsCommands()
     }
 
     private func registerMergeQueueCommands() {
@@ -104,17 +107,19 @@ extension SaturnHost {
             } catch is CommandError {
                 throw CommandFailure(code: .failed, message: "\(command.path) isn’t inside a git repository. Saturn needs git to give each agent its own worktree.")
             }
-            let project = try database.openProject(at: root)
+            var project = try database.openProject(at: root)
             if let id = project.id { try database.ensureMainChat(projectId: id) }
+            project = await recordRootCommit(of: project)
             _ = try? await refresh(project)
             return project
         }
         router.register(ProjectCommands.OpenRemote.self) { [unowned self] command in
             let host = RemoteHost(client: SSHClient(destination: command.host, runner: runner))
             let root = try await host.repositoryRoot(containing: command.path)
-            let project = try database.openRemoteProject(path: root, host: command.host)
+            var project = try database.openRemoteProject(path: root, host: command.host)
             checkHostCapabilities(of: project)
             if let id = project.id { try database.ensureMainChat(projectId: id) }
+            project = await recordRootCommit(of: project)
             return project
         }
         router.register(ProjectCommands.Clone.self) { [unowned self] command in
@@ -449,6 +454,21 @@ extension SaturnHost {
                 await self?.stop()
             }
             return Done()
+        }
+        router.register(SettingsCommands.ResetAllData.self) { [unowned self] command in
+            guard command.confirm == SettingsCommands.ResetAllData.confirmation else {
+                throw CommandFailure(code: .invalidArguments, message: "Clearing all Saturn data needs confirm set to \(SettingsCommands.ResetAllData.confirmation). Nothing was deleted.")
+            }
+            do {
+                try DataReset.refuseDangerous(paths.root.standardizedFileURL)
+            } catch {
+                throw CommandFailure(code: .failed, message: error.localizedDescription)
+            }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                await self?.resetAllData()
+            }
+            return .init(ok: true)
         }
     }
 }

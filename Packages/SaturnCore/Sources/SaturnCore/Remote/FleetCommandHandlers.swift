@@ -48,6 +48,8 @@ extension SaturnHost {
                 throw CommandFailure(code: .failed, message: error.localizedDescription)
             }
             guard let taskId = task.id else { throw CommandFailure(code: .failed, message: "The task has no id.") }
+            try projectMachines?.markRunsHere(task)
+            publishLive()
             return CreatedTask(taskId: taskId, title: task.title)
         }
         router.register(ChatCommands.TaskSummaries.self) { [unowned self] command in
@@ -57,7 +59,8 @@ extension SaturnHost {
                 let summary = driver.taskSummary(task)
                 return RemoteTaskSummary(
                     taskId: id, projectId: task.projectId, title: task.title, status: summary.status.rawValue, stage: summary.stage.rawValue,
-                    step: summary.step, report: TaskReportState.of(driver.taskFacts(task))?.rawValue, cost: spend[id] ?? 0
+                    step: summary.step, report: TaskReportState.of(driver.taskFacts(task))?.rawValue, cost: spend[id] ?? 0,
+                    machine: projectMachines?.taskMachine(of: task)
                 )
             }
         }

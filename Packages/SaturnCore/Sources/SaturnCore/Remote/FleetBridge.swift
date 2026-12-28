@@ -3,8 +3,20 @@ import GRDB
 
 public struct FleetUnreachable: Error, LocalizedError, Equatable {
     public var host: String
+    public var daemon: DaemonID?
+
+    public init(host: String, daemon: DaemonID? = nil) {
+        self.host = host
+        self.daemon = daemon
+    }
+
+    public init(daemon: DaemonID, name: String? = nil) {
+        self.init(host: name ?? daemon.uuidString.lowercased(), daemon: daemon)
+    }
 
     public var errorDescription: String? { "\(host) is unreachable — reconnect it and approve again." }
+
+    public var failure: CommandFailure { CommandFailure(code: .unreachable, message: "\(host) is unreachable. Check that Saturn is running there and linked to this Mac.") }
 }
 
 @MainActor
@@ -47,6 +59,8 @@ public final class FleetBridge {
     private(set) var links: [String: FleetLink] = [:]
     var onConnected: (@MainActor (String) -> Void)?
     var onReplicaChanged: (@MainActor (String) -> Void)?
+    var peer: DaemonIdentity?
+    var onCommand: (@MainActor (CommandEnvelope) async -> ResultEnvelope)?
 
     init(database: AppDatabase, clientID: UUID, replicasDirectory: URL, transport: Transport? = nil) {
         self.database = database
@@ -94,6 +108,14 @@ public final class FleetBridge {
         return known.flatMap { links[$0.destination] }
     }
 
+    var connectedIdentities: [DaemonIdentity] {
+        links.values.filter { $0.client.state.isConnected }.compactMap(\.client.identity)
+    }
+
+    func connectedClient(daemon: DaemonID) -> DaemonClient? {
+        links.values.first { $0.client.state.isConnected && $0.client.identity?.id == daemon }?.client
+    }
+
     func connectedClient(destination: String) throws -> DaemonClient {
         guard let link = links[destination], link.client.state.isConnected else {
             throw FleetUnreachable(host: SSHDestination.displayName(destination))
@@ -115,6 +137,13 @@ public final class FleetBridge {
         let known = host.daemonId.flatMap(DaemonID.init(uuidString:)).map { DaemonIdentity(id: $0, name: host.name ?? host.displayName) }
         let client = DaemonClient(clientID: clientID, transport: transport(host.destination), replicasDirectory: replicasDirectory, knownDaemon: known)
         if let backoff { client.backoff = backoff }
+        client.peer = peer
+        client.onCommand = { [weak self, weak client] envelope in
+            guard let onCommand = self?.onCommand, let caller = client?.identity?.id else {
+                return ResultEnvelope(id: envelope.id, ok: nil, error: CommandFailure(code: .forbidden, message: "This daemon doesn’t accept fleet commands."))
+            }
+            return await CommandCaller.$clientID.withValue(caller) { await onCommand(envelope) }
+        }
         let link = FleetLink(destination: host.destination, client: client)
         client.onReplicaReady = { [weak self, weak link] replica in
             guard let self, let link else { return }

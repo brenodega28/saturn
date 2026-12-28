@@ -248,9 +248,13 @@ private struct ChatPlanPickers: View {
 
     var body: some View {
         let current = workspace.planOptions(for: chat, in: project)
+        let machines = workspace.machines(in: project)
         PlanPickers(
             options: current,
-            busy: Set(ChatSetting.allCases.filter { workspace.isChangingSetting($0, of: chat) })
+            busy: Set(ChatSetting.allCases.filter { workspace.isChangingSetting($0, of: chat) }),
+            machines: machines?.hasChoice == true ? machines?.active ?? [] : [],
+            machine: workspace.chatMachine(chat, in: project),
+            onSelectMachine: { workspace.setChatMachine($0, for: chat) }
         ) { workspace.setPlanOptions($0, for: chat, in: project) }
     }
 }
@@ -258,10 +262,16 @@ private struct ChatPlanPickers: View {
 struct PlanPickers: View {
     let options: PlanOptions
     var busy: Set<ChatSetting> = []
+    var machines: [ProjectMachine] = []
+    var machine: ProjectMachine?
+    var onSelectMachine: (ProjectMachine) -> Void = { _ in }
     let onChange: (PlanOptions) -> Void
 
     var body: some View {
         HStack(spacing: 2) {
+            if machines.count >= 2, let machine {
+                MachinePicker(machines: machines, selection: machine, onSelect: onSelectMachine)
+            }
             GrillLevelPicker(selection: options.grill, isBusy: busy.contains(.grill)) { grill in
                 var next = options
                 next.grill = grill

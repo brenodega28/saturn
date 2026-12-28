@@ -57,3 +57,26 @@ extension ChatSession {
         return Chat(projectId: chat.projectId, title: ref.title, body: "", source: .chat, status: .incoming, kind: .task, createdAt: ref.createdAt, updatedAt: ref.createdAt)
     }
 }
+
+extension ChatSession {
+    func createMachineTask(
+        fromDraft draftId: String?, in chat: Chat, on daemon: DaemonID, machine: ProjectMachine, guest: GuestCommander, requiresApproval: Bool
+    ) async throws -> Chat {
+        guard let chatId = chat.id else { throw HandoffError.notAllowed("The Commander chat is gone.") }
+        let store = SpecStore(paths: runtime.paths, database: database)
+        let source = store.draftURL(projectId: chat.projectId, taskId: chatId, draftId: draftId)
+        let name = draftId.map { "“\($0)”" } ?? "without a draft_id"
+        guard let markdown = try? String(contentsOf: source, encoding: .utf8), let document = try store.draft(projectId: chat.projectId, taskId: chatId, draftId: draftId) else {
+            throw HandoffError.notAllowed("This Commander chat has no spec draft \(name). Draft it with `\(HandoffTool.draftSpec.qualifiedName)` first.")
+        }
+        if requiresApproval, document.status != .approved {
+            throw HandoffError.notAllowed("The user hasn’t approved the spec “\(document.title)” (draft \(name)) yet. Ask them to approve it on its review page or spec card; approving creates the task.")
+        }
+        let task = try await guest.createTask(spec: markdown, workers: document.workers, chat: chat, on: daemon, machine: machine)
+        try? FileManager.default.removeItem(at: source)
+        try? FileManager.default.removeItem(at: SpecPageRenderer.pageURL(for: source))
+        await driver.specReviews?.endSpecReview(key: SpecKey(taskId: chatId, draftId: draftId))
+        try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: nil)
+        return Chat(projectId: chat.projectId, title: task.title, body: "", source: .chat, status: .incoming, kind: .task, createdAt: task.createdAt, updatedAt: task.createdAt)
+    }
+}

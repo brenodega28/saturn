@@ -48,13 +48,11 @@ export function App({ socketURL, readSnapshot, socket, delays }: AppProps) {
     }
   }, [token])
 
-  useEffect(() => {
-    if (status === 'unauthorized') setRevoked(true)
-  }, [status])
+  if (status === 'unauthorized' && !revoked) setRevoked(true)
 
   if (!token) {
     return <Pairing onPaired={(value) => { setRevoked(false); setToken(value) }}
-      reason={revoked ? 'This device isn’t paired any more. Pair it again from Saturn › Settings › Remote access on your Mac.' : undefined} />
+      reason={revoked || status === 'unauthorized' ? 'This device isn’t paired any more. Pair it again from Saturn › Settings › Remote access on your Mac.' : undefined} />
   }
   if (status === 'refused') {
     return <main className="pairing"><form><h1>Can’t connect</h1><p>{statusDetail}</p></form></main>

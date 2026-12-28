@@ -7,8 +7,19 @@ enum MainTool: String, CaseIterable, Identifiable, Hashable, Codable, Sendable {
     case code
     case usage
     case settings
+#if DEBUG
+    case eval
+#endif
 
     var id: Self { self }
+
+    var isGlobal: Bool {
+#if DEBUG
+        self == .usage || self == .eval
+#else
+        self == .usage
+#endif
+    }
 
     var title: String {
         switch self {
@@ -17,12 +28,18 @@ enum MainTool: String, CaseIterable, Identifiable, Hashable, Codable, Sendable {
         case .code: "Code"
         case .usage: "Usage"
         case .settings: "Settings"
+#if DEBUG
+        case .eval: "Eval"
+#endif
         }
     }
 
     var systemImage: String {
         switch self {
         case .usage: "chart.bar"
+#if DEBUG
+        case .eval: "checklist.checked"
+#endif
         default: projectTab?.systemImage ?? "square"
         }
     }
@@ -30,6 +47,9 @@ enum MainTool: String, CaseIterable, Identifiable, Hashable, Codable, Sendable {
     var projectTab: ProjectTab? {
         switch self {
         case .usage: nil
+#if DEBUG
+        case .eval: nil
+#endif
         case .changes: .changes
         case .agents: .agents
         case .code: .code
@@ -108,8 +128,8 @@ extension AppModel {
     }
 
     func open(_ tool: MainTool) {
-        if tool == .usage {
-            pages.open(.tool(.usage, project: nil))
+        if tool.isGlobal {
+            pages.open(.tool(tool, project: nil))
         } else if let project = currentProject {
             currentWorkspace.open(tool, in: project)
         }
@@ -140,6 +160,8 @@ extension AppModel {
         guard let kind = page?.kind else { return }
         if case .tool(.usage, _) = kind {
             selection = .usage
+        } else if case .tool(let tool, nil) = kind, tool.isGlobal {
+            return
         } else {
             workspace(of: kind)?.apply(kind)
         }
@@ -155,7 +177,7 @@ extension AppModel {
     }
 
     func isLive(_ kind: MainPageKind) -> Bool {
-        if case .tool(.usage, _) = kind { return true }
+        if case .tool(let tool, nil) = kind, tool.isGlobal { return true }
         guard let daemon = kind.daemon else { return false }
         guard let workspace = workspace(for: daemon) else { return knownDaemons.contains { $0.id == daemon } }
         guard workspace.isConnected || !workspace.isRemote else { return true }
@@ -167,7 +189,7 @@ extension AppModel {
     }
 
     func title(of kind: MainPageKind) -> String {
-        if case .tool(.usage, _) = kind { return MainTool.usage.title }
+        if case .tool(let tool, nil) = kind, tool.isGlobal { return tool.title }
         return workspace(of: kind)?.title(of: kind) ?? "Offline"
     }
 }

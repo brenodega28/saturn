@@ -79,6 +79,7 @@ enum MainScreen: Hashable {
     case agent(Int64)
     case spec(String)
     case machine
+    case explorer
 
     var isChat: Bool { self == .chat }
 
@@ -103,6 +104,7 @@ extension AppModel {
         case .code: .code
         case .tool(let tool, _): .tool(tool)
         case .project(_, let section): .project(section.key)
+        case .explorer: .explorer
         case .run(let id, _): .run(id)
         case .agent(let id, _): .agent(id)
         case .spec(let path, _): .spec(path)
@@ -197,7 +199,7 @@ extension AppModel {
 extension DaemonWorkspace {
     func project(of kind: MainPageKind) -> Project? {
         switch kind {
-        case .chat, .newChat, .terminal, .code, .spec, .tool, .project: kind.project.flatMap { project(withID: $0.id) }
+        case .chat, .newChat, .terminal, .code, .spec, .tool, .project, .explorer: kind.project.flatMap { project(withID: $0.id) }
         case .run(let id, _): run(withID: id).flatMap { project(withID: $0.projectId) }
         case .agent(let id, _): agent(id: id).flatMap { project(withID: $0.projectId) }
         case .machine, .machineTerminal: nil
@@ -304,7 +306,7 @@ extension DaemonWorkspace {
             app.focusProject(ref(agent.projectId))
             app.tabs[ref(agent.projectId)] = .agents
             selectedAgents[agent.projectId] = agentID
-        case .terminal(let project, _), .code(let project, _), .spec(_, let project):
+        case .terminal(let project, _), .code(let project, _), .spec(_, let project), .explorer(let project):
             app.focusProject(project)
         case .machine, .machineTerminal:
             break
@@ -327,7 +329,7 @@ extension DaemonWorkspace {
             return run(withID: id).flatMap { project(withID: $0.projectId) } != nil
         case .agent(let id, _):
             return agent(id: id).flatMap { project(withID: $0.projectId) } != nil
-        case .terminal(let project, _), .code(let project, _), .spec(_, let project):
+        case .terminal(let project, _), .code(let project, _), .spec(_, let project), .explorer(let project):
             return self.project(withID: project.id) != nil
         case .machine, .machineTerminal:
             return true
@@ -347,6 +349,7 @@ extension DaemonWorkspace {
         case .run(let id, _): run(withID: id).map { "Run · \($0.displayTitle)" } ?? "Run"
         case .agent(let id, _): agent(id: id).map { displayName(of: $0) } ?? "Agent"
         case .spec(let path, _): "Spec · \(specTitle(atPath: path))"
+        case .explorer(let project): "\(self.project(withID: project.id)?.name ?? "Project") · Explorer"
         case .machine: machineName
         case .machineTerminal: "Terminal · \(machineName)"
         }

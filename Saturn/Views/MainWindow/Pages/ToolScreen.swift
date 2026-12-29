@@ -205,6 +205,8 @@ private struct ProjectPageContent: View {
             ToolScreen(title: workspace.title(of: page.kind), project: project) {
                 SpecReviewPage(path: path, project: project)
             }
+        case .explorer:
+            ExplorerPageHost(project: project)
         case .machine, .machineTerminal:
             PageUnavailable { model.pages.close(page.id) }
         }

@@ -49,6 +49,9 @@ struct ProjectHeader: View {
                 iconButton("Open in Finder", symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([project.url]) }
             }
             iconButton("Open a terminal here", symbol: "terminal") { workspace.openTerminal(in: project) }
+            if !project.isGlobal {
+                iconButton("Open Explorer", symbol: "point.3.filled.connected.trianglepath.dotted") { workspace.openExplorer(in: project) }
+            }
             ProjectMoreMenu(project: project)
             Button { workspace.startNewChat(in: project) } label: {
                 Label("New chat", systemImage: "square.and.pencil")

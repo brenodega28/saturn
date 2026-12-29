@@ -918,8 +918,6 @@ export interface ExplorerGenerateResult {
   started: boolean
 }
 
-export type ChatStatus = 'incoming' | 'running' | 'waitingOnYou' | 'done' | 'failed' | 'dismissed'
-
 export type ExplorerLevel = 'root' | 'group' | 'item' | 'external'
 
 export type ExplorerTone = 'accent' | 'build' | 'done' | 'review' | 'need' | 'neutral'

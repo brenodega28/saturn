@@ -35,6 +35,7 @@ public final class AgentSession: Identifiable {
         didSet { if handle !== oldValue { jobTracker.removeAll() } }
     }
     private var jobTracker = BackgroundJobs()
+    @ObservationIgnored private var backgroundWait: BackgroundWait?
     private var stopTarget: AgentStatus?
     @ObservationIgnored private var restartAfterStop = false
     @ObservationIgnored private var pendingFailure: String?
@@ -70,6 +71,8 @@ public final class AgentSession: Identifiable {
     public var isRunning: Bool { handle != nil && !isLiveIdle }
 
     var hasProcess: Bool { handle != nil }
+
+    var isWaitingOnBackgroundWork: Bool { backgroundWait != nil }
 
     var isLiveIdle: Bool { handle != nil && launchedLive && !awaitingResult && !retiring && stopTarget == nil }
 
@@ -674,6 +677,7 @@ public final class AgentSession: Identifiable {
                     break
                 }
             }
+            if backgroundWait != nil { followBackgroundWait(line: line, events: events, source: source) }
         case .exited(let code, let standardError):
             #if DEBUG
             runtime.debugTrace?.processExited(code: code, standardError: standardError, agent: agent)
@@ -691,9 +695,59 @@ public final class AgentSession: Identifiable {
         Task { [weak self] in
             try? await Task.sleep(for: grace)
             guard let self, self.handle === source, self.stopTarget == nil, self.pendingFailure == nil, self.turnCompletedInProcess else { return }
+            if !self.jobTracker.jobs.isEmpty, self.runtime.waitsOnBackgroundWork(self.agent) {
+                self.startBackgroundWait(on: source)
+                return
+            }
             self.record(notice: .stopped, detail: "\(self.engineDisplayName) was still running background tasks after its turn ended, so Saturn ended them.")
             source.kill()
         }
+    }
+
+    private func startBackgroundWait(on source: AgentProcessHandle) {
+        let cap = runtime.backgroundWorkWaitCap
+        backgroundWait = BackgroundWait(source: source, jobs: jobTracker.jobs)
+        backgroundWait?.cap = Task { [weak self] in
+            try? await Task.sleep(for: cap)
+            guard !Task.isCancelled, let self, var wait = self.backgroundWait, wait.source === source, self.handle === source else { return }
+            wait.resumeMessage = wait.unfinishedMessage(
+                stillRunning: Set(self.jobTracker.jobs.map(\.id)),
+                lead: "Saturn waited \(BackgroundWait.describe(cap)) for it, then stopped what was still running:"
+            )
+            self.backgroundWait = wait
+            source.kill()
+        }
+    }
+
+    private func followBackgroundWait(line: String, events: [ClaudeEvent], source: AgentProcessHandle) {
+        guard var wait = backgroundWait, wait.source === source, wait.resumeMessage == nil else { return }
+        if events.contains(where: Self.startsTurn) {
+            wait.cap?.cancel()
+            backgroundWait = nil
+            return
+        }
+        if let (id, ending) = BackgroundJobEnding.parse(line: line) {
+            wait.endings[id] = ending
+        }
+        let running = Set(jobTracker.jobs.map(\.id))
+        guard wait.jobs.allSatisfy({ !running.contains($0.id) }) else {
+            backgroundWait = wait
+            return
+        }
+        wait.cap?.cancel()
+        wait.resumeMessage = wait.finishedMessage()
+        backgroundWait = wait
+        source.kill()
+    }
+
+    private func takeBackgroundResume() -> String? {
+        guard let wait = backgroundWait else { return nil }
+        backgroundWait = nil
+        wait.cap?.cancel()
+        if let message = wait.resumeMessage { return message }
+        let running = Set(jobTracker.jobs.map(\.id))
+        guard wait.jobs.contains(where: { running.contains($0.id) }) else { return wait.finishedMessage() }
+        return wait.unfinishedMessage(stillRunning: running, lead: "\(engineDisplayName) exited before it finished:")
     }
 
     private func account(_ result: TurnResult) {
@@ -727,6 +781,7 @@ public final class AgentSession: Identifiable {
     }
 
     private func processEnded(code: Int32, standardError: String) {
+        let backgroundResume = takeBackgroundResume()
         handle = nil
         retiring = false
         agent.processID = nil
@@ -771,6 +826,11 @@ public final class AgentSession: Identifiable {
 
         if turnCompletedInProcess, !launchedLive {
             markTurnSucceeded()
+            if let backgroundResume {
+                record(notice: .resumed, detail: "Its background work ended or ran out of time, so Saturn resumed it.")
+                beginTurn(with: AgentTurn.joining([AgentTurn(backgroundResume)] + [takeQueuedTurns()].compactMap(\.self)))
+                return
+            }
             if let next = takeQueuedTurns() {
                 beginTurn(with: next)
             } else {

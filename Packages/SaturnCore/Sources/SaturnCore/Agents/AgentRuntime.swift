@@ -107,6 +107,8 @@ public final class AgentRuntime {
     @ObservationIgnored private var providerLimitStreaks: [AgentProvider: Int] = [:]
     public var crashRestartLimit = 1
     public var lingerGrace: Duration = .seconds(10)
+    public var backgroundWorkWaitCap: Duration = .seconds(1800)
+    @ObservationIgnored public var waitsOnBackgroundWork: @MainActor (Agent) -> Bool = { _ in false }
     public internal(set) var settingUp: Set<Int64> = []
     public private(set) var usageRevision = 0
     public private(set) var apiCooldownUntil: Date?

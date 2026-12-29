@@ -114,7 +114,7 @@ extension RunEngine {
             try hold(
                 &loaded, .gates, stepId: step.id, runStepId: runStepID, outcome: result.outcome,
                 title: "“\(loaded.run.title)” needs your decision on \(gates.blocking.count) gate finding\(gates.blocking.count == 1 ? "" : "s")",
-                body: gates.details + "\n\nContinue to accept them, or send the work back with these findings.", steps: [runStep]
+                body: gates.plainSummary, steps: [runStep]
             )
             return false
         }
@@ -352,6 +352,11 @@ extension RunEngine {
         pilotShouldHandle != nil && (try? database.chatOwner(taskId: run.taskId)) != nil
     }
 
+    private func gateReport(of hold: RunHold) -> GateReport? {
+        guard let id = hold.runStepId, let step = try? database.runStep(id: id) else { return nil }
+        return decodeOutput(step.output).gates
+    }
+
     func pilotBrief(_ loaded: LoadedRun, hold: RunHold, error: (any Error)?) -> String {
         let run = loaded.run
         let runID = run.id ?? 0
@@ -360,6 +365,9 @@ extension RunEngine {
             "Saturn note (not written by the user): run \(runID) “\(run.title)” stopped at “\(step)” because \(Self.cause(of: hold.reason)). Saturn sent it to you instead of the user.",
             "## What happened\n\(hold.message)\n\(hold.body ?? "")",
         ]
+        if hold.reason == .gates, let gates = gateReport(of: hold) {
+            parts.append("## Gate findings\n\(gates.details)")
+        }
         switch error as? RunDriverError {
         case .mergeConflict(let branch, let files)?:
             parts.append("## Merge conflict\nBranch: \(branch)\nBase: \(run.baseBranch ?? "the base branch")\nConflicting files:\n" + files.map { "- \($0)" }.joined(separator: "\n"))

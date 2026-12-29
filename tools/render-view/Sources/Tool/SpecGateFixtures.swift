@@ -101,7 +101,10 @@ enum SpecGateFixtures {
     static func gate(phase: CardPhase, open: Bool) -> some View {
         GateCard(
             rows: findings, phase: phase, fallbackTitle: "Gate findings need your decision",
-            summary: "Builder 14’s change is bigger than one reviewable unit: 497 lines against a 400-line limit. It also copies 36 lines of test code that already exist. Continue if the change has to land together, or send it back to be split and cleaned up.",
+            summary: GateReport(findings: [
+                GateFinding(kind: .size, severity: .blocking, title: "Large change", detail: "", agentName: "Builder 14", value: 497, limit: 400),
+                GateFinding(kind: .complexity, severity: .blocking, title: "Complexity grew by 60 branches", detail: "", file: "apps/predictor/serving/predictor.py"),
+            ]).plainSummary,
             stoppedAt: stoppedAt, resolvedAt: stoppedAt, isOpen: open,
             actions: GateCardActions(allow: {}, sendBack: {}, stop: {}, allowKey: "a", sendBackKey: "b", stopKey: "c")
         )

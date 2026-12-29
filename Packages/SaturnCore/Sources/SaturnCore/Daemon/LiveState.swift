@@ -139,6 +139,7 @@ public struct LiveState: Codable, Sendable, Hashable {
     public var planLimits: PlanLimits?
     public var planAlerts: [PlanLimitAlert] = []
     public var planLimitGuards: [PlanLimitGuard] = []
+    public var explorers: [String: LiveExplorerRun] = [:]
 
     public init() {}
 
@@ -160,6 +161,7 @@ public struct LiveState: Codable, Sendable, Hashable {
         planLimits = try? container.decodeIfPresent(PlanLimits.self, forKey: .planLimits)
         planAlerts = (try? container.decodeIfPresent([PlanLimitAlert].self, forKey: .planAlerts)) ?? []
         planLimitGuards = (try? container.decodeIfPresent([PlanLimitGuard].self, forKey: .planLimitGuards)) ?? []
+        explorers = (try? container.decodeIfPresent([String: LiveExplorerRun].self, forKey: .explorers)) ?? [:]
         finishProgress = try? container.decodeIfPresent([FinishProgress].self, forKey: .finishProgress)
         hostHealth = try? container.decodeIfPresent(HostHealth.self, forKey: .hostHealth)
     }

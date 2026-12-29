@@ -95,6 +95,11 @@ public final class SaturnHost {
         server.broadcast(.event(event))
         return true
     }
+    public private(set) lazy var explorer: ExplorerService = {
+        let service = ExplorerService(runtime: runtime, scratch: paths.root.appending(path: "explorer"))
+        service.onChange = { [weak self] in self?.publishLive() }
+        return service
+    }()
     public let options: HostOptions
     public private(set) var settings: DaemonSettings
     public private(set) var environment = DaemonEnvironment()
@@ -524,6 +529,7 @@ public final class SaturnHost {
         state.planLimits = planLimits.limits
         state.planAlerts = planAlerts.alerts
         state.planLimitGuards = engine.planLimitGuards
+        state.explorers = explorer.liveRuns
         let updating = driver.memoryUpdater?.updatingAgentIDs ?? []
         for project in (try? database.liveProjects()) ?? [] {
             guard let id = project.id else { continue }

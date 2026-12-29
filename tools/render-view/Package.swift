@@ -20,7 +20,8 @@ let package = Package(
                 .product(name: "Sparkle", package: "Sparkle"),
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
             ],
-            path: "Sources/RenderView"
+            path: "Sources/RenderView",
+            exclude: ["Tool/RealExplorer"]
         ),
     ]
 )

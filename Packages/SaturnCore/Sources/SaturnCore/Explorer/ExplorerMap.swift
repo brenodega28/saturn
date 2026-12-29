@@ -34,6 +34,13 @@ public struct ExplorerMapEntry: Codable, Sendable, Hashable {
         self.links = links
     }
 
+    public init(_ item: ExplorerItem) {
+        self.init(
+            id: item.id, parentId: item.parentId, part: item.part, level: item.level, kind: item.kind, kindLabel: item.kindLabel,
+            tone: item.tone, name: item.name, sub: item.sub, path: item.path, line: item.line, files: item.files, links: item.links
+        )
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -107,6 +114,11 @@ public struct ExplorerDraft: Sendable, Hashable {
         stored.files != entry.files || stored.fileHashes != fileHashes
     }
 
+    func isSameContent(as stored: ExplorerItem) -> Bool {
+        !entry.files.isEmpty && stored.files == entry.files && stored.fileHashes == fileHashes
+            && stored.name == entry.name && stored.kind == entry.kind && stored.level == entry.level
+    }
+
     func mapFieldsDiffer(from stored: ExplorerItem) -> Bool {
         item(projectId: stored.projectId, notes: stored.notes, page: stored.page, at: stored.updatedAt) != stored
     }
@@ -121,9 +133,17 @@ public struct ExplorerPlan: Sendable, Hashable {
     public static func make(drafts: [ExplorerDraft], stored: [ExplorerItem], now: Date) -> ExplorerPlan {
         let storedById = Dictionary(stored.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var plan = ExplorerPlan(toWrite: [], mapUpdates: [], deletions: [], unchanged: [])
+        let draftIds = Set(drafts.map(\.entry.id))
+        var orphans = stored.filter { !draftIds.contains($0.id) }
         for draft in drafts {
             guard let existing = storedById[draft.entry.id], !draft.needsPage(comparedTo: existing) else {
-                plan.toWrite.append(draft)
+                if storedById[draft.entry.id] == nil,
+                   let index = orphans.firstIndex(where: { draft.isSameContent(as: $0) }) {
+                    let moved = orphans.remove(at: index)
+                    plan.mapUpdates.append(draft.item(projectId: moved.projectId, notes: moved.notes, page: moved.page, at: now))
+                } else {
+                    plan.toWrite.append(draft)
+                }
                 continue
             }
             if draft.mapFieldsDiffer(from: existing) {

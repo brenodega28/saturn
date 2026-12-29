@@ -4,7 +4,7 @@ enum ExplorerPrompts {
     static let mapMarker = "SATURN EXPLORER MAP"
     static let writeMarker = "SATURN EXPLORER PAGES"
 
-    static func map(commit: String) -> String {
+    static func map(commit: String, previous: [ExplorerMapEntry] = []) -> String {
         """
         \(mapMarker)
         You are mapping this repository (checked out at commit \(commit)) for a code explorer. \
@@ -32,6 +32,23 @@ enum ExplorerPrompts {
           "links": [{"to": "db/refunds", "label": "stored in"}] // other ids it uses or talks to
         }]}
         Keep ids stable across runs: derive them from paths and names, never from counters.
+        \(previousSection(previous))
+        """
+    }
+
+    static func previousSection(_ previous: [ExplorerMapEntry]) -> String {
+        guard !previous.isEmpty else { return "" }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let json = (try? encoder.encode(previous)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
+        return """
+
+        The previous map of this repository follows. Reuse it: keep every id, parentId, part, kind, name, path, \
+        links and files list exactly as it is for anything that still exists and still fits. Only add entries for new \
+        code, drop entries whose code is gone, and change an entry when the code it describes changed shape \
+        (for example a file moved or a definition was renamed). Do not regroup or rename for style.
+        Previous map (JSON):
+        \(json)
         """
     }
 

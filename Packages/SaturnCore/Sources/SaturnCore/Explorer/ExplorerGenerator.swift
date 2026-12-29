@@ -67,7 +67,8 @@ struct ExplorerGenerator: Sendable {
 
     private func generate(commit: String, in checkout: URL, progress: Progress) async throws -> ExplorerSnapshot {
         await progress(.mapping, 0, 1)
-        let map = try await model.ask(ExplorerPrompts.map(commit: commit), in: checkout, as: ExplorerMap.self).cleaned()
+        let previous = try database.explorerItems(projectId: projectId).map(ExplorerMapEntry.init)
+        let map = try await model.ask(ExplorerPrompts.map(commit: commit, previous: previous), in: checkout, as: ExplorerMap.self).cleaned()
         let hashes = try await blobHashes(of: Set(map.items.flatMap(\.files)), at: commit)
         let drafts = map.items.map { entry in
             var entry = entry

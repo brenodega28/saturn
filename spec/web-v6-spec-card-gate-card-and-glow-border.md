@@ -1,6 +1,6 @@
 ---
 title: "Web: v6 spec card, gate card and glow border"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Web Dev, reason: Builds the React cards and the CSS border, model: sonnet, model_reason: Client UI against a frozen contract}
@@ -24,9 +24,9 @@ Owns web/** only: the protocol.ts and commands.ts mirrors of the frozen contract
 
 ## Acceptance criteria
 
-- [ ] Vitest covers parsing the new fields, the picker sending chat.updateSpecWorker, Stop sending chat.stopTask, and the state switching.
-- [ ] Phone-width screenshots of every spec and gate state match the design, with no horizontal scroll.
-- [ ] npm test and npm run build pass.
+- [x] Vitest covers parsing the new fields, the picker sending chat.updateSpecWorker, Stop sending chat.stopTask, and the state switching.
+- [x] Phone-width screenshots of every spec and gate state match the design, with no horizontal scroll.
+- [x] npm test and npm run build pass.
 
 ## Verification
 

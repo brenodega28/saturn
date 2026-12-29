@@ -424,6 +424,23 @@ enum FakeClaude {
             result success false
             continue
           fi
+          if [ "$mode" = "background-wait" ]; then
+            if [ ! -f "$FAKE_DIR/bg-started" ]; then
+              touch "$FAKE_DIR/bg-started"
+              printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"bgm","name":"Monitor","input":{"command":"tail -f build.log","description":"Watch the build"}}]}}'
+              printf '%s\n' '{"type":"system","subtype":"task_started","task_id":"mon1","tool_use_id":"bgm","description":"Watch the build","is_backgrounded":true,"task_type":"monitor","command":"tail -f build.log"}'
+              printf '%s\n' '{"type":"user","message":{"content":[{"tool_use_id":"bgm","type":"tool_result","content":"Monitor started (task mon1)","is_error":false}]}}'
+              if [ -f "$FAKE_DIR/ask" ]; then call_tool ask_human "{\"question\":\"$(cat "$FAKE_DIR/ask")\"}"; fi
+              say "The build runs in the background."
+              result success false
+              bg_pending=yes
+              continue
+            fi
+            if [ ! -f "$FAKE_DIR/no-handoff" ]; then call_tool submit_verdict '{"outcome":"passed","summary":"Checked after the background work"}'; fi
+            say "Done"
+            result success false
+            continue
+          fi
           if [ "$mode" = "crashonce" ] && failing; then echo "claude: killed" >&2; exit 139; fi
           if [ "$mode" = "ratelimit" ] && failing; then api_failure 429 rate_limit; continue; fi
           if [ "$mode" = "overloaded" ] && failing; then api_failure 529 server_error; continue; fi
@@ -450,6 +467,19 @@ enum FakeClaude {
           ;;
       esac
     done
+    if [ -n "${bg_pending:-}" ]; then
+      printf 'compiling\nBuild succeeded\n' > "$FAKE_DIR/mon1.output"
+      bg_seconds=1
+      [ -f "$FAKE_DIR/bg-seconds" ] && bg_seconds="$(cat "$FAKE_DIR/bg-seconds")"
+      if [ "$bg_seconds" != never ]; then
+        sleep "$bg_seconds"
+        printf '{"type":"system","subtype":"task_notification","task_id":"mon1","tool_use_id":"bgm","status":"completed","output_file":"%s","summary":"Build watch finished"}\n' "$FAKE_DIR/mon1.output"
+      fi
+      echo $$ >> "$FAKE_DIR/linger.pids"
+      sleep 600 &
+      echo $! >> "$FAKE_DIR/linger.pids"
+      wait
+    fi
     if [ "$mode" = "lingering" ]; then (sleep 30) & fi
     if [ "$mode" = "linger-after-result" ] || [ -f "$FAKE_DIR/linger" ]; then
       echo $$ >> "$FAKE_DIR/linger.pids"

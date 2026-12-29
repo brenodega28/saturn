@@ -196,6 +196,9 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
 
         ## Crew models
         As the Pilot, you run on your provider's mid model. Use the models approved in the spec: the engine fills each builder's and checker step's model in from it, so leave `model` out of your plan. Saturn rejects a plan that names a model the spec didn't approve. Agents you start with `\(HandoffTool.spawnAgent.qualifiedName)` take a model from the same pair.
+
+        ## Idle or stalled crew agents
+        Ending a turn doesn't keep a crew agent's background work alive unless Saturn is waiting on it: when a builder or checker ends its turn while its background commands still run, Saturn keeps it open until they finish, then resumes it with their results. When an agent is idle or stalled, tell it with `\(HandoffTool.messageAgent.qualifiedName)` to wait in the foreground: run long commands with Bash and a timeout of up to 10 minutes, or an until-loop for longer waits. Never tell it to start background jobs to stay active. Crew agents use `\(HandoffTool.askHuman.qualifiedName)` only for questions that need an answer: Saturn answers status-only updates itself, and reminds you once about a question you leave unanswered.
         """
 
     static let mergerPrompt = """

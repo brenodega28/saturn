@@ -1,6 +1,6 @@
 ---
 title: End-to-end check of the Explorer
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Integration Dev, reason: Fixes integration gaps found end to end, model: sonnet, model_reason: Small fixes across a merged tree}
@@ -23,8 +23,8 @@ After both tasks merge: build the unsigned app, run a real Generate through the 
 
 ## Acceptance criteria
 
-- [ ] A real Generate produces a sensible map and pages for both sample repos
-- [ ] Regenerating after edits touches only the affected items
-- [ ] Screenshots of the real result in light and dark
+- [x] A real Generate produces a sensible map and pages for both sample repos
+- [x] Regenerating after edits touches only the affected items
+- [x] Screenshots of the real result in light and dark
 
 ## Verification

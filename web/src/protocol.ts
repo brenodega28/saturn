@@ -473,6 +473,14 @@ interface LiveRetry {
   error?: string
 }
 
+export interface LiveBackgroundJob {
+  id: string
+  kind: 'shell' | 'monitor' | 'agent' | 'other'
+  title: string
+  command?: string
+  startedAt: string
+}
+
 interface LiveAgent {
   isRunning: boolean
   isStopping: boolean
@@ -486,6 +494,7 @@ interface LiveAgent {
   lastOutputAt?: ISODate
   retryingAt?: ISODate
   apiRetry?: LiveRetry
+  backgroundJobs?: LiveBackgroundJob[]
 }
 
 export interface ModelOption {

@@ -481,6 +481,7 @@ extension AppDatabase {
         migrator.registerMigration(MajorTasks.migrationName, migrate: MajorTasks.migrate)
 
         migrator.registerMigration(explorerMigrationName, migrate: createExplorerTables)
+        migrator.registerMigration(FailureRepeat.migrationName) { db in try FailureRepeat.dismissDuplicates(db) }
 
         return migrator
     }

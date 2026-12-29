@@ -30,12 +30,12 @@ public final class StallReporter {
             guard silent >= worker.stallMinutes else { continue }
             reported[agentID] = worker.lastOutputAt
             let name = AgentNaming.displayName(of: worker.agent)
-            posted.append(try database.createChatRequest(ChatRequest(
+            posted.append(try database.raiseOrUpdateFailure(ChatRequest(
                 projectId: worker.agent.projectId, runId: worker.agent.runId, agentId: agentID, kind: .failure,
                 title: "\(name) is stuck",
                 body: "No output for \(silent) min. It may be waiting on a prompt or a hung command.",
                 createdAt: now
-            )))
+            ), now: now))
         }
         return posted
     }

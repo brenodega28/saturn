@@ -42,7 +42,7 @@ export function machineRow(live: LiveState, status: ConnectionStatus, offlineSin
     return { name, level: 'red', summary: 'Offline', problems: [`Offline since ${hourMinute(offlineSince)}`], meters: null }
   }
   const health = live.hostHealth
-  if (!health) return { name, level: null, summary: 'No health data', problems: ['This daemon doesn’t report health yet.'], meters: null }
+  if (!health) return { name, level: null, summary: 'No health data', problems: ['This Orbit doesn’t report health yet.'], meters: null }
   return {
     name,
     level: health.level,

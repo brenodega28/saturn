@@ -81,7 +81,7 @@ describe('Machine screen daemon version', () => {
 
   it('does not crash when an older daemon sends no version', async () => {
     const { dialog } = await openMachine(detail({ daemonVersion: undefined, daemonUpdateAvailable: undefined }))
-    expect(within(dialog).queryByText('Daemon')).toBeNull()
+    expect(within(dialog).queryByText('Orbit')).toBeNull()
     expect(within(dialog).queryByText('Update available')).toBeNull()
   })
 })

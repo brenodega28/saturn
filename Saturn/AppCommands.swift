@@ -14,7 +14,7 @@ struct AppCommands: Commands {
             Button("Check for Updates…") { updater.checkForUpdates() }
                 .disabled(!updater.isConfigured)
             Divider()
-            Button("Stop Saturn daemon") { model.confirmStopLocalDaemon() }
+            Button("Stop Orbit") { model.confirmStopLocalDaemon() }
                 .help("Stop the background service that runs your agents. Running agents stop too.")
         }
 

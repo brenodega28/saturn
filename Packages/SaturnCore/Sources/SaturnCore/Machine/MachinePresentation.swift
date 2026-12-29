@@ -70,7 +70,7 @@ extension MachineDetail {
 
     public var daemonFact: MachineFact {
         MachineFact(
-            label: "Daemon", value: daemonVersion.isEmpty ? saturnVersion : daemonVersion, isMono: true,
+            label: "Orbit", value: daemonVersion.isEmpty ? saturnVersion : daemonVersion, isMono: true,
             tag: daemonUpdateAvailable == true ? "Update available" : nil
         )
     }

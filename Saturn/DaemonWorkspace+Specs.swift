@@ -93,7 +93,7 @@ extension DaemonWorkspace {
         }
         guard let port = review.lavishPort else {
             closeSpecTunnel(chatID: chatID)
-            return SpecReviewStatus(reason: "\(failure): the daemon didn’t say which port Lavish uses.")
+            return SpecReviewStatus(reason: "\(failure): Orbit didn’t say which port Lavish uses.")
         }
         guard let tunnel = specTunnel(remotePort: port) else { return SpecReviewStatus(reason: "\(failure).") }
         do {

@@ -22,7 +22,7 @@ struct UpdateDaemonButton: View {
                 } else {
                     Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 12, weight: .semibold))
                 }
-                Text(state.isUpdating ? "Updating daemon…" : "Update daemon")
+                Text(state.isUpdating ? "Updating Orbit…" : "Update Orbit")
             }
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(Tokens.text)
@@ -34,8 +34,8 @@ struct UpdateDaemonButton: View {
         }
         .buttonStyle(.plain)
         .disabled(state.isUpdating)
-        .help("Install this Mac’s Saturn daemon on \(machine) and restart it")
-        .accessibilityLabel(state.isUpdating ? "Updating the daemon on \(machine)" : "Update the daemon on \(machine)")
+        .help("Install this Mac’s Orbit on \(machine) and restart it")
+        .accessibilityLabel(state.isUpdating ? "Updating Orbit on \(machine)" : "Update Orbit on \(machine)")
     }
 }
 
@@ -44,7 +44,7 @@ struct DaemonUpdateProblem: View {
 
     var body: some View {
         Label {
-            Text("Couldn’t update the daemon. \(message)").fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            Text("Couldn’t update Orbit. \(message)").fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         } icon: {
             Image(systemName: "exclamationmark.triangle.fill")
         }

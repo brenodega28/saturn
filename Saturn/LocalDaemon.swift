@@ -15,9 +15,9 @@ enum LocalDaemonError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .helperMissing(let url): "The Saturn daemon is missing from the app at \(url.path). Reinstall Saturn."
-        case .didNotStart(let detail): "The Saturn daemon didn’t start. \(detail)"
-        case .unknownIdentity(let url): "The Saturn daemon didn’t write its identity to \(url.path)."
+        case .helperMissing(let url): "Orbit is missing from the app at \(url.path). Reinstall Saturn."
+        case .didNotStart(let detail): "Orbit didn’t start. \(detail)"
+        case .unknownIdentity(let url): "Orbit didn’t write its identity to \(url.path)."
         }
     }
 }

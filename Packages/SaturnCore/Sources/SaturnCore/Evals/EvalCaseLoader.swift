@@ -17,7 +17,7 @@ public enum EvalSuiteError: Error, LocalizedError, Sendable, Equatable {
         case .duplicateCase(let id): "Two cases use the id \(id)."
         case .unknownCase(let id): "There is no eval case \(id)."
         case .unknownRubric(let caseID, let rubric): "Case \(caseID) names rubric \(rubric), which doesn’t exist."
-        case .noEvalsFolder: "No project in this daemon has an evals/ folder. Pass repoPath."
+        case .noEvalsFolder: "No project in this Orbit has an evals/ folder. Pass repoPath."
         case .unknownRun(let id): "There is no eval run \(id)."
         }
     }

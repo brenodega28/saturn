@@ -49,7 +49,7 @@ function Header({ detail, offline, onBack, onRun, running, diagnostics }: {
         <p className="machine-facts">{facts.join(' · ')}</p>
         {detail.daemonVersion && (
           <p className="machine-daemon">
-            <span>Daemon</span><b>{detail.daemonVersion}</b>
+            <span>Orbit</span><b>{detail.daemonVersion}</b>
             {detail.daemonUpdateAvailable === true && <span className="update-tag">Update available</span>}
           </p>
         )}

@@ -140,7 +140,7 @@ public final class FleetBridge {
         client.peer = peer
         client.onCommand = { [weak self, weak client] envelope in
             guard let onCommand = self?.onCommand, let caller = client?.identity?.id else {
-                return ResultEnvelope(id: envelope.id, ok: nil, error: CommandFailure(code: .forbidden, message: "This daemon doesn’t accept fleet commands."))
+                return ResultEnvelope(id: envelope.id, ok: nil, error: CommandFailure(code: .forbidden, message: "This Orbit doesn’t accept fleet commands."))
             }
             return await CommandCaller.$clientID.withValue(caller) { await onCommand(envelope) }
         }

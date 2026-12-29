@@ -67,7 +67,7 @@ extension AppModel {
 
     func registerFleet() {
         for destination in knownDaemons.compactMap(\.destination) {
-            local.dispatch("Couldn’t connect this Mac’s daemon to \(SSHDestination.displayName(destination))", FleetCommands.Register(destination: destination))
+            local.dispatch("Couldn’t connect this Mac’s Orbit to \(SSHDestination.displayName(destination))", FleetCommands.Register(destination: destination))
         }
     }
 
@@ -131,7 +131,7 @@ extension AppModel {
             knownDaemons.removeAll { $0.id == identity.id || $0.destination == destination }
             knownDaemons.append(KnownDaemon(id: identity.id, name: identity.name, destination: destination))
             saveKnownDaemons()
-            local.dispatch("Couldn’t connect this Mac’s daemon to \(SSHDestination.displayName(destination))", FleetCommands.Register(destination: destination))
+            local.dispatch("Couldn’t connect this Mac’s Orbit to \(SSHDestination.displayName(destination))", FleetCommands.Register(destination: destination))
             serverProblems[destination] = nil
             return workspace
         } catch {
@@ -143,7 +143,7 @@ extension AppModel {
     func removeServer(_ remote: DaemonWorkspace) {
         guard remote.isRemote else { return }
         if let destination = remote.connection.destination {
-            local.dispatch("Couldn’t disconnect this Mac’s daemon from \(SSHDestination.displayName(destination))", FleetCommands.Unregister(destination: destination))
+            local.dispatch("Couldn’t disconnect this Mac’s Orbit from\(SSHDestination.displayName(destination))", FleetCommands.Unregister(destination: destination))
         }
         knownDaemons.removeAll { $0.id == remote.id }
         saveKnownDaemons()
@@ -158,7 +158,7 @@ extension AppModel {
     func stopServerDaemon(_ remote: DaemonWorkspace) {
         guard let destination = remote.connection.destination else { return }
         Task {
-            await remote.command("Couldn’t stop the daemon on \(SSHDestination.displayName(destination))", SettingsCommands.Shutdown())
+            await remote.command("Couldn’t stop Orbit on\(SSHDestination.displayName(destination))", SettingsCommands.Shutdown())
         }
     }
 
@@ -176,7 +176,7 @@ extension AppModel {
         do {
             try await openOnServer(destination, path: project.path)
         } catch {
-            alert = AppAlert(title: "Couldn’t move \(project.name) to \(SSHDestination.displayName(destination))’s daemon", message: error.localizedDescription)
+            alert = AppAlert(title: "Couldn’t move \(project.name) to \(SSHDestination.displayName(destination))’s Orbit", message: error.localizedDescription)
             return
         }
         guard let id = project.id else { return }

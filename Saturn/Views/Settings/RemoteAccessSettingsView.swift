@@ -84,7 +84,7 @@ struct RemoteAccessSettingsView: View {
     }
 
     private var summary: String {
-        guard let status else { return "Checking the daemon…" }
+        guard let status else { return "Checking Orbit…" }
         return status.enabled ? "On. Paired devices can connect." : "Off. Nothing listens on the network."
     }
 

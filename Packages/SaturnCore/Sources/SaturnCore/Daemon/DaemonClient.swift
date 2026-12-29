@@ -128,7 +128,7 @@ public final class DaemonClient {
         while state != .connected {
             if case .refused(let message, _) = state { throw CommandFailure(code: .failed, message: message) }
             guard ContinuousClock.now < deadline else {
-                throw ChannelError.system("Timed out connecting to the Saturn daemon\(lastError.map { ": \($0)" } ?? ".")")
+                throw ChannelError.system("Timed out connecting to Orbit\(lastError.map { ": \($0)" } ?? ".")")
             }
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -143,7 +143,7 @@ public final class DaemonClient {
             try? await waitUntilConnected(timeout: commandConnectTimeout)
         }
         guard let channel, state == .connected else {
-            throw ChannelError.system("Not connected to the Saturn daemon\(identity.map { " on \($0.name)" } ?? "").")
+            throw ChannelError.system("Not connected to Orbit\(identity.map { " on \($0.name)" } ?? "").")
         }
         let result: ResultEnvelope = try await withCheckedThrowingContinuation { continuation in
             pending[envelope.id] = continuation
@@ -223,7 +223,7 @@ public final class DaemonClient {
             }
             failPending()
             guard isRunning, !Task.isCancelled else { break }
-            if case .refused = state {} else { state = .disconnected(lastError ?? "The daemon connection closed.") }
+            if case .refused = state {} else { state = .disconnected(lastError ?? "The Orbit connection closed.") }
             let delay = backoff[min(attempt, backoff.count - 1)]
             attempt += 1
             try? await Task.sleep(for: delay)
@@ -246,7 +246,7 @@ public final class DaemonClient {
             do {
                 message = try ProtocolMessage.decode(line)
             } catch {
-                lastError = "The daemon sent a message this app can’t read: \(error)"
+                lastError = "Orbit sent a message this app can’t read: \(error)"
                 continue
             }
             do {

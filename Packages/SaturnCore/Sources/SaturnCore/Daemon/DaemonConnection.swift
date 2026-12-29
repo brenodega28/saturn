@@ -58,7 +58,7 @@ public final class DaemonConnection: Identifiable {
 
     public var identity: DaemonIdentity? { client.identity }
 
-    public var name: String { client.identity?.name ?? "Saturn daemon" }
+    public var name: String { client.identity?.name ?? "Orbit" }
 
     public var live: LiveState { client.live }
 

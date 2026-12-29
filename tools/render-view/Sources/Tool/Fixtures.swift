@@ -65,6 +65,12 @@ enum FixtureCatalog {
             .padding(20)
             .background(Theme.windowBackground)
         },
+        ViewFixture(view: "ConnectingView", name: "splash", size: CGSize(width: 520, height: 300)) {
+            ConnectingView()
+        },
+        ViewFixture(view: "LaunchFailureView", name: "unreachable", size: CGSize(width: 520, height: 300)) {
+            LaunchFailureView(message: "Orbit didn’t start. It exited right after launch.", retry: {})
+        },
         ViewFixture(view: "RemoteAccessSettingsView", name: "tailnet", size: CGSize(width: 760, height: 560)) {
             RemoteAccessSettingsView(previewStatus: try? JSONDecoder().decode(RemoteAccessStatus.self, from: Data("""
             {"enabled": true, "port": 7878, "addresses": ["127.0.0.1", "192.168.1.24", "100.101.102.103"], "pairedDevices": []}
@@ -1132,7 +1138,7 @@ enum MachinePageFixtures {
 
     static var updateFailed: MachinePageState {
         var state = updateAvailable
-        state.daemonUpdate = DaemonUpdateState(problem: "The Saturn daemon on macserver didn’t start.")
+        state.daemonUpdate = DaemonUpdateState(problem: "Orbit on macserver didn’t start.")
         return state
     }
 

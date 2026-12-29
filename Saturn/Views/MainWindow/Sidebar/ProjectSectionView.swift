@@ -224,6 +224,7 @@ struct TaskChatRowLabel<Title: View>: View {
     let summary: ChatSummary
     let crew: RoleAppearance?
     var machineName: String?
+    var backgroundJobs = 0
     let title: Title
 
     var body: some View {
@@ -260,6 +261,7 @@ struct TaskChatRowLabel<Title: View>: View {
                         TaskMachineLabel(name: machineName)
                     }
                     Spacer(minLength: 4)
+                    BackgroundJobsBadge(count: backgroundJobs)
                     ProviderBadges(summary.chat.badgeProviders)
                     if let crew {
                         AgentAvatar(size: 16, appearance: crew).help("The crew is working")
@@ -274,8 +276,8 @@ struct TaskChatRowLabel<Title: View>: View {
 }
 
 extension TaskChatRowLabel where Title == TaskChatTitle {
-    init(summary: ChatSummary, crew: RoleAppearance?, machineName: String? = nil) {
-        self.init(summary: summary, crew: crew, machineName: machineName, title: TaskChatTitle(summary: summary))
+    init(summary: ChatSummary, crew: RoleAppearance?, machineName: String? = nil, backgroundJobs: Int = 0) {
+        self.init(summary: summary, crew: crew, machineName: machineName, backgroundJobs: backgroundJobs, title: TaskChatTitle(summary: summary))
     }
 }
 
@@ -328,7 +330,7 @@ struct TaskChatRow: View {
     @ViewBuilder private var row: some View {
         let isSelected = summary.chat.id.map { model.activePage?.kind.shows(chat: $0, on: summary.daemon) == true } ?? false
         Button { workspace.openChat(summary.chat) } label: {
-            TaskChatRowLabel(summary: summary, crew: crew, machineName: workspace.machineLabel(of: summary.chat), title: title)
+            TaskChatRowLabel(summary: summary, crew: crew, machineName: workspace.machineLabel(of: summary.chat), backgroundJobs: workspace.ownerSession(for: summary.chat)?.backgroundJobs.count ?? 0, title: title)
                 .background(isSelected ? Tokens.selection : isHovered ? Tokens.hover : .clear, in: .rect(cornerRadius: 9, style: .continuous))
                 .contentShape(.rect)
         }

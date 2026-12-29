@@ -249,6 +249,11 @@ struct ChatHistoryItems: View {
     let project: Project
 
     var body: some View {
+        if CommanderRow.opensProjectPage(project) {
+            Button("Open Project Page") { workspace.openProject(project) }
+            Button("Open Terminal") { workspace.openRootTerminal(in: project) }
+            Divider()
+        }
         Button("New chat") { workspace.startNewMainChat(in: project) }
         if !project.isGlobal {
             Button("Explorer") { workspace.openExplorer(in: project) }

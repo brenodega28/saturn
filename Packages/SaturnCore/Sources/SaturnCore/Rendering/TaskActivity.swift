@@ -282,7 +282,8 @@ public enum TaskActivity {
             }
         }
         return stretches.enumerated().map { position, stretch in
-            line(stretch.tools, of: transcript, stretch: stretch.index, isRunning: transcript.isWorking && position == stretches.count - 1)
+            let isNewestTurn = position == stretches.count - 1 && stretch.index == cuts.count
+            return line(stretch.tools, of: transcript, stretch: stretch.index, isRunning: transcript.isWorking && isNewestTurn)
         }
     }
 

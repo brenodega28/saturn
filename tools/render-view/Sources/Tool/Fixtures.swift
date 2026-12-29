@@ -147,7 +147,7 @@ enum FixtureCatalog {
                 .background(Tokens.side)
         },
         ViewFixture(view: "ChatSidebar", name: "default", size: CGSize(width: Tokens.Size.sidebar, height: 900)) {
-            SidebarFixtures.sidebar(needsYouOnly: false)
+            ProjectPaneFixtures.injected(SidebarFixtures.sidebar(needsYouOnly: false))
         },
         ViewFixture(view: "ChatSidebar", name: "needs-you", size: CGSize(width: Tokens.Size.sidebar, height: 900)) {
             SidebarFixtures.sidebar(needsYouOnly: true)
@@ -210,14 +210,14 @@ enum FixtureCatalog {
             .padding(12)
         },
         ViewFixture(view: "ProjectRow", name: "counts", size: CGSize(width: Tokens.Size.sidebar, height: 250)) {
-            VStack(alignment: .leading, spacing: 4) {
-                ProjectRow(project: ProjectRowFixtures.row("saturn", needsYou: 3, running: 2, badge: .needsYou), isOpen: true, open: {}, openProject: {}, openTerminal: {}, toggle: {})
-                ProjectRow(project: ProjectRowFixtures.row("monorepo", needsYou: 12, running: 1, badge: .needsYou), isOpen: true, open: {}, openProject: {}, openTerminal: {}, toggle: {})
-                ProjectRow(project: ProjectRowFixtures.row("perigee", running: 4, host: "build-box"), isOpen: false, open: {}, openProject: {}, openTerminal: {}, toggle: {})
-                ProjectRow(project: ProjectRowFixtures.row("docs", badge: .readyToMerge), isOpen: false, open: {}, openProject: {}, openTerminal: {}, toggle: {})
-                ProjectRow(project: ProjectRowFixtures.row("notes"), isOpen: false, open: {}, openProject: {}, openTerminal: {}, toggle: {})
+            ProjectPaneFixtures.injected(VStack(alignment: .leading, spacing: 4) {
+                ProjectRow(project: ProjectRowFixtures.row("saturn", needsYou: 3, running: 2, badge: .needsYou, tasks: true), isOpen: true, open: {}, toggle: {})
+                ProjectRow(project: ProjectRowFixtures.row("monorepo", needsYou: 12, running: 1, badge: .needsYou, tasks: true), isOpen: true, open: {}, toggle: {})
+                ProjectRow(project: ProjectRowFixtures.row("perigee", running: 4, host: "build-box", tasks: true), isOpen: false, open: {}, toggle: {})
+                ProjectRow(project: ProjectRowFixtures.row("docs", badge: .readyToMerge, tasks: true), isOpen: false, open: {}, toggle: {})
+                ProjectRow(project: ProjectRowFixtures.row("notes"), isOpen: false, open: {}, toggle: {})
             }
-            .padding(12)
+            .padding(12))
         },
         ViewFixture(view: "MergeQueueCard", name: "default", size: CGSize(width: 560, height: 230)) {
             MergeQueueCard(entries: MergeQueueFixtures.card, remove: { _ in })
@@ -508,11 +508,11 @@ enum FixtureCatalog {
 
 @MainActor
 enum ProjectRowFixtures {
-    static func row(_ name: String, needsYou: Int = 0, running: Int = 0, badge: CommanderBadge = .none, host: String? = nil) -> SidebarProject {
+    static func row(_ name: String, needsYou: Int = 0, running: Int = 0, badge: CommanderBadge = .none, host: String? = nil, tasks: Bool = false) -> SidebarProject {
         let now = Date()
         let project = Project(id: Int64(abs(name.hashValue % 1000)), name: name, path: "/Users/me/code/\(name)", host: host, isOpen: true, createdAt: now, lastOpenedAt: now)
         let entry = ProjectSidebar.ProjectEntry<String, ChatSummary>(
-            projectId: name, needsYouCount: needsYou, runningCount: running, rank: needsYou > 0 ? 0 : 1, lastActivity: now, chats: []
+            projectId: name, needsYouCount: needsYou, runningCount: running, rank: needsYou > 0 ? 0 : 1, lastActivity: now, chats: tasks ? [SidebarFixtures.chats[0]] : []
         )
         return SidebarProject(daemon: UUID(), project: project, remoteHost: host, badge: badge, isSelected: false, entry: entry)
     }
@@ -953,7 +953,7 @@ enum SidebarFixtures {
             ProjectsHead(needsYouOnly: needsYouOnly, count: rows.count)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(rows) { project in
-                    ProjectSectionView(project: project, forceOpen: needsYouOnly || openProjects.contains(project.project.name), openCommander: {}, openProject: CommanderRow.opensProjectPage(project.project) ? {} : nil, openTerminal: CommanderRow.opensProjectPage(project.project) ? {} : nil) {
+                    ProjectSectionView(project: project, forceOpen: needsYouOnly || openProjects.contains(project.project.name), openCommander: {}) {
                         ProjectMergeGroups(merge: project.merge) { chat in
                             TaskChatRowLabel(summary: chat, crew: nil)
                         }

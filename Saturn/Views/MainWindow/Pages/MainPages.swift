@@ -9,6 +9,7 @@ enum MainPageKind: Codable, Hashable, Sendable {
     case code(project: ProjectRef, path: String)
     case tool(MainTool, project: ProjectRef?)
     case project(ProjectRef, section: ProjectSection)
+    case explorer(ProjectRef)
     case run(Int64, daemon: DaemonID)
     case agent(Int64, daemon: DaemonID)
     case spec(path: String, project: ProjectRef)
@@ -42,6 +43,7 @@ enum MainPageKind: Codable, Hashable, Sendable {
         case .chat(_, let project), .newChat(_, let project), .terminal(let project, _), .code(let project, _), .spec(_, let project): project
         case .tool(_, let project): project
         case .project(let project, _): project
+        case .explorer(let project): project
         case .run, .agent, .machine, .machineTerminal: nil
         }
     }

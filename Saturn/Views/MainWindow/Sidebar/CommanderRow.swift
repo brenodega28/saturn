@@ -250,6 +250,9 @@ struct ChatHistoryItems: View {
 
     var body: some View {
         Button("New chat") { workspace.startNewMainChat(in: project) }
+        if !project.isGlobal {
+            Button("Explorer") { workspace.openExplorer(in: project) }
+        }
         if CommanderRow.opensProjectPage(project) {
             Button("Project Settings") { workspace.openProject(project, section: .settings(.general)) }
         }

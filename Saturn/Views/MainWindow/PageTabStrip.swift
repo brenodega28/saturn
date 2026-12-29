@@ -157,6 +157,7 @@ private struct PageTab: View {
         case .run: "point.3.connected.trianglepath.dotted"
         case .agent: "person"
         case .spec: "doc.text"
+        case .explorer: "point.3.filled.connected.trianglepath.dotted"
         }
     }
 }

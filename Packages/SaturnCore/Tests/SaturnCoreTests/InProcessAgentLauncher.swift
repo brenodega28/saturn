@@ -393,6 +393,11 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
         }
 
         if line.contains("submit_verdict") {
+            appendFile("verdict-sessions", Self.sessionID(in: args) + "\n")
+            if consumeCounter("qa-no-verdict") {
+                say("I looked around but forgot the verdict.")
+                return
+            }
             if line.contains("`passed` or `failed`") {
                 await callTool("submit_verdict", arguments: #"{"outcome":"passed","summary":"All tests pass"}"#, mcpFile: mcpFile)
             } else if removeIfExists("reject") {
@@ -666,6 +671,20 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
             try? "\(remaining - 1)\n".write(to: path, atomically: true, encoding: .utf8)
             return true
         }
+    }
+
+    private func consumeCounter(_ name: String) -> Bool {
+        Self.fileLock.withLock {
+            let path = fakeDir.appending(path: name)
+            guard let text = try? String(contentsOf: path, encoding: .utf8),
+                  let remaining = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)), remaining > 0 else { return false }
+            try? "\(remaining - 1)\n".write(to: path, atomically: true, encoding: .utf8)
+            return true
+        }
+    }
+
+    private static func sessionID(in args: [String]) -> String {
+        Array(zip(args, args.dropFirst())).last { ["--session-id", "--resume"].contains($0.0) }?.1 ?? ""
     }
 
     // MARK: File & regex helpers

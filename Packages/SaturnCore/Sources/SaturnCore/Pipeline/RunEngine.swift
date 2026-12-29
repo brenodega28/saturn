@@ -217,6 +217,13 @@ public final class RunEngine {
 
     public func resolvePilotHold(_ run: Run, action: HoldAction, note: String? = nil) throws {
         let loaded = try load(run)
+        if loaded.state.hold == nil, loaded.run.status == .failed {
+            guard action == .retry else {
+                throw RunEngineError.invalidState("Run \(try loaded.id) already failed. Use retry to run its failed step again.")
+            }
+            try retryStep(run)
+            return
+        }
         guard let hold = loaded.state.hold, hold.isPilotFixing else {
             throw RunEngineError.invalidState("Run \(try loaded.id) has no hold for the Pilot to resolve.")
         }

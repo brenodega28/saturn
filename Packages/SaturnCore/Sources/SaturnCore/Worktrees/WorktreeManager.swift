@@ -7,10 +7,12 @@ public enum WorktreeError: Error, LocalizedError, Equatable {
     case outsideCrewDirectory(URL)
     case noCommits
     case branchMissing(String)
+    case removalFailed(path: String, reason: String)
 
     public var errorDescription: String? {
         switch self {
         case .branchMissing(let branch): "The branch \(branch) no longer exists."
+        case .removalFailed(let path, let reason): "Saturn couldn’t delete \(path): \(reason)"
         case .invalidName(let name): "“\(name)” can’t be used as a worktree name."
         case .alreadyExists(let agent): "A worktree for \(agent) already exists."
         case .notFound(let agent): "No worktree found for \(agent)."
@@ -60,9 +62,12 @@ public struct WorktreeManager: Sendable {
     }
 
     @discardableResult
-    public func create(agent: String, slug: String, from baseRef: String? = nil) async throws -> Worktree {
+    public func create(agent: String, slug: String, from baseRef: String? = nil, replacingStale: Bool = false) async throws -> Worktree {
         let path = try path(forAgent: agent)
         let branch = try branchName(agent: agent, slug: slug)
+        if replacingStale {
+            try await clearStale(path: path)
+        }
         guard try await !fileSystem.fileExists(path) else {
             throw WorktreeError.alreadyExists(agent: path.lastPathComponent)
         }
@@ -73,7 +78,9 @@ public struct WorktreeManager: Sendable {
 
         try await ensureExcluded()
         try await fileSystem.createDirectory(crewDirectory)
-        try await git.run(["worktree", "add", "-b", branch, path.path] + (baseRef.map { [$0] } ?? []), in: repository)
+        let resetsBranch = replacingStale ? try await isUnusedBranch(branch) : false
+        let branchFlag = resetsBranch ? "-B" : "-b"
+        try await git.run(["worktree", "add", branchFlag, branch, path.path] + (baseRef.map { [$0] } ?? []), in: repository)
 
         guard let worktree = try await list().first(where: { samePath($0.path, path) }) else {
             throw WorktreeError.notFound(agent: path.lastPathComponent)
@@ -114,6 +121,47 @@ public struct WorktreeManager: Sendable {
         }
     }
 
+    public func forceRemove(_ worktree: Worktree, deleteBranch: Bool, stopHolders: @Sendable () async -> Void = {}) async throws {
+        guard isInsideCrewDirectory(worktree.path) else {
+            throw WorktreeError.outsideCrewDirectory(worktree.path)
+        }
+        let removed = try await git.execute(["worktree", "remove", "--force", worktree.path.path], in: repository)
+        if !removed.succeeded {
+            await stopHolders()
+            let retried = try await git.execute(["worktree", "remove", "--force", "--force", worktree.path.path], in: repository)
+            if !retried.succeeded {
+                try await removeFolder(worktree.path, stopHolders: stopHolders)
+            }
+        }
+        try await git.run(["worktree", "prune"], in: repository)
+        if deleteBranch, let branch = worktree.branch, try await isUnusedBranch(branch) {
+            try await git.run(["branch", "-D", branch], in: repository)
+        }
+    }
+
+    public func removeFolder(_ folder: URL, stopHolders: @Sendable () async -> Void = {}) async throws {
+        guard isInsideCrewDirectory(folder) else {
+            throw WorktreeError.outsideCrewDirectory(folder)
+        }
+        var lastError: (any Error)?
+        for attempt in 0..<Self.folderRemovalAttempts {
+            guard try await fileSystem.fileExists(folder) else { return }
+            do {
+                try await fileSystem.removeItem(folder)
+                return
+            } catch {
+                lastError = error
+                await stopHolders()
+                try? await Task.sleep(for: .milliseconds(200 * (attempt + 1)))
+            }
+        }
+        if try await fileSystem.fileExists(folder), let lastError {
+            throw WorktreeError.removalFailed(path: folder.path, reason: lastError.localizedDescription)
+        }
+    }
+
+    static let folderRemovalAttempts = 4
+
     public func ensureExcluded() async throws {
         let excludeFile = try await git.commonDirectory(of: repository).appending(path: "info/exclude")
         let entry = "/\(Self.directoryName)/"
@@ -146,6 +194,21 @@ public struct WorktreeManager: Sendable {
             throw WorktreeError.outsideCrewDirectory(directory)
         }
         try await fileSystem.removeItem(directory)
+    }
+
+    private func clearStale(path: URL) async throws {
+        try await git.run(["worktree", "prune"], in: repository)
+        let registered = try await allRegistered()
+        if let existing = registered.first(where: { samePath($0.path, path) }) {
+            try await forceRemove(existing, deleteBranch: false)
+        } else if try await fileSystem.fileExists(path) {
+            try await removeFolder(path)
+        }
+    }
+
+    private func isUnusedBranch(_ branch: String) async throws -> Bool {
+        guard try await git.hasCommit("refs/heads/\(branch)", in: repository) else { return false }
+        return try await !allRegistered().contains { $0.branch == branch }
     }
 
     private func allRegistered() async throws -> [Worktree] {

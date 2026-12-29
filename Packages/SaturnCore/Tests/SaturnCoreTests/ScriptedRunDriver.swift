@@ -12,6 +12,7 @@ final class ScriptedRunDriver: RunDriver {
     enum Reply {
         case result(StepResult)
         case failure(String)
+        case error(any Error)
         case hang
         case gated(ReplyGate)
     }
@@ -109,6 +110,8 @@ final class ScriptedRunDriver: RunDriver {
             return result
         case .failure(let message):
             throw ScriptedFailure(message: message)
+        case .error(let error):
+            throw error
         case .hang:
             while true { try await Task.sleep(for: .seconds(3600)) }
         case .gated(let gate):

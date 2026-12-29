@@ -127,12 +127,14 @@ public struct RunEngineState: Sendable, Hashable, Codable {
     public var pilotAttempts: [String: Int]
     public var crew: PipelineCrew?
     public var planLimitOverrides: [PlanLimitGuard]
+    public var infraRetries: [String: Int]
 
     public init(
         cursor: RunCursor? = nil, hold: RunHold? = nil, loopCounts: [String: Int] = [:], extraLoops: [String: Int] = [:],
         feedback: Feedback? = nil, reviewNotes: [String] = [], pilotAttempts: [String: Int] = [:], crew: PipelineCrew? = nil,
-        planLimitOverrides: [PlanLimitGuard] = []
+        planLimitOverrides: [PlanLimitGuard] = [], infraRetries: [String: Int] = [:]
     ) {
+        self.infraRetries = infraRetries
         self.planLimitOverrides = planLimitOverrides
         self.crew = crew
         self.reviewNotes = reviewNotes
@@ -156,6 +158,7 @@ public struct RunEngineState: Sendable, Hashable, Codable {
             ?? decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent([String: Int].self, forKey: .leadAttempts) ?? [:]
         self.crew = try container.decodeIfPresent(PipelineCrew.self, forKey: .crew)
         self.planLimitOverrides = (try? container.decodeIfPresent([PlanLimitGuard].self, forKey: .planLimitOverrides)) ?? []
+        self.infraRetries = try container.decodeIfPresent([String: Int].self, forKey: .infraRetries) ?? [:]
     }
 
     private enum LegacyKeys: String, CodingKey {
@@ -176,6 +179,7 @@ public struct RunEngineState: Sendable, Hashable, Codable {
     }
 
     public static let pilotAttemptLimit = 2
+    public static let infraRetryLimit = 2
 
     static func loopKey(from stepId: String, outcome: String) -> String { "\(stepId)->\(outcome)" }
 }

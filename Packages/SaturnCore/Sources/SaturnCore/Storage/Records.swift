@@ -192,6 +192,8 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var dependsOnTaskIds: [Int64]?
     public var lastClearedAt: Date?
     public var stoppedAt: Date?
+    public var majorTaskId: Int64?
+    public var isMajorTask: Bool
     public var createdAt: Date
     public var updatedAt: Date
     public private(set) var machineDaemonId: String?
@@ -202,8 +204,10 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         finishedAt: Date? = nil, viewedAt: Date? = nil, chatModel: String? = nil, chatEffort: ChatEffort? = nil,
         planMode: PlanMode? = nil, grillLevel: GrillLevel? = nil, autoMerge: Bool = false,
         providers: [String] = [], isOnboarding: Bool = false, kind: RequestKind = .chat, parentChatId: Int64? = nil, dependsOnTaskIds: [Int64]? = nil,
-        createdAt: Date, updatedAt: Date
+        majorTaskId: Int64? = nil, isMajorTask: Bool = false, createdAt: Date, updatedAt: Date
     ) {
+        self.majorTaskId = majorTaskId
+        self.isMajorTask = isMajorTask
         self.dependsOnTaskIds = dependsOnTaskIds
         self.planMode = planMode
         self.grillLevel = grillLevel
@@ -245,7 +249,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         case id, projectId, title, body, source, status, labels, closedAt, closeReason, finishedAt, viewedAt
         case chatModel = "chatModel", chatEffort = "chatEffort"
         case planMode, grillLevel, autoMerge, providers
-        case isOnboarding, kind, parentChatId, dependsOnTaskIds, lastClearedAt, stoppedAt, createdAt, updatedAt
+        case isOnboarding, kind, parentChatId, dependsOnTaskIds, lastClearedAt, stoppedAt, majorTaskId, isMajorTask, createdAt, updatedAt
     }
 
     private enum ReadOnlyKeys: String, CodingKey {
@@ -277,6 +281,8 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         dependsOnTaskIds = try container.decodeIfPresent([Int64].self, forKey: .dependsOnTaskIds)
         lastClearedAt = try container.decodeIfPresent(Date.self, forKey: .lastClearedAt)
         stoppedAt = try container.decodeIfPresent(Date.self, forKey: .stoppedAt)
+        majorTaskId = try container.decodeIfPresent(Int64.self, forKey: .majorTaskId)
+        isMajorTask = try container.decodeIfPresent(Bool.self, forKey: .isMajorTask) ?? false
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         machineDaemonId = try decoder.container(keyedBy: ReadOnlyKeys.self).decodeIfPresent(String.self, forKey: .machineDaemonId)

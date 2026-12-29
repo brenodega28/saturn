@@ -345,7 +345,12 @@ export interface SpecTaskInfo {
   brief: string
   dependsOn: string[]
   workers: SpecWorkerArgs[]
+  taskId?: number
+  status?: ChatStatus
+  stage?: string
 }
+
+export type ChatStatus = 'incoming' | 'running' | 'waitingOnYou' | 'done' | 'failed' | 'dismissed'
 
 export interface ChatDependent {
   id: number
@@ -381,6 +386,7 @@ export interface SpecDraftInfo {
   host?: string
   workers?: SpecWorkerArgs[]
   tasks?: SpecTaskInfo[]
+  majorTaskId?: number
 }
 
 export const GENERAL_CHAT = 'chat.generalChat'

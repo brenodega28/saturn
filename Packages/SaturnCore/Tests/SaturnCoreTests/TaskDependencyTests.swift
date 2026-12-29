@@ -538,8 +538,10 @@ enum Roadmaps {
         let runID = try await client.send(ChatCommands.ApproveSpec(chatID: main.id!, draftID: "roadmap"))
 
         let database = h.host.database
-        let tasks = try database.tasks(parentChatId: main.id!)
+        let major = try #require(try database.tasks(parentChatId: main.id!).first(where: \.isMajorTask))
+        let tasks = try database.tasks(parentChatId: main.id!).filter { !$0.isMajorTask }
         #expect(tasks.map(\.title) == ["Part A", "Part B", "Part C"])
+        #expect(tasks.allSatisfy { $0.majorTaskId == major.id })
         let (a, b, c) = (tasks[0], tasks[1], tasks[2])
         #expect(try database.run(id: runID)?.taskId == a.id)
         #expect(try database.runs(taskId: b.id!).isEmpty && database.runs(taskId: c.id!).isEmpty)

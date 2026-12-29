@@ -294,6 +294,8 @@ extension Chat {
         public static let status = Column("status")
         public static let source = Column("source")
         public static let createdAt = Column("createdAt")
+        public static let majorTaskId = Column("majorTaskId")
+        public static let isMajorTask = Column("isMajorTask")
     }
 }
 

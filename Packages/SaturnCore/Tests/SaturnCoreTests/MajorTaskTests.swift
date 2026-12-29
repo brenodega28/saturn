@@ -283,6 +283,27 @@ import Testing
         try await waitUntil { (try? specInfo(setup, main).tasks?.last?.stage) == ChatStage.finished.rawValue }
     }
 
+    @Test func theMajorPilotCannotFinishOrResolveTheMajorTaskWhileTasksAreOpen() async throws {
+        let (setup, chat, reviews, _) = try await make()
+        defer { reviews.stopListening(); setup.harness.cleanUp() }
+        let approved = try await approve(setup, chat)
+        let (main, owner, major) = (approved.roadmap.main, approved.roadmap.owner, approved.major)
+        try await roadmaps.stop(setup, approved.members)
+        let pilot = try await majorPilot(setup, major)
+
+        for status in [ChatStatusTarget.finished, .resolved] {
+            #expect(throws: HandoffError.notAllowed(AgentRunDriver.majorTaskStillOpen)) {
+                _ = try setup.driver.setChatStatus(status, reason: nil, from: pilot)
+            }
+        }
+        let current = try roadmaps.current(setup, major)
+        #expect(!current.isFinished && !current.isClosed)
+        chat.taskReport.check()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(majorUpdates(setup, to: owner, about: major).isEmpty)
+        #expect(base.messages(setup, main).filter { $0.title == "task-report:\(major.id!):finished" }.isEmpty)
+    }
+
     @Test func closingOrDeletingAMajorTaskAsksBeforeTakingItsOpenTasks() async throws {
         let (setup, chat, reviews, _) = try await make()
         defer { reviews.stopListening(); setup.harness.cleanUp() }

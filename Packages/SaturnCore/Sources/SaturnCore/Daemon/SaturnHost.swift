@@ -541,6 +541,7 @@ public final class SaturnHost {
                 agent.lastOutputAt = session.lastOutputAt
                 agent.retryingAt = session.retryingAt
                 agent.apiRetry = session.apiRetry.map(LiveRetry.init)
+                agent.backgroundJobs = session.backgroundJobs
                 guard agent != LiveAgent() else { continue }
                 state.agents[session.id] = agent
             }

@@ -239,7 +239,7 @@ public struct Transcript: Sendable, Hashable {
             append(.notice(notice, detail: detail))
         case .contextUsage(let tokens):
             lastContextTokens = tokens
-        case .apiRetry, .apiError:
+        case .apiRetry, .apiError, .backgroundJobStarted, .backgroundJobEnded:
             break
         }
     }

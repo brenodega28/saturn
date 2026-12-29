@@ -31,7 +31,10 @@ public final class AgentSession: Identifiable {
 
     @ObservationIgnored private unowned let runtime: AgentRuntime
     @ObservationIgnored private let log: TranscriptLog
-    private var handle: AgentProcessHandle?
+    private var handle: AgentProcessHandle? {
+        didSet { if handle !== oldValue { jobTracker.removeAll() } }
+    }
+    private var jobTracker = BackgroundJobs()
     private var stopTarget: AgentStatus?
     @ObservationIgnored private var restartAfterStop = false
     @ObservationIgnored private var pendingFailure: String?
@@ -59,6 +62,8 @@ public final class AgentSession: Identifiable {
     }
 
     public var queuedMessages: [String] { queuedTurns.map(\.text) }
+
+    public var backgroundJobs: [LiveBackgroundJob] { jobTracker.jobs }
 
     public var queuedMessageIds: [Int64] { queuedTurns.compactMap(\.messageId) }
 
@@ -631,6 +636,7 @@ public final class AgentSession: Identifiable {
                     }
                 }
                 transcript.apply(event)
+                jobTracker.observe(event)
                 specCardRule.observe(event)
                 switch event {
                 case .assistantText(let text):

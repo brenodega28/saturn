@@ -399,6 +399,22 @@ enum FakeClaude {
             printf '{"type":"assistant","message":{"content":[{"type":"text","text":"Late output from the slow turn"}]}}\n'
             continue
           fi
+          if printf '%s' "$line" | grep -q 'BG-JOB-START'; then
+            printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"bg1","name":"Bash","input":{"command":"sleep 30","description":"Sleep thirty","run_in_background":true}}]}}'
+            printf '%s\n' '{"type":"system","subtype":"task_started","task_id":"bc69qma8c","tool_use_id":"bg1","description":"Sleep thirty","is_backgrounded":true,"task_type":"local_bash","written_at":"2026-12-29T01:43:29.142Z"}'
+            printf '%s\n' '{"type":"user","message":{"content":[{"tool_use_id":"bg1","type":"tool_result","content":"Command running in background with ID: bc69qma8c. Output is being written to: /tmp/tasks/bc69qma8c.output.","is_error":false}]}}'
+            say "Started it."
+            result success false
+            continue
+          fi
+          if printf '%s' "$line" | grep -q 'BG-JOB-STOP'; then
+            printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"bg2","name":"TaskStop","input":{"task_id":"bc69qma8c"}}]}}'
+            printf '%s\n' '{"type":"system","subtype":"task_notification","task_id":"bc69qma8c","tool_use_id":"bg1","status":"stopped","summary":"Sleep thirty"}'
+            printf '%s\n' '{"type":"user","message":{"content":[{"tool_use_id":"bg2","type":"tool_result","content":"Stopped"}]}}'
+            say "Stopped it."
+            result success false
+            continue
+          fi
           if [ "$mode" = "crashonce" ] && failing; then echo "claude: killed" >&2; exit 139; fi
           if [ "$mode" = "ratelimit" ] && failing; then api_failure 429 rate_limit; continue; fi
           if [ "$mode" = "overloaded" ] && failing; then api_failure 529 server_error; continue; fi

@@ -1,6 +1,6 @@
 ---
 title: Overseer heartbeat in the daemon
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: "Builds the scheduler, digest and setting", model: opus, model_reason: Engine and session-lifecycle work}
@@ -26,9 +26,9 @@ Add `oversightMinutes` (default 15, 0 off) to ProjectSettings in Storage/RunReco
 
 ## Acceptance criteria
 
-- [ ] The Pilot gets a digest at the interval while the run step is active, and not mid-turn, at 0, or after the task finishes.
-- [ ] The digest reflects real agent silence, background jobs, open questions and the step age.
-- [ ] Old ProjectSettings JSON decodes with oversightMinutes 15.
-- [ ] The touched SaturnCore suites pass under timeout.
+- [x] The Pilot gets a digest at the interval while the run step is active, and not mid-turn, at 0, or after the task finishes.
+- [x] The digest reflects real agent silence, background jobs, open questions and the step age.
+- [x] Old ProjectSettings JSON decodes with oversightMinutes 15.
+- [x] The touched SaturnCore suites pass under timeout.
 
 ## Verification

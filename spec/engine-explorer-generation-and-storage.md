@@ -1,6 +1,6 @@
 ---
 title: "Engine: Explorer generation and storage"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: "Builds storage, generation, diffing and commands", model: opus, model_reason: "Engine, migration and protocol work"}
@@ -23,10 +23,10 @@ Owns Packages/SaturnCore: the migration, records, the generation runner (headles
 
 ## Acceptance criteria
 
-- [ ] All engine interfaces implemented as frozen
-- [ ] Incremental regeneration proven by tests with a fixture repo and a fake claude: new items get pages, changed items are rewritten, removed items are deleted, the rest stay byte-identical
-- [ ] A cancelled or failed run keeps the previous snapshot
-- [ ] outOfDate and work mapping tested
-- [ ] protocol.ts mirrored; npm run build passes
+- [x] All engine interfaces implemented as frozen
+- [x] Incremental regeneration proven by tests with a fixture repo and a fake claude: new items get pages, changed items are rewritten, removed items are deleted, the rest stay byte-identical
+- [x] A cancelled or failed run keeps the previous snapshot
+- [x] outOfDate and work mapping tested
+- [x] protocol.ts mirrored; npm run build passes
 
 ## Verification

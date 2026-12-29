@@ -210,6 +210,8 @@ public final class AgentRuntime {
         return session
     }
 
+    var loadedSessions: [AgentSession] { Array(sessions.values) }
+
     public func sessions(inProject projectId: Int64) throws -> [AgentSession] {
         try database.agents(inProject: projectId).compactMap { session(for: $0) }
     }

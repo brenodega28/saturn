@@ -37,6 +37,7 @@ extension AgentRuntime {
         }
         if tools.contains(.resolveRunHold) {
             lines.append("When a run step fails, times out, loops too often or can't merge, Saturn sends it to you before the user. Fix it with your tools, then call `\(HandoffTool.resolveRunHold.qualifiedName)`; if you can't, ask the user with `\(HandoffTool.askHuman.qualifiedName)`.")
+            lines.append("Saturn retries a check step on its own when the checker ends without a verdict or its worktree breaks. Don't message a checker whose step failed or is being retried; call `\(HandoffTool.resolveRunHold.qualifiedName)` with `retry` instead, which also works on a run that already failed.")
         }
         lines.append(DeliveryPipeline.guide)
         return lines.joined(separator: "\n")

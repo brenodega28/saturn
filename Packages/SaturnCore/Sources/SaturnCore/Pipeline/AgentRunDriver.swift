@@ -11,6 +11,14 @@ public enum RunDriverError: Error, LocalizedError, Equatable {
     case mergeConflict(branch: String, files: [String])
     case unsafeMerge(String)
     case noRemote(String)
+    case worktreeFailed(String)
+
+    public var isInfrastructure: Bool {
+        switch self {
+        case .agentFailed, .missingHandoff, .worktreeFailed: true
+        default: false
+        }
+    }
 
     public var errorDescription: String? {
         switch self {
@@ -32,6 +40,8 @@ public enum RunDriverError: Error, LocalizedError, Equatable {
             reason
         case .noRemote(let reason):
             reason
+        case .worktreeFailed(let reason):
+            "Saturn couldn’t set up the worktree. \(reason)"
         }
     }
 }
@@ -65,6 +75,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
     private var verdicts: [Int64: Verdict] = [:]
     var results: [Int64: String] = [:]
     private var activePlanSteps: [Int64: (runId: Int64, prompt: String)] = [:]
+    private var activeCheckers: Set<Int64> = []
     private var heldPlanOwners: [Int64: AgentSession] = [:]
     var awaitingOwner: Set<Int64> = []
     var failedCorrections: [Int64: Int] = [:]
@@ -215,6 +226,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
         case .agentMessage(let name, let text) where (try? ownsChat(agent)) == true:
             let target = try otherAgent(named: name, from: agent)
             let targetName = displayName(of: target)
+            try requireActiveChecker(target)
             guard let session = runtime.session(for: target) else { throw HandoffError.notAllowed("\(targetName) can’t receive messages.") }
             let sender = agent.taskId == nil || target.spawnedById == agent.id
                 ? "Message from \(displayName(of: agent)):"
@@ -243,6 +255,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
             let candidates = try runtime.database.agents(inProject: agent.projectId)
                 .filter { $0.id != agentID && $0.archivedAt == nil && $0.runId.map(activeRuns.contains) == true }
             let target = try resolveAgent(named: name, among: candidates, config: try projectConfig(for: agent), missing: "No agent named “\(name)” in this request’s run.")
+            try requireActiveChecker(target)
             guard let session = runtime.session(for: target) else {
                 throw HandoffError.notAllowed("\(displayName(of: target)) can’t receive messages.")
             }
@@ -462,7 +475,11 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
         if expected == .plan {
             activePlanSteps[sessionID] = (runId, message)
         }
+        if kind == .checker {
+            activeCheckers.insert(sessionID)
+        }
         defer {
+            activeCheckers.remove(sessionID)
             if expected == .plan {
                 activePlanSteps.removeValue(forKey: sessionID)
                 if !handedOffPlan { releaseHeldTurns(runId: runId) }
@@ -601,6 +618,13 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
         try await follow(session, expected: expected, afterTurn: start)
     }
 
+    static let sessionEndTimeout: Duration = .seconds(5)
+
+    func requireActiveChecker(_ target: Agent) throws {
+        guard target.kind == .checker, target.runId != nil, let id = target.id, !activeCheckers.contains(id) else { return }
+        throw HandoffError.notAllowed("\(displayName(of: target))’s step failed or is being retried, so it can’t take messages. Use `\(HandoffTool.resolveRunHold.qualifiedName)` to retry the step instead.")
+    }
+
     func stopAgents(_ ids: [Int64]) {
         for id in ids {
             guard let agent = try? runtime.database.agent(id: id), let session = runtime.session(for: agent) else { continue }
@@ -629,6 +653,9 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
             }
             if expected == .result, nudged || results[session.id] != nil { return }
             guard !nudged else {
+                if expected == .verdict {
+                    await runtime.end([session], timeout: Self.sessionEndTimeout)
+                }
                 throw RunDriverError.missingHandoff(agent: displayName(of: session.agent), tool: expected.tool.qualifiedName)
             }
             nudged = true

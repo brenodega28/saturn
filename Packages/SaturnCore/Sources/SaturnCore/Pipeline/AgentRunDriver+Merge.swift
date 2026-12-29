@@ -158,14 +158,26 @@ extension AgentRunDriver {
         let runId = try requireRunID(run)
         let manager = WorktreeManager(project: project, git: git)
         let agent = "\(purpose)-run-\(runId)"
-        if let stale = try await manager.list().first(where: { $0.agent == Slug.make(agent) }) {
-            try await manager.remove(stale, force: true, deleteBranch: true)
+        let path = try manager.path(forAgent: agent)
+        let isLocal = git.sshClient == nil
+        if isLocal {
+            await runtime.stopHolders(ofWorktree: path, timeout: Self.holderStopTimeout)
+        }
+        let stopHolders: @Sendable () async -> Void = { [runtime] in
+            guard isLocal else { return }
+            await runtime.stopHolders(ofWorktree: path, timeout: Self.holderStopTimeout)
         }
         let branches = try builderBranches(runId: runId, projectId: run.projectId)
         let base = try await baseBranch(runId: runId, project: project, git: git)
         let specBranch = try await ensureSpecBranch(for: run, project: project, git: git)
         let titleSlug = Slug.make(run.title.split(whereSeparator: \.isWhitespace).prefix(5).joined(separator: " "))
-        let worktree = try await manager.create(agent: agent, slug: titleSlug.isEmpty ? "combined" : titleSlug, from: specBranch ?? base)
+        let worktree = try await recreatingWorktree {
+            if let stale = try await manager.list().first(where: { $0.agent == Slug.make(agent) }) {
+                await willRemoveWorktree(stale.path)
+                try await manager.forceRemove(stale, deleteBranch: true, stopHolders: stopHolders)
+            }
+            return try await manager.create(agent: agent, slug: titleSlug.isEmpty ? "combined" : titleSlug, from: specBranch ?? base, replacingStale: true)
+        }
         let identity = ["-c", "user.name=Saturn", "-c", "user.email=saturn@localhost"]
         for branch in branches {
             do {
@@ -181,6 +193,18 @@ extension AgentRunDriver {
             try await runtime.prepareIntegrationWorktree(at: worktree.path, name: agent, projectId: run.projectId)
         }
         return .ready(worktree.path, worktree.branch)
+    }
+
+    static let holderStopTimeout: Duration = .seconds(5)
+
+    private func recreatingWorktree(_ body: () async throws -> Worktree) async throws -> Worktree {
+        do {
+            return try await body()
+        } catch let error as RunDriverError {
+            throw error
+        } catch {
+            throw RunDriverError.worktreeFailed(error.localizedDescription)
+        }
     }
 
     func mergeIntoBase(_ branch: String, base: String, project: Project, git: GitClient) async throws {

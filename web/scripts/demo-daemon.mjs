@@ -61,11 +61,17 @@ const DIFF = { paths: DIFF_FILES.map((file) => file.path), files: DIFF_FILES, ad
 const RATING = JSON.parse(readFileSync(resolve(root, 'fixtures/repo-rating.json'), 'utf8'))
 const RATING_DETAIL = { ...RATING.payload, report: RATING.report, fixes: RATING.payload.fixes.map((fix) => ({ ...fix, prompt: RATING.prompts[fix.id] })) }
 const SPEC_WORKERS = [
-  { role: 'builder', name: 'Engine Dev', reason: 'Footer links in the daemon', model: 'opus', model_reason: 'Changes the daemon protocol' },
-  { role: 'builder', name: 'Front-end Dev', reason: 'The footer card', model: 'sonnet', model_reason: 'UI tweak in two files' },
-  { role: 'code-reviewer', name: 'Reviewer', reason: 'Reviews both branches', model: 'sonnet', model_reason: 'Reads a small diff' },
-  { role: 'qa-tester', name: 'QA', reason: 'Tests the footer end to end', model: 'opus', model_reason: 'Runs the full app flow' },
+  { role: 'builder', name: 'Engine Dev', reason: 'Footer links in the daemon', model: 'opus', model_reason: 'Changes the daemon protocol', leadRole: 'builder', leadModel: 'opus' },
+  { role: 'builder', name: 'Front-end Dev', reason: 'The footer card', model: 'sonnet', model_reason: 'UI tweak in two files', leadRole: 'builder', leadModel: 'haiku' },
+  { role: 'code-reviewer', name: 'Reviewer', reason: 'Reviews both branches', model: 'sonnet', model_reason: 'Reads a small diff', leadRole: 'code-reviewer', leadModel: 'sonnet' },
+  { role: 'qa-tester', name: 'QA', reason: 'Tests the footer end to end', model: 'opus', model_reason: 'Runs the full app flow', leadRole: 'qa-tester', leadModel: 'opus' },
 ]
+const SPEC_TEXT = JSON.stringify({ version: 1, criteria: 2, brief: 'Footer links come from the engine; the app shows them in a card.', criteriaText: ['The footer lists every link', 'The card fits a phone'], workers: SPEC_WORKERS })
+const GATE_FINDINGS = JSON.stringify({ gates: { findings: [
+  { kind: 'size', severity: 'blocking', title: 'The change is larger than the limit', detail: 'Split it, or accept the size.', agentName: 'Builder 2', value: 612, limit: 400, files: [{ path: 'Sources/Engine/Router.swift', note: '+280' }, { path: 'Sources/Engine/Planner.swift', note: '+190' }, { path: '+4 more files' }] },
+  { kind: 'duplication', severity: 'warning', title: 'Duplicated block', detail: 'The same 24 lines appear twice.', agentName: 'Builder 2', value: 24, limit: 15, files: [{ path: 'web/src/nav.tsx', note: ':88' }] },
+  { kind: 'complexity', severity: 'warning', title: 'Complex function', detail: 'Too many branches.', agentName: 'Builder 3', value: 14, limit: 10, files: [{ path: 'web/src/menu.tsx', note: ':41' }] },
+] } })
 
 function row(table, id, values) {
   const encoded = {}
@@ -109,10 +115,11 @@ function demoBatch(seq) {
     }),
     row('task', 20, { projectId: 1, title: 'Tidy the footer', body: '', source: 'chat', status: 'incoming', kind: 'task', parentChatId: 1, chatModel: 'opus', createdAt: '2026-11-25 14:40:00.000', updatedAt: '2026-11-25 14:45:00.000' }),
     row('chatMessage', 200, { projectId: 1, taskId: 20, kind: 'user', text: 'Tidy the footer: links from the engine and a card in the app', createdAt: '2026-11-25 14:40:00.000' }),
-    row('chatMessage', 201, {
-      projectId: 1, taskId: 20, kind: 'specDraft', title: 'Tidy the footer', status: 'open', createdAt: '2026-11-25 14:44:00.000',
-      text: JSON.stringify({ version: 1, criteria: 2, brief: 'Footer links come from the engine; the app shows them in a card.', criteriaText: ['The footer lists every link', 'The card fits a phone'], workers: SPEC_WORKERS }),
-    }),
+    row('chatMessage', 201, { projectId: 1, taskId: 20, kind: 'specDraft', title: 'Tidy the footer', status: 'open', createdAt: '2026-11-25 14:44:00.000', text: SPEC_TEXT }),
+    row('task', 22, { projectId: 1, title: 'Ship the settings page', body: '', source: 'chat', status: 'running', kind: 'task', chatModel: 'opus', createdAt: '2026-11-25 14:30:00.000', updatedAt: '2026-11-25 14:45:00.000' }),
+    row('chatMessage', 220, { projectId: 1, taskId: 22, kind: 'specDraft', title: 'Ship the settings page', status: 'started', createdAt: '2026-11-25 14:31:00.000', text: SPEC_TEXT }),
+    row('task', 23, { projectId: 1, title: 'Rewrite the sync engine', body: '', source: 'chat', status: 'running', kind: 'task', chatModel: 'opus', createdAt: '2026-11-25 14:20:00.000', updatedAt: '2026-11-25 14:46:00.000', stoppedAt: '2026-11-25T14:12:00Z' }),
+    row('chatMessage', 230, { projectId: 1, taskId: 23, kind: 'specDraft', title: 'Rewrite the sync engine', status: 'open', createdAt: '2026-11-25 14:21:00.000', text: SPEC_TEXT }),
     ...roadmapRows(),
     ...reviewRows(),
     ...mergeApprovalRows(),
@@ -164,7 +171,7 @@ function gateRows() {
     projectId: 1, taskId, workflow: 'delivery', currentStep: 'gates', status, startedAt: '2026-11-25 14:00:00.000', title,
     workflowSnapshot: '', engineState, baseBranch: 'main', costUSD: 0,
   })
-  const gateStep = (id, runId, status, outcome) => row('runStep', id, { runId, stepId: 'gates', iteration: 1, status, outcome, costUSD: 0, startedAt: '2026-11-25 14:10:00.000' })
+  const gateStep = (id, runId, status, outcome, output) => row('runStep', id, { runId, stepId: 'gates', iteration: 1, status, outcome, output, costUSD: 0, startedAt: '2026-11-25 14:10:00.000' })
   const note = (id, taskId, runId, stepId, title, at) => row('chatMessage', id, {
     projectId: 1, taskId: 11, kind: 'note', text: `Task “${title}” needs your decision on gate findings — saturn://chat/${taskId}`,
     title: `task-report:${taskId}:gate-decision:${runId}:${stepId}`, createdAt: at,
@@ -173,9 +180,19 @@ function gateRows() {
   return [
     row('task', 60, { projectId: 1, title: 'Add the nav tests', body: '', source: 'chat', status: 'running', kind: 'task', parentChatId: 11, createdAt: '2026-11-25 13:50:00.000', updatedAt: '2026-11-25 14:12:00.000' }),
     runRow(60, 60, 'Add the nav tests', 'waitingOnYou', hold),
-    gateStep(81, 60, 'waitingOnYou', null),
+    gateStep(81, 60, 'waitingOnYou', null, GATE_FINDINGS),
     row('chatRequest', 82, { projectId: 1, taskId: 60, runId: 60, kind: 'gate', title: 'Gate findings', body: '2 blocking findings\n• Unused import in nav.tsx\n• Missing aria-label on the menu button', status: 'open', createdAt: '2026-11-25 14:12:00.000' }),
     note(310, 60, 60, 81, 'Add the nav tests', '2026-11-25 14:12:01.000'),
+    row('task', 65, { projectId: 1, title: 'Wire the billing hooks', body: '', source: 'chat', status: 'running', kind: 'task', createdAt: '2026-11-25 13:30:00.000', updatedAt: '2026-11-25 14:15:00.000' }),
+    runRow(65, 65, 'Wire the billing hooks', 'running', '{}'),
+    gateStep(86, 65, 'succeeded', 'passed', GATE_FINDINGS),
+    row('chatMessage', 321, { projectId: 1, taskId: 65, kind: 'user', text: 'Wire the billing hooks', createdAt: '2026-11-25 13:30:00.000' }),
+    row('chatMessage', 322, { projectId: 1, taskId: 63, kind: 'user', text: 'Migrate the schema', createdAt: '2026-11-25 13:20:00.000' }),
+    row('chatRequest', 87, { projectId: 1, taskId: 65, runId: 65, kind: 'gate', title: 'Gate findings', body: '3 findings need a look.', status: 'answered', createdAt: '2026-11-25 14:12:00.000', resolvedAt: '2026-11-25 14:14:00.000' }),
+    row('task', 63, { projectId: 1, title: 'Migrate the schema', body: '', source: 'chat', status: 'running', kind: 'task', parentChatId: 11, createdAt: '2026-11-25 13:20:00.000', updatedAt: '2026-11-25 14:16:00.000', stoppedAt: '2026-11-25T14:12:00Z' }),
+    runRow(63, 63, 'Migrate the schema', 'waitingOnYou', hold),
+    gateStep(88, 63, 'waitingOnYou', null, GATE_FINDINGS),
+    row('chatRequest', 89, { projectId: 1, taskId: 63, runId: 63, kind: 'gate', title: 'Gate findings', body: '3 findings need a look.', status: 'open', createdAt: '2026-11-25 14:12:00.000' }),
     row('task', 61, { projectId: 1, title: 'Fix the login redirect', body: '', source: 'chat', status: 'running', kind: 'task', parentChatId: 11, createdAt: '2026-11-25 13:40:00.000', updatedAt: '2026-11-25 14:05:00.000' }),
     runRow(61, 61, 'Fix the login redirect', 'running', '{}'),
     gateStep(83, 61, 'succeeded', 'passed'),
@@ -325,12 +342,13 @@ function fleetBatch(seq) {
   return JSON.stringify({ changes: { _0: { changes, seq: seq + changes.length } } })
 }
 
-const ANSWERS = { 'fleet.list': FLEET_LIST, 'chat.clearedHistory': CLEARED_HISTORY, 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'run.push': 'Pushed.', 'chat.repoRating': RATING_DETAIL, 'run.criteria': CRITERIA, 'project.originStatus': ORIGIN_STATUS, 'project.push': { ok: true, output: 'To origin: main -> main' } }
+const ANSWERS = { 'fleet.list': FLEET_LIST, 'chat.clearedHistory': CLEARED_HISTORY, 'run.diffSummary': DIFF, 'chat.approveSpec': 1, 'chat.updateSpecWorker': { version: 1, criteria: 2 }, 'chat.stopTask': { stoppedAt: '2026-11-25T14:12:00Z' }, 'run.push': 'Pushed.', 'chat.repoRating': RATING_DETAIL, 'run.criteria': CRITERIA, 'project.originStatus': ORIGIN_STATUS, 'project.push': { ok: true, output: 'To origin: main -> main' } }
 
 const STEP_MS = Number(process.env.DEMO_DIAGNOSTICS_STEP_MS ?? 1500)
 const machineOverrides = {}
 
 function sendReport(socket, report) {
+  machineOverrides.diagnostics = report
   socket.send(JSON.stringify({ event: { _0: { machineDiagnostics: { _0: report } } } }))
 }
 

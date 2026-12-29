@@ -31,6 +31,7 @@ export interface Chat {
   machineDaemonId: string | null
   dependsOnTaskIds?: number[] | null
   lastClearedAt?: Date | null
+  stoppedAt?: Date | null
   createdAt: Date
   updatedAt: Date
 }
@@ -246,7 +247,7 @@ function toChat(row: Row): Chat {
     closedAt: date(row.closedAt), closeReason: optionalText(row.closeReason), finishedAt: date(row.finishedAt), viewedAt: date(row.viewedAt),
     chatModel: optionalText(row.chatModel), chatEffort: optionalText(row.chatEffort),
     planMode: planModeOf(row.planMode), grillLevel: grillLevelOf(row.grillLevel), autoMerge: num(row.autoMerge) === 1,
-    kind: optionalText(row.kind) === 'task' ? 'task' : 'chat', parentChatId: optionalNum(row.parentChatId), machineDaemonId: optionalText(row.machineDaemonId), dependsOnTaskIds: taskIds(row.dependsOnTaskIds), lastClearedAt: date(row.lastClearedAt),
+    kind: optionalText(row.kind) === 'task' ? 'task' : 'chat', parentChatId: optionalNum(row.parentChatId), machineDaemonId: optionalText(row.machineDaemonId), dependsOnTaskIds: taskIds(row.dependsOnTaskIds), lastClearedAt: date(row.lastClearedAt), stoppedAt: date(row.stoppedAt),
     createdAt: date(row.createdAt) ?? new Date(0), updatedAt: date(row.updatedAt) ?? new Date(0),
   }
 }

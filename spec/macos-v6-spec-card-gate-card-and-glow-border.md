@@ -1,6 +1,6 @@
 ---
 title: "macOS: v6 spec card, gate card and glow border"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Mac Dev, reason: Builds both cards and the border in SwiftUI, model: sonnet, model_reason: "UI work against a frozen contract, under 10 files"}
@@ -24,9 +24,9 @@ Owns Packages/SaturnUI (GlowBorder), Saturn/Views/Chat/SpecCards.swift, Saturn/V
 
 ## Acceptance criteria
 
-- [ ] render-view fixtures for SpecCard (waiting with agent picker open, model picker open, started, stopped) and GateCard (folded, open, allowed, stopped), in light and dark, match the design.
-- [ ] GlowBorder turns once every 6s, appears only on waiting cards, uses the softer light palette, and is still under Reduce Motion (SaturnUI test plus a fixture).
-- [ ] The pickers and Stop call the frozen commands. Unit tests cover the changed-dot logic and the estimate.
+- [x] render-view fixtures for SpecCard (waiting with agent picker open, model picker open, started, stopped) and GateCard (folded, open, allowed, stopped), in light and dark, match the design.
+- [x] GlowBorder turns once every 6s, appears only on waiting cards, uses the softer light palette, and is still under Reduce Motion (SaturnUI test plus a fixture).
+- [x] The pickers and Stop call the frozen commands. Unit tests cover the changed-dot logic and the estimate.
 
 ## Verification
 

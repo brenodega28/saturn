@@ -238,6 +238,25 @@ enum FixtureCatalog {
         ViewFixture(view: "ChatComposerToolbar", name: "machine-picker", size: ComposerToolbarFixtures.size) {
             ComposerToolbarFixtures.toolbar(plan: PlanOptions(mode: .spec, grill: .standard), machines: AddMachineFixtures.machines, machine: AddMachineFixtures.machines[1])
         },
+        ViewFixture(view: "BackgroundJobsRow", name: "collapsed", size: CGSize(width: 520, height: 70)) {
+            BackgroundJobsRow(jobs: BackgroundJobFixtures.three, fixedNow: BackgroundJobFixtures.now).padding(16)
+        },
+        ViewFixture(view: "BackgroundJobsRow", name: "expanded-one-job", size: CGSize(width: 520, height: 130)) {
+            BackgroundJobsRow(jobs: [BackgroundJobFixtures.three[0]], isExpanded: true, fixedNow: BackgroundJobFixtures.now).padding(16)
+        },
+        ViewFixture(view: "BackgroundJobsRow", name: "expanded-three-jobs", size: CGSize(width: 520, height: 230)) {
+            BackgroundJobsRow(jobs: BackgroundJobFixtures.three, isExpanded: true, fixedNow: BackgroundJobFixtures.now).padding(16)
+        },
+        ViewFixture(view: "BackgroundJobsBadge", name: "sidebar-rows", size: CGSize(width: Tokens.Size.sidebar, height: 250)) {
+            VStack(alignment: .leading, spacing: 4) {
+                CommanderRowLabel(title: GeneralRow.title, subtitle: GeneralRow.subtitle, badge: .none, backgroundJobs: 2)
+                CommanderRowLabel(title: "saturn", subtitle: "Local", badge: .none, openTitle: {}, backgroundJobs: 1)
+                TaskChatRowLabel(summary: MergeQueueFixtures.summary(31, "Queue backend", stage: .building, minutesAgo: 12, cost: 0.84), crew: nil, backgroundJobs: 3)
+                TaskChatRowLabel(summary: MergeQueueFixtures.summary(32, "Refunds via Stripe", stage: .building, minutesAgo: 30, cost: 1.2), crew: nil)
+            }
+            .padding(10)
+            .background(Tokens.side)
+        },
         ViewFixture(view: "CommanderMachineCaption", name: "away", size: CGSize(width: 420, height: 64)) {
             CommanderMachineCaption(machineName: "build-box").padding(16)
         },
@@ -1400,4 +1419,14 @@ enum CommanderFixtures {
             .background(Tokens.side)
         )
     }
+}
+
+enum BackgroundJobFixtures {
+    static let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    static let three = [
+        LiveBackgroundJob(id: "b1", kind: .shell, title: "Dev server", command: "npm run dev -- --port 5173", startedAt: now.addingTimeInterval(-754)),
+        LiveBackgroundJob(id: "b2", kind: .monitor, title: "Watch CI run", command: "gh run watch 8841 --exit-status", startedAt: now.addingTimeInterval(-95)),
+        LiveBackgroundJob(id: "b3", kind: .agent, title: "Explore the auth module", command: nil, startedAt: now.addingTimeInterval(-3_900)),
+    ]
 }

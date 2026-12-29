@@ -231,6 +231,7 @@ public final class ChatSession {
             attachments: try ChatAttachmentStore(paths: runtime.paths).store(attachments)
         ))
         if SaturnSkills.isRateRepo(body) { driver.ratingStarted(taskId: taskId, at: now) }
+        try resumeIfStopped(chatId: taskId)
         let prompt = ChatAttachment.prompt(text: SaturnSkills.qualifyingCommand(body), attachments: attachments)
         #if DEBUG
         runtime.debugTrace?.chatMessage(body, direction: "user_to_agent", chat: "owner", agent: session.agent, at: now)

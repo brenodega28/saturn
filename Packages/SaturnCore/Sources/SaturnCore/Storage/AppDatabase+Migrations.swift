@@ -475,6 +475,9 @@ extension AppDatabase {
         migrator.registerMigration("v44-project-machines", migrate: createProjectMachineTable)
         migrator.registerMigration("v45-project-home", migrate: createProjectHomeTable)
         migrator.registerMigration("v46-chat-machine", migrate: addChatMachine)
+        migrator.registerMigration("v47-chat-stopped-at") { db in
+            try db.alter(table: "task") { t in t.add(column: "stoppedAt", .datetime) }
+        }
 
         return migrator
     }

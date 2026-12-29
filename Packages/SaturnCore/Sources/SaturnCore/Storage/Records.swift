@@ -191,6 +191,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var parentChatId: Int64?
     public var dependsOnTaskIds: [Int64]?
     public var lastClearedAt: Date?
+    public var stoppedAt: Date?
     public var createdAt: Date
     public var updatedAt: Date
     public private(set) var machineDaemonId: String?
@@ -235,6 +236,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
     public var isArchived: Bool { closeReason == .archived }
     public var canClear: Bool { isMainChat && !isArchived }
     public var hasClearedHistory: Bool { lastClearedAt != nil }
+    public var isStopped: Bool { stoppedAt != nil }
     public var effectivePlanMode: PlanMode { planMode ?? .spec }
     public var effectiveGrillLevel: GrillLevel { grillLevel ?? .standard }
     public var agentProviders: [AgentProvider] { providers.compactMap(AgentProvider.init(wireId:)) }
@@ -243,7 +245,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         case id, projectId, title, body, source, status, labels, closedAt, closeReason, finishedAt, viewedAt
         case chatModel = "chatModel", chatEffort = "chatEffort"
         case planMode, grillLevel, autoMerge, providers
-        case isOnboarding, kind, parentChatId, dependsOnTaskIds, lastClearedAt, createdAt, updatedAt
+        case isOnboarding, kind, parentChatId, dependsOnTaskIds, lastClearedAt, stoppedAt, createdAt, updatedAt
     }
 
     private enum ReadOnlyKeys: String, CodingKey {
@@ -274,6 +276,7 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         parentChatId = try container.decodeIfPresent(Int64.self, forKey: .parentChatId)
         dependsOnTaskIds = try container.decodeIfPresent([Int64].self, forKey: .dependsOnTaskIds)
         lastClearedAt = try container.decodeIfPresent(Date.self, forKey: .lastClearedAt)
+        stoppedAt = try container.decodeIfPresent(Date.self, forKey: .stoppedAt)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         machineDaemonId = try decoder.container(keyedBy: ReadOnlyKeys.self).decodeIfPresent(String.self, forKey: .machineDaemonId)

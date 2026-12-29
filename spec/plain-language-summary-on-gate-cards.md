@@ -1,6 +1,6 @@
 ---
 title: Plain-language summary on gate cards
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Gate Dev, reason: Writes the summary generator and checks both cards, model: sonnet, model_reason: "Small, well-scoped change"}
@@ -25,12 +25,12 @@ The gate hold card currently shows the raw `GateReport.details` bullets as its b
 
 ## Acceptance criteria
 
-- [ ] A gates hold's body is a plain summary of at most about 2 sentences and no bullet list, and it mentions each blocking finding in plain words.
-- [ ] Each GateFinding.Kind has a tested phrase. Secret and criteria findings are worded as risks to check, and size, complexity and duplication as size or style signals.
-- [ ] Expanding Details on the macOS and web gate cards shows every finding's full title and detail, as today.
-- [ ] Unit tests cover the summary for the 453-line size plus complexity case and at least one secret case. The touched SaturnCore suites pass under timeout, and `npm test` passes if web/ changes.
-- [ ] render-view light and dark screenshots of the macOS gate card are attached, plus a phone-width web screenshot if web/ changes.
-- [ ] No daemon command or JSON shape changes.
+- [x] A gates hold's body is a plain summary of at most about 2 sentences and no bullet list, and it mentions each blocking finding in plain words.
+- [x] Each GateFinding.Kind has a tested phrase. Secret and criteria findings are worded as risks to check, and size, complexity and duplication as size or style signals.
+- [x] Expanding Details on the macOS and web gate cards shows every finding's full title and detail, as today.
+- [x] Unit tests cover the summary for the 453-line size plus complexity case and at least one secret case. The touched SaturnCore suites pass under timeout, and `npm test` passes if web/ changes.
+- [x] render-view light and dark screenshots of the macOS gate card are attached, plus a phone-width web screenshot if web/ changes.
+- [x] No daemon command or JSON shape changes.
 
 ## Verification
 

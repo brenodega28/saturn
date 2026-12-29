@@ -29,15 +29,7 @@ struct HoldCard: View {
                 ) { model, continueOnce in workspace.resolveLoopLimit(run, continueOnce: continueOnce) }
             }
         case .gates:
-            DecisionCard(title: hold.message, detail: timeline.holdItem?.body) {
-                DecisionButtons(
-                    primary: ("Allow and continue", "Accept these findings, including any new dependencies, and carry on"),
-                    secondary: ("Ask for an alternative", "Send the findings back to the authors to fix"),
-                    failureTitle: "Couldn’t resolve the gate findings",
-                    keys: (ActionKey.gates(run, proceed: true), ActionKey.gates(run, proceed: false)),
-                    reload: reload
-                ) { model, proceed in workspace.resolveGates(run, proceed: proceed) }
-            }
+            LiveGateCard(run: run, hold: hold, detail: timeline.holdItem?.body, reload: reload)
         case .stepFailed where hold.isChecksExhausted(in: workspace.runPipeline(run)):
             ChecksExhaustedCard(run: run, project: project, rounds: run.checkRounds(in: project), reload: reload)
         case .stepFailed, .timedOut:

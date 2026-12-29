@@ -149,6 +149,12 @@ extension DaemonWorkspace {
         }
     }
 
+    func updateSpecWorker(for task: Chat, draftId: String? = nil, taskKey: String? = nil, index: Int, role: String? = nil, model: String? = nil) {
+        guard let chatID = task.id else { return }
+        let command = PendingChatCommands.UpdateSpecWorker(chatID: chatID, draftID: draftId, taskKey: taskKey, index: index, role: role, model: model)
+        dispatch("Couldn’t change the crew", key: ActionKey.updateSpecWorker(task, taskKey: taskKey, index: index), command)
+    }
+
     func relayChat(_ relayID: UUID, daemon: DaemonID, request: ChatReadRequest) async {
         guard daemon != id, let target = app.workspace(for: daemon) else { return }
         var answer = RelayedChat(relayID: relayID, daemon: daemon)

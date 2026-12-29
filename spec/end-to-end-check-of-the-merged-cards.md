@@ -1,6 +1,6 @@
 ---
 title: End-to-end check of the merged cards
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Integration Dev, reason: Fixes seams between the clients and the engine, model: sonnet, model_reason: "Small fixes, if any"}
@@ -23,8 +23,8 @@ Exercises the merged engine, app and web together: draft, change a worker, appro
 
 ## Acceptance criteria
 
-- [ ] The full flow passes through the daemon (npm run demo, render-view with live fixtures), and both clients show the right state at each step.
-- [ ] Any mismatch found is fixed, with tests.
+- [x] The full flow passes through the daemon (npm run demo, render-view with live fixtures), and both clients show the right state at each step.
+- [x] Any mismatch found is fixed, with tests.
 
 ## Verification
 

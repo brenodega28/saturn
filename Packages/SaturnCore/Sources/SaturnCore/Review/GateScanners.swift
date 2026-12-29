@@ -67,6 +67,32 @@ enum SecretScanner {
     }
 }
 
+struct SizedChange: Sendable, Hashable {
+    let path: String
+    let lines: Int
+}
+
+enum SizeScanner {
+    static let listedFiles = 2
+
+    static func scan(_ changes: [SizedChange], maxLines: Int, maxFiles: Int, agentName: String?) -> GateFinding? {
+        let lines = changes.reduce(0) { $0 + $1.lines }
+        guard lines > maxLines || changes.count > maxFiles else { return nil }
+        return GateFinding(
+            kind: .size, severity: .blocking, title: "Large change: \(lines) lines in \(changes.count) files",
+            detail: "That’s more than the \(maxLines)-line, \(maxFiles)-file limit for one reviewable unit. Send it back to be split into smaller tasks, or continue if it has to land together.",
+            agentName: agentName, value: lines, limit: maxLines, files: largestFiles(changes)
+        )
+    }
+
+    static func largestFiles(_ changes: [SizedChange]) -> [GateFindingFile] {
+        let largest = changes.sorted { ($0.lines, $1.path) > ($1.lines, $0.path) }.prefix(listedFiles)
+        let listed = largest.map { GateFindingFile(path: $0.path, note: "+\($0.lines)") }
+        let rest = changes.count - listed.count
+        return rest > 0 ? listed + [GateFindingFile(path: "+\(rest) more file\(rest == 1 ? "" : "s")")] : listed
+    }
+}
+
 enum ComplexityScanner {
     static let branch = try? NSRegularExpression(pattern: #"\b(if|elif|else if|for|foreach|while|case|catch|except|guard|switch|when)\b|&&|\|\||\?\?|\s\?\s"#)
 
@@ -77,13 +103,18 @@ enum ComplexityScanner {
 
     static func scan(_ diff: ScannedDiff, limit: Int, agentName: String?) -> [GateFinding] {
         var growth: [String: Int] = [:]
-        for line in diff.added where !GeneratedFiles.isGenerated(line.file) { growth[line.file, default: 0] += count(line.text) }
+        var firstBranch: [String: Int] = [:]
+        for line in diff.added where !GeneratedFiles.isGenerated(line.file) {
+            let branches = count(line.text)
+            growth[line.file, default: 0] += branches
+            if branches > 0 { firstBranch[line.file] = min(firstBranch[line.file] ?? line.line, line.line) }
+        }
         for line in diff.removed where !GeneratedFiles.isGenerated(line.file) { growth[line.file, default: 0] -= count(line.text) }
         return growth.filter { $0.value > limit }.sorted { $0.key < $1.key }.map { file, added in
             GateFinding(
                 kind: .complexity, severity: .warning, title: "Complexity grew by \(added) branches",
                 detail: "This change adds \(added) decision points to \(file), more than the limit of \(limit). Consider splitting the logic into smaller functions.",
-                file: file, agentName: agentName
+                file: file, agentName: agentName, value: added, limit: limit, files: [located(file, line: firstBranch[file])]
             )
         }
     }
@@ -156,7 +187,7 @@ enum DuplicationScanner {
             GateFinding(
                 kind: .duplication, severity: .warning, title: "\(numbers.count) duplicated lines",
                 detail: "Added code in \(file) repeats code that already exists (\(total) duplicated lines in this change, limit \(limit)). Reuse or extract the shared logic instead of copying it.",
-                file: file, line: numbers.min(), agentName: agentName
+                file: file, line: numbers.min(), agentName: agentName, value: total, limit: limit, files: [located(file, line: numbers.min())]
             )
         }
     }
@@ -172,6 +203,10 @@ enum DuplicationScanner {
         }
         return blocks
     }
+}
+
+func located(_ path: String, line: Int?) -> GateFindingFile {
+    GateFindingFile(path: path, note: line.map { ":\($0)" })
 }
 
 public enum PackageEcosystem: String, Sendable, Hashable, Codable {

@@ -81,7 +81,7 @@ struct SpecCard: View {
                     .padding(.top, 12)
                 }
                 if !roadmapTasks.isEmpty {
-                    RoadmapTaskList(tasks: roadmapTasks).padding(.horizontal, 18).padding(.vertical, 10)
+                    RoadmapTaskList(tasks: roadmapTasks, openTask: { workspace.openChat(id: $0) }).padding(.horizontal, 18).padding(.vertical, 10)
                 }
                 if let criteria = info.criteriaText, !criteria.isEmpty {
                     criteriaSection(criteria)
@@ -122,6 +122,15 @@ struct SpecCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(card.title ?? "Spec").font(.system(size: 19, weight: .semibold)).tracking(-0.2).fixedSize(horizontal: false, vertical: true)
             if let target = info?.targetLabel { SpecTargetLabel(project: target) }
+            if let majorTaskId = info?.majorTaskId {
+                Button { workspace.openChat(id: majorTaskId) } label: {
+                    Label("Open major task ↗", systemImage: "square.stack.3d.up")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Tokens.link)
+                }
+                .buttonStyle(.plain)
+                .help("Open the major task’s Pilot chat")
+            }
             if let info {
                 metaRow(info, crew: crew)
                 if let brief = info.brief {

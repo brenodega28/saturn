@@ -16,6 +16,7 @@ struct ChatSidebar: View {
         let groups = ChatGroup.groupedTasks(summaries.open, chat: \.chat, stage: \.stage, lastActivity: \.lastActivity, queueEntry: \.queueEntry)
         let split = ProjectMerge.split(summaries.open) { Self.key($0.daemon, $0.project.id) }
         let sections = sidebarSections(split.rest, merge: split.byProject)
+        let majorTasks = MajorTaskGroups(open: summaries.open, closed: summaries.closed)
         VStack(alignment: .leading, spacing: 0) {
             SidebarHeader()
             HStack(spacing: 6) {
@@ -28,7 +29,7 @@ struct ChatSidebar: View {
                 ProjectsHead(needsYouOnly: needsYouOnly, count: sections.projects.count)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(sections.projects) { LiveProjectSection(project: $0, needsYouOnly: needsYouOnly) }
+                        ForEach(sections.projects) { LiveProjectSection(project: $0, majorTasks: majorTasks, needsYouOnly: needsYouOnly) }
                     }
                 }
                 .scrollIndicators(.never)
@@ -93,7 +94,16 @@ struct ChatSidebar: View {
 private struct LiveProjectSection: View {
     @Environment(AppModel.self) private var model
     let project: SidebarProject
+    let majorTasks: MajorTaskGroups
     let needsYouOnly: Bool
+
+    @ViewBuilder private func taskRow(_ summary: ChatSummary) -> some View {
+        if let group = majorTasks.group(for: summary) {
+            MajorTaskRow(group: group)
+        } else {
+            TaskChatRow(summary: summary)
+        }
+    }
 
     var body: some View {
         if let workspace = model.workspace(for: project.daemon) {
@@ -103,8 +113,8 @@ private struct LiveProjectSection: View {
                 openProject: CommanderRow.opensProjectPage(project.project) ? { workspace.openProject(project.project) } : nil,
                 openTerminal: CommanderRow.opensProjectPage(project.project) ? { workspace.openRootTerminal(in: project.project) } : nil
             ) {
-                ProjectMergeGroups(merge: project.merge) { summary in TaskChatRow(summary: summary) }
-                ForEach(project.entry.chats) { TaskChatRow(summary: $0) }
+                ProjectMergeGroups(merge: ProjectMerge(queued: majorTasks.topLevel(project.merge.queued), ready: majorTasks.topLevel(project.merge.ready))) { taskRow($0) }
+                ForEach(majorTasks.topLevel(project.entry.chats)) { taskRow($0) }
                 ForEach(project.drafts) { DraftRow(summary: $0) }
             }
             .contextMenu { ChatHistoryItems(project: project.project) }

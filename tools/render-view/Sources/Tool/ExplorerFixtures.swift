@@ -136,5 +136,25 @@ enum ExplorerFixtures {
         fixture("popup-model") { view(snapshot, ExplorerUIState(part: "api", selectedID: "api/refunds/Refund", popupID: "api/refunds/Refund")) },
         fixture("details") { view(snapshot, ExplorerUIState(part: "api", selectedID: "api/refunds/Refund")) },
         fixture("full-page") { view(snapshot, ExplorerUIState(part: "api", selectedID: "api/refunds/Refund", fullPageID: "api/refunds/Refund")) },
+    ] + realFixtures
+
+    static func real(_ name: String) -> ExplorerSnapshotInfo {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("RealExplorer/\(name).json")
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        do {
+            return try decoder.decode(ExplorerSnapshotInfo.self, from: Data(contentsOf: url))
+        } catch {
+            fatalError("Couldn't load real Explorer snapshot \(name): \(error)")
+        }
+    }
+
+    static let realFixtures: [ViewFixture] = [
+        fixture("real-django-graph") { view(real("django"), ExplorerUIState(part: "orders", selectedID: nil)) },
+        fixture("real-django-details") { view(real("django"), ExplorerUIState(part: "orders", selectedID: "orders/models/Order")) },
+        fixture("real-django-full-page") { view(real("django"), ExplorerUIState(part: "orders", selectedID: "orders/views/order_list", fullPageID: "orders/views/order_list")) },
+        fixture("real-django-out-of-date") { view(real("django-stale"), ExplorerUIState(part: "orders", selectedID: nil)) },
+        fixture("real-nextjs-graph") { view(real("nextjs"), ExplorerUIState(part: "lib", selectedID: nil)) },
+        fixture("real-nextjs-popup") { view(real("nextjs"), ExplorerUIState(part: "app", selectedID: "app/api/cart/POST", popupID: "app/api/cart/POST")) },
     ]
 }

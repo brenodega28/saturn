@@ -472,6 +472,12 @@ enum FixtureCatalog {
         ViewFixture(view: "SpecCard", name: "roadmap", size: CGSize(width: 640, height: 640)) {
             PendingFixtures.specCard(.open, tasks: RoadmapFixtures.tasks)
         },
+        ViewFixture(view: "SpecCard", name: "roadmap-live", size: CGSize(width: 640, height: 760)) {
+            PendingFixtures.specCard(.open, tasks: RoadmapFixtures.liveTasks, majorTaskId: 100)
+        },
+        ViewFixture(view: "ChatSidebar", name: "major-task", size: CGSize(width: Tokens.Size.sidebar, height: 520)) {
+            SidebarFixtures.sidebar(needsYouOnly: false, chats: SidebarFixtures.majorChats, openProjects: ["saturn"])
+        },
         ViewFixture(view: "TaskChatRowLabel", name: "waiting", size: CGSize(width: Tokens.Size.sidebar, height: 160)) {
             RoadmapFixtures.waitingRows
         },
@@ -560,9 +566,10 @@ enum PendingFixtures {
         title: "Refunds endpoint", status: .open, createdAt: .now
     )
 
-    static func specCard(_ status: ProposalStatus, tasks: [SpecDraftTask] = []) -> some View {
+    static func specCard(_ status: ProposalStatus, tasks: [SpecDraftTask] = [], majorTaskId: Int64? = nil) -> some View {
         let info = SpecDraftInfo(version: 2, criteria: 4, review: SpecReviewStatus(), draftId: "refunds")
         var json = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(info)) as! [String: Any]
+        if let majorTaskId { json["majorTaskId"] = majorTaskId }
         if !tasks.isEmpty { json["tasks"] = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(tasks)) }
         let card = ChatMessage(
             id: 12, projectId: 1, taskId: 4, kind: .specDraft, text: String(decoding: try! JSONSerialization.data(withJSONObject: json), as: UTF8.self),
@@ -872,6 +879,28 @@ enum SidebarFixtures {
         summary(52, projects[1], "Healthz endpoint", .idle, minutes: 60),
     ]
 
+    static func edited(_ item: ChatSummary, _ change: (inout Chat) -> Void) -> ChatSummary {
+        var chat = item.chat
+        change(&chat)
+        return ChatSummary(daemon: item.daemon, chat: chat, project: item.project, stage: item.stage, lastActivity: item.lastActivity, workers: item.workers, isUnread: false, costUSD: item.costUSD)
+    }
+
+    static var majorChats: [ChatSummary] {
+        func member(_ id: Int64, _ title: String, _ status: ChatStatus, _ stage: ChatStage, cost: Double, minutes: Double) -> ChatSummary {
+            edited(summary(id, projects[0], title, stage, minutes: minutes, cost: cost, workers: stage == .building ? [builder] : [])) {
+                $0.status = status
+                $0.majorTaskId = 100
+            }
+        }
+        let major = edited(summary(100, projects[0], "Refunds roadmap", .building, minutes: 1, cost: 0.62)) { $0.isMajorTask = true }
+        return [
+            major,
+            member(101, "Add the refunds table", .done, .done, cost: 1.4, minutes: 90),
+            member(102, "Ship the API", .running, .building, cost: 2.35, minutes: 3),
+            member(103, "Document refunds", .waitingOnYou, .needsYou, cost: 0.4, minutes: 12),
+        ]
+    }
+
     static func queued(_ id: Int64, _ fixture: Fixture, _ title: String, _ state: MergeQueueState, _ position: Int, minutes: Double) -> ChatSummary {
         var item = summary(id, fixture, title, .queuedToMerge, minutes: minutes, cost: 1.4)
         item.queueEntry = MergeQueueEntry(id: id, projectId: fixture.project.id ?? 0, taskId: id, runId: id, ownerChatId: nil, title: title, state: state, position: position)
@@ -899,6 +928,7 @@ enum SidebarFixtures {
 
     static func sidebar(needsYouOnly: Bool, chats: [ChatSummary] = chats, openProjects: Set<String> = ["monorepo"]) -> some View {
         let (rows, total) = rows(needsYouOnly: needsYouOnly, chats: chats)
+        let groups = MajorTaskGroups(open: chats, closed: [])
         if chats != SidebarFixtures.chats {
             for row in rows { AppDefaults.store.set(openProjects.contains(row.project.name), forKey: row.openKey) }
         }
@@ -923,10 +953,19 @@ enum SidebarFixtures {
                         ProjectMergeGroups(merge: project.merge) { chat in
                             TaskChatRowLabel(summary: chat, crew: nil)
                         }
-                        ForEach(project.entry.chats) { chat in
-                            TaskChatRowLabel(summary: chat, crew: chat.workers.isEmpty ? nil : .claude)
-                            if !chat.workers.isEmpty {
-                                SubtaskToggle(subtasks: chat.workers.map { Subtask(agent: $0, status: .running) }, isOpen: .constant(false))
+                        ForEach(groups.topLevel(project.entry.chats)) { chat in
+                            if let group = groups.group(for: chat) {
+                                MajorTaskNest(group: group, isSelected: false, isOpen: .constant(true), open: {}) { member in
+                                    TaskChatRowLabel(summary: member, crew: member.workers.isEmpty ? nil : .claude)
+                                    if !member.workers.isEmpty {
+                                        SubtaskToggle(subtasks: member.workers.map { Subtask(agent: $0, status: .running) }, isOpen: .constant(false))
+                                    }
+                                }
+                            } else {
+                                TaskChatRowLabel(summary: chat, crew: chat.workers.isEmpty ? nil : .claude)
+                                if !chat.workers.isEmpty {
+                                    SubtaskToggle(subtasks: chat.workers.map { Subtask(agent: $0, status: .running) }, isOpen: .constant(false))
+                                }
                             }
                         }
                     }
@@ -1319,6 +1358,22 @@ enum RoadmapFixtures {
         SpecDraftTask(key: "api", title: "Ship the API", brief: "POST /refunds with validation and tests.", dependsOn: ["schema"], workers: [builder, checker]),
         SpecDraftTask(key: "docs", title: "Document refunds", brief: "Add the refunds page to the docs site.", dependsOn: [], workers: [builder]),
     ]
+
+    static var liveTasks: [SpecDraftTask] {
+        var schema = tasks[0]
+        schema.taskId = 101
+        schema.status = .done
+        schema.stage = "Merged"
+        var api = tasks[1]
+        api.taskId = 102
+        api.status = .running
+        api.stage = "Building"
+        var docs = tasks[2]
+        docs.taskId = 103
+        docs.status = .waitingOnYou
+        docs.stage = "Needs your call"
+        return [schema, api, docs]
+    }
 
     static var waitingRows: some View {
         var waiting = MergeQueueFixtures.summary(41, "Ship the API", stage: .idle, minutesAgo: 1)

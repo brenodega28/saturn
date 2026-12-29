@@ -1,6 +1,6 @@
 ---
 title: "Engine: track background jobs in LiveAgent"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: Parses the stream events and publishes live state, model: opus, model_reason: Daemon protocol and session-state change}
@@ -25,9 +25,9 @@ Owns Packages/SaturnCore/** and the type mirror in web/src/protocol.ts. Adds the
 
 ## Acceptance criteria
 
-- [ ] Unit tests cover every event path in the frozen contract, plus dedupe and clearing on exit.
-- [ ] LiveAgent decodes old JSON without backgroundJobs.
-- [ ] web/src/protocol.ts mirrors the type, and npm run build passes in web/.
+- [x] Unit tests cover every event path in the frozen contract, plus dedupe and clearing on exit.
+- [x] LiveAgent decodes old JSON without backgroundJobs.
+- [x] web/src/protocol.ts mirrors the type, and npm run build passes in web/.
 
 ## Verification
 

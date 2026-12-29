@@ -60,6 +60,11 @@ extension DaemonWorkspace {
         await command("Couldn’t push \(baseName)", RunCommands.Push(runID: id))
     }
 
+    func stopTask(_ task: Chat) {
+        guard let id = task.id else { return }
+        dispatch("Couldn’t stop the task", key: ActionKey.stopTask(task), PendingChatCommands.StopTask(chatID: id))
+    }
+
     func diffInfo(_ run: Run) async -> DiffInfo {
         guard let id = run.id else { return DiffInfo() }
         return (try? await send(RunCommands.DiffSummary(runID: id))) ?? DiffInfo()

@@ -31,7 +31,7 @@ describe('Chat screen', () => {
     expect(within(log).getByText('In mobile, create a hamburger icon with animation that opens a menu')).toBeInTheDocument()
     expect(within(log).getByText('One task for Front-end Dev, then a review. You approved the spec.')).toBeInTheDocument()
     const spec = within(log).getByRole('region', { name: /Spec Hamburger menu/ })
-    expect(within(spec).getByText('Approved')).toBeInTheDocument()
+    expect(within(spec).getByText('Task started')).toBeInTheDocument()
     expect(within(spec).getByText('3 acceptance criteria')).toBeInTheDocument()
     expect(within(log).getByRole('button', { name: /Front-end Dev · Build/ })).toHaveTextContent('Built the menu and the focus trap')
     expect(within(log).getByRole('button', { name: /^Reviewer/ })).toBeInTheDocument()
@@ -108,7 +108,7 @@ describe('Chat screen', () => {
     await renderApp(server, 5)
     const user = userEvent.setup()
     const spec = screen.getByRole('region', { name: /Spec E2E coverage check/ })
-    expect(within(spec).getByText('Needs approval')).toBeInTheDocument()
+    expect(within(spec).getByText('Waiting for your approval')).toBeInTheDocument()
     await user.click(within(spec).getByRole('button', { name: 'Read spec' }))
     expect(await within(spec).findByText(/A read-only spec/)).toBeInTheDocument()
     await user.click(within(spec).getByRole('button', { name: 'Approve & start' }))
@@ -179,9 +179,9 @@ describe('Chat screen', () => {
     const spec = await screen.findByRole('region', { name: /Spec Crew spec/ })
     const rows = within(within(spec).getByRole('list', { name: 'Crew and models' })).getAllByRole('listitem')
     expect(rows.map((row) => row.textContent)).toEqual([
-      'Front-end Devbuildersonnet' + 'UI tweak in two files',
-      'QAqa-testeropus' + 'Runs the full app flow',
-      'Docsbuilder',
+      'Front-end DevbuilderSonnet$$UI tweak in two files',
+      'QAqa testerOpus$$$Runs the full app flow',
+      'DocsbuilderDefault',
     ])
   })
 

@@ -1,13 +1,15 @@
 import { useEffect, useId, useState } from 'react'
 import type { ChatSummary } from '../chats'
 import { clockTime, plural } from '../format'
-import type { ActivityAction, FinishProgress, SpecTaskInfo, SpecWorkerArgs, TaskActivityLine } from '../protocol'
+import type { ActivityAction, FinishProgress, TaskActivityLine } from '../protocol'
 import type { AgentKind, Chat, ChatRequest, ChatMessage } from '../records'
 import { guardPercent, guardResetLabel, guardWindowTitle, PROVIDER_TITLES } from '../providers'
 import { KIND_NAMES, runHold } from '../records'
-import { selectDiff, selectFocus, selectLive, selectRecords, useApp } from '../store'
-import type { RunEvent, SpecInfo, ThreadItem } from '../thread'
-import { chatChecks, checksLabel, finishProgressLabel, reviewReady, shownFinishProgress, specTargetLabel } from '../thread'
+import { selectDiff, selectLive, selectRecords, useApp } from '../store'
+import type { RunEvent, ThreadItem } from '../thread'
+import { chatChecks, checksLabel, finishProgressLabel, reviewReady, shownFinishProgress } from '../thread'
+import { GateCard } from './GateCard'
+import { SPEC_STATUS, SpecCard } from './SpecCard'
 import { RepoRatingMessage } from '../screens/RepoRatingCard'
 import { Avatar, Icon, usePendingAction } from '../ui'
 
@@ -65,7 +67,7 @@ export function ThreadRow({ item, queued, owner }: { item: ThreadItem; queued: S
     case 'permission': return <PermissionCard message={item.message} />
     case 'repoRating': return <RepoRatingMessage message={item.message} />
     case 'question': return <QuestionCard request={item.request} />
-    case 'approval': return <ApprovalCard request={item.request} />
+    case 'approval': return item.request.kind === 'gate' ? <GateCard request={item.request} /> : <ApprovalCard request={item.request} />
     case 'problem': return <ProblemCard request={item.request} />
     case 'planLimit': return <PlanLimitCard request={item.request} />
     case 'events': return <EventRows events={item.events} />
@@ -151,113 +153,6 @@ function AgentText({ message, kind }: { message: ChatMessage; kind: AgentKind })
     <div className="agent-message">
       <span className="agent-byline"><Avatar kind={kind} size={22} /><b>{KIND_NAMES[kind]}</b><span className="time">· {clockTime(message.createdAt)}</span></span>
       <p className="agent-text">{message.text}</p>
-    </div>
-  )
-}
-
-const SPEC_STATUS: Record<string, [string, string]> = {
-  open: ['Needs approval', 'need'], starting: ['Starting', 'build'], started: ['Approved', 'done'], applied: ['Approved', 'done'], dismissed: ['Replaced', 'idle'], denied: ['Denied', 'idle'],
-}
-
-function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
-  const { criteria, version } = info
-  const run = useApp((state) => state.run)
-  const session = useApp(selectFocus)
-  const [text, setText] = useState<string | null>(null)
-  const [runPending, busy] = usePendingAction()
-  const [label, tone] = SPEC_STATUS[message.status ?? 'open'] ?? SPEC_STATUS.open
-  const toggle = async () => {
-    if (text !== null) {
-      setText(null)
-      return
-    }
-    try {
-      const data = await session!.connection.readFile('specDraft', `${message.projectId}/${message.taskId}`)
-      setText(new TextDecoder().decode(data).replace(/^---\n[\s\S]*?\n---\n/, '').trim())
-    } catch (error) {
-      useApp.getState().showNotice(`Couldn’t open the spec: ${(error as Error).message}`)
-    }
-  }
-  const approve = async () => {
-    await runPending(() => run((commands) => commands.approveSpec(message.taskId, info.draftId), 'Couldn’t approve the spec'), (result) => result !== undefined)
-  }
-  const deny = async () => {
-    await runPending(() => run((commands) => commands.denySpec(message.taskId, info.draftId), 'Couldn’t deny the spec'), (result) => result !== undefined)
-  }
-  return (
-    <section className="card" aria-label={`Spec ${message.title ?? ''}`}>
-      <span className="card-title">
-        <span>Spec · {message.title ?? 'Untitled'}</span>
-        <span className={`pill bg-${tone} tone-${tone}`}>{label}</span>
-      </span>
-      {info.projectName && <div className="kv"><span>Project</span><span>in {specTargetLabel(info)}</span></div>}
-      <div className="kv"><span>Version</span><span>v{version}</span></div>
-      <div className="kv"><span>Done when</span><span>{criteria} acceptance criteri{criteria === 1 ? 'on' : 'a'}</span></div>
-      {info.tasks ? <SpecTasks tasks={info.tasks} /> : info.workers && <SpecWorkers workers={info.workers} />}
-      <SpecQuickView brief={info.brief} criteria={info.criteriaText ?? []} />
-      {text !== null && <pre className="spec-text">{text}</pre>}
-      <div className="card-actions">
-        {message.status === 'open' && (
-          <button type="button" className="button primary" disabled={busy} aria-busy={busy} onClick={approve}>Approve & start</button>
-        )}
-        {message.status === 'open' && (
-          <button type="button" className="button" disabled={busy} onClick={deny} title="Close this spec without starting a task">Deny</button>
-        )}
-        <button type="button" className="button" aria-expanded={text !== null} onClick={toggle}>{text !== null ? 'Hide spec' : 'Read spec'}</button>
-      </div>
-      {message.status === 'open' && <p className="muted-text">To change it, say what to change below.</p>}
-    </section>
-  )
-}
-
-function SpecTasks({ tasks }: { tasks: SpecTaskInfo[] }) {
-  const titles = new Map(tasks.map((task) => [task.key, task.title]))
-  return (
-    <ul className="spec-tasks" aria-label="Roadmap tasks">
-      {tasks.map((task) => (
-        <li key={task.key} className="spec-task">
-          <span className="spec-task-title">{task.title}</span>
-          {task.brief && <p className="spec-task-brief">{task.brief}</p>}
-          <span className="spec-task-depends">
-            {task.dependsOn.length > 0 ? `Depends on ${task.dependsOn.map((key) => titles.get(key) ?? key).join(', ')}` : 'Starts right away'}
-          </span>
-          {task.workers.length > 0 && <SpecWorkers workers={task.workers} />}
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function SpecWorkers({ workers }: { workers: SpecWorkerArgs[] }) {
-  return (
-    <ul className="spec-workers" aria-label="Crew and models">
-      {workers.map((worker, index) => (
-        <li key={index} className="spec-worker">
-          <span className="spec-worker-head">
-            <span className="spec-worker-name">{worker.name}</span>
-            <span className="spec-worker-role">{worker.role}</span>
-            {worker.model && <span className="spec-worker-model">{worker.model}</span>}
-          </span>
-          {worker.model_reason && <span className="spec-worker-reason">{worker.model_reason}</span>}
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function SpecQuickView({ brief, criteria }: { brief?: string; criteria: string[] }) {
-  const [open, setOpen] = useState(false)
-  const id = useId()
-  if (!brief && criteria.length === 0) return null
-  return (
-    <div className="quick-view">
-      <button type="button" className="quick-view-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-        <Icon name="chevronDown" size={16} />Quick view
-      </button>
-      <div id={id} className="quick-view-body" hidden={!open}>
-        {brief && <p className="quick-view-brief">{brief}</p>}
-        {criteria.length > 0 && <ul className="quick-view-criteria">{criteria.map((text, index) => <li key={index}>{text}</li>)}</ul>}
-      </div>
     </div>
   )
 }
@@ -359,15 +254,14 @@ function ApprovalCard({ request }: { request: ChatRequest }) {
     const before = target?.engineState ?? ''
     const done = await runPending(
       () => state.run(async (commands) => {
-        if (request.kind === 'gate') await commands.resolveGates(request.runId!, approved, request.id)
-        else await commands.resolveApproval(request.runId!, approved, undefined, request.id)
+        await commands.resolveApproval(request.runId!, approved, undefined, request.id)
         return true
       }, 'Couldn’t answer the approval'),
       Boolean,
     )
     if (done !== undefined) setApprovedState(done && approved ? before : null)
   }
-  const waiting = request.kind === 'approval' ? ['ready', 'Ready to merge'] : ['need', 'Needs you']
+  const waiting = ['ready', 'Ready to merge']
   const [tone, pill] = failed ? ['stuck', 'Couldn’t merge'] : open ? waiting : ['idle', 'Answered']
   return (
     <section className={`card ${open ? `bg-${tone}` : ''}`} aria-label="Approval">
@@ -376,8 +270,8 @@ function ApprovalCard({ request }: { request: ChatRequest }) {
       {finishing && <FinishProgressLine progress={finishing} />}
       {open && (
         <div className="card-actions">
-          <button type="button" className="button primary" disabled={busy} aria-busy={busy} onClick={() => resolve(true)}>{request.kind === 'gate' ? 'Allow and continue' : 'Approve'}</button>
-          <button type="button" className="button" disabled={busy} onClick={() => resolve(false)}>{request.kind === 'gate' ? 'Ask for an alternative' : 'Reject'}</button>
+          <button type="button" className="button primary" disabled={busy} aria-busy={busy} onClick={() => resolve(true)}>Approve</button>
+          <button type="button" className="button" disabled={busy} onClick={() => resolve(false)}>Reject</button>
         </div>
       )}
     </section>

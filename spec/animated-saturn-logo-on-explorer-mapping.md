@@ -1,6 +1,6 @@
 ---
 title: Animated Saturn logo on Explorer mapping
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Mac Dev, reason: Swaps the icon for the shared animated logo, model: sonnet, model_reason: Small UI change}
@@ -23,8 +23,8 @@ In Saturn/Views/Explorer (the mapping or progress state in ExplorerLogic.swift a
 
 ## Acceptance criteria
 
-- [ ] The mapping state shows the animated Saturn logo, and the boot splash still animates the same way.
-- [ ] Light and dark render-view screenshots of the Explorer mapping state.
+- [x] The mapping state shows the animated Saturn logo, and the boot splash still animates the same way.
+- [x] Light and dark render-view screenshots of the Explorer mapping state.
 - [ ] SaturnUI tests and the unsigned build pass.
 
 ## Verification

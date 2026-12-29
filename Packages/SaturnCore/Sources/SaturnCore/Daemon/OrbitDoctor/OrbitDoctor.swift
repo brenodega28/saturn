@@ -85,9 +85,13 @@ public enum OrbitDoctor {
         let agentState = await probes.launchAgentState()
         report.update(.launchAgent, launchAgentStatus(agentState), launchAgentDetail(agentState))
 
-        findings.lockingPIDs = await lockingPIDs(probes: probes, daemonPID: pid)
-        report.update(.lockedDatabase, findings.lockingPIDs.isEmpty ? .ok : .failed,
-                      findings.lockingPIDs.isEmpty ? "No other Orbit holds saturn.sqlite." : "Another Orbit (pid \(pidList(findings.lockingPIDs))) holds saturn.sqlite.")
+        if listening, pid == nil {
+            report.update(.lockedDatabase, .needsUser, "Couldn’t identify the running Orbit’s pid, so Saturn left every process holding saturn.sqlite alone.")
+        } else {
+            findings.lockingPIDs = await lockingPIDs(probes: probes, daemonPID: pid)
+            report.update(.lockedDatabase, findings.lockingPIDs.isEmpty ? .ok : .failed,
+                          findings.lockingPIDs.isEmpty ? "No other Orbit holds saturn.sqlite." : "Another Orbit (pid \(pidList(findings.lockingPIDs))) holds saturn.sqlite.")
+        }
 
         let now = probes.now()
         let exits = await probes.recentExits().filter { now.timeIntervalSince($0) <= policy.crashWindow && $0 <= now }

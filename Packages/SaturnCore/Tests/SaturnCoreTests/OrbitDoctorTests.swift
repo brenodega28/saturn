@@ -227,6 +227,50 @@ private struct LaunchFailed: LocalizedError {
         #expect(report.status(of: .lockedDatabase) == .ok)
     }
 
+    @Test func aHealthyOrbitHoldingTheDatabaseIsNeverTerminated() async {
+        var probes = FakeProbes()
+        probes.holders = [4242, 4242]
+        let report = await OrbitDoctor.diagnose(probes: probes)
+        #expect(report.findings.lockingPIDs.isEmpty)
+        let actions = FakeActions()
+        _ = await OrbitDoctor.repair(report, actions: actions)
+        #expect(await actions.terminated.isEmpty)
+    }
+
+    @Test func anAnsweringOrbitWithoutAPeerPidKeepsEveryHolder() async {
+        var probes = FakeProbes(pid: nil)
+        probes.holders = [4242, 9001]
+        probes.names = [4242: "saturnd", 9001: "saturnd"]
+        let report = await OrbitDoctor.diagnose(probes: probes)
+        #expect(report.findings.lockingPIDs.isEmpty)
+        #expect(report.status(of: .lockedDatabase) == .needsUser)
+        let actions = FakeActions()
+        _ = await OrbitDoctor.repair(report, actions: actions)
+        #expect(await actions.terminated.isEmpty)
+    }
+
+    @Test func aSilentOrbitWithoutAPeerPidKeepsEveryHolder() async {
+        var probes = FakeProbes(pid: nil, answers: false)
+        probes.holders = [4242]
+        let report = await OrbitDoctor.diagnose(probes: probes)
+        #expect(report.findings.hungPID == nil)
+        let actions = FakeActions()
+        _ = await OrbitDoctor.repair(report, actions: actions)
+        #expect(await actions.terminated.isEmpty)
+    }
+
+    @Test func theHungPidIsTheSocketPeer() async {
+        var probes = FakeProbes(pid: 7311, answers: false)
+        probes.names = [7311: "saturnd", 4242: "saturnd"]
+        probes.holders = [7311]
+        let report = await OrbitDoctor.diagnose(probes: probes)
+        #expect(report.findings.daemonPID == 7311)
+        #expect(report.findings.hungPID == 7311)
+        let actions = FakeActions()
+        _ = await OrbitDoctor.repair(report, actions: actions)
+        #expect(await actions.terminated == [7311])
+    }
+
     @Test func crashLoopStopsRetrying() async {
         var probes = FakeProbes(socketExists: true, listening: false, pid: nil, agent: .requiresApproval)
         probes.exits = [-10, -40, -100].map { probes.clock.addingTimeInterval($0) }

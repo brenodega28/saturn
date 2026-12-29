@@ -1,6 +1,6 @@
 ---
 title: Crew agents never stall waiting on background work
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: "Engine change to agent session lifecycle, question watching and prompts", model: opus, model_reason: Session lifecycle and run-state work in the engine}
@@ -24,11 +24,11 @@ Task 232's Builder 33 stalled, and this fixes the cause. The builder started a r
 
 ## Acceptance criteria
 
-- [ ] A crew agent that ends its turn with running background jobs or watches is not killed. It is resumed with their results when they finish, or at the wait cap with what is still running.
-- [ ] A crew ask_human question left unanswered for 5 minutes reminds the Pilot. A status-only crew ask_human doesn't leave the agent idle.
-- [ ] A crew agent with an active step, no turn running, no handoff, no open question and no background work is nudged automatically.
-- [ ] The crew and Pilot prompts state the background-work and ask_human rules. The Pilot no longer advises using background jobs to stay active.
-- [ ] Unit tests with FakeClaude cover: resume after background work finishes, resume at the wait cap, the unanswered-question reminder, status-only ask_human, and the idle nudge.
+- [x] A crew agent that ends its turn with running background jobs or watches is not killed. It is resumed with their results when they finish, or at the wait cap with what is still running.
+- [x] A crew ask_human question left unanswered for 5 minutes reminds the Pilot. A status-only crew ask_human doesn't leave the agent idle.
+- [x] A crew agent with an active step, no turn running, no handoff, no open question and no background work is nudged automatically.
+- [x] The crew and Pilot prompts state the background-work and ask_human rules. The Pilot no longer advises using background jobs to stay active.
+- [x] Unit tests with FakeClaude cover: resume after background work finishes, resume at the wait cap, the unanswered-question reminder, status-only ask_human, and the idle nudge.
 
 ## Verification
 

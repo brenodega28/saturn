@@ -491,6 +491,9 @@ enum FixtureCatalog {
         ViewFixture(view: "DependentsConfirmationCard", name: "close", size: CGSize(width: 460, height: 230)) {
             DependentsConfirmationCard(prompt: RoadmapFixtures.prompt).padding(20)
         },
+        ViewFixture(view: "LaunchSplash", name: "default", size: CGSize(width: 1280, height: 800)) {
+            LaunchSplash(status: "Checking your setup…")
+        },
     ] + EvalFixtures.all + SpecGateFixtures.all + ExplorerFixtures.all
 
     static func approvalCard(_ progress: FinishProgress?) -> some View {

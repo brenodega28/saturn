@@ -79,6 +79,7 @@ public final class SaturnHost {
     public let chatSession: ChatSession
     public let mergeQueue: MergeQueue
     public let idleCleanup: IdleCleanupScheduler
+    public let oversight: OversightScheduler
     public let stallReporter: StallReporter
     public let specReviews: SpecReviews
     public let activityFeed: TaskActivityFeed
@@ -176,6 +177,7 @@ public final class SaturnHost {
         self.chatSession = ChatSession(runtime: runtime, engine: engine, driver: driver)
         self.mergeQueue = MergeQueue(driver: driver, engine: engine)
         self.idleCleanup = IdleCleanupScheduler(runtime: runtime)
+        self.oversight = OversightScheduler(runtime: runtime)
         self.stallReporter = StallReporter(database: database)
         self.specReviews = SpecReviews(paths: paths, database: database) { throw LavishError.packageMissing }
         self.activityFeed = TaskActivityFeed(database: database, paths: paths)
@@ -190,6 +192,7 @@ public final class SaturnHost {
         driver.gitProvider = { [weak self] in self?.git }
         runtime.gitProvider = { [weak self] in self?.git }
         idleCleanup.gitProvider = { [weak self] in self?.git }
+        oversight.driver = driver
         runtime.pluginSkills = { [weak self] project in
             project.id.flatMap { self?.pluginSkillCache[$0] } ?? []
         }
@@ -275,6 +278,7 @@ public final class SaturnHost {
 
     private func startLoops() {
         idleCleanup.start()
+        oversight.start()
         planLimits.start()
         loops.append(Task { [weak self] in
             while !Task.isCancelled {
@@ -360,6 +364,7 @@ public final class SaturnHost {
         loops = []
         planLimits.stop()
         idleCleanup.stop()
+        oversight.stop()
         specReviews.stopListening()
         engine.stopOrphanWatchdog()
         fleet.stop()

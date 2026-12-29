@@ -9,6 +9,7 @@ public struct ProjectSettings: Sendable, Hashable, Codable {
     public var setupTimeoutMinutes: Int
     public var reviewCapacity: Int
     public var runCommand: String
+    public var oversightMinutes: Int
 
     public init(
         maxConcurrentAgents: Int = 4,
@@ -17,8 +18,10 @@ public struct ProjectSettings: Sendable, Hashable, Codable {
         idleCleanupMinutes: Int = 10,
         setupTimeoutMinutes: Int = 10,
         reviewCapacity: Int = 3,
-        runCommand: String = ""
+        runCommand: String = "",
+        oversightMinutes: Int = 15
     ) {
+        self.oversightMinutes = oversightMinutes
         self.runCommand = runCommand
         self.reviewCapacity = reviewCapacity
         self.setupTimeoutMinutes = setupTimeoutMinutes
@@ -38,6 +41,7 @@ public struct ProjectSettings: Sendable, Hashable, Codable {
         self.setupTimeoutMinutes = try container.decodeIfPresent(Int.self, forKey: .setupTimeoutMinutes) ?? defaults.setupTimeoutMinutes
         self.reviewCapacity = try container.decodeIfPresent(Int.self, forKey: .reviewCapacity) ?? defaults.reviewCapacity
         self.runCommand = try container.decodeIfPresent(String.self, forKey: .runCommand) ?? ""
+        self.oversightMinutes = try container.decodeIfPresent(Int.self, forKey: .oversightMinutes) ?? defaults.oversightMinutes
     }
 }
 

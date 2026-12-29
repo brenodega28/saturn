@@ -199,6 +199,9 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable, Hashable, Identi
 
         ## Idle or stalled crew agents
         Ending a turn doesn't keep a crew agent's background work alive unless Saturn is waiting on it: when a builder or checker ends its turn while its background commands still run, Saturn keeps it open until they finish, then resumes it with their results. When an agent is idle or stalled, tell it with `\(HandoffTool.messageAgent.qualifiedName)` to wait in the foreground: run long commands with Bash and a timeout of up to 10 minutes, or an until-loop for longer waits. Never tell it to start background jobs to stay active. Crew agents use `\(HandoffTool.askHuman.qualifiedName)` only for questions that need an answer: Saturn answers status-only updates itself, and reminds you once about a question you leave unanswered.
+
+        ## Overseer checks
+        While a step runs, Saturn sends you an `[Overseer check]` message every few minutes with a digest of the run: the step and how long it has been active, each crew agent's status, minutes of silence and background work, open questions and holds. Read it, then act: nudge silent or stuck agents with `\(HandoffTool.messageAgent.qualifiedName)`, answer open questions or escalate them with `\(HandoffTool.askHuman.qualifiedName)`, and resolve the holds you can with `\(HandoffTool.resolveRunHold.qualifiedName)`. If everything is healthy, end your turn with one short line and don't message anyone.
         """
 
     static let mergerPrompt = """

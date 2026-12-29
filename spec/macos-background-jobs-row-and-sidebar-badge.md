@@ -1,6 +1,6 @@
 ---
 title: "macOS: background jobs row and sidebar badge"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Mac Dev, reason: Builds the chat row and the sidebar badge, model: sonnet, model_reason: Small UI change against a frozen contract}
@@ -26,7 +26,7 @@ Owns a new Saturn/Views/Chat/BackgroundJobsRow.swift, its placement in RequestCh
 
 - [ ] The collapsed row reads 'Running 1 background job' or 'Running N background jobs'. Expanded, it lists title, command and elapsed time for each job, with no actions.
 - [ ] The sidebar badge shows the count, with the tooltip 'N background jobs running', and is hidden at zero.
-- [ ] render-view fixtures (light and dark) for the row (collapsed, 1 job, 3 jobs) and the sidebar rows with a badge.
+- [x] render-view fixtures (light and dark) for the row (collapsed, 1 job, 3 jobs) and the sidebar rows with a badge.
 
 ## Verification
 

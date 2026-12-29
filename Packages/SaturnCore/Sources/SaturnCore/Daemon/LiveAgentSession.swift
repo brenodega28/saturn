@@ -39,6 +39,7 @@ public final class LiveAgentSession: Identifiable {
     public var lastOutputAt: Date? { live.lastOutputAt }
     public var retryingAt: Date? { live.retryingAt }
     public var apiRetry: LiveRetry? { live.apiRetry }
+    public var backgroundJobs: [LiveBackgroundJob] { live.backgroundJobs }
 
     public func send(_ message: String, images: [ChatAttachment] = []) {
         connection?.perform("Couldn’t send the message to \(AgentNaming.displayName(of: agent))", AgentCommands.Send(agentID: id, text: message, attachments: images))

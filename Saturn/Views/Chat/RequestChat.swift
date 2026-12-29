@@ -60,6 +60,7 @@ struct RequestChat: View {
                         ThinkingRow(role: data?.ownerRole, name: data?.ownerName ?? AgentKind.pilot.name, session: session)
                             .id(Self.thinkingID)
                     }
+                    BackgroundJobsRow(jobs: Self.ownsBackgroundJobs(workspace.ownerRole(of: task, in: project)) ? session?.backgroundJobs ?? [] : [])
                 }
                 .animation(.snappy(duration: 0.25), value: ItemsKey(data?.thread.items))
                 .frame(maxWidth: Tokens.Size.transcript)
@@ -124,6 +125,10 @@ struct RequestChat: View {
         let delivering: [UUID]
         let isThinking: Bool
         let entries: [TranscriptEntry?]
+    }
+
+    private static func ownsBackgroundJobs(_ role: RoleDefinition) -> Bool {
+        [AgentKind.general, .commander, .pilot].contains(AgentKind.of(role))
     }
 
     static func ownerActivityRunning(items: [RequestThread.Item], ownerId: Int64?) -> Bool {

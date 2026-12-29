@@ -178,6 +178,24 @@ struct TaskActivityTests {
         #expect(lines.map(\.isRunning) == [false, true, false])
     }
 
+    @Test func aNewMessageEndsThePreviousTurnsLiveStretch() {
+        let commander = transcript(1, "Commander", working: true, [edit("/a", at: 1), bash("swift test", at: 2)])
+        let before = TaskActivity.lines(chat: chat(.chat), messages: [message(1, .user, 0)], transcripts: [commander])
+        let after = TaskActivity.lines(chat: chat(.chat), messages: [message(1, .user, 0), message(2, .user, 10)], transcripts: [commander])
+        #expect(before.map(\.isRunning) == [true])
+        #expect(after.map(\.isRunning) == [false])
+        #expect(after.map(\.id) == before.map(\.id))
+        #expect(after.map(\.startedAt) == [at(1)])
+    }
+
+    @Test func onlyTheNewTurnsStretchIsRunningAfterItsFirstTool() {
+        let commander = transcript(1, "Commander", working: true, [edit("/a", at: 1), bash("swift test", at: 2), read("/b", at: 12)])
+        let lines = TaskActivity.lines(chat: chat(.chat), messages: [message(1, .user, 0), message(2, .user, 10)], transcripts: [commander])
+        #expect(lines.map(\.summary) == ["Edited 1 file · Ran tests", "Read 1 file"])
+        #expect(lines.map(\.isRunning) == [false, true])
+        #expect(lines.map(\.startedAt) == [at(1), at(12)])
+    }
+
     @Test func repeatedActionsMergeWithCountsAndUniqueFiles() {
         let developer = transcript(2, "Developer", [
             read("/a", at: 1), read("/a", at: 2), read("/b", at: 3), bash("git status", at: 4), bash("git diff", at: 5),
@@ -303,6 +321,21 @@ struct RequestThreadActivityTests {
         #expect(thread.items.map(\.id) == ["activity-3-0", "message-1", "message-2", "activity-2-2", "question-7"])
     }
 
+    @Test func thePreviousTurnsLineStaysInHistoryAfterANewMessage() {
+        let chat = Chat(id: 1, projectId: 1, title: "T", body: "", source: .chat, status: .running, kind: .chat, createdAt: at(0), updatedAt: at(0))
+        let commander = AgentTranscript(agentId: 1, agentName: "Commander", role: "commander", isWorking: true, tools: [
+            ToolActivity(id: "a", name: "Edit", input: .object(["file_path": .string("/a")]), result: "ok", isError: false, startedAt: at(2), finishedAt: at(3)),
+        ])
+        let messages = [
+            ChatMessage(id: 1, projectId: 1, taskId: 1, kind: .user, text: "go", createdAt: at(1)),
+            ChatMessage(id: 2, projectId: 1, taskId: 1, kind: .agent, text: "done", createdAt: at(4)),
+            ChatMessage(id: 3, projectId: 1, taskId: 1, kind: .user, text: "next", createdAt: at(5)),
+        ]
+        let activity = TaskActivity.lines(chat: chat, messages: messages, transcripts: [commander])
+        let thread = RequestThread(task: chat, messages: messages, runs: [], timelines: [:], requests: [], heldRunIDs: [], activity: activity)
+        #expect(thread.items.map(\.id) == ["message-1", "activity-1-1", "message-2", "message-3"])
+    }
+
     @Test func clearedMainChatsHideOlderActivity() {
         var chat = Chat(id: 1, projectId: 1, title: "T", body: "", source: .chat, status: .running, kind: .chat, createdAt: at(0), updatedAt: at(0))
         chat.lastClearedAt = at(5)
@@ -408,6 +441,54 @@ struct ToolLogTests {
         h.host.publishActivity(working: [])
         try await Task.sleep(for: .milliseconds(200))
         #expect(pushed.count == settled)
+
+        client.stop()
+        await h.cleanUp()
+    }
+
+    @Test func aPostedMessageEndsTheLiveStretchInServedAndPushedActivity() async throws {
+        let h = try await DaemonHarness.make()
+        let client = try await h.connectedClient()
+        var pushed: [(Int64, [TaskActivityLine])] = []
+        client.onEvent = { event in
+            if case .taskActivity(let taskId, let lines) = event { pushed.append((taskId, lines)) }
+        }
+        let start = ISO8601DateFormatter().date(from: "2026-12-10T10:00:00Z")!
+        let project = try h.host.database.openProject(at: h.repo.root)
+        let (chat, commander) = try await h.host.database.writer.write { db in
+            var chat = Chat(projectId: project.id!, title: "Main", body: "", source: .chat, status: .running, kind: .chat, createdAt: start, updatedAt: start)
+            try chat.insert(db)
+            var commander = Agent(projectId: project.id!, role: "commander", name: "Commander", status: .working, taskId: chat.id, createdAt: start, updatedAt: start)
+            try commander.insert(db)
+            var message = ChatMessage(projectId: project.id!, taskId: chat.id!, kind: .user, text: "go", createdAt: start)
+            try message.insert(db)
+            return (chat, commander)
+        }
+        let transcript = h.paths.transcript(commander.id!)
+        try append([
+            toolLine("a", "Edit", #"{"file_path":"/w/a.swift"}"#, at: "2026-12-10T10:00:05Z"), resultLine("a", at: "2026-12-10T10:00:06Z"),
+            toolLine("b", "Bash", #"{"command":"swift test"}"#, at: "2026-12-10T10:00:07Z"), resultLine("b", at: "2026-12-10T10:00:09Z"),
+        ], to: transcript)
+        h.host.publishActivity(working: [commander.id!])
+        try await waitUntil { pushed.last?.1.map(\.isRunning) == [true] }
+        let previous = try #require(pushed.last?.1.first)
+
+        try await h.host.database.writer.write { db in
+            var message = ChatMessage(projectId: project.id!, taskId: chat.id!, kind: .user, text: "next", createdAt: start.addingTimeInterval(20))
+            try message.insert(db)
+        }
+        h.host.publishActivity(working: [commander.id!])
+        try await waitUntil { pushed.last?.1.map(\.isRunning) == [false] }
+        #expect(pushed.last?.1.map(\.id) == [previous.id])
+        #expect(pushed.last?.1.map(\.startedAt) == [previous.startedAt])
+        let served = try await client.send(ChatCommands.Activity(chatID: chat.id!))
+        #expect(served.allSatisfy { !$0.isRunning })
+
+        try append([toolLine("c", "Read", #"{"file_path":"/w/b.swift"}"#, at: "2026-12-10T10:00:25Z")], to: transcript)
+        h.host.publishActivity(working: [commander.id!])
+        try await waitUntil { pushed.last?.1.count == 2 }
+        #expect(pushed.last?.1.map(\.isRunning) == [false, true])
+        #expect(pushed.last?.1.last?.summary == "Read 1 file")
 
         client.stop()
         await h.cleanUp()

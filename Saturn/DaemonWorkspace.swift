@@ -153,7 +153,12 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                if self.isConnected { self.readMarks.flush() } else { self.closeSpecTunnels() }
+                if self.isConnected {
+                    self.readMarks.flush()
+                    if self.id == self.app.localID { self.app.handleLocalConnected() }
+                } else {
+                    self.closeSpecTunnels()
+                }
                 self.followConnectionWithNotifications()
                 self.app.shareDaemonPeers()
                 self.observeConnection()

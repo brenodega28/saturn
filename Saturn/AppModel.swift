@@ -112,6 +112,8 @@ final class AppModel {
     var isPageFinderShown = false
     @ObservationIgnored weak var mainWindowRef: NSWindow?
     @ObservationIgnored var connectivity: ConnectivityMonitor?
+    @ObservationIgnored private var needsInitialRefresh = true
+    @ObservationIgnored private var isRunningLocalStartup = false
     @ObservationIgnored let derived = DerivedCache()
 
     var selection: SidebarItem? {
@@ -245,10 +247,7 @@ final class AppModel {
         }
         requestNotifier.requestAuthorization()
         observePlanAlerts()
-        await local.migrateSettingsToDaemon()
-        await checkEnvironment()
-        updatePlanUsagePolling()
-        await local.refreshAllProjects()
+        await runLocalStartupIfConnected()
         Task { await connectRemoteDaemons() }
         connectivity = ConnectivityMonitor { [weak self] offline in self?.isOffline = offline }
     }
@@ -297,11 +296,41 @@ final class AppModel {
         }
     }
 
+    static func shouldCheckEnvironmentOnConnect(environment: EnvironmentReport?, isChecking: Bool) -> Bool {
+        environment == nil && !isChecking
+    }
+
+    func handleLocalConnected() {
+        guard local.isConnected else { return }
+        Task { await runLocalStartupIfConnected() }
+    }
+
+    func runLocalStartupIfConnected() async {
+        guard local.isConnected, !isRunningLocalStartup else { return }
+        isRunningLocalStartup = true
+        defer { isRunningLocalStartup = false }
+        await local.migrateSettingsToDaemon()
+        if Self.shouldCheckEnvironmentOnConnect(environment: environment, isChecking: isCheckingEnvironment) {
+            await checkEnvironment()
+            updatePlanUsagePolling()
+        }
+        if needsInitialRefresh, local.isConnected {
+            needsInitialRefresh = false
+            await local.refreshAllProjects()
+        }
+    }
+
     func checkEnvironment() async {
         isCheckingEnvironment = true
         defer { isCheckingEnvironment = false }
-        guard let daemonEnvironment = try? await local.send(SettingsCommands.CheckEnvironment()) else { return }
-        applyEnvironment(daemonEnvironment)
+        do {
+            let daemonEnvironment = try await local.send(SettingsCommands.CheckEnvironment())
+            applyEnvironment(daemonEnvironment)
+        } catch {
+            if environment == nil, local.isConnected, local.connection.live.environment.report != nil {
+                applyEnvironment(local.connection.live.environment)
+            }
+        }
     }
 
     private func applyEnvironment(_ daemonEnvironment: DaemonEnvironment) {

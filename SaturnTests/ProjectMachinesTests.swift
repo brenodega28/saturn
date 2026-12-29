@@ -1,4 +1,5 @@
 import Foundation
+import SaturnCore
 import Testing
 @testable import Saturn
 
@@ -28,14 +29,14 @@ import Testing
     }
 
     @Test func addMachineEncodesTargets() throws {
-        let local = try json(ProjectMachineCommands.Add(projectID: 3, machine: .local, path: "/a"))
-        #expect((local["machine"] as? [String: Bool]) == ["local": true])
-        let ssh = try json(ProjectMachineCommands.Add(projectID: 3, machine: .destination("me@box"), path: "/a"))
-        #expect((ssh["machine"] as? [String: String]) == ["destination": "me@box"])
+        let local = try json(ProjectMachineCommands.AddMachine(projectID: 3, machine: .thisMac, path: "/a"))
+        #expect((local["machine"] as? [String: Bool])?["local"] == true)
+        let ssh = try json(ProjectMachineCommands.AddMachine(projectID: 3, machine: .init(destination: "me@box"), path: "/a"))
+        #expect((ssh["machine"] as? [String: String])?["destination"] == "me@box")
     }
 
-    @Test func setMachineSendsNullForHome() throws {
-        let object = try json(ProjectMachineCommands.SetChatMachine(chatID: 9, daemonID: nil))
-        #expect(object["daemonID"] is NSNull)
+    @Test func setMachineOmitsDaemonIDForHome() throws {
+        let object = try json(ChatCommands.SetMachine(chatID: 9, daemonID: nil))
+        #expect(object["daemonID"] == nil)
     }
 }

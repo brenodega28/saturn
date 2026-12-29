@@ -26,9 +26,12 @@ struct ExplorerGeneratingState: View {
 
     var body: some View {
         ExplorerStateCard(
-            symbol: "arrow.triangle.2.circlepath",
             title: run.phase.title,
-            message: run.progressLabel
+            message: run.progressLabel,
+            icon: {
+                SaturnMark(style: .orbiting)
+                    .frame(width: 64, height: 64)
+            }
         ) {
             VStack(spacing: 14) {
                 ProgressView(value: fraction)
@@ -77,18 +80,22 @@ struct ExplorerOutOfDateBanner: View {
     }
 }
 
-struct ExplorerStateCard<Actions: View>: View {
-    let symbol: String
+struct ExplorerStateCard<Icon: View, Actions: View>: View {
     let title: String
     let message: String
-    var symbolColor: Color = Tokens.text3
+    @ViewBuilder let icon: Icon
     @ViewBuilder let actions: Actions
+
+    init(title: String, message: String, @ViewBuilder icon: () -> Icon, @ViewBuilder actions: () -> Actions) {
+        self.title = title
+        self.message = message
+        self.icon = icon()
+        self.actions = actions()
+    }
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: symbol)
-                .font(.system(size: 30, weight: .light))
-                .foregroundStyle(symbolColor)
+            icon
             Text(title)
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Tokens.text)
@@ -101,5 +108,22 @@ struct ExplorerStateCard<Actions: View>: View {
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension ExplorerStateCard where Icon == ExplorerSymbolIcon {
+    init(symbol: String, title: String, message: String, symbolColor: Color = Tokens.text3, @ViewBuilder actions: () -> Actions) {
+        self.init(title: title, message: message, icon: { ExplorerSymbolIcon(symbol: symbol, color: symbolColor) }, actions: actions)
+    }
+}
+
+struct ExplorerSymbolIcon: View {
+    let symbol: String
+    let color: Color
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 30, weight: .light))
+            .foregroundStyle(color)
     }
 }

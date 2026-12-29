@@ -116,6 +116,10 @@ enum ExplorerFixtures {
         LiveExplorerRun(phase: .writing, done: 14, total: 38, startedAt: now.addingTimeInterval(-90), error: error)
     }
 
+    static var mappingRun: LiveExplorerRun {
+        LiveExplorerRun(phase: .mapping, done: 14, total: 38, startedAt: now.addingTimeInterval(-90))
+    }
+
     static func view(_ snapshot: ExplorerSnapshotInfo?, run: LiveExplorerRun? = nil, _ ui: ExplorerUIState = ExplorerUIState()) -> some View {
         ExplorerView(snapshot: snapshot, run: run, initial: ui, animatesEntrance: false)
             .frame(width: size.width, height: size.height)
@@ -128,6 +132,7 @@ enum ExplorerFixtures {
     static let all: [ViewFixture] = [
         fixture("empty") { view(emptySnapshot) },
         fixture("generating") { view(nil, run: run()) },
+        fixture("mapping") { view(nil, run: mappingRun) },
         fixture("out-of-date") { view(staleSnapshot) },
         fixture("failed") { view(snapshot, run: run(error: "The model ran out of context while writing refunds/models.py.")) },
         fixture("graph-api") { view(snapshot, ExplorerUIState(part: "api", selectedID: nil)) },

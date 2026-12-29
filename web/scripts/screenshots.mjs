@@ -276,6 +276,21 @@ for (const scheme of ['dark', 'light']) {
   await roadmap.scrollIntoViewIfNeeded()
   await audit(page, `${scheme} roadmap spec card`)
   await roadmap.screenshot({ path: `${out}/roadmap-spec-card-${scheme}.png` })
+  try {
+    await page.getByRole('button', { name: 'Open chats' }).click()
+    await search.fill('')
+    const majorRow = page.getByRole('button', { name: /^Usage roadmap,/ })
+    await majorRow.waitFor({ timeout: 5000 })
+    await page.getByRole('button', { name: /3 tasks · 1\/3 merged/ }).click()
+    await page.getByRole('list', { name: 'Tasks in this major task' }).waitFor()
+    await majorRow.scrollIntoViewIfNeeded()
+    await page.waitForTimeout(200)
+    await audit(page, `${scheme} major task nesting`)
+    await page.screenshot({ path: `${out}/major-task-nesting-${scheme}.png` })
+  } catch (error) {
+    problems.push(`${scheme} major task nesting: ${error.message.split('\n')[0]}`)
+  }
+  await page.getByRole('button', { name: 'Close chats' }).click({ timeout: 2000 }).catch(() => {})
   await page.getByRole('button', { name: 'Open chats' }).click()
   await search.fill('Build the usage screen')
   const waitingRow = page.getByRole('button', { name: /^Build the usage screen, Waiting on Add the usage API/ })

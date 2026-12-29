@@ -7,7 +7,7 @@ import { agentKind, isActiveRun, ownsChat, PIPELINE_MAX_ROUNDS, runPipeline } fr
 
 export type Tone = 'need' | 'stuck' | 'build' | 'review' | 'done' | 'idle'
 
-export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText' | 'draftId' | 'projectName' | 'host' | 'workers' | 'tasks'>
+export type SpecInfo = Pick<SpecDraftInfo, 'version' | 'criteria' | 'url' | 'brief' | 'criteriaText' | 'draftId' | 'projectName' | 'host' | 'workers' | 'tasks' | 'majorTaskId'>
 
 export type ThreadItem =
   | { type: 'user'; id: string; at: Date; message: ChatMessage }
@@ -121,6 +121,7 @@ function specInfo(message: ChatMessage): SpecInfo {
       brief: typeof info.brief === 'string' && info.brief.trim() ? info.brief : undefined,
       criteriaText: criteriaText.length > 0 ? criteriaText : undefined,
       draftId: info.draftId, projectName: info.projectName, host: info.host, workers: specWorkers(info.workers), tasks: specTasks(info.tasks),
+      majorTaskId: typeof info.majorTaskId === 'number' ? info.majorTaskId : undefined,
     }
   } catch {
     return { version: 1, criteria: 0 }
@@ -135,6 +136,9 @@ function specTasks(value: unknown): SpecTaskInfo[] | undefined {
       key: task.key, title: task.title, brief: typeof task.brief === 'string' ? task.brief : '',
       dependsOn: Array.isArray(task.dependsOn) ? task.dependsOn.filter((key: unknown): key is string => typeof key === 'string') : [],
       workers: specWorkers(task.workers) ?? [],
+      ...(typeof task.taskId === 'number' ? { taskId: task.taskId } : {}),
+      ...(typeof task.status === 'string' ? { status: task.status } : {}),
+      ...(typeof task.stage === 'string' ? { stage: task.stage } : {}),
     }))
   return tasks.length > 0 ? tasks : undefined
 }

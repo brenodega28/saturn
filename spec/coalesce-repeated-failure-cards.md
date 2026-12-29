@@ -1,6 +1,6 @@
 ---
 title: Coalesce repeated failure cards
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: Implements failure-card coalescing in SaturnCore, model: opus, model_reason: Engine and DB work}
@@ -28,8 +28,8 @@ StallReporter (Packages/SaturnCore/Sources/SaturnCore/Pipeline/StallReporter.swi
 - [ ] Reporting the same agent stalled N times in one run leaves exactly one failure ChatRequest row for that agent and title, with the latest body, a 'Happened N times' suffix for N>1, and the latest createdAt.
 - [ ] If that card was dismissed, the next occurrence reopens the same row (status open), not a new row.
 - [ ] Different agents, different titles or different runs still get separate cards.
-- [ ] The updated card reaches connected clients through the existing snapshot or live update path (covered by a test), so the macOS and web UI show one card updating in place.
-- [ ] StallReporterTests updated and new unit tests cover coalescing, reopening and separation; the touched SaturnCore suites pass.
+- [x] The updated card reaches connected clients through the existing snapshot or live update path (covered by a test), so the macOS and web UI show one card updating in place.
+- [x] StallReporterTests updated and new unit tests cover coalescing, reopening and separation; the touched SaturnCore suites pass.
 - [ ] No change to daemon command names or JSON shapes; web/src/protocol.ts is untouched.
 
 ## Verification

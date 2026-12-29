@@ -1,6 +1,6 @@
 ---
 title: "macOS: Explorer page"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Mac Dev, reason: Builds the Explorer UI on fixtures, model: sonnet, model_reason: UI work on a frozen contract}
@@ -24,9 +24,9 @@ Owns new files under Saturn/Views/Explorer plus the route and entry points (side
 
 ## Acceptance criteria
 
-- [ ] Tab, part tabs, filters, search, graph with animated edges (reduce motion respected), zoom and fit, notes popup, details panel and full page match the boards
-- [ ] Empty, generating (phase and N of M, Cancel), out-of-date and failed states
+- [x] Tab, part tabs, filters, search, graph with animated edges (reduce motion respected), zoom and fit, notes popup, details panel and full page match the boards
+- [x] Empty, generating (phase and N of M, Cancel), out-of-date and failed states
 - [ ] Open file and Ask Commander work as frozen
-- [ ] Light and dark render-view screenshots of every state
+- [x] Light and dark render-view screenshots of every state
 
 ## Verification

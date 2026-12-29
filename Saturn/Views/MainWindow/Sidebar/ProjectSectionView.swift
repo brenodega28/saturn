@@ -187,6 +187,7 @@ private struct MoreActionsMenu: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .rotationEffect(.degrees(90))
         .padding(.trailing, 2)
         .help("More actions for \(project.name)")
         .accessibilityLabel("More actions for \(project.name)")

@@ -117,15 +117,46 @@ public final class TaskReport {
     }
 
     public func check(now: Date = .now) {
-        guard let chat, let tasks = try? chat.database.childTasks() else { return }
+        guard let chat else { return }
+        finishMergedMajorTasks(chat: chat, now: now)
+        guard let tasks = try? chat.database.childTasks() else { return }
         for task in tasks where task.closedAt.map({ now.timeIntervalSince($0) < 86_400 }) ?? true {
             check(task, chat: chat)
+        }
+        refreshSpecDrafts(chat: chat)
+    }
+
+    private func finishMergedMajorTasks(chat: ChatSession, now: Date) {
+        let database = chat.database
+        for major in (try? database.openMajorTasks()) ?? [] {
+            guard let majorId = major.id, let members = try? database.tasks(majorTaskId: majorId) else { continue }
+            let kept = members.filter { member in member.closeReason != .dropped && member.closeReason != .archived }
+            guard !kept.isEmpty, kept.allSatisfy({ member in member.id.map { (try? database.hasMerged(taskId: $0)) == true } ?? false }) else { continue }
+            _ = try? database.setFinished(taskId: majorId, at: now)
+        }
+    }
+
+    private func refreshSpecDrafts(chat: ChatSession) {
+        let database = chat.database
+        for message in (try? database.majorTaskSpecDrafts()) ?? [] {
+            guard let messageId = message.id, var info = message.specDraft, let entries = info.tasks else { continue }
+            info.tasks = entries.map { entry in
+                var entry = entry
+                guard let task = entry.taskId.flatMap({ try? database.task(id: $0) }) else { return entry }
+                entry.status = task.status
+                entry.stage = ChatStage.of(chat.driver.taskFacts(task)).rawValue
+                return entry
+            }
+            guard info != message.specDraft else { continue }
+            try? database.updateSpecDraftText(messageId: messageId, info: info)
         }
     }
 
     private func check(_ task: Chat, chat: ChatSession) {
         guard let taskId = task.id, let parentId = task.parentChatId else { return }
-        let report = Self.report(taskId: taskId, facts: chat.driver.taskFacts(task))
+        var facts = chat.driver.taskFacts(task)
+        if task.isMajorTask { facts.commanderIsWorking = false }
+        let report = Self.report(taskId: taskId, facts: facts)
         guard let previous = observed[taskId] else {
             let last = lastReported(taskId: taskId, parentId: parentId, database: chat.database)
             observed[taskId] = .some(report)
@@ -168,9 +199,23 @@ public final class TaskReport {
         _ = try? chat.database.insert(ChatMessage(
             projectId: parent.projectId, taskId: parentId, kind: .note, text: Self.note(task, state: report.state), title: report.text, createdAt: .now
         ))
-        if report.state.wakesCommander {
+        if let major = task.majorTaskId.flatMap({ try? chat.database.task(id: $0) }), major.isMajorTask {
+            _ = try? chat.database.insert(ChatMessage(
+                projectId: major.projectId, taskId: major.id ?? 0, kind: .note, text: Self.note(task, state: report.state), title: report.text, createdAt: .now
+            ))
+            chat.wakeCommander(major, with: MajorTaskSeed.update(task, state: report.state))
+        } else if task.isMajorTask || report.state.wakesCommander {
             chat.wakeCommander(parent, with: Self.chatOwnerPrompt(task, state: report.state))
         }
+    }
+
+    static func wokeCommander(_ note: ChatMessage, database: AppDatabase) -> Bool? {
+        guard let title = note.title else { return nil }
+        guard let local = Title.parse(title) else { return reportWokeCommander(noteTitle: title) }
+        guard let task = try? database.task(id: local.taskId) else { return local.state.wakesCommander }
+        if task.isMajorTask { return true }
+        if task.majorTaskId != nil { return false }
+        return local.state.wakesCommander
     }
 
     nonisolated static func reportState(fromNoteTitle title: String?) -> TaskReportState? {
@@ -191,7 +236,7 @@ public final class TaskReport {
         return TaskReportState(rawValue: parts[4])
     }
 
-    static func link(_ taskId: Int64) -> String { "saturn://chat/\(taskId)" }
+    nonisolated static func link(_ taskId: Int64) -> String { "saturn://chat/\(taskId)" }
 
     static func note(_ task: Chat, state: TaskReportState) -> String {
         "Task “\(task.title)” \(state.phrase) — \(link(task.id ?? 0))"
@@ -202,11 +247,23 @@ public final class TaskReport {
     }
 
     static func chatOwnerPrompt(_ task: Chat, state: TaskReportState) -> String {
+        if task.isMajorTask { return majorTaskPrompt(task, state: state) }
         let update = "Saturn task update (not written by the user): task \(task.id ?? 0) “\(task.title)” \(state.phrase). Link: \(link(task.id ?? 0))"
         guard state != .finished else { return update + "\n" + finishedFollowUp(readChat: "`\(HandoffTool.readChat.qualifiedName)`") }
         return """
         \(update)
         Its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)`, pass instructions with `\(HandoffTool.messageTask.qualifiedName)`, and tell the user briefly when it matters to them. \(taskCardsReachTheUser)
+        """
+    }
+
+    static func majorTaskPrompt(_ major: Chat, state: TaskReportState) -> String {
+        let update = "Saturn task update (not written by the user): major task \(major.id ?? 0) “\(major.title)” \(state.phrase)"
+        guard state != .finished else {
+            return update + ": every one of its tasks has merged. Link: \(link(major.id ?? 0))\n" + finishedFollowUp(readChat: "`\(HandoffTool.readChat.qualifiedName)`")
+        }
+        return """
+        \(update). Link: \(link(major.id ?? 0))
+        Its Pilot oversees the roadmap's tasks and needs help. Read its chat with `\(HandoffTool.readChat.qualifiedName)`, check its tasks with `\(HandoffTool.listTasks.qualifiedName)`, answer it with `\(HandoffTool.messageTask.qualifiedName)`, and tell the user briefly when it matters to them. \(taskCardsReachTheUser)
         """
     }
 

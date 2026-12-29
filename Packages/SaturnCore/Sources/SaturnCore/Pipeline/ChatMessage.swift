@@ -129,6 +129,9 @@ public struct SpecDraftTask: Codable, Sendable, Hashable {
     public var brief: String
     public var dependsOn: [String]
     public var workers: [SpecWorker]
+    public var taskId: Int64?
+    public var status: ChatStatus?
+    public var stage: String?
 
     public init(key: String, title: String, brief: String, dependsOn: [String] = [], workers: [SpecWorker] = []) {
         self.key = key
@@ -156,6 +159,7 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
     public var host: String?
     public var workers: [SpecWorker]?
     public var tasks: [SpecDraftTask]?
+    public var majorTaskId: Int64?
 
     public init(
         version: Int, criteria: Int, review: SpecReviewStatus, draftId: String? = nil, brief: String? = nil, criteriaText: [String]? = nil,

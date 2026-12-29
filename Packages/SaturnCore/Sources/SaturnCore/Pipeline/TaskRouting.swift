@@ -116,24 +116,44 @@ extension AgentRunDriver {
         return (draftId, target)
     }
 
+    func majorTaskChat(of agent: Agent) -> Chat? {
+        guard agent.runId == nil else { return nil }
+        guard agent.ownsChat, let chatId = agent.taskId, let chat = try? runtime.database.task(id: chatId), chat.isMajorTask else { return nil }
+        return chat
+    }
+
     func listTasks(from agent: Agent) async throws -> String {
+        let spend = (try? runtime.database.chatSpend()) ?? [:]
+        if let major = majorTaskChat(of: agent), let majorId = major.id {
+            let members = try runtime.database.tasks(majorTaskId: majorId)
+            guard !members.isEmpty else { return "This major task has no tasks." }
+            return members.map { taskLine($0, spend: spend) }.joined(separator: "\n")
+        }
         let chat = try requireMainChat(agent)
         guard let chatId = chat.id else { return "" }
         let tasks = try runtime.database.tasks(parentChatId: chatId)
         let remote = await remoteTasks?.remoteTaskLines(originChatId: chatId) ?? []
         guard !tasks.isEmpty || !remote.isEmpty else { return "This Commander chat has no tasks yet. Draft a spec with `\(HandoffTool.draftSpec.qualifiedName)`; the user’s approval creates the task." }
-        let spend = (try? runtime.database.chatSpend()) ?? [:]
-        let local = tasks.map { task in
-            let summary = taskSummary(task)
-            var fields = ["status \(summary.status.title)", "stage \(summary.stage.rawValue)"]
-            if let step = summary.step { fields.append("step “\(step)”") }
-            fields.append("cost \((spend[task.id ?? -1] ?? 0).formatted(.currency(code: "USD")))")
-            return "- task \(task.id ?? 0) “\(task.title)”: " + fields.joined(separator: "; ")
+        let majorIds = Set(tasks.filter(\.isMajorTask).compactMap(\.id))
+        let local = tasks.flatMap { task -> [String] in
+            if let majorTaskId = task.majorTaskId, majorIds.contains(majorTaskId) { return [] }
+            guard task.isMajorTask, let majorId = task.id else { return [taskLine(task, spend: spend)] }
+            let members = tasks.filter { $0.majorTaskId == majorId }
+            return [taskLine(task, spend: spend, label: "major task")] + members.map { "  " + taskLine($0, spend: spend) }
         }
         return (local + remote).joined(separator: "\n")
     }
 
+    private func taskLine(_ task: Chat, spend: [Int64: Double], label: String = "task") -> String {
+        let summary = taskSummary(task)
+        var fields = ["status \(summary.status.title)", "stage \(summary.stage.rawValue)"]
+        if let step = summary.step { fields.append("step “\(step)”") }
+        fields.append("cost \((spend[task.id ?? -1] ?? 0).formatted(.currency(code: "USD")))")
+        return "- \(label) \(task.id ?? 0) “\(task.title)”: " + fields.joined(separator: "; ")
+    }
+
     func messageTask(_ taskID: Int64, message: String, daemon: DaemonID? = nil, from agent: Agent) async throws -> String {
+        if let major = majorTaskChat(of: agent) { return try await messageMember(taskID, message: message, of: major, from: agent) }
         let chat = try requireMainChat(agent)
         let text = "Message from the \(AgentNaming.displayName(of: agent)) of “\(chat.title)”:\n\n\(message)"
         if let daemon, daemon != daemonID {
@@ -149,6 +169,15 @@ extension AgentRunDriver {
         }
         guard let taskHost else { throw HandoffError.notAllowed("Saturn can’t message tasks here.") }
         try await taskHost.deliverToTask(task, message: text)
+        return "Sent to the Pilot of task \(taskID) “\(task.title)”."
+    }
+
+    private func messageMember(_ taskID: Int64, message: String, of major: Chat, from agent: Agent) async throws -> String {
+        guard let task = try runtime.database.task(id: taskID), task.isTask, task.majorTaskId == major.id, major.id != nil else {
+            throw HandoffError.notAllowed("Task \(taskID) isn’t one of this major task’s tasks. Use list_tasks to see them.")
+        }
+        guard let taskHost else { throw HandoffError.notAllowed("Saturn can’t message tasks here.") }
+        try await taskHost.deliverToTask(task, message: "Message from the \(AgentNaming.displayName(of: agent)) of the major task “\(major.title)”:\n\n\(message)")
         return "Sent to the Pilot of task \(taskID) “\(task.title)”."
     }
 
@@ -192,4 +221,8 @@ extension AgentRunDriver {
         case nil: task.isFinished ? .finished : .open
         }
     }
+}
+
+extension HandoffTool {
+    static let majorTaskTools: Set<HandoffTool> = [.askHuman, .readChat, .listTasks, .messageTask, .setChatStatus, .messageAgent, .listAgents]
 }

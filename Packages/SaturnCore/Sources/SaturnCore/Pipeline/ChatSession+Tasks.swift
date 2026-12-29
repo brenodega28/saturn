@@ -106,10 +106,11 @@ extension ChatSession: TaskHost {
     private func launchRoadmap(_ roadmap: SpecDocument, draftId: String?, source: URL, chat: Chat, project: Project) async throws -> [Chat] {
         guard let chatId = chat.id else { throw HandoffError.notAllowed("The Commander chat is gone.") }
         try SpecTask.validate(roadmap.tasks)
+        let major = try insertMajorTask(roadmap, chat: chat, project: project)
         var ids: [String: Int64] = [:]
         var created: [Chat] = []
         for entry in roadmap.tasks {
-            let task = try insertTask(entry.document(in: roadmap), chat: chat, project: project, autoMerge: false)
+            let task = try insertTask(entry.document(in: roadmap), chat: chat, project: project, autoMerge: false, majorTaskId: major.id)
             ids[entry.key] = task.id
             created.append(task)
         }
@@ -130,6 +131,10 @@ extension ChatSession: TaskHost {
         }
         try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: firstRunId)
         let refreshed = created.map { task in task.id.flatMap { try? database.task(id: $0) } ?? task }
+        if let majorId = major.id {
+            try database.linkSpecDraft(chatId: chatId, draftId: draftId, majorTaskId: majorId, tasks: refreshed)
+            try await startMajorPilot(major, in: project)
+        }
         guard failures.isEmpty else { throw HandoffError.notAllowed(failures.joined(separator: "\n")) }
         return refreshed
     }
@@ -141,14 +146,35 @@ extension ChatSession: TaskHost {
         }
     }
 
-    private func insertTask(_ document: SpecDocument, chat: Chat, project: Project, autoMerge: Bool) throws -> Chat {
+    private func insertMajorTask(_ roadmap: SpecDocument, chat: Chat, project: Project) throws -> Chat {
+        guard let chatId = chat.id, let projectId = project.id else { throw HandoffError.notAllowed("The task’s project is gone.") }
+        let now = Date()
+        let major = try database.insert(Chat(
+            projectId: projectId, title: roadmap.title, body: roadmap.summary.trimmingCharacters(in: .whitespacesAndNewlines), source: .chat, status: .incoming,
+            chatModel: Self.pilotModel(parent: chat), chatEffort: .medium, kind: .task, parentChatId: chatId, isMajorTask: true, createdAt: now, updatedAt: now
+        ))
+        guard let majorId = major.id else { throw RunEngineError.invalidState("The major task has no id.") }
+        try database.insert(ChatMessage(
+            projectId: projectId, taskId: majorId, kind: .note, text: MajorTaskSeed.spec(roadmap), title: MajorTaskSeed.specNoteTitle, createdAt: now
+        ))
+        try database.insert(ChatMessage(projectId: chat.projectId, taskId: chatId, kind: .note, text: TaskReport.createdNote(major), createdAt: now))
+        return major
+    }
+
+    private func startMajorPilot(_ major: Chat, in project: Project) async throws {
+        try await driver.ensureServer()
+        let current = try major.id.flatMap { try database.task(id: $0) } ?? major
+        _ = try ownerSession(for: current, in: project)
+    }
+
+    private func insertTask(_ document: SpecDocument, chat: Chat, project: Project, autoMerge: Bool, majorTaskId: Int64? = nil) throws -> Chat {
         guard let chatId = chat.id, let projectId = project.id else { throw HandoffError.notAllowed("The task’s project is gone.") }
         let store = SpecStore(paths: runtime.paths, database: database)
         let now = Date()
         let brief = Self.brief(for: document)
         let task = try database.insert(Chat(
             projectId: projectId, title: document.title, body: brief, source: .chat, status: .incoming,
-            chatModel: Self.pilotModel(parent: chat), chatEffort: .medium, autoMerge: autoMerge, kind: .task, parentChatId: chatId, createdAt: now, updatedAt: now
+            chatModel: Self.pilotModel(parent: chat), chatEffort: .medium, autoMerge: autoMerge, kind: .task, parentChatId: chatId, majorTaskId: majorTaskId, createdAt: now, updatedAt: now
         ))
         guard let taskId = task.id else { throw RunEngineError.invalidState("The task has no id.") }
         try store.write(document, to: store.draftURL(projectId: projectId, taskId: taskId))
@@ -221,6 +247,7 @@ extension ChatSession: TaskHost {
     }
 
     func seedPrompt(for task: Chat) -> String? {
+        if task.isMajorTask { return majorSeedPrompt(for: task) }
         guard task.isTask, let taskId = task.id, !task.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let origin = task.parentChatId == nil ? try? database.taskOrigin(taskId: taskId) : nil
         guard task.parentChatId != nil || origin != nil else { return nil }
@@ -228,6 +255,14 @@ extension ChatSession: TaskHost {
         let store = SpecStore(paths: runtime.paths, database: database)
         let path = ((try? database.runs(taskId: taskId)) ?? []).reversed().lazy.compactMap { $0.id.flatMap(store.link(runId:))?.path }.first
         return TaskSeed.prompt(for: task, parentTitle: parent, specPath: path)
+    }
+
+    private func majorSeedPrompt(for major: Chat) -> String? {
+        guard let majorId = major.id else { return nil }
+        let commander = major.parentChatId.flatMap { try? database.task(id: $0) }?.title
+        let spec = ((try? database.allChatMessages(taskId: majorId)) ?? []).first { $0.kind == .note && $0.title == MajorTaskSeed.specNoteTitle }?.text
+        let tasks = (try? database.tasks(majorTaskId: majorId)) ?? []
+        return MajorTaskSeed.prompt(for: major, commanderTitle: commander, spec: spec, tasks: tasks)
     }
 
     private func writeDraft(_ document: SpecDocument, status: SpecStatus, chat: Chat, draftId: String?) throws {

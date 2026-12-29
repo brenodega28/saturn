@@ -18,7 +18,7 @@ struct CommanderRow: View {
         let isSelected = main?.id.map { model.activePage?.kind.shows(chat: $0, on: workspace.id) == true } ?? false
         HStack(spacing: 2) {
             Button { workspace.openMainChat(in: project) } label: {
-                CommanderRowLabel(title: title, subtitle: subtitle, badge: badge, openTitle: Self.opensProjectPage(project) ? { workspace.openProject(project) } : nil)
+                CommanderRowLabel(title: title, subtitle: subtitle, badge: badge, openTitle: Self.opensProjectPage(project) ? { workspace.openProject(project) } : nil, backgroundJobs: main.flatMap { workspace.ownerSession(for: $0) }?.backgroundJobs.count ?? 0)
             }
             .buttonStyle(.plain)
             HistoryMenu(project: project)
@@ -53,6 +53,7 @@ struct CommanderRowLabel: View {
     var openTitle: (() -> Void)? = nil
     var needsYou = 0
     var running = 0
+    var backgroundJobs = 0
 
     var body: some View {
         HStack(spacing: 9) {
@@ -81,6 +82,7 @@ struct CommanderRowLabel: View {
                     .truncationMode(.tail)
             }
             Spacer(minLength: 4)
+            BackgroundJobsBadge(count: backgroundJobs)
         }
         .padding(EdgeInsets(top: 7, leading: 8, bottom: 7, trailing: 4))
         .contentShape(.rect)

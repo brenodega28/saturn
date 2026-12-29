@@ -335,6 +335,8 @@ export interface SpecWorkerArgs {
   skills?: string[]
   model?: string
   model_reason?: string
+  leadRole?: string
+  leadModel?: string
 }
 
 export interface SpecTaskInfo {
@@ -343,7 +345,12 @@ export interface SpecTaskInfo {
   brief: string
   dependsOn: string[]
   workers: SpecWorkerArgs[]
+  taskId?: number
+  status?: ChatStatus
+  stage?: string
 }
+
+export type ChatStatus = 'incoming' | 'running' | 'waitingOnYou' | 'done' | 'failed' | 'dismissed'
 
 export interface ChatDependent {
   id: number
@@ -379,6 +386,7 @@ export interface SpecDraftInfo {
   host?: string
   workers?: SpecWorkerArgs[]
   tasks?: SpecTaskInfo[]
+  majorTaskId?: number
 }
 
 export const GENERAL_CHAT = 'chat.generalChat'
@@ -402,6 +410,44 @@ export interface ProjectMachine {
 export interface ProjectMachinesResult { home: ProjectMachine; machines: ProjectMachine[] }
 
 export interface TaskSummaryWire { machine: TaskMachine }
+
+export const UPDATE_SPEC_WORKER = 'chat.updateSpecWorker'
+export const STOP_TASK = 'chat.stopTask'
+
+export interface UpdateSpecWorkerArgs {
+  chatID: number
+  draftID?: string
+  taskKey?: string
+  index: number
+  role?: string
+  model?: string
+}
+
+export interface StopTaskArgs {
+  chatID: number
+}
+
+export interface StopTaskReply {
+  stoppedAt: ISODate
+}
+
+export interface GateFindingFile {
+  path: string
+  note?: string
+}
+
+export interface GateFindingWire {
+  kind: string
+  severity: 'blocking' | 'warning'
+  title: string
+  detail: string
+  file?: string
+  line?: number
+  agentName?: string
+  value?: number
+  limit?: number
+  files?: GateFindingFile[]
+}
 
 export interface ApproveSpecArgs {
   chatID: number

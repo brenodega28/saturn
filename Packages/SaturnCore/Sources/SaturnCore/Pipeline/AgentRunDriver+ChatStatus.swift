@@ -12,6 +12,10 @@ extension AgentRunDriver {
         if status == .closed, try !database.openDependents(of: taskId).isEmpty {
             throw HandoffError.notAllowed(Self.closeWithDependents)
         }
+        if status == .finished || status == .resolved, try database.task(id: taskId)?.isMajorTask == true,
+           try !database.openMembers(ofMajorTask: taskId).isEmpty {
+            throw HandoffError.notAllowed(Self.majorTaskStillOpen)
+        }
         let now = Date()
         switch status {
         case .open:
@@ -37,4 +41,5 @@ extension AgentRunDriver {
     }
 
     static let closeWithDependents = "This task has dependent tasks; ask the user to close it from the app."
+    static let majorTaskStillOpen = "This major task still has open tasks. Saturn finishes it on its own once every one of its tasks has merged."
 }

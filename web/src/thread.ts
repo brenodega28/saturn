@@ -141,8 +141,69 @@ function specTasks(value: unknown): SpecTaskInfo[] | undefined {
 
 function specWorkers(value: unknown): SpecWorkerArgs[] | undefined {
   if (!Array.isArray(value)) return undefined
-  const workers = value.filter((worker): worker is SpecWorkerArgs => typeof worker?.name === 'string' && typeof worker?.role === 'string')
+  const workers = value
+    .filter((worker): worker is SpecWorkerArgs => typeof worker?.name === 'string' && typeof worker?.role === 'string')
+    .map((worker) => ({
+      ...worker,
+      leadRole: typeof worker.leadRole === 'string' ? worker.leadRole : undefined,
+      leadModel: typeof worker.leadModel === 'string' ? worker.leadModel : undefined,
+    }))
   return workers.length > 0 ? workers : undefined
+}
+
+export function workerChanged(worker: SpecWorkerArgs): boolean {
+  const roleChanged = worker.leadRole !== undefined && worker.role !== worker.leadRole
+  const modelChanged = worker.leadModel !== undefined && worker.model !== worker.leadModel
+  return roleChanged || modelChanged
+}
+
+export interface GateFindingView {
+  kind: string
+  severity: 'blocking' | 'warning'
+  title: string
+  detail: string
+  agentName?: string
+  value?: number
+  limit?: number
+  files: { path: string; note?: string }[]
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+export function gateFindings(output: string | null | undefined): GateFindingView[] {
+  if (!output) return []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(output)
+  } catch {
+    return []
+  }
+  const root = parsed as { gates?: { findings?: unknown }; findings?: unknown } | null
+  const list = root?.gates?.findings ?? root?.findings
+  if (!Array.isArray(list)) return []
+  return list.flatMap((raw): GateFindingView[] => {
+    if (!raw || typeof raw.title !== 'string') return []
+    const files: { path: string; note?: string }[] = Array.isArray(raw.files)
+      ? raw.files
+          .filter((file: { path?: unknown }) => typeof file?.path === 'string')
+          .map((file: { path: string; note?: unknown }) => ({ path: file.path, note: typeof file.note === 'string' ? file.note : undefined }))
+      : []
+    if (files.length === 0 && typeof raw.file === 'string') {
+      files.push({ path: raw.file, note: typeof raw.line === 'number' ? `:${raw.line}` : undefined })
+    }
+    return [{
+      kind: typeof raw.kind === 'string' ? raw.kind : 'other',
+      severity: raw.severity === 'blocking' ? 'blocking' : 'warning',
+      title: raw.title,
+      detail: typeof raw.detail === 'string' ? raw.detail : '',
+      agentName: typeof raw.agentName === 'string' ? raw.agentName : undefined,
+      value: finiteNumber(raw.value),
+      limit: finiteNumber(raw.limit),
+      files,
+    }]
+  })
 }
 
 function runEvents(records: Records, run: Run): RunEvent[] {

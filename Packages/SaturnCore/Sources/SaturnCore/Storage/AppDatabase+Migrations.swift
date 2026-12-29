@@ -478,6 +478,7 @@ extension AppDatabase {
         migrator.registerMigration("v47-chat-stopped-at") { db in
             try db.alter(table: "task") { t in t.add(column: "stoppedAt", .datetime) }
         }
+        migrator.registerMigration(MajorTasks.migrationName, migrate: MajorTasks.migrate)
 
         return migrator
     }

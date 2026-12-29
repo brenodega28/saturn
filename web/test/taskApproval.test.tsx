@@ -46,7 +46,7 @@ function lastCommand(name: string) {
 }
 
 describe('Approval card', () => {
-  it('uses the ready tone on the task chat approval card and keeps Needs you for gates', async () => {
+  it('uses the ready tone on the task chat approval card and glows the gate card', async () => {
     server = await startFixture()
     await renderApp(server)
     server.pushChanges([
@@ -60,8 +60,8 @@ describe('Approval card', () => {
     expect(approval).toHaveClass('bg-ready')
     expect(within(approval).getByText('Ready to merge')).toHaveClass('pill', 'bg-ready', 'tone-ready')
     expect(within(approval).queryByText('Needs you')).not.toBeInTheDocument()
-    expect(gate).toHaveClass('bg-need')
-    expect(within(gate).getByText('Needs you')).toBeInTheDocument()
+    expect(gate).toHaveClass('glow')
+    expect(within(gate).getByText('Needs your decision')).toBeInTheDocument()
   })
 
   it('derives finish progress from the run, its hold and the live state', () => {

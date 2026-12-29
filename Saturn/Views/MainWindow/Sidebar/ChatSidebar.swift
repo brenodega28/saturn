@@ -109,9 +109,7 @@ private struct LiveProjectSection: View {
         if let workspace = model.workspace(for: project.daemon) {
             ProjectSectionView(
                 project: project, forceOpen: needsYouOnly,
-                openCommander: { workspace.openMainChat(in: project.project) },
-                openProject: CommanderRow.opensProjectPage(project.project) ? { workspace.openProject(project.project) } : nil,
-                openTerminal: CommanderRow.opensProjectPage(project.project) ? { workspace.openRootTerminal(in: project.project) } : nil
+                openCommander: { workspace.openMainChat(in: project.project) }
             ) {
                 ProjectMergeGroups(merge: ProjectMerge(queued: majorTasks.topLevel(project.merge.queued), ready: majorTasks.topLevel(project.merge.ready))) { taskRow($0) }
                 ForEach(majorTasks.topLevel(project.entry.chats)) { taskRow($0) }

@@ -138,6 +138,37 @@ public enum ChatCommands {
         }
     }
 
+    public struct UpdateSpecWorker: DaemonCommand {
+        public static let name = "chat.updateSpecWorker"
+        public typealias Response = SpecDraftInfo
+        public var chatID: Int64
+        public var draftID: String?
+        public var taskKey: String?
+        public var index: Int
+        public var role: String?
+        public var model: String?
+        public init(chatID: Int64, draftID: String? = nil, taskKey: String? = nil, index: Int, role: String? = nil, model: String? = nil) {
+            self.chatID = chatID
+            self.draftID = draftID
+            self.taskKey = taskKey
+            self.index = index
+            self.role = role
+            self.model = model
+        }
+    }
+
+    public struct StopTask: DaemonCommand {
+        public static let name = "chat.stopTask"
+        public typealias Response = TaskStopped
+        public var chatID: Int64
+        public init(chatID: Int64) { self.chatID = chatID }
+    }
+
+    public struct TaskStopped: Codable, Sendable, Equatable {
+        public var stoppedAt: Date
+        public init(stoppedAt: Date) { self.stoppedAt = stoppedAt }
+    }
+
     public struct NewMainChat: DaemonCommand {
         public static let name = "chat.newMainChat"
         public typealias Response = Chat

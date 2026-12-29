@@ -41,21 +41,16 @@ extension AgentRunDriver {
         guard let worktree = agent.worktreeURL, let base = agent.baseBranch else { return [] }
         let start = await ProtectedChanges.mergeBase(of: base, in: worktree, git: git)
         let numstat = (try? await git.run(["diff", "--numstat", start], in: worktree)) ?? ""
-        let changes = numstat.split(separator: "\n").compactMap { row -> (path: String, lines: Int)? in
+        let changes = numstat.split(separator: "\n").compactMap { row -> SizedChange? in
             let columns = row.split(separator: "\t", maxSplits: 2).map(String.init)
             guard columns.count == 3 else { return nil }
-            return (columns[2], (Int(columns[0]) ?? 0) + (Int(columns[1]) ?? 0))
+            return SizedChange(path: columns[2], lines: (Int(columns[0]) ?? 0) + (Int(columns[1]) ?? 0))
         }.filter { !GeneratedFiles.isGenerated($0.path) }
         guard !changes.isEmpty else { return [] }
 
         var findings: [GateFinding] = []
-        let lines = changes.reduce(0) { $0 + $1.lines }
-        if lines > policy.sizeGuard.maxLines || changes.count > policy.sizeGuard.maxFiles {
-            findings.append(GateFinding(
-                kind: .size, severity: .blocking, title: "Large change: \(lines) lines in \(changes.count) files",
-                detail: "That’s more than the \(policy.sizeGuard.maxLines)-line, \(policy.sizeGuard.maxFiles)-file limit for one reviewable unit. Send it back to be split into smaller tasks, or continue if it has to land together.",
-                agentName: agent.name
-            ))
+        if let size = SizeScanner.scan(changes, maxLines: policy.sizeGuard.maxLines, maxFiles: policy.sizeGuard.maxFiles, agentName: agent.name) {
+            findings.append(size)
         }
 
         let diff = ScannedDiff.parse((try? await git.run(["diff", "-U0", "--no-color", "--no-ext-diff", start], in: worktree)) ?? "")

@@ -1,5 +1,15 @@
 import Foundation
 
+public struct GateFindingFile: Sendable, Hashable, Codable {
+    public var path: String
+    public var note: String?
+
+    public init(path: String, note: String? = nil) {
+        self.path = path
+        self.note = note
+    }
+}
+
 public struct GateFinding: Sendable, Hashable, Codable, Identifiable {
     public enum Kind: String, Sendable, Hashable, Codable, CaseIterable {
         case size
@@ -23,8 +33,17 @@ public struct GateFinding: Sendable, Hashable, Codable, Identifiable {
     public var file: String?
     public var line: Int?
     public var agentName: String?
+    public var value: Int?
+    public var limit: Int?
+    public var files: [GateFindingFile]?
 
-    public init(kind: Kind, severity: Severity, title: String, detail: String, file: String? = nil, line: Int? = nil, agentName: String? = nil) {
+    public init(
+        kind: Kind, severity: Severity, title: String, detail: String, file: String? = nil, line: Int? = nil, agentName: String? = nil,
+        value: Int? = nil, limit: Int? = nil, files: [GateFindingFile]? = nil
+    ) {
+        self.value = value
+        self.limit = limit
+        self.files = files
         self.kind = kind
         self.severity = severity
         self.title = title

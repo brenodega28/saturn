@@ -51,6 +51,16 @@ extension SaturnHost {
             try await chatSession.denySpec(chatId: command.chatID, draftId: command.draftID)
             return Done()
         }
+        router.register(ChatCommands.UpdateSpecWorker.self) { [unowned self] command in
+            _ = try requireChat(command.chatID)
+            let edit = SpecWorkerEdit(
+                chatId: command.chatID, draftId: command.draftID, taskKey: command.taskKey, index: command.index, role: command.role, model: command.model
+            )
+            return try SpecWorkerEditor(database: database, paths: paths).apply(edit)
+        }
+        router.register(ChatCommands.StopTask.self) { [unowned self] command in
+            ChatCommands.TaskStopped(stoppedAt: try await chatSession.stopTask(try requireChat(command.chatID)))
+        }
         router.register(ChatCommands.NewMainChat.self) { [unowned self] command in
             _ = try requireProject(command.projectID)
             return try database.startNewMainChat(projectId: command.projectID, reusingEmpty: true)

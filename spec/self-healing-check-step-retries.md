@@ -1,6 +1,6 @@
 ---
 title: Self-healing check step retries
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: "Engine-only change to step retry, worktree cleanup and failure classification", model: opus, model_reason: Pipeline and run lifecycle work in the engine}
@@ -24,12 +24,12 @@ Tasks 223 and 227 both failed the same way, and the user had to step in each tim
 
 ## Acceptance criteria
 
-- [ ] A check or QA step whose crew/qa-run-N branch exists without a worktree is retried successfully: the branch is reset or recreated, with no 'already exists' failure.
-- [ ] Recreating a check worktree first stops any agent session or process still using it, so 'Directory not empty' no longer fails the step.
-- [ ] A checker that ends its turn without a verdict gets a fresh session on a clean worktree automatically. After 2 automatic infrastructure retries of a step, the user sees the normal failure card.
-- [ ] A real failing verdict or failing checks are not retried automatically; the flow is unchanged.
-- [ ] The Pilot can retry a run in failed status without the 'no hold' error.
-- [ ] Unit tests cover each case: stale branch, live session during cleanup, no verdict, the retry cap, and that product failures are not retried.
+- [x] A check or QA step whose crew/qa-run-N branch exists without a worktree is retried successfully: the branch is reset or recreated, with no 'already exists' failure.
+- [x] Recreating a check worktree first stops any agent session or process still using it, so 'Directory not empty' no longer fails the step.
+- [x] A checker that ends its turn without a verdict gets a fresh session on a clean worktree automatically. After 2 automatic infrastructure retries of a step, the user sees the normal failure card.
+- [x] A real failing verdict or failing checks are not retried automatically; the flow is unchanged.
+- [x] The Pilot can retry a run in failed status without the 'no hold' error.
+- [x] Unit tests cover each case: stale branch, live session during cleanup, no verdict, the retry cap, and that product failures are not retried.
 
 ## Verification
 

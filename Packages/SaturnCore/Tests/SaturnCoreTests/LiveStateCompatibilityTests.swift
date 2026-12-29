@@ -25,6 +25,28 @@ import Testing
         #expect(live.environment.claudePath == "/usr/local/bin/claude")
     }
 
+    @Test func liveStateFromADaemonBuiltBeforeBackgroundJobsStillDecodes() throws {
+        let message = try ProtocolMessage.decode(Data(Self.olderDaemonLiveMessage.utf8))
+        guard case .live(let live) = message else {
+            Issue.record("Expected a live message, got \(message)")
+            return
+        }
+        #expect(live.agent(226).backgroundJobs.isEmpty)
+    }
+
+    @Test func backgroundJobsUseTheWireShapeTheClientsRead() throws {
+        var agent = LiveAgent()
+        agent.backgroundJobs = [LiveBackgroundJob(
+            id: "bc69qma8c", kind: .monitor, title: "Tick", command: nil, startedAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )]
+        var live = LiveState()
+        live.agents = [5: agent]
+        let json = String(decoding: try ProtocolMessage.encode(.live(live)), as: UTF8.self)
+        #expect(json.contains(#""backgroundJobs":[{"#))
+        #expect(json.contains(#""kind":"monitor""#))
+        #expect(json.contains(#""startedAt":"2027-01-15T08:00:00Z""#))
+    }
+
     @Test func liveAgentWithNoFieldsDecodesToDefaults() throws {
         let agent = try JSONDecoder().decode(LiveAgent.self, from: Data("{}".utf8))
         #expect(agent == LiveAgent())
@@ -43,6 +65,9 @@ import Testing
         agent.queuedMessages = ["a"]
         agent.queuedMessageIds = [3]
         agent.lastOutputAt = Date(timeIntervalSince1970: 1_800_000_000)
+        agent.backgroundJobs = [LiveBackgroundJob(
+            id: "b1", kind: .shell, title: "Sleep", command: "sleep 30", startedAt: Date(timeIntervalSince1970: 1_800_000_050)
+        )]
         var live = LiveState()
         live.agents = [5: agent]
         live.drivingRunIDs = [1]

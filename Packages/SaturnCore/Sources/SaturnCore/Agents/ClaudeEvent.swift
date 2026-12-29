@@ -114,10 +114,13 @@ public enum ClaudeEvent: Sendable, Hashable {
     case apiRetry(APIRetry)
     case apiError(ClaudeAPIError)
     case contextUsage(Int)
+    case backgroundJobStarted(LiveBackgroundJob)
+    case backgroundJobEnded(id: String)
 
     public var isPartial: Bool {
         switch self {
-        case .messageStarted, .thinkingStarted, .assistantTextDelta, .thinkingDelta, .blockStopped, .messageStopped, .apiRetry, .contextUsage: true
+        case .messageStarted, .thinkingStarted, .assistantTextDelta, .thinkingDelta, .blockStopped, .messageStopped, .apiRetry, .contextUsage,
+             .backgroundJobStarted, .backgroundJobEnded: true
         default: false
         }
     }
@@ -134,6 +137,9 @@ public enum ClaudeEvent: Sendable, Hashable {
         case "system":
             if json["subtype"]?.string == "thinking_tokens" {
                 return json["estimated_tokens"]?.int.map { [.thinkingTokens($0)] } ?? []
+            }
+            if let jobEvent = backgroundJobEvent(json) {
+                return [jobEvent]
             }
             if json["subtype"]?.string == "api_retry" {
                 return [.apiRetry(APIRetry(
@@ -158,17 +164,18 @@ public enum ClaudeEvent: Sendable, Hashable {
                 let text = contentBlocks(json).compactMap { $0["text"]?.string }.joined(separator: "\n")
                 return [.apiError(ClaudeAPIError(kind: json["error"]?.string ?? "unknown", message: text))]
             }
-            var events = contentBlocks(json).compactMap { block -> ClaudeEvent? in
+            var events = contentBlocks(json).flatMap { block -> [ClaudeEvent] in
                 switch block["type"]?.string {
                 case "text":
-                    return block["text"]?.string.flatMap { $0.isEmpty ? nil : .assistantText($0) }
+                    return block["text"]?.string.flatMap { $0.isEmpty ? nil : [.assistantText($0)] } ?? []
                 case "thinking":
-                    return .thinking(block["thinking"]?.string ?? "")
+                    return [.thinking(block["thinking"]?.string ?? "")]
                 case "tool_use":
-                    guard let id = block["id"]?.string, let name = block["name"]?.string else { return nil }
-                    return .toolCall(ToolCall(id: id, name: name, input: block["input"] ?? .null, parentToolUseID: json["parent_tool_use_id"]?.string))
+                    guard let id = block["id"]?.string, let name = block["name"]?.string else { return [] }
+                    let call = ToolCall(id: id, name: name, input: block["input"] ?? .null, parentToolUseID: json["parent_tool_use_id"]?.string)
+                    return [.toolCall(call)] + (BackgroundJobCall.stoppedJobID(by: call).map { [.backgroundJobEnded(id: $0)] } ?? [])
                 default:
-                    return nil
+                    return []
                 }
             }
             if let usage = json["message"]?["usage"] {

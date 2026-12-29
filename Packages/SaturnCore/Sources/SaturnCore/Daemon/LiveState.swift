@@ -16,6 +16,26 @@ public struct LiveRetry: Codable, Sendable, Hashable {
     }
 }
 
+public struct LiveBackgroundJob: Codable, Sendable, Hashable {
+    public enum Kind: String, Codable, Sendable, Hashable {
+        case shell, monitor, agent, other
+    }
+
+    public var id: String
+    public var kind: Kind
+    public var title: String
+    public var command: String?
+    public var startedAt: Date
+
+    public init(id: String, kind: Kind, title: String, command: String?, startedAt: Date) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.command = command
+        self.startedAt = startedAt
+    }
+}
+
 public struct LiveAgent: Codable, Sendable, Hashable {
     public var isRunning = false
     public var isStopping = false
@@ -29,6 +49,7 @@ public struct LiveAgent: Codable, Sendable, Hashable {
     public var lastOutputAt: Date?
     public var retryingAt: Date?
     public var apiRetry: LiveRetry?
+    public var backgroundJobs: [LiveBackgroundJob] = []
 
     public init() {}
 
@@ -47,6 +68,7 @@ public struct LiveAgent: Codable, Sendable, Hashable {
         lastOutputAt = try container.decodeIfPresent(Date.self, forKey: .lastOutputAt)
         retryingAt = try container.decodeIfPresent(Date.self, forKey: .retryingAt)
         apiRetry = try container.decodeIfPresent(LiveRetry.self, forKey: .apiRetry)
+        backgroundJobs = try container.decodeIfPresent([LiveBackgroundJob].self, forKey: .backgroundJobs) ?? []
     }
 }
 

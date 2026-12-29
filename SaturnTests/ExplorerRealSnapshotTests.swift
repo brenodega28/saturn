@@ -23,9 +23,14 @@ struct ExplorerRealSnapshotTests {
             #expect(item.links.allSatisfy { ids.contains($0.to) })
             if let parent = item.parentId { #expect(ids.contains(parent)) }
         }
-        for part in tree.parts where !part.name.hasPrefix("ext/") {
+        for part in tree.parts {
             #expect(!tree.layout(part: part.name, filter: ExplorerFilter()).nodes.isEmpty)
         }
+    }
+
+    @Test func externalsAreNotParts() throws {
+        let tree = ExplorerTree(snapshot: try load("django"))
+        #expect(tree.parts.map(\.name) == ["accounts", "orders", "shop"])
     }
 
     @Test func outOfDateStateComesFromRealJSON() throws {

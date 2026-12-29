@@ -99,7 +99,7 @@ struct ExplorerTree {
     var parts: [ExplorerPart] {
         var seen = Set<String>()
         var result: [ExplorerPart] = []
-        for item in items where seen.insert(item.part).inserted {
+        for item in items where item.level != .external && seen.insert(item.part).inserted {
             let root = items.first { $0.part == item.part && $0.level == .root }
             result.append(ExplorerPart(name: item.part, kindLabel: root?.kindLabel ?? item.kindLabel))
         }

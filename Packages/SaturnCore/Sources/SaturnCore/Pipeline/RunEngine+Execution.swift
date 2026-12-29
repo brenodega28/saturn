@@ -121,6 +121,7 @@ extension RunEngine {
         runStep.status = .succeeded
         runStep.endedAt = clock()
         loaded.run.lastError = nil
+        loaded.state.infraRetries[step.id] = nil
         if step.kind == .build, try changedNothing(since: step.id, runID: runID, runStepID: runStepID, heads: result.output.branchHeads) {
             try hold(
                 &loaded, .loopLimit, stepId: step.id, runStepId: runStepID, outcome: result.outcome,
@@ -263,6 +264,24 @@ extension RunEngine {
         #if DEBUG
         traceStepFailed(loaded, stepId: stepId, runStepId: runStepID, error: error)
         #endif
+        if Self.isInfrastructure(error), let step = loaded.pipeline.step(stepId), Self.retriesInfrastructure(step) {
+            let used = loaded.state.infraRetries[stepId] ?? 0
+            if used < RunEngineState.infraRetryLimit, var cursor = loaded.state.cursor, cursor.stepId == stepId {
+                loaded.state.infraRetries[stepId] = used + 1
+                cursor.attempt += 1
+                cursor.start = .retry(previousRunStepID: runStepID)
+                loaded.state.cursor = cursor
+                if var row = steps.first {
+                    row.output = encode(StepOutput(summary: "\(message)\n\n\(Self.autoRetryNote(used + 1))"))
+                    steps = [row]
+                }
+                #if DEBUG
+                traceFailureAction(loaded, stepId: stepId, action: "auto_retry")
+                #endif
+                try commit(loaded, steps: steps)
+                return true
+            }
+        }
         let title = RunTimeline.title(ofStep: stepId, in: loaded.pipeline)
         if case .timedOut? = error as? RunEngineError {
             #if DEBUG
@@ -274,8 +293,23 @@ extension RunEngine {
         #if DEBUG
         traceFailureAction(loaded, stepId: stepId, action: "ask")
         #endif
-        try hold(&loaded, .stepFailed, stepId: stepId, runStepId: runStepID, title: "“\(title)” failed", body: "\(message) Retry the step, or fail the run.", steps: steps, error: error)
+        let retried = (loaded.state.infraRetries[stepId] ?? 0) >= RunEngineState.infraRetryLimit && Self.isInfrastructure(error)
+        let body = "\(message)\(retried ? " Saturn already retried this step \(RunEngineState.infraRetryLimit) times." : "") Retry the step, or fail the run."
+        try hold(&loaded, .stepFailed, stepId: stepId, runStepId: runStepID, title: "“\(title)” failed", body: body, steps: steps, error: error)
         return false
+    }
+
+    static func isInfrastructure(_ error: any Error) -> Bool {
+        if let driverError = error as? RunDriverError { return driverError.isInfrastructure }
+        return error is WorktreeError
+    }
+
+    static func retriesInfrastructure(_ step: PipelineStep) -> Bool {
+        [.plan, .check, .checks].contains(step.kind)
+    }
+
+    static func autoRetryNote(_ attempt: Int) -> String {
+        "Saturn is retrying this step automatically (\(attempt) of \(RunEngineState.infraRetryLimit))."
     }
 
     func hold(

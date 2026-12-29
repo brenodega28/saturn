@@ -69,6 +69,8 @@ public final class AgentSession: Identifiable {
 
     public var isRunning: Bool { handle != nil && !isLiveIdle }
 
+    var hasProcess: Bool { handle != nil }
+
     var isLiveIdle: Bool { handle != nil && launchedLive && !awaitingResult && !retiring && stopTarget == nil }
 
     private var acceptsLiveInput: Bool { handle != nil && launchedLive && !retiring && stopTarget == nil }

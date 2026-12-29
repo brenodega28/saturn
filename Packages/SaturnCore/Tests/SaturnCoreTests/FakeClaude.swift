@@ -260,6 +260,15 @@ enum FakeClaude {
         return
       fi
       if printf '%s' "$1" | grep -q 'submit_verdict'; then
+        printf '%s\n' "$session" >> "$FAKE_DIR/verdict-sessions"
+        if [ -f "$FAKE_DIR/qa-no-verdict" ]; then
+          left="$(cat "$FAKE_DIR/qa-no-verdict")"
+          if [ "$left" -gt 0 ]; then
+            echo $((left - 1)) > "$FAKE_DIR/qa-no-verdict"
+            say "I looked around but forgot the verdict."
+            return
+          fi
+        fi
         if printf '%s' "$1" | grep -q '`passed` or `failed`'; then
           call_tool submit_verdict '{"outcome":"passed","summary":"All tests pass"}'
         elif [ -f "$FAKE_DIR/reject" ]; then

@@ -1,6 +1,6 @@
 ---
 title: Call the daemon Orbit everywhere users see it
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Rename Dev, reason: "Renames user-facing strings across mac, core and web", model: sonnet, model_reason: Mechanical string changes}
@@ -23,9 +23,9 @@ Rename the daemon to 'Orbit' in all user-facing text. That covers Saturn/ (Satur
 
 ## Acceptance criteria
 
-- [ ] Launch says 'Connecting to Orbit…', the failure screen says 'Saturn couldn’t reach Orbit', and the menu item says 'Stop Orbit'.
-- [ ] The web loading text says 'Connecting to Orbit…'.
-- [ ] A grep shows no user-facing 'daemon'/'saturnd' strings, and the remaining hits are listed and justified.
-- [ ] SaturnCore (filtered, under timeout), SaturnUI and web npm test pass. The unsigned build succeeds. Light and dark screenshots of the splash and failure screen, plus a phone-width web screenshot.
+- [x] Launch says 'Connecting to Orbit…', the failure screen says 'Saturn couldn’t reach Orbit', and the menu item says 'Stop Orbit'.
+- [x] The web loading text says 'Connecting to Orbit…'.
+- [x] A grep shows no user-facing 'daemon'/'saturnd' strings, and the remaining hits are listed and justified.
+- [x] SaturnCore (filtered, under timeout), SaturnUI and web npm test pass. The unsigned build succeeds. Light and dark screenshots of the splash and failure screen, plus a phone-width web screenshot.
 
 ## Verification

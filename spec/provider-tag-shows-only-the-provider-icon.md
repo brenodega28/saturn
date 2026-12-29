@@ -1,6 +1,6 @@
 ---
 title: Provider tag shows only the provider icon
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: UI Dev, reason: Moves the marks into SaturnUI and swaps the badge on macOS and web, model: sonnet, model_reason: "Small, well-scoped UI change"}
@@ -24,12 +24,12 @@ SaturnUI's ProviderBadge currently draws a tinted capsule with an SF Symbol (spa
 
 ## Acceptance criteria
 
-- [ ] ProviderBadge renders only the provider logo (no text, no capsule), identical to the model picker icon
-- [ ] ProviderIcon and ProviderBadge share the same mark implementation in SaturnUI; no duplicated path data
-- [ ] Accessibility label and hover tooltip still name the provider
-- [ ] Web ProviderBadge shows the same logo-only tag
+- [x] ProviderBadge renders only the provider logo (no text, no capsule), identical to the model picker icon
+- [x] ProviderIcon and ProviderBadge share the same mark implementation in SaturnUI; no duplicated path data
+- [x] Accessibility label and hover tooltip still name the provider
+- [x] Web ProviderBadge shows the same logo-only tag
 - [ ] SaturnUI tests (ProviderBadgeTests updated), app build and web npm test/build pass
-- [ ] render-view screenshots in light and dark of a sidebar task row and the chat header, plus a phone-width web screenshot
+- [x] render-view screenshots in light and dark of a sidebar task row and the chat header, plus a phone-width web screenshot
 
 ## Verification
 

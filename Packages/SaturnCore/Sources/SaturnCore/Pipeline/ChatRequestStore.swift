@@ -7,6 +7,25 @@ extension AppDatabase {
         try writer.write { db in try ChatRequest.insertAttached(item, db) }
     }
 
+    @discardableResult
+    public func raiseOrUpdateFailure(_ item: ChatRequest, now: Date = .now) throws -> ChatRequest {
+        try writer.write { db in
+            guard item.kind == .failure, var existing = try ChatRequest.latestFailure(matching: item, db) else {
+                return try ChatRequest.insertAttached(item, db)
+            }
+            let count = FailureRepeat.count(in: existing.body) + 1
+            existing.body = FailureRepeat.body(item.body, count: count)
+            existing.createdAt = item.createdAt
+            if existing.status != .open {
+                existing.status = .open
+                existing.resolvedAt = nil
+                existing.response = nil
+            }
+            try existing.update(db)
+            return existing
+        }
+    }
+
     public func chatRequests(taskId: Int64) throws -> [ChatRequest] {
         try writer.read { db in
             try ChatRequest
@@ -52,7 +71,43 @@ extension AppDatabase {
     }
 }
 
+enum FailureRepeat {
+    static let migrationName = "v50-coalesce-failure-cards"
+    private static let prefix = " · Happened "
+    private static let suffix = " times"
+
+    static func body(_ body: String, count: Int) -> String {
+        count > 1 ? body + prefix + String(count) + suffix : body
+    }
+
+    static func count(in body: String) -> Int {
+        guard body.hasSuffix(suffix), let start = body.range(of: prefix, options: .backwards) else { return 1 }
+        let digits = body[start.upperBound..<body.index(body.endIndex, offsetBy: -suffix.count)]
+        return Int(digits).map { max($0, 1) } ?? 1
+    }
+
+    static func dismissDuplicates(_ db: Database, now: Date = .now) throws {
+        try db.execute(sql: """
+            UPDATE chatRequest SET status = ?, resolvedAt = ?
+            WHERE kind = ? AND status = ? AND EXISTS (
+                SELECT 1 FROM chatRequest AS newer
+                WHERE newer.kind = chatRequest.kind AND newer.status = chatRequest.status
+                  AND newer.runId IS chatRequest.runId AND newer.agentId IS chatRequest.agentId AND newer.title = chatRequest.title
+                  AND (newer.createdAt > chatRequest.createdAt OR (newer.createdAt = chatRequest.createdAt AND newer.id > chatRequest.id))
+            )
+            """, arguments: [ChatRequestState.dismissed.rawValue, now, ChatRequestKind.failure.rawValue, ChatRequestState.open.rawValue])
+    }
+}
+
 extension ChatRequest {
+    static func latestFailure(matching item: ChatRequest, _ db: Database) throws -> ChatRequest? {
+        try ChatRequest.fetchOne(db, sql: """
+            SELECT * FROM chatRequest
+            WHERE kind = ? AND runId IS ? AND agentId IS ? AND title = ?
+            ORDER BY createdAt DESC, id DESC LIMIT 1
+            """, arguments: [ChatRequestKind.failure.rawValue, item.runId, item.agentId, item.title])
+    }
+
     static func insertAttached(_ request: ChatRequest, _ db: Database) throws -> ChatRequest {
         var request = request
         request.taskId = try chatID(for: request, db)

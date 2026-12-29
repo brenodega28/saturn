@@ -1,6 +1,6 @@
 ---
 title: Overseer check picker in macOS settings
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Mac Dev, reason: Adds the settings picker, model: sonnet, model_reason: Small UI change}
@@ -25,8 +25,8 @@ In Saturn/Views/Settings/WorkspacesSettingsView.swift, add an 'Overseer check' p
 
 ## Acceptance criteria
 
-- [ ] The picker shows and saves the value. Off writes 0.
-- [ ] Light and dark render-view screenshots attached.
-- [ ] xcodegen and the unsigned build succeed.
+- [x] The picker shows and saves the value. Off writes 0.
+- [x] Light and dark render-view screenshots attached.
+- [x] xcodegen and the unsigned build succeed.
 
 ## Verification

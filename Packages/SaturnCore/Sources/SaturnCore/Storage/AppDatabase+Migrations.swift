@@ -480,6 +480,8 @@ extension AppDatabase {
         }
         migrator.registerMigration(MajorTasks.migrationName, migrate: MajorTasks.migrate)
 
+        migrator.registerMigration(explorerMigrationName, migrate: createExplorerTables)
+
         return migrator
     }
 

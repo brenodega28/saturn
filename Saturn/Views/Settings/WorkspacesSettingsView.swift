@@ -4,6 +4,7 @@ import SwiftUI
 
 struct WorkspacesSettingsView: View {
     static let cleanupChoices = [0, 5, 10, 30, 60, 120, 240]
+    static let oversightChoices = [0, 5, 10, 15, 30, 60]
 
     @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
@@ -73,6 +74,10 @@ struct WorkspacesSettingsView: View {
                     SettingsRowLabel(title: "Idle workers", detail: "Unpinned idle agents outside an active run are stopped and their worktrees removed. Branches and uncommitted work stay.")
                     cleanupPicker(settings)
                 }
+                HStack(spacing: 14) {
+                    SettingsRowLabel(title: "Overseer check", detail: "How often Saturn wakes a task's Pilot with a status check while its run is active")
+                    oversightPicker(settings)
+                }
             }
             HStack(spacing: 8) {
                 Spacer()
@@ -113,6 +118,22 @@ struct WorkspacesSettingsView: View {
         .labelsHidden()
         .fixedSize()
         .help("How long an agent may sit idle before Saturn removes its worktree")
+    }
+
+    private func oversightPicker(_ settings: ProjectSettings) -> some View {
+        let choices = Self.oversightChoices.contains(settings.oversightMinutes)
+            ? Self.oversightChoices
+            : (Self.oversightChoices + [settings.oversightMinutes]).sorted()
+        return Picker("Overseer check", selection: Binding(
+            get: { settings.oversightMinutes },
+            set: { value in update { $0.oversightMinutes = value } }
+        )) {
+            ForEach(choices, id: \.self) { minutes in
+                Text(minutes == 0 ? "Off" : "Every \(Self.duration(minutes))").tag(minutes)
+            }
+        }
+        .labelsHidden()
+        .fixedSize()
     }
 
     private func loadDrafts() {

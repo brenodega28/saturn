@@ -70,6 +70,10 @@ enum FixtureCatalog {
             {"enabled": true, "port": 7878, "addresses": ["127.0.0.1", "192.168.1.24", "100.101.102.103"], "pairedDevices": []}
             """.utf8)))
         },
+        ViewFixture(view: "WorkspacesSettingsView", name: "default", size: CGSize(width: 760, height: 640)) {
+            ProjectPaneFixtures.injected(WorkspacesSettingsView(project: SidebarFixtures.projects[0].project))
+                .background(Theme.windowBackground)
+        },
         ViewFixture(view: "DemoStopButton", name: "default", size: CGSize(width: 360, height: 70)) {
             DemoStopButton(startedAt: Date().addingTimeInterval(-754)) {}
         },

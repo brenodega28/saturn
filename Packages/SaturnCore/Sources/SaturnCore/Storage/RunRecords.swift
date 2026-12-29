@@ -21,6 +21,7 @@ public struct ProjectSettings: Sendable, Hashable, Codable {
         runCommand: String = "",
         oversightMinutes: Int = 15
     ) {
+        self.oversightMinutes = oversightMinutes
         self.runCommand = runCommand
         self.oversightMinutes = oversightMinutes
         self.reviewCapacity = reviewCapacity

@@ -60,6 +60,30 @@ public struct GateFinding: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
+extension GateFinding {
+    var plainPhrase: String {
+        let place = file.map { URL(fileURLWithPath: $0).lastPathComponent }
+        switch kind {
+        case .size:
+            let owner = agentName.map { "\($0)’s change" } ?? "the change"
+            guard let value, let limit else { return "\(owner) is big" }
+            return "\(owner) is big (\(value) lines, limit \(limit))"
+        case .complexity:
+            return "\(place ?? "some code") got a lot of new branching"
+        case .duplication:
+            return place.map { "some code in \($0) is repeated" } ?? "some code is repeated"
+        case .dependency:
+            return "a new dependency was added"
+        case .secret:
+            return "what looks like a secret or key was committed" + (place.map { " in \($0)" } ?? "")
+        case .evidence:
+            return "screenshots or test evidence are missing"
+        case .criteria:
+            return "some acceptance criteria aren’t met"
+        }
+    }
+}
+
 public struct GateReport: Sendable, Hashable, Codable {
     public var findings: [GateFinding]
     public var criteria: [CriterionResult]
@@ -107,5 +131,37 @@ public struct GateReport: Sendable, Hashable, Codable {
             let place = [finding.agentName, finding.file.map { file in finding.line.map { "\(file):\($0)" } ?? file }].compactMap(\.self).joined(separator: " · ")
             return "• \(finding.severity == .blocking ? "Decide" : "Warning"): \(finding.title)\(place.isEmpty ? "" : " (\(place))")\n  \(finding.detail)"
         }.joined(separator: "\n")
+    }
+
+    public var plainSummary: String {
+        guard !findings.isEmpty else { return "All gates passed." }
+        let risky: Set<GateFinding.Kind> = [.secret, .criteria]
+        let leading = blocking.isEmpty ? warnings : findings.filter { $0.severity == .blocking || risky.contains($0.kind) }
+        return Self.sentence(Self.joined(leading.map(\.plainPhrase))) + " " + Self.advice(for: leading)
+    }
+
+    private static func advice(for leading: [GateFinding]) -> String {
+        let kinds = Set(leading.map(\.kind))
+        if !kinds.isDisjoint(with: [.secret, .criteria]) {
+            return "Check this before continuing: send it back to fix it unless you’re sure it’s safe."
+        }
+        if kinds.isSubset(of: [.size, .complexity, .duplication]) {
+            let subject = ["It isn’t a bug", "Neither is a bug"][min(leading.count, 2) - 1]
+            let counted = leading.count > 2 ? "None of these is a bug" : subject
+            return "\(counted): continue if the work belongs together, or send it back to split it up."
+        }
+        if kinds.isSubset(of: [.dependency, .evidence]) {
+            return "Not a bug, but confirm it’s expected: continue if it is, or send it back to \(kinds.contains(.evidence) ? "add what’s missing" : "drop it")."
+        }
+        return "Check it before continuing: continue if it’s fine, or send it back to fix it."
+    }
+
+    private static func sentence(_ text: String) -> String {
+        text.prefix(1).uppercased() + text.dropFirst() + "."
+    }
+
+    private static func joined(_ phrases: [String]) -> String {
+        guard phrases.count > 1 else { return phrases.first ?? "" }
+        return phrases.dropLast().joined(separator: ", ") + " and " + phrases[phrases.count - 1]
     }
 }

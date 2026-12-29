@@ -1,6 +1,6 @@
 ---
 title: "macOS: major task in sidebar and spec card"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Mac Dev, reason: Builds the sidebar nesting and the spec card links, model: sonnet, model_reason: Well-scoped UI on a frozen contract}
@@ -24,9 +24,9 @@ Owns Saturn/Views/MainWindow/Sidebar (ProjectSectionView, SidebarGroups, Subtask
 
 ## Acceptance criteria
 
-- [ ] The major task row shows combined status, cost and N of M merged, and expands to its tasks with their own subtask lists
-- [ ] Clicking the major task opens its Pilot chat
-- [ ] The roadmap spec card links to the major task and shows each task's live status and stage
-- [ ] Light and dark screenshots of the sidebar and spec card
+- [x] The major task row shows combined status, cost and N of M merged, and expands to its tasks with their own subtask lists
+- [x] Clicking the major task opens its Pilot chat
+- [x] The roadmap spec card links to the major task and shows each task's live status and stage
+- [x] Light and dark screenshots of the sidebar and spec card
 
 ## Verification

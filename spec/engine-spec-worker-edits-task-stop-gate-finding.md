@@ -1,6 +1,6 @@
 ---
 title: "Engine: spec worker edits, task stop, gate finding metrics"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: "Adds the two daemon commands, the migration and the gate metrics", model: opus, model_reason: Daemon protocol and migration work}
@@ -25,10 +25,10 @@ In Packages/SaturnCore: SpecWorker gets leadRole/leadModel, plus the chat.update
 
 ## Acceptance criteria
 
-- [ ] Unit tests cover updateSpecWorker: model change, role change, wrong kind refused, closed spec refused, and the approved task using the edited worker.
-- [ ] Tests cover stopTask pausing the run and agents and a user message resuming it, with stoppedAt broadcast in live state.
-- [ ] Tests cover value/limit/files on size, duplication and complexity findings, with the JSON shape as frozen.
-- [ ] The report states the exact command names and JSON shapes.
+- [x] Unit tests cover updateSpecWorker: model change, role change, wrong kind refused, closed spec refused, and the approved task using the edited worker.
+- [x] Tests cover stopTask pausing the run and agents and a user message resuming it, with stoppedAt broadcast in live state.
+- [x] Tests cover value/limit/files on size, duplication and complexity findings, with the JSON shape as frozen.
+- [x] The report states the exact command names and JSON shapes.
 
 ## Verification
 

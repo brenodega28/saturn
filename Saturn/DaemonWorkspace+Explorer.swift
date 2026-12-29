@@ -15,7 +15,11 @@ extension DaemonWorkspace {
     }
 
     func explorerRun(for projectID: Int64) -> LiveExplorerRun? {
-        nil
+        guard let run = live.explorers[String(projectID)] else { return nil }
+        return LiveExplorerRun(
+            phase: ExplorerPhase(rawValue: run.phase.rawValue) ?? .mapping, done: run.done, total: run.total,
+            startedAt: run.startedAt, error: run.error
+        )
     }
 
     func openExplorer(in project: Project) {

@@ -72,12 +72,14 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
     var memoryUpdates: [Int64: Task<Void, Never>] = [:]
 
     private var plans: [Int64: (runId: Int64?, plan: Plan)] = [:]
-    private var verdicts: [Int64: Verdict] = [:]
+    var verdicts: [Int64: Verdict] = [:]
     var results: [Int64: String] = [:]
     private var activePlanSteps: [Int64: (runId: Int64, prompt: String)] = [:]
     private var activeCheckers: Set<Int64> = []
     private var heldPlanOwners: [Int64: AgentSession] = [:]
     var awaitingOwner: Set<Int64> = []
+    public var questionReminderDelay: Duration = .seconds(300)
+    var questionReminders: [Int64: UUID] = [:]
     var failedCorrections: [Int64: Int] = [:]
     public var packageRegistry: any PackageRegistry = PublicPackageRegistry()
     private var serverStart: Task<SaturnMCPServer, Error>?
@@ -96,6 +98,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
     public init(runtime: AgentRuntime) {
         self.runtime = runtime
         runtime.handoffTools = { [weak self] agent in self?.tools(for: agent) ?? [] }
+        runtime.waitsOnBackgroundWork = { [weak self] agent in self?.waitsOnBackgroundWork(agent) ?? false }
         runtime.observeTurnEnds { [weak self] session in self?.reportToSpawner(session) }
     }
 
@@ -181,15 +184,20 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
             guard let runId = agent.runId else { throw HandoffError.notAllowed("Evidence belongs to runs.") }
             return try await attachEvidence(draft, runId: runId, agent: agent)
         case .question(let question, let questions):
+            if agent.runId != nil, [.builder, .checker].contains(agent.kind), StatusOnlyQuestion.matches(question, questions: questions) {
+                return StatusOnlyQuestion.answer
+            }
             escalatePilotHolds(from: agent, question: question, questions: questions)
             if let runId = agent.runId, try relayOwner(for: agent, runId: runId) != nil {
                 awaitingOwner.insert(agentID)
                 #if DEBUG
                 runtime.debugTrace?.questionAsked(by: agent, routedTo: "owner", body: question, questions: questions)
                 #endif
-                questionRelay.enqueue(RelayedQuestion(
+                let relayed = RelayedQuestion(
                     projectId: agent.projectId, runId: runId, agentId: agentID, agentName: displayName(of: agent), body: question, questions: questions
-                ))
+                )
+                questionRelay.enqueue(relayed)
+                if [.builder, .checker].contains(agent.kind) { remindOwnerLater(of: relayed) }
                 return "Your question was sent to your Pilot, who will answer it or ask the user. End your turn now; the answer arrives as your next message."
             }
             if agent.runId == nil, let spawner = try spawner(of: agent), let session = runtime.session(for: spawner) {
@@ -666,7 +674,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
 
     private func waitForTurnEnd(_ session: AgentSession, afterTurn start: Int, expected: ExpectedHandoff) async throws {
         try await Task.sleep(for: pollInterval)
-        while session.isRunning || session.isQueued || session.agent.status == .working || session.agent.status == .waiting {
+        while session.isRunning || session.isWaitingOnBackgroundWork || session.isQueued || session.agent.status == .working || session.agent.status == .waiting {
             if session.completedTurns > start, hasHandoff(session.id, expected: expected) { return }
             try Task.checkCancellation()
             try await Task.sleep(for: pollInterval)
@@ -674,7 +682,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
     }
 
     private func waitForAnswer(_ session: AgentSession) async throws {
-        while try hasOpenQuestion(session), !session.isRunning, !session.isQueued {
+        while try hasOpenQuestion(session), !session.isRunning, !session.isWaitingOnBackgroundWork, !session.isQueued {
             try Task.checkCancellation()
             try await Task.sleep(for: pollInterval)
         }

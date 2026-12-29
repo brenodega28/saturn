@@ -128,7 +128,7 @@ extension AgentRunDriver {
 
     nonisolated static let compactToolsGuide = """
         ## Keep context lean
-        Use the native `Read`, `Grep`, and `Glob` tools instead of shell `cat`, `rg`, `grep`, `sed`, or `find`, and batch independent reads or searches in parallel rather than running one small shell command per turn. When running verbose builds or tests (`xcodebuild`, `swift test`, `npm test`), use quiet or parallel flags; for slow suites, redirect output to a temp log file (`> /tmp/test.log 2>&1`) and `tail -n 60` it afterwards rather than piping a slow command straight into `tail` (which buffers output until exit). Never wait on a background command or another agent with long `sleep` calls (`sleep 60`, `sleep 300`, etc.): use `Monitor` to watch a long-running command for completion, or check the log/PID briefly, and stop stale background tasks with `TaskStop`. Generate and attach screenshots at the very end of the task (right before `submit_result`), and avoid calling `Read` on screenshot PNGs mid-build while substantial work remains — image tokens stay in context for every later turn.
+        Use the native `Read`, `Grep`, and `Glob` tools instead of shell `cat`, `rg`, `grep`, `sed`, or `find`, and batch independent reads or searches in parallel rather than running one small shell command per turn. When running verbose builds or tests (`xcodebuild`, `swift test`, `npm test`), use quiet or parallel flags; for slow suites, redirect output to a temp log file (`> /tmp/test.log 2>&1`) and `tail -n 60` it afterwards rather than piping a slow command straight into `tail` (which buffers output until exit). \(AgentRunDriver.waitInForegroundGuide) Generate and attach screenshots at the very end of the task (right before `submit_result`), and avoid calling `Read` on screenshot PNGs mid-build while substantial work remains — image tokens stay in context for every later turn.
         """
 
     func resumeMessage(expected: ExpectedHandoff) -> String {
@@ -155,7 +155,9 @@ extension AgentRunDriver {
         return parts.joined(separator: "\n\n")
     }
 
-    nonisolated static let stopBackgroundTasksGuide = "Before you call `\(HandoffTool.submitResult.qualifiedName)`, stop any servers or background commands you started."
+    nonisolated static let stopBackgroundTasksGuide = "Before you call `\(HandoffTool.submitResult.qualifiedName)`, stop any servers or background commands you started. Ending your turn doesn't keep background work alive unless Saturn is waiting on it, so finish what you need in the foreground first."
+
+    nonisolated static let waitInForegroundGuide = "Never wait on a background command or another agent with long `sleep` calls (`sleep 60`, `sleep 300`, etc.) or by ending your turn: ending your turn doesn't keep background work alive unless Saturn is waiting on it. Wait in the foreground instead: run a long command with Bash and a timeout of up to 10 minutes (600000 ms), and for longer waits run an until-loop in Bash that polls the log or PID until the command exits. Use `Monitor` only to watch output while you keep working in the same turn, and stop stale background tasks with `TaskStop`. Call `\(HandoffTool.askHuman.qualifiedName)` only with a question that needs an answer, never for a status update."
 
     func feedbackMessage(
         _ feedback: Feedback,

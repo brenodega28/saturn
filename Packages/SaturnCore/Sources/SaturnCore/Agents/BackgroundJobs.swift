@@ -125,3 +125,87 @@ struct BackgroundJobs: Sendable, Hashable {
         jobs.removeAll { $0.id == id }
     }
 }
+
+struct BackgroundJobEnding: Sendable, Hashable {
+    var status: String?
+    var summary: String?
+    var outputFile: String?
+
+    static func parse(line: String) -> (id: String, ending: BackgroundJobEnding)? {
+        guard line.contains("task_notification"), let json = JSONValue.parse(line),
+              json["subtype"]?.string == "task_notification",
+              let id = json["task_id"]?.string, !id.isEmpty else { return nil }
+        return (id, BackgroundJobEnding(
+            status: json["status"]?.string,
+            summary: json["summary"]?.string,
+            outputFile: json["output_file"]?.string
+        ))
+    }
+
+    func outputTail(maxBytes: Int = 1_500, maxLines: Int = 15) -> String? {
+        guard let outputFile, let handle = FileHandle(forReadingAtPath: outputFile) else { return nil }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()) ?? 0
+        try? handle.seek(toOffset: size > UInt64(maxBytes) ? size - UInt64(maxBytes) : 0)
+        guard let data = try? handle.readToEnd() else { return nil }
+        let lines = String(decoding: data, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "\n", omittingEmptySubsequences: false)
+        let tail = lines.suffix(maxLines).joined(separator: "\n")
+        return tail.isEmpty ? nil : tail
+    }
+}
+
+struct BackgroundWait {
+    let source: AgentProcessHandle
+    let jobs: [LiveBackgroundJob]
+    var endings: [String: BackgroundJobEnding] = [:]
+    var resumeMessage: String?
+    var cap: Task<Void, Never>?
+
+    func finishedMessage() -> String {
+        """
+        Saturn (not the user): your turn ended while background work was still running, so Saturn kept your session open until it finished.
+
+        \(jobs.map(line(for:)).joined(separator: "\n"))
+
+        Carry on with your task. Next time, wait for long commands in the foreground with Bash (timeout up to 10 minutes), or an until-loop for longer waits, instead of ending your turn.
+        """
+    }
+
+    func unfinishedMessage(stillRunning: Set<String>, lead: String) -> String {
+        let running = jobs.filter { stillRunning.contains($0.id) }
+        let finished = jobs.filter { !stillRunning.contains($0.id) }
+        var parts = [
+            "Saturn (not the user): your turn ended while background work was still running. \(lead)",
+            running.map { "- \(Self.name(of: $0)): still running" }.joined(separator: "\n"),
+        ]
+        if !finished.isEmpty {
+            parts.append("Finished before that:\n" + finished.map(line(for:)).joined(separator: "\n"))
+        }
+        parts.append("Run what you still need in the foreground with Bash (timeout up to 10 minutes), or an until-loop for longer waits, then finish your task.")
+        return parts.joined(separator: "\n\n")
+    }
+
+    private func line(for job: LiveBackgroundJob) -> String {
+        guard let ending = endings[job.id] else { return "- \(Self.name(of: job)): ended" }
+        var text = "- \(Self.name(of: job)): \(ending.status ?? "ended")"
+        if let summary = ending.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty {
+            text += " — \(summary)"
+        }
+        if let tail = ending.outputTail() {
+            text += "\n  Last output:\n```\n\(tail)\n```"
+        }
+        return text
+    }
+
+    static func name(of job: LiveBackgroundJob) -> String {
+        guard let command = job.command, command != job.title else { return "“\(job.title)”" }
+        return "“\(job.title)” (`\(command)`)"
+    }
+
+    static func describe(_ duration: Duration) -> String {
+        let seconds = Int(duration.components.seconds)
+        return seconds >= 60 ? "\(seconds / 60) min" : "\(seconds) s"
+    }
+}

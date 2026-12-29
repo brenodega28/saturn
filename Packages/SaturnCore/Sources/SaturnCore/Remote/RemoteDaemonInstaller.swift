@@ -89,17 +89,17 @@ public enum RemoteDaemonInstallerError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .noConsoleSession(let host):
-            "No one is logged in at \(host)’s screen, so there’s no session to run the Saturn daemon in. Log in at the server (or through Screen Sharing), then try again. On a server without FileVault you can turn on automatic login in System Settings › Users & Groups so the daemon comes back after a restart."
+            "No one is logged in at \(host)’s screen, so there’s no session to run Orbit in. Log in at the server (or through Screen Sharing), then try again. On a server without FileVault you can turn on automatic login in System Settings › Users & Groups so Orbit comes back after a restart."
         case .unsupportedArchitecture(let host, let architecture):
-            "\(host) is a \(architecture) Mac. This build of the Saturn daemon runs on Apple silicon (arm64) Macs only."
+            "\(host) is a \(architecture) Mac. This build of Orbit runs on Apple silicon (arm64) Macs only."
         case .runsActive(let count):
-            "\(count) run\(count == 1 ? " is" : "s are") still going on this server. Upgrading restarts the daemon and interrupts \(count == 1 ? "it" : "them"); confirm to upgrade anyway."
+            "\(count) run\(count == 1 ? " is" : "s are") still going on this server. Upgrading restarts Orbit and interrupts \(count == 1 ? "it" : "them"); confirm to upgrade anyway."
         case .didNotStart(let host, let log):
-            "The Saturn daemon on \(host) didn’t start.\(log.isEmpty ? "" : "\n\n\(log)")"
+            "Orbit on \(host) didn’t start.\(log.isEmpty ? "" : "\n\n\(log)")"
         case .unreadableHost(let host):
             "Couldn’t read the state of \(host)."
         case .daemonIsNewer(let host):
-            "\(host) runs a newer Saturn daemon than this app. Update Saturn on this Mac to use it."
+            "\(host) runs a newer Orbit than this app. Update Saturn on this Mac to use it."
         }
     }
 }

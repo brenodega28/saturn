@@ -113,7 +113,7 @@ extension SaturnHost {
 
     private func requireRemoteAccess() throws -> RemoteAccessServer {
         guard let remote = server?.remoteAccess else {
-            throw CommandFailure(code: .failed, message: "Remote access needs the daemon to be listening for clients.")
+            throw CommandFailure(code: .failed, message: "Remote access needs Orbit to be listening for clients.")
         }
         return remote
     }

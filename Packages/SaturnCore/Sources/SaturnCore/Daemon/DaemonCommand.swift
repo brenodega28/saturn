@@ -33,7 +33,7 @@ public enum CommandCoding {
 
     public static func response<C: DaemonCommand>(of type: C.Type, from result: ResultEnvelope) throws -> C.Response {
         if let error = result.error { throw error }
-        guard let data = result.ok else { throw CommandFailure(code: .failed, message: "The daemon sent an empty result.") }
+        guard let data = result.ok else { throw CommandFailure(code: .failed, message: "Orbit sent an empty result.") }
         return try decoder.decode(C.Response.self, from: data)
     }
 }
@@ -67,7 +67,7 @@ final class CommandRouter {
             return ResultEnvelope(id: envelope.id, ok: nil, error: RemoteAccessPolicy.forbidden(envelope.name))
         }
         guard let handler = handlers[envelope.name] else {
-            return ResultEnvelope(id: envelope.id, ok: nil, error: CommandFailure(code: .unknownCommand, message: "This daemon doesn’t know the command \(envelope.name). Update the daemon."))
+            return ResultEnvelope(id: envelope.id, ok: nil, error: CommandFailure(code: .unknownCommand, message: "This Orbit doesn’t know the command \(envelope.name). Update Orbit."))
         }
         do {
             return ResultEnvelope(id: envelope.id, ok: try await handler(envelope.args), error: nil)

@@ -7,14 +7,14 @@ public enum DaemonUpdate {
     }
 
     public static func confirmationTitle(machine: String) -> String {
-        "Update the Saturn daemon on \(machine)?"
+        "Update Orbit on \(machine)?"
     }
 
     public static func confirmationMessage(runningTasks: Int) -> String {
         switch runningTasks {
         case ...0: "No tasks are running."
-        case 1: "1 running task will be stopped while the daemon updates."
-        default: "\(runningTasks) running tasks will be stopped while the daemon updates."
+        case 1: "1 running task will be stopped while Orbit updates."
+        default: "\(runningTasks) running tasks will be stopped while Orbit updates."
         }
     }
 }

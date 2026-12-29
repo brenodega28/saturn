@@ -125,7 +125,7 @@ public enum MachineReport {
     public static func text(detail: MachineDetail, now: Date = .now) -> String {
         var lines = [
             "Saturn machine report · \(detail.name)",
-            "\(detail.status.text) · \(detail.connection.text) · \(detail.model) · \(detail.os) · Saturn \(detail.saturnVersion) · daemon \(detail.daemonVersion)",
+            "\(detail.status.text) · \(detail.connection.text) · \(detail.model) · \(detail.os) · Saturn \(detail.saturnVersion) · Orbit \(detail.daemonVersion)",
             "",
         ]
         guard let report = detail.diagnostics else {

@@ -20,9 +20,9 @@ struct RemoteHostCard: View {
                 Text(statusText(status, destination: destination)).font(.system(size: 13))
                 Spacer()
                 if status.isConnecting { ProgressView().controlSize(.small) }
-                Button("Move to this server’s daemon") { Task { await model.moveToServerDaemon(project) } }
+                Button("Move to this server’s Orbit") { Task { await model.moveToServerDaemon(project) } }
                     .buttonStyle(SectionButtonStyle())
-                    .help("Reopen this project on the Saturn daemon running on the server. Its history here stays read-only.")
+                    .help("Reopen this project on the Orbit running on the server. Its history here stays read-only.")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)

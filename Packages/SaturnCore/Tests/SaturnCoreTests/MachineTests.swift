@@ -594,11 +594,11 @@ final class FakeMachineProbe: MachineProbe {
         #expect(model.diagnosticsButtonTitle == "Run diagnostics")
         await model.refresh()
         #expect(model.shown?.status == MachineDetail.Status(level: .green, text: "Online"))
-        #expect(model.shown?.facts.map(\.label) == ["Connection", "Model", "OS", "Up", "Daemon"])
+        #expect(model.shown?.facts.map(\.label) == ["Connection", "Model", "OS", "Up", "Orbit"])
         #expect(model.shown?.daemonVersion == SaturnProtocol.displayVersion(build: .own))
         model.bundledBuild = DaemonBuild(binaryHash: "0000000different")
         #expect(model.shown?.daemonUpdateAvailable == true)
-        #expect(model.shown?.facts.first { $0.label == "Daemon" }?.tag == "Update available")
+        #expect(model.shown?.facts.first { $0.label == "Orbit" }?.tag == "Update available")
         model.bundledBuild = .own
         #expect(model.shown?.daemonUpdateAvailable == (DaemonBuild.own == nil ? nil : false))
         #expect(model.canRunDiagnostics)
@@ -672,15 +672,15 @@ final class FakeMachineProbe: MachineProbe {
     }
 
     @Test func daemonUpdateConfirmationCountsRunningTasks() {
-        #expect(DaemonUpdate.confirmationTitle(machine: "mini") == "Update the Saturn daemon on mini?")
+        #expect(DaemonUpdate.confirmationTitle(machine: "mini") == "Update Orbit on mini?")
         #expect(DaemonUpdate.confirmationMessage(runningTasks: 0) == "No tasks are running.")
-        #expect(DaemonUpdate.confirmationMessage(runningTasks: 1) == "1 running task will be stopped while the daemon updates.")
-        #expect(DaemonUpdate.confirmationMessage(runningTasks: 3) == "3 running tasks will be stopped while the daemon updates.")
+        #expect(DaemonUpdate.confirmationMessage(runningTasks: 1) == "1 running task will be stopped while Orbit updates.")
+        #expect(DaemonUpdate.confirmationMessage(runningTasks: 3) == "3 running tasks will be stopped while Orbit updates.")
     }
 
     @Test func daemonFactTagsAnAvailableUpdate() {
         var detail = MachineDetailBuilder.build(MachineDetailBuilderTests.parts(health: HostHealth(sample: HostHealthSample())))
-        #expect(detail.daemonFact == MachineFact(label: "Daemon", value: "6.0.2 (a1b2c3d)", isMono: true))
+        #expect(detail.daemonFact == MachineFact(label: "Orbit", value: "6.0.2 (a1b2c3d)", isMono: true))
         detail.daemonUpdateAvailable = true
         #expect(detail.daemonFact.tag == "Update available")
         detail.daemonUpdateAvailable = false

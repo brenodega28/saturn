@@ -96,7 +96,7 @@ extension SaturnHost {
             throw CommandFailure(code: .alreadyLinked, message: "\(project.name) on \(identity.name) is already a machine of another project. Add machines from its home instead.")
         }
         guard project.host == nil else {
-            throw CommandFailure(code: .failed, message: "\(project.name) is opened over SSH. Open it on its own daemon to add machines.")
+            throw CommandFailure(code: .failed, message: "\(project.name) is opened over SSH. Open it on its own Orbit to add machines.")
         }
         let router = try requireRouter()
         let target = try await resolveMachine(command.machine)

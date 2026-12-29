@@ -9,8 +9,8 @@ public enum ChannelError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .closed: "The connection to the Saturn daemon closed."
-        case .socketPathTooLong(let path): "The daemon socket path is too long for macOS: \(path)"
+        case .closed: "The connection to Orbit closed."
+        case .socketPathTooLong(let path): "Orbit’s socket path is too long for macOS: \(path)"
         case .system(let message): message
         }
     }

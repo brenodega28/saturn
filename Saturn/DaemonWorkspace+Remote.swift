@@ -115,7 +115,7 @@ extension DaemonWorkspace {
     func refreshLegacySSHProject(_ project: Project) {
         guard let id = project.id, let host = project.host else { return }
         remoteStatuses[id] = RemoteProjectStatus(
-            error: "This project ran agents over SSH, which Saturn no longer does. Move it to \(SSHDestination.displayName(host))’s daemon to keep working on it there; its history stays here, read-only."
+            error: "This project ran agents over SSH, which Saturn no longer does. Move it to \(SSHDestination.displayName(host))’s Orbit to keep working on it there; its history stays here, read-only."
         )
     }
 

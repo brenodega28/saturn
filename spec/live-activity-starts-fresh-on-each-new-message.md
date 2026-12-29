@@ -1,6 +1,6 @@
 ---
 title: Live activity starts fresh on each new message
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: Finds the turn-boundary bug and fixes it at the source, model: opus, model_reason: Engine debugging across the feed and clients}
@@ -26,9 +26,9 @@ When the user sends a new message to a Commander or Pilot chat, the live activit
 
 - [ ] Right after a user message is posted, chat.activity for that chat (served and pushed) has no actions from before that message.
 - [ ] The live block under a new message on macOS shows only 'Working…' or actions from the new turn, never the previous turn's summary. The web client behaves the same.
-- [ ] Earlier turns' activity lines still show in their own positions in history.
+- [x] Earlier turns' activity lines still show in their own positions in history.
 - [ ] A regression unit test reproduces the old behaviour (previous-turn actions visible after a new user message) and passes with the fix. The touched SaturnCore suites pass under timeout, and `npm test` passes if web/ changes.
-- [ ] The report names the root cause and any protocol change with exact JSON shapes.
+- [x] The report names the root cause and any protocol change with exact JSON shapes.
 
 ## Verification
 

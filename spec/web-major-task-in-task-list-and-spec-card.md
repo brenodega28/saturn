@@ -1,6 +1,6 @@
 ---
 title: "Web: major task in task list and spec card"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Web Dev, reason: Builds the web nesting and spec card links, model: sonnet, model_reason: Well-scoped client UI}
@@ -24,8 +24,8 @@ Owns web/src/components (ProjectRow, ThreadRow and the spec card component), web
 
 ## Acceptance criteria
 
-- [ ] The web task list nests tasks under their major task with combined status and progress, at phone width
-- [ ] The spec card links to the major task and shows each task's live status
-- [ ] npm test and npm run build pass; phone-width screenshots
+- [x] The web task list nests tasks under their major task with combined status and progress, at phone width
+- [x] The spec card links to the major task and shows each task's live status
+- [x] npm test and npm run build pass; phone-width screenshots
 
 ## Verification

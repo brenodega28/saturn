@@ -111,7 +111,7 @@ public final class EvalSuiteRunner {
                 for attemptIndex in run.cases[caseIndex].attempts.indices where [.queued, .running].contains(run.cases[caseIndex].attempts[attemptIndex].status) {
                     run.cases[caseIndex].attempts[attemptIndex].status = .cancelled
                     run.cases[caseIndex].attempts[attemptIndex].failure = .cancelled
-                    run.cases[caseIndex].attempts[attemptIndex].detail = "The daemon stopped while this attempt ran."
+                    run.cases[caseIndex].attempts[attemptIndex].detail = "Orbit stopped while this attempt ran."
                 }
             }
             run.state = .failed

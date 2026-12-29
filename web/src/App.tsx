@@ -9,7 +9,7 @@ import { MachineScreen } from './screens/MachineScreen'
 import { Pairing } from './screens/Pairing'
 import { ReviewChanges } from './screens/ReviewChanges'
 import { selectAllSummaries, useApp } from './store'
-import { AvatarDefs, Dots } from './ui'
+import { AvatarDefs } from './ui'
 
 export interface AppProps {
   socketURL: (token: string, daemonID?: string) => string
@@ -81,7 +81,7 @@ function Workspace() {
 
   if (!ready) {
     return (
-      <div className="app"><AvatarDefs /><p className="loading" role="status">Connecting to Saturn<Dots /></p></div>
+      <div className="app"><AvatarDefs /><p className="loading" role="status">Connecting to Orbit…</p></div>
     )
   }
   const showLeft = state.drawer === 'left' || dockLeft

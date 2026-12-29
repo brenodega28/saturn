@@ -25,7 +25,7 @@ struct MachineHealthEntry: Identifiable, Hashable {
 
     var tooltip: String {
         let detail = health.map { $0.isOffline || $0.problems.isEmpty ? [] : $0.problems }
-            ?? ["This daemon doesn’t report health yet. Update it to see CPU, memory and disk."]
+            ?? ["This Orbit doesn’t report health yet. Update it to see CPU, memory and disk."]
         return (["\(name) · \(state)"] + detail).joined(separator: "\n")
     }
 }

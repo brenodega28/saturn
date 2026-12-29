@@ -66,10 +66,10 @@ extension SaturnHost {
         }
         router.register(ChatCommands.MessageTask.self) { [unowned self] command in
             guard let task = try database.task(id: command.taskId), task.isTask, let origin = try database.taskOrigin(taskId: command.taskId) else {
-                throw CommandFailure(code: .notFound, message: "Task \(command.taskId) wasn’t created by another daemon’s Commander.")
+                throw CommandFailure(code: .notFound, message: "Task \(command.taskId) wasn’t created by another Orbit’s Commander.")
             }
             guard let caller = CommandCaller.clientID, caller == origin.daemon else {
-                throw CommandFailure(code: .forbidden, message: "Only the daemon that created task \(command.taskId) can message it.")
+                throw CommandFailure(code: .forbidden, message: "Only the Orbit that created task \(command.taskId) can message it.")
             }
             try await chatSession.deliverToTask(task, message: command.message)
             return Done()

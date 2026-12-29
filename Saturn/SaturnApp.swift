@@ -122,8 +122,8 @@ enum Launch {
             let model = AppModel(connection: local.connection, clientPaths: clientPaths, daemonPaths: LocalDaemon.paths)
             if local.outdatedBusyCount > 0 {
                 model.alert = AppAlert(
-                    title: "The Saturn daemon is out of date",
-                    message: "It’s still running an older build because \(local.outdatedBusyCount) agent\(local.outdatedBusyCount == 1 ? " is" : "s are") working. Some chats may not load until it restarts. When they finish, choose Stop Saturn daemon from the Saturn menu and open Saturn again."
+                    title: "Orbit is out of date",
+                    message: "It’s still running an older build because \(local.outdatedBusyCount) agent\(local.outdatedBusyCount == 1 ? " is" : "s are") working. Some chats may not load until it restarts. When they finish, choose Stop Orbit from the Saturn menu and open Saturn again."
                 )
             }
             return .ready(model)
@@ -135,7 +135,7 @@ enum Launch {
 
 struct ConnectingView: View {
     var body: some View {
-        LaunchSplash(status: "Connecting to the Saturn daemon…")
+        LaunchSplash(status: "Connecting to Orbit…")
             .frame(minWidth: 520, minHeight: 300)
     }
 }
@@ -146,7 +146,7 @@ struct LaunchFailureView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Text("Saturn couldn’t reach its daemon").font(.title2.bold())
+            Text("Saturn couldn’t reach Orbit").font(.title2.bold())
             Text(message).foregroundStyle(Theme.secondaryText).textSelection(.enabled)
             Text(LocalDaemon.paths.root.path).font(Theme.monospaced).foregroundStyle(Theme.tertiaryText)
             Button("Try Again") { Task { await retry() } }.buttonStyle(.pill)

@@ -7,11 +7,11 @@ extension AppModel {
         let running = local.live.agents.values.filter(\.isRunning).count
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Stop the Saturn daemon?"
+        alert.messageText = "Stop Orbit?"
         alert.informativeText = running == 0
-            ? "Saturn’s background service stops. It starts again the next time you open Saturn."
-            : "\(running) running agent\(running == 1 ? "" : "s") will stop. The daemon starts again the next time you open Saturn."
-        alert.addButton(withTitle: "Stop Daemon")
+            ? "Orbit, Saturn’s background service, stops. It starts again the next time you open Saturn."
+            : "\(running) running agent\(running == 1 ? "" : "s") will stop. Orbit starts again the next time you open Saturn."
+        alert.addButton(withTitle: "Stop Orbit")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         Task {
@@ -19,7 +19,7 @@ extension AppModel {
                 try await LocalDaemon.stop(local.connection)
                 NSApp.terminate(nil)
             } catch {
-                self.alert = AppAlert(title: "Couldn’t stop the Saturn daemon", message: error.localizedDescription)
+                self.alert = AppAlert(title: "Couldn’t stop Orbit", message: error.localizedDescription)
             }
         }
     }

@@ -135,7 +135,7 @@ final class ClientSession {
                 do {
                     message = try ProtocolMessage.decode(line)
                 } catch {
-                    self.send(.refused(Refusal(code: .badRequest, message: "The daemon couldn’t read a message: \(error.localizedDescription)", daemonProtocolVersion: SaturnProtocol.version)))
+                    self.send(.refused(Refusal(code: .badRequest, message: "Orbit couldn’t read a message: \(error.localizedDescription)", daemonProtocolVersion: SaturnProtocol.version)))
                     continue
                 }
                 self.receive(message)
@@ -221,7 +221,7 @@ final class ClientSession {
         if hello.protocolVersion < SaturnProtocol.version {
             send(.refused(Refusal(
                 code: .clientTooOld,
-                message: "\(identity.name) runs a newer Saturn daemon (protocol \(SaturnProtocol.version)) than this Mac’s app (protocol \(hello.protocolVersion)). Update Saturn on this Mac to connect.",
+                message: "\(identity.name) runs a newer Orbit (protocol \(SaturnProtocol.version)) than this Mac’s app (protocol \(hello.protocolVersion)). Update Saturn on this Mac to connect.",
                 daemonProtocolVersion: SaturnProtocol.version
             )))
             channel.close()
@@ -230,7 +230,7 @@ final class ClientSession {
         if hello.protocolVersion > SaturnProtocol.version {
             send(.refused(Refusal(
                 code: .daemonTooOld,
-                message: "The Saturn daemon on \(identity.name) is older (protocol \(SaturnProtocol.version)) than this app (protocol \(hello.protocolVersion)). Upgrade the daemon to connect.",
+                message: "Orbit on \(identity.name) is older (protocol \(SaturnProtocol.version)) than this app (protocol \(hello.protocolVersion)). Upgrade Orbit to connect.",
                 daemonProtocolVersion: SaturnProtocol.version
             )))
             channel.close()

@@ -11,7 +11,7 @@ public enum GuestCommanderError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .notMainChat: "Only a project’s Commander chat can run on another machine."
-        case .noFleet: "This daemon isn’t part of a fleet, so the Commander can’t run on another machine."
+        case .noFleet: "This Orbit isn’t part of a fleet, so the Commander can’t run on another machine."
         case .singleMachine: "This project is on one machine only. Add another machine to it first."
         case .unknownMachine(let id): "Machine \(id) isn’t one of this project’s machines."
         case .machineRemoved(let name): "\(name) was removed from this project. Switch the chat back to this machine to keep talking with the Commander."

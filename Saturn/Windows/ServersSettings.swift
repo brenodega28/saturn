@@ -8,7 +8,7 @@ struct ServersSettings: View {
 
     var body: some View {
         SettingsPane {
-            Text("Each server runs its own Saturn daemon, so its runs keep going while this Mac sleeps or is off.")
+            Text("Each server runs its own Orbit, so its runs keep going while this Mac sleeps or is off.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -29,7 +29,7 @@ struct ServersSettings: View {
                     .disabled(destination.trimmingCharacters(in: .whitespaces).isEmpty || !model.addingServers.isEmpty)
                 if !model.addingServers.isEmpty { ProgressView().controlSize(.small) }
             }
-            Text("Saturn signs in with your SSH keys, copies its daemon to ~/.saturn/bin and runs it as a LaunchAgent for the user who is logged in at the server. It never needs sudo.")
+            Text("Saturn signs in with your SSH keys, copies Orbit to ~/.saturn/bin and runs it as a LaunchAgent for the user who is logged in at the server. It never needs sudo.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -62,8 +62,8 @@ private struct ServerRow: View {
                 Spacer()
                 if connection.isRemote {
                     Menu("More") {
-                        Button("Upgrade Daemon") { Task { await model.updateDaemon(workspace) } }
-                        Button("Stop Daemon") { model.stopServerDaemon(workspace) }
+                        Button("Upgrade Orbit") { Task { await model.updateDaemon(workspace) } }
+                        Button("Stop Orbit") { model.stopServerDaemon(workspace) }
                         Button("Remove Server", role: .destructive) { model.removeServer(workspace) }
                     }
                     .fixedSize()
@@ -78,7 +78,7 @@ private struct ServerRow: View {
             .foregroundStyle(Theme.secondaryText)
             if connection.isRemote, environment.fileVaultOn == true {
                 Label(
-                    "FileVault is on, so after a restart this server waits for someone to unlock it at its screen before the daemon can start. For planned restarts, run sudo fdesetup authrestart on the server.",
+                    "FileVault is on, so after a restart this server waits for someone to unlock it at its screen before Orbit can start. For planned restarts, run sudo fdesetup authrestart on the server.",
                     systemImage: "exclamationmark.triangle"
                 )
                 .font(.system(size: 11.5))
@@ -86,9 +86,9 @@ private struct ServerRow: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             if connection.needsDaemonUpgrade, problem == nil {
-                Text("This server runs an older Saturn daemon, so its projects are hidden until you upgrade it.")
+                Text("This server runs an older Orbit, so its projects are hidden until you upgrade it.")
                     .font(.system(size: 11.5)).foregroundStyle(Theme.warning).fixedSize(horizontal: false, vertical: true)
-                Button("Upgrade Daemon") { Task { await model.updateDaemon(workspace) } }
+                Button("Upgrade Orbit") { Task { await model.updateDaemon(workspace) } }
             }
             if let problem {
                 Text(problem.message).font(.system(size: 11.5)).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true)

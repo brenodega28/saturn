@@ -18,9 +18,11 @@ public struct ChildTaskCards: Sendable, Hashable {
         runs: [Run],
         timelines: [Int64: RunTimeline],
         requests: [ChatRequest],
-        heldRunIDs: Set<Int64>
+        heldRunIDs: Set<Int64>,
+        ownedMajorTaskIds: Set<Int64> = []
     ) -> ChildTaskCards? {
-        guard task.isTask, !task.isClosed, task.parentChatId == ownerChatId else { return nil }
+        let owned = task.parentChatId == ownerChatId || task.majorTaskId.map(ownedMajorTaskIds.contains) == true
+        guard task.isTask, !task.isClosed, owned else { return nil }
         let thread = RequestThread(task: task, messages: [], runs: runs, timelines: timelines, requests: requests, heldRunIDs: heldRunIDs)
         let permissions = messages
             .filter { $0.kind == .permission && ($0.permissionStatus ?? .pending) == .pending }
@@ -61,13 +63,17 @@ extension RequestThread.Item {
 
 extension AppDatabase {
     public func childTaskCards(ownerChatId: Int64) -> [ChildTaskCards] {
-        let tasks = (try? tasks(parentChatId: ownerChatId)) ?? []
-        return tasks.compactMap { task in
+        let children = (try? tasks(parentChatId: ownerChatId)) ?? []
+        let majorIds = Set(children.filter(\.isMajorTask).compactMap(\.id))
+        let childIds = Set(children.compactMap(\.id))
+        let members = majorIds.sorted().flatMap { (try? tasks(majorTaskId: $0)) ?? [] }.filter { !childIds.contains($0.id ?? -1) }
+        return (children + members).compactMap { task in
             guard let id = task.id, !task.isClosed else { return nil }
             let runs = (try? runs(taskId: id)) ?? []
             return ChildTaskCards.of(
                 task, ownerChatId: ownerChatId, messages: (try? chatMessages(taskId: id)) ?? [], runs: runs,
-                timelines: runTimelines(runs), requests: (try? chatRequests(taskId: id)) ?? [], heldRunIDs: heldRunIDs(runs)
+                timelines: runTimelines(runs), requests: (try? chatRequests(taskId: id)) ?? [], heldRunIDs: heldRunIDs(runs),
+                ownedMajorTaskIds: majorIds
             )
         }
     }

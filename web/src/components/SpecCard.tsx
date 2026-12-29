@@ -1,6 +1,8 @@
 import { useId, useState } from 'react'
+import type { ChatStage } from '../chats'
+import { STAGE_TITLES, STAGE_TONE } from '../chats'
 import { clockTime } from '../format'
-import type { SpecTaskInfo, SpecWorkerArgs } from '../protocol'
+import type { ChatStatus, SpecTaskInfo, SpecWorkerArgs } from '../protocol'
 import type { ChatMessage } from '../records'
 import { selectFocus, selectRecords, useApp } from '../store'
 import type { SpecInfo } from '../thread'
@@ -187,13 +189,37 @@ function Crew({ workers, editable, target }: { workers: SpecWorkerArgs[]; editab
   )
 }
 
+const STATUS_STAGE: Record<ChatStatus, ChatStage> = { incoming: 'idle', running: 'building', waitingOnYou: 'needsYou', done: 'done', failed: 'stuck', dismissed: 'dropped' }
+
+export function taskLiveStage(task: Pick<SpecTaskInfo, 'stage' | 'status'>): ChatStage | null {
+  if (task.stage && task.stage in STAGE_TITLES) return task.stage as ChatStage
+  return task.status ? STATUS_STAGE[task.status] ?? null : null
+}
+
+function LiveStagePill({ stage }: { stage: ChatStage }) {
+  return <span className={`pill spec-task-stage bg-${STAGE_TONE[stage]} tone-${STAGE_TONE[stage]}`}>{STAGE_TITLES[stage]}</span>
+}
+
+function SpecTaskTitle({ task }: { task: SpecTaskInfo }) {
+  const openChat = useApp((state) => state.openChat)
+  const stage = taskLiveStage(task)
+  if (task.taskId === undefined) return <span className="spec-task-title">{task.title}</span>
+  const taskID = task.taskId
+  return (
+    <span className="spec-task-head">
+      <button type="button" className="spec-task-open" aria-label={`Open task ${task.title}`} onClick={() => openChat(taskID)}>{task.title}</button>
+      {stage && <LiveStagePill stage={stage} />}
+    </span>
+  )
+}
+
 function SpecTasks({ tasks, target }: { tasks: SpecTaskInfo[]; target: CrewTarget }) {
   const titles = new Map(tasks.map((task) => [task.key, task.title]))
   return (
     <ul className="spec-tasks" aria-label="Roadmap tasks">
       {tasks.map((task) => (
         <li key={task.key} className="spec-task">
-          <span className="spec-task-title">{task.title}</span>
+          <SpecTaskTitle task={task} />
           {task.brief && <p className="spec-task-brief">{task.brief}</p>}
           <span className="spec-task-depends">
             {task.dependsOn.length > 0 ? `Depends on ${task.dependsOn.map((key) => titles.get(key) ?? key).join(', ')}` : 'Starts right away'}
@@ -249,6 +275,7 @@ export function SpecCard({ message, info }: { message: ChatMessage; info: SpecIn
   const [runPending, busy] = usePendingAction()
   const [stop, stopBusy] = useStopTask(message.taskId)
   const stoppedAt = records.chats.find((chat) => chat.id === message.taskId)?.stoppedAt ?? null
+  const openChat = useApp((store) => store.openChat)
   const state = specState(message.status ?? undefined, stoppedAt !== null)
   const [label, tone] = STATE_PILL[state] ?? SPEC_STATUS[message.status ?? 'open'] ?? SPEC_STATUS.open
   const workers = info.workers ?? []
@@ -281,6 +308,9 @@ export function SpecCard({ message, info }: { message: ChatMessage; info: SpecIn
         <span>Spec · {message.title ?? 'Untitled'}</span>
         <span className={`pill state-pill tone-${tone}`}>{label}</span>
       </span>
+      {info.majorTaskId !== undefined && (
+        <div className="kv"><span>Roadmap</span><button type="button" className="link-button spec-major-link" onClick={() => openChat(info.majorTaskId!)}>Major task</button></div>
+      )}
       {info.projectName && <div className="kv"><span>Project</span><span>in {specTargetLabel(info)}</span></div>}
       <div className="kv"><span>Version</span><span>v{version}</span></div>
       <div className="kv"><span>Done when</span><span>{criteria} acceptance criteri{criteria === 1 ? 'on' : 'a'}</span></div>

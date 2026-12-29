@@ -345,7 +345,12 @@ export interface SpecTaskInfo {
   brief: string
   dependsOn: string[]
   workers: SpecWorkerArgs[]
+  taskId?: number
+  status?: ChatStatus
+  stage?: string
 }
+
+export type ChatStatus = 'incoming' | 'running' | 'waitingOnYou' | 'done' | 'failed' | 'dismissed'
 
 export interface ChatDependent {
   id: number
@@ -381,6 +386,7 @@ export interface SpecDraftInfo {
   host?: string
   workers?: SpecWorkerArgs[]
   tasks?: SpecTaskInfo[]
+  majorTaskId?: number
 }
 
 export const GENERAL_CHAT = 'chat.generalChat'
@@ -575,6 +581,7 @@ export interface LiveStateWire {
   planLimitGuards?: PlanLimitGuard[]
   finishProgress?: FinishProgress[]
   hostHealth?: HostHealth
+  explorers?: Record<string, LiveExplorerRun>
 }
 
 export type HostHealthLevel = 'green' | 'amber' | 'red'
@@ -889,4 +896,116 @@ export function newUUID(): UUID {
   bytes[8] = (bytes[8] & 0x3f) | 0x80
   const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`.toUpperCase()
+}
+
+export const EXPLORER_GET = 'explorer.get'
+export const EXPLORER_GENERATE = 'explorer.generate'
+export const EXPLORER_CANCEL = 'explorer.cancel'
+
+export interface ExplorerGetArgs {
+  projectID: number
+}
+
+export interface ExplorerGenerateArgs {
+  projectID: number
+}
+
+export interface ExplorerCancelArgs {
+  projectID: number
+}
+
+export interface ExplorerGenerateResult {
+  started: boolean
+}
+
+export type ExplorerLevel = 'root' | 'group' | 'item' | 'external'
+
+export type ExplorerTone = 'accent' | 'build' | 'done' | 'review' | 'need' | 'neutral'
+
+export interface ExplorerLink {
+  to: string
+  label?: string
+}
+
+export interface ExplorerStat {
+  k: string
+  v: string
+}
+
+export type ExplorerSectionKind = 'table' | 'list' | 'text' | 'code'
+
+export interface ExplorerSection {
+  id: string
+  title: string
+  kind: ExplorerSectionKind
+  columns?: string[]
+  rows?: string[][]
+  items?: string[]
+  text?: string
+}
+
+export interface ExplorerUse {
+  itemId: string
+  how: string
+}
+
+export interface ExplorerStoredIn {
+  name: string
+  detail: string
+}
+
+export interface ExplorerPage {
+  about: string
+  stats: ExplorerStat[]
+  sections: ExplorerSection[]
+  usedBy: ExplorerUse[]
+  storedIn?: ExplorerStoredIn
+}
+
+export interface ExplorerItemWork {
+  taskId: number
+  title: string
+  status: ChatStatus
+  stage: string
+  change: 'new' | 'changed'
+  at: ISODate
+}
+
+export interface ExplorerItemInfo {
+  projectId: number
+  id: string
+  parentId?: string
+  part: string
+  level: ExplorerLevel
+  kind: string
+  kindLabel: string
+  tone: ExplorerTone
+  name: string
+  sub?: string
+  path?: string
+  line?: number
+  files: string[]
+  fileHashes: Record<string, string>
+  notes: string
+  page: ExplorerPage
+  links: ExplorerLink[]
+  updatedAt: ISODate
+  work: ExplorerItemWork[]
+}
+
+export interface ExplorerSnapshotInfo {
+  commit?: string
+  generatedAt?: ISODate
+  model?: string
+  baseHead: string
+  outOfDate: boolean
+  items: ExplorerItemInfo[]
+}
+
+export interface LiveExplorerRun {
+  phase: 'mapping' | 'writing' | 'saving'
+  done: number
+  total: number
+  startedAt: ISODate
+  error?: string
 }

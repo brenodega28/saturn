@@ -46,39 +46,78 @@ struct WaitingBanner: View {
 
 struct RoadmapTaskList: View {
     let tasks: [SpecDraftTask]
+    var openTask: ((Int64) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("\(tasks.count) tasks").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tokens.text2)
             ForEach(tasks) { task in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(task.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tokens.text)
-                        Text(task.key).font(Tokens.mono(11)).foregroundStyle(Tokens.text3)
-                    }
-                    if !task.brief.isEmpty {
-                        Text(task.brief).font(.system(size: 12.5)).foregroundStyle(Tokens.text2).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Label(dependsOnText(task), systemImage: task.dependsOn.isEmpty ? "play.circle" : "hourglass")
-                        .font(.system(size: 12)).foregroundStyle(Tokens.text2)
-                    if !task.workers.isEmpty {
-                        Text(task.workers.map(\.name).joined(separator: " · "))
-                            .font(.system(size: 12)).foregroundStyle(Tokens.text3)
-                    }
+                if let taskId = task.taskId, let openTask {
+                    Button { openTask(taskId) } label: { row(task) }
+                        .buttonStyle(.plain)
+                        .help("Open this task")
+                        .accessibilityAddTraits(.isButton)
+                } else {
+                    row(task)
                 }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Tokens.fill, in: .rect(cornerRadius: 10, style: .continuous))
-                .accessibilityElement(children: .combine)
             }
         }
         .accessibilityLabel("Roadmap tasks")
+    }
+
+    private func row(_ task: SpecDraftTask) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(task.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tokens.text)
+                Text(task.key).font(Tokens.mono(11)).foregroundStyle(Tokens.text3)
+                Spacer(minLength: 4)
+                if let status = task.status { RoadmapStatusPill(status: status, stage: task.stage) }
+            }
+            if !task.brief.isEmpty {
+                Text(task.brief).font(.system(size: 12.5)).foregroundStyle(Tokens.text2).fixedSize(horizontal: false, vertical: true)
+            }
+            Label(dependsOnText(task), systemImage: task.dependsOn.isEmpty ? "play.circle" : "hourglass")
+                .font(.system(size: 12)).foregroundStyle(Tokens.text2)
+            if !task.workers.isEmpty {
+                Text(task.workers.map(\.name).joined(separator: " · "))
+                    .font(.system(size: 12)).foregroundStyle(Tokens.text3)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tokens.fill, in: .rect(cornerRadius: 10, style: .continuous))
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
     }
 
     private func dependsOnText(_ task: SpecDraftTask) -> String {
         guard !task.dependsOn.isEmpty else { return "Starts right away" }
         let titles = task.dependsOn.map { key in tasks.first { $0.key == key }?.title ?? key }
         return "Depends on \(titles.joined(separator: ", "))"
+    }
+}
+
+struct RoadmapStatusPill: View {
+    let status: ChatStatus
+    let stage: String?
+
+    var body: some View {
+        let color = MajorTaskRollup.stage(of: status).color
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(MajorTaskRollup.title(of: status)).fontWeight(.semibold).foregroundStyle(color)
+            if let stage, !stage.isEmpty {
+                Text("·").foregroundStyle(Tokens.text3)
+                Text(stage).foregroundStyle(Tokens.text2).lineLimit(1)
+            }
+        }
+        .font(.system(size: 11.5))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .background(color.opacity(0.12), in: Capsule())
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(MajorTaskRollup.title(of: status))\(stage.map { ", \($0)" } ?? "")")
     }
 }
 

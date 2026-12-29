@@ -103,6 +103,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
             if !isGlobal(request) { tools.insert(.messageMergeAgent) }
             return tools
         }
+        if ownsChat, majorTaskChat(of: agent) != nil { return HandoffTool.majorTaskTools }
         var chatOwnerTools: Set<HandoffTool> = ownsChat ? HandoffTool.chatOwnerTools : []
         if ownsChat, agent.readOnly, agent.worktreePath == nil { chatOwnerTools.insert(.openWorktree) }
         var chatTools: Set<HandoffTool> = agent.taskId == nil ? [] : [.proposeRun, .draftSpec, .messageAgent, .askHuman]

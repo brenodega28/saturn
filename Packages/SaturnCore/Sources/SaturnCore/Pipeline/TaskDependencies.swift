@@ -52,6 +52,7 @@ extension AppDatabase {
     }
 
     public func openDependents(of taskId: Int64) throws -> [Chat] {
+        if try task(id: taskId)?.isMajorTask == true { return try openMembers(ofMajorTask: taskId) }
         guard try !hasMerged(taskId: taskId) else { return [] }
         var seen: Set<Int64> = [taskId]
         var ordered: [Chat] = []
@@ -65,6 +66,13 @@ extension AppDatabase {
         }
         try visit(taskId)
         return ordered
+    }
+
+    public func openMembers(ofMajorTask majorTaskId: Int64) throws -> [Chat] {
+        try tasks(majorTaskId: majorTaskId).filter { member in
+            guard let memberId = member.id, !member.isClosed else { return false }
+            return try !hasMerged(taskId: memberId)
+        }
     }
 }
 
@@ -142,16 +150,33 @@ extension ChatSession {
         _ task: Chat, as reason: RequestCloseReason, withDependents: Bool, in project: Project, git: GitClient, now: Date = .now
     ) async throws -> Chat {
         let dependents = try refuseClosing(task, withDependents: withDependents)
-        if let taskId = task.id, try hasActiveRun(taskId: taskId) { throw ChatSessionError.runInProgress }
-        try await deleteDependents(dependents, git: git)
+        try refuseActiveRuns(of: [task] + (task.isMajorTask ? dependents : []))
+        if task.isMajorTask {
+            try await closeMembers(dependents, as: reason, git: git, now: now)
+        } else {
+            try await deleteDependents(dependents, git: git)
+        }
         return try await close(task, as: reason, in: project, git: git, now: now)
     }
 
     public func delete(_ chat: Chat, withDependents: Bool, in project: Project, git: GitClient) async throws {
         let dependents = try refuseClosing(chat, withDependents: withDependents)
-        if let taskId = chat.id, try hasActiveRun(taskId: taskId) { throw ChatSessionError.runInProgress }
+        try refuseActiveRuns(of: [chat] + (chat.isMajorTask ? dependents : []))
         try await deleteDependents(dependents, git: git)
         try await delete(chat, in: project, git: git)
+    }
+
+    private func refuseActiveRuns(of tasks: [Chat]) throws {
+        for taskId in tasks.compactMap(\.id) where try hasActiveRun(taskId: taskId) {
+            throw ChatSessionError.runInProgress
+        }
+    }
+
+    private func closeMembers(_ members: [Chat], as reason: RequestCloseReason, git: GitClient, now: Date) async throws {
+        for member in members {
+            guard let project = try database.project(id: member.projectId) else { continue }
+            try await close(member, as: reason, in: project, git: git, now: now)
+        }
     }
 
     private func deleteDependents(_ dependents: [Chat], git: GitClient) async throws {

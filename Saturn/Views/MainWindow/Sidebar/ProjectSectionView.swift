@@ -72,37 +72,30 @@ struct ProjectSectionView<Rows: View>: View {
     let project: SidebarProject
     let forceOpen: Bool
     let openCommander: () -> Void
-    let openProject: (() -> Void)?
-    let openTerminal: (() -> Void)?
     let rows: Rows
     @AppStorage private var stored: Bool?
 
-    init(project: SidebarProject, forceOpen: Bool, openCommander: @escaping () -> Void, openProject: (() -> Void)?, openTerminal: (() -> Void)?, @ViewBuilder rows: () -> Rows) {
+    init(project: SidebarProject, forceOpen: Bool, openCommander: @escaping () -> Void, @ViewBuilder rows: () -> Rows) {
         self.project = project
         self.forceOpen = forceOpen
         self.openCommander = openCommander
-        self.openProject = openProject
-        self.openTerminal = openTerminal
         self.rows = rows()
         _stored = AppStorage(project.openKey, store: AppDefaults.store)
     }
 
     private var isOpen: Bool {
-        forceOpen || (stored ?? ProjectSidebar.opensByDefault(attention: project.needsAttention, running: project.isRunning))
+        guard project.hasRows else { return forceOpen }
+        return forceOpen || (stored ?? ProjectSidebar.opensByDefault(attention: project.needsAttention, running: project.isRunning))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ProjectRow(project: project, isOpen: isOpen, open: openCommander, openProject: openProject, openTerminal: openTerminal) {
+            ProjectRow(project: project, isOpen: isOpen, open: openCommander) {
                 withAnimation(.snappy(duration: 0.2)) { stored = !isOpen }
             }
             if isOpen {
                 VStack(alignment: .leading, spacing: 1) {
-                    if project.hasRows {
-                        rows
-                    } else {
-                        EmptyProjectHint(openCommander: openCommander)
-                    }
+                    rows
                 }
                 .padding(.leading, 8)
                 .overlay(alignment: .leading) { Rectangle().fill(Tokens.hair).frame(width: 1) }
@@ -119,8 +112,6 @@ struct ProjectRow: View {
     let project: SidebarProject
     let isOpen: Bool
     let open: () -> Void
-    var openProject: (() -> Void)? = nil
-    var openTerminal: (() -> Void)? = nil
     let toggle: () -> Void
     @State private var isHovered = false
 
@@ -151,20 +142,9 @@ struct ProjectRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel(accessibilityTitle)
             .accessibilityHint("Opens the Commander chat")
-            Button(action: toggle) {
-                Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Tokens.text3)
-                    .frame(width: 24, height: 30)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .padding(.trailing, 2)
-            .help(isOpen ? "Collapse" : "Expand")
-            .accessibilityLabel(isOpen ? "Collapse \(project.project.name)" : "Expand \(project.project.name)")
-            if let openProject {
-                Button(action: openProject) {
-                    Image(systemName: "arrow.up.forward.square")
+            if project.hasRows {
+                Button(action: toggle) {
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(Tokens.text3)
                         .frame(width: 24, height: 30)
@@ -172,22 +152,10 @@ struct ProjectRow: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.trailing, 2)
-                .help("Open \(project.project.name) project page")
-                .accessibilityLabel("Open \(project.project.name) project page")
+                .help(isOpen ? "Collapse" : "Expand")
+                .accessibilityLabel(isOpen ? "Collapse \(project.project.name)" : "Expand \(project.project.name)")
             }
-            if let openTerminal {
-                Button(action: openTerminal) {
-                    Image(systemName: "terminal")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Tokens.text3)
-                        .frame(width: 24, height: 30)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .padding(.trailing, 2)
-                .help("Open a terminal in \(project.project.name)")
-                .accessibilityLabel("Open a terminal in \(project.project.name)")
-            }
+            MoreActionsMenu(project: project.project)
         }
         .background(project.isSelected ? Tokens.selection : isHovered ? Tokens.hover : .clear, in: .rect(cornerRadius: 9, style: .continuous))
         .onHover { isHovered = $0 }
@@ -203,20 +171,26 @@ struct ProjectRow: View {
     }
 }
 
-private struct EmptyProjectHint: View {
-    let openCommander: () -> Void
+private struct MoreActionsMenu: View {
+    let project: Project
 
     var body: some View {
-        HStack(spacing: 0) {
-            Text("No active task · ").foregroundStyle(Tokens.text3)
-            Button("Chat with Commander", action: openCommander)
-                .buttonStyle(.plain)
-                .foregroundStyle(Tokens.link)
-                .accessibilityLabel("Chat with this project's Commander")
+        Menu {
+            ChatHistoryItems(project: project)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(Tokens.text3)
+                .frame(width: 24, height: 30)
+                .contentShape(.rect)
         }
-        .font(.system(size: 12))
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .rotationEffect(.degrees(90))
+        .padding(.trailing, 2)
+        .help("More actions for \(project.name)")
+        .accessibilityLabel("More actions for \(project.name)")
     }
 }
 

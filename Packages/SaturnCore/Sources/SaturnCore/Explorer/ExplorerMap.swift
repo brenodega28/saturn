@@ -34,6 +34,13 @@ public struct ExplorerMapEntry: Codable, Sendable, Hashable {
         self.links = links
     }
 
+    public init(_ item: ExplorerItem) {
+        self.init(
+            id: item.id, parentId: item.parentId, part: item.part, level: item.level, kind: item.kind, kindLabel: item.kindLabel,
+            tone: item.tone, name: item.name, sub: item.sub, path: item.path, line: item.line, files: item.files, links: item.links
+        )
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id).trimmingCharacters(in: .whitespacesAndNewlines)

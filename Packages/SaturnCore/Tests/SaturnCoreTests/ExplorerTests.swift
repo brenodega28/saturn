@@ -471,6 +471,16 @@ struct ExplorerFixture {
         #expect(throws: ExplorerError.self) { try ExplorerModel.decode(ExplorerMap.self, from: "no json") }
     }
 
+    @Test func mapPromptCarriesThePreviousMapOnlyWhenThereIsOne() {
+        let entry = ExplorerMapEntry(id: "orders/views", part: "orders", level: .group, kind: "views", kindLabel: "Views", tone: .neutral, name: "views", files: ["orders/views.py", "orders/urls.py"])
+        let first = ExplorerPrompts.map(commit: "abc")
+        let again = ExplorerPrompts.map(commit: "abc", previous: [entry])
+        #expect(!first.contains("previous map"))
+        #expect(again.contains("The previous map of this repository follows"))
+        #expect(again.contains(#""id":"orders\/views""#) || again.contains(#""id":"orders/views""#))
+        #expect(again.contains("orders/urls.py"))
+    }
+
     @Test func pageDecodesLeniently() throws {
         let page = try JSONDecoder().decode(ExplorerPage.self, from: Data(#"{"about":"x","stats":[{"k":"n","v":3}],"sections":[{"id":"s","title":"S","kind":"diagram"}]}"#.utf8))
         #expect(page.stats == [ExplorerPage.Stat(k: "n", v: "3")])

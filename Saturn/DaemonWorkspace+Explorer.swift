@@ -15,11 +15,7 @@ extension DaemonWorkspace {
     }
 
     func explorerRun(for projectID: Int64) -> LiveExplorerRun? {
-        guard let run = live.explorers[String(projectID)] else { return nil }
-        return LiveExplorerRun(
-            phase: ExplorerPhase(rawValue: run.phase.rawValue) ?? .mapping, done: run.done, total: run.total,
-            startedAt: run.startedAt, error: run.error
-        )
+        live.explorers[String(projectID)].map(LiveExplorerRun.init)
     }
 
     func openExplorer(in project: Project) {
@@ -46,5 +42,14 @@ extension DaemonWorkspace {
             openChat(commander)
             composerFocusToken += 1
         }
+    }
+}
+
+extension LiveExplorerRun {
+    init(_ run: SaturnCore.LiveExplorerRun) {
+        self.init(
+            phase: ExplorerPhase(rawValue: run.phase.rawValue) ?? .mapping, done: run.done, total: run.total,
+            startedAt: run.startedAt, error: run.error
+        )
     }
 }

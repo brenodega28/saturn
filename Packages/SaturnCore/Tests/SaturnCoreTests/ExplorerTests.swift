@@ -481,6 +481,26 @@ struct ExplorerFixture {
         #expect(again.contains("orders/urls.py"))
     }
 
+    @Test func planKeepsThePageOfAnItemThatOnlyChangedId() {
+        let hashes = ["orders/views.py": "h1"]
+        let stored = ExplorerItem(
+            projectId: 1, id: "orders/routing/views", part: "orders", level: .item, kind: "route", kindLabel: "Route", tone: .neutral,
+            name: "order_list", files: ["orders/views.py"], fileHashes: hashes, notes: "old notes", updatedAt: Date(timeIntervalSince1970: 1)
+        )
+        let renamed = ExplorerDraft(
+            entry: ExplorerMapEntry(id: "orders/views/order_list", part: "orders", level: .item, kind: "route", kindLabel: "Route", tone: .neutral, name: "order_list", files: ["orders/views.py"]),
+            fileHashes: hashes
+        )
+        let plan = ExplorerPlan.make(drafts: [renamed], stored: [stored], now: Date(timeIntervalSince1970: 2))
+        #expect(plan.toWrite.isEmpty)
+        #expect(plan.mapUpdates.map(\.id) == ["orders/views/order_list"])
+        #expect(plan.mapUpdates.first?.notes == "old notes")
+        #expect(plan.deletions == ["orders/routing/views"])
+
+        let edited = ExplorerDraft(entry: renamed.entry, fileHashes: ["orders/views.py": "h2"])
+        #expect(ExplorerPlan.make(drafts: [edited], stored: [stored], now: .now).toWrite.count == 1)
+    }
+
     @Test func pageDecodesLeniently() throws {
         let page = try JSONDecoder().decode(ExplorerPage.self, from: Data(#"{"about":"x","stats":[{"k":"n","v":3}],"sections":[{"id":"s","title":"S","kind":"diagram"}]}"#.utf8))
         #expect(page.stats == [ExplorerPage.Stat(k: "n", v: "3")])

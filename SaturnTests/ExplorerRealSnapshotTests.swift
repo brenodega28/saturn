@@ -48,4 +48,18 @@ struct ExplorerRealSnapshotTests {
         #expect(snapshot.items[index].latestWork?.taskId == 2)
         #expect(snapshot.items[index].changeLabel == "Changed in Task 2")
     }
+
+    @Test(arguments: [("mapping", Saturn.ExplorerPhase.mapping), ("writing", .writing), ("saving", .saving)])
+    func liveRunMapsEveryPhaseFromDaemonState(raw: String, phase: Saturn.ExplorerPhase) throws {
+        let started = Date(timeIntervalSince1970: 500)
+        let json = #"{"phase":"\#(raw)","done":3,"total":9,"startedAt":"1970-01-01T00:08:20Z","error":"boom"}"#
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let core = try decoder.decode(SaturnCore.LiveExplorerRun.self, from: Data(json.utf8))
+        let run = LiveExplorerRun(core)
+        #expect(run.phase == phase)
+        #expect(run.done == 3 && run.total == 9)
+        #expect(run.startedAt == started)
+        #expect(run.error == "boom")
+    }
 }

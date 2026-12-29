@@ -71,6 +71,19 @@ enum FixtureCatalog {
         ViewFixture(view: "LaunchFailureView", name: "unreachable", size: CGSize(width: 520, height: 300)) {
             LaunchFailureView(message: "Orbit didn’t start. It exited right after launch.", retry: {})
         },
+        ViewFixture(view: "ConnectingView", name: "checking", size: CGSize(width: 520, height: 520)) {
+            ConnectingView(phase: .checking)
+        },
+        ViewFixture(view: "LaunchFailureView", name: "checks", size: CGSize(width: 640, height: 640)) {
+            LaunchFailureView(message: "Orbit keeps exiting right after it starts, so Saturn stopped restarting it.", report: OrbitFixtures.failedReport, retry: {})
+                .background(Theme.windowBackground)
+        },
+        ViewFixture(view: "OrbitRepairNote", name: "fixes", size: CGSize(width: 440, height: 240)) {
+            OrbitRepairNote(report: OrbitFixtures.repairedReport, dismiss: {})
+                .padding(30)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.windowBackground)
+        },
         ViewFixture(view: "RemoteAccessSettingsView", name: "tailnet", size: CGSize(width: 760, height: 560)) {
             RemoteAccessSettingsView(previewStatus: try? JSONDecoder().decode(RemoteAccessStatus.self, from: Data("""
             {"enabled": true, "port": 7878, "addresses": ["127.0.0.1", "192.168.1.24", "100.101.102.103"], "pairedDevices": []}
@@ -1497,4 +1510,21 @@ enum BackgroundJobFixtures {
         LiveBackgroundJob(id: "b2", kind: .monitor, title: "Watch CI run", command: "gh run watch 8841 --exit-status", startedAt: now.addingTimeInterval(-95)),
         LiveBackgroundJob(id: "b3", kind: .agent, title: "Explore the auth module", command: nil, startedAt: now.addingTimeInterval(-3_900)),
     ]
+}
+
+enum OrbitFixtures {
+    static let failedReport = OrbitReport(checks: [
+        OrbitCheck(kind: .staleSocket, status: .fixed, detail: "Removed the socket left by an Orbit that had stopped, and started it again."),
+        OrbitCheck(kind: .hung, status: .ok, detail: "Orbit isn’t running yet."),
+        OrbitCheck(kind: .outdatedBuild, status: .ok, detail: "Orbit will start on this app’s build."),
+        OrbitCheck(kind: .launchAgent, status: .needsUser, detail: OrbitDoctor.loginItemsGuidance),
+        OrbitCheck(kind: .lockedDatabase, status: .failed, detail: "Couldn’t stop the Orbit (pid 8123) holding saturn.sqlite: Orbit (pid 8123) kept running after it was asked to stop."),
+        OrbitCheck(kind: .crashLoop, status: .needsUser, detail: "Orbit exited 3 times in the last 3 minutes, so Saturn stopped restarting it.\nsaturnd: fatal: database is locked"),
+    ])
+
+    static let repairedReport = OrbitReport(checks: [
+        OrbitCheck(kind: .staleSocket, status: .fixed, detail: "Removed the socket left by an Orbit that had stopped, and started it again."),
+        OrbitCheck(kind: .lockedDatabase, status: .fixed, detail: "Stopped another Orbit (pid 8123) that held saturn.sqlite."),
+        OrbitCheck(kind: .launchAgent, status: .fixed, detail: "Registered Orbit’s login item again."),
+    ])
 }

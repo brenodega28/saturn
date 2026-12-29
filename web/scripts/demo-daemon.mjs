@@ -219,21 +219,27 @@ function planLimitRows() {
 
 function roadmapRows() {
   const tasks = [
-    { key: 'api', title: 'Add the usage API', brief: 'Endpoints that return per-project usage.', dependsOn: [], workers: [SPEC_WORKERS[0]] },
-    { key: 'screen', title: 'Build the usage screen', brief: 'Renders the usage API on the phone.', dependsOn: ['api'], workers: [SPEC_WORKERS[0]] },
-    { key: 'docs', title: 'Document usage limits', brief: 'Describe the limits in the docs.', dependsOn: [], workers: [SPEC_WORKERS[0]] },
+    { key: 'api', title: 'Add the usage API', brief: 'Endpoints that return per-project usage.', dependsOn: [], workers: [SPEC_WORKERS[0]], taskId: 70, status: 'done', stage: 'finished' },
+    { key: 'screen', title: 'Build the usage screen', brief: 'Renders the usage API on the phone.', dependsOn: ['api'], workers: [SPEC_WORKERS[0]], taskId: 71, status: 'incoming', stage: 'waiting' },
+    { key: 'docs', title: 'Document usage limits', brief: 'Describe the limits in the docs.', dependsOn: [], workers: [SPEC_WORKERS[0]], taskId: 72, status: 'running', stage: 'building' },
   ]
   return [
-    row('task', 70, { projectId: 1, title: 'Add the usage API', body: '', source: 'chat', status: 'incoming', kind: 'task', parentChatId: 1, createdAt: '2026-11-25 14:46:00.000', updatedAt: '2026-11-25 14:46:00.000' }),
+    row('task', 69, { projectId: 1, title: 'Usage roadmap', body: '', source: 'chat', status: 'running', kind: 'task', isMajorTask: 1, parentChatId: 1, createdAt: '2026-11-25 14:45:00.000', updatedAt: '2026-11-25 14:46:00.000' }),
+    row('chatMessage', 690, { projectId: 1, taskId: 69, kind: 'note', text: 'Major task for the usage roadmap.', createdAt: '2026-11-25 14:45:00.000' }),
+    row('run', 70, { projectId: 1, taskId: 70, workflow: 'delivery', status: 'succeeded', startedAt: '2026-11-25 14:46:00.000', endedAt: '2026-11-25 14:50:00.000', title: 'Add the usage API', workflowSnapshot: '', engineState: '{}', baseBranch: 'main', costUSD: 0.8 }),
+    row('task', 72, { projectId: 1, title: 'Document usage limits', body: '', source: 'chat', status: 'running', kind: 'task', majorTaskId: 69, parentChatId: 1, createdAt: '2026-11-25 14:46:00.000', updatedAt: '2026-11-25 14:51:00.000' }),
+    row('chatMessage', 720, { projectId: 1, taskId: 72, kind: 'note', text: 'Created from the roadmap.', createdAt: '2026-11-25 14:46:00.000' }),
+    row('run', 72, { projectId: 1, taskId: 72, workflow: 'delivery', currentStep: 'build', status: 'running', startedAt: '2026-11-25 14:51:00.000', title: 'Document usage limits', workflowSnapshot: '', engineState: '{}', baseBranch: 'main', costUSD: 0.2 }),
+    row('task', 70, { projectId: 1, title: 'Add the usage API', body: '', source: 'chat', status: 'incoming', kind: 'task', majorTaskId: 69, parentChatId: 1, createdAt: '2026-11-25 14:46:00.000', updatedAt: '2026-11-25 14:46:00.000' }),
     row('chatMessage', 700, { projectId: 1, taskId: 70, kind: 'note', text: 'Created from the roadmap.', createdAt: '2026-11-25 14:46:00.000' }),
     row('task', 71, {
       projectId: 1, title: 'Build the usage screen', body: '', source: 'chat', status: 'incoming', kind: 'task', parentChatId: 1,
-      dependsOnTaskIds: '[70]', createdAt: '2026-11-25 14:46:00.000', updatedAt: '2026-11-25 14:46:00.000',
+      dependsOnTaskIds: '[70]', majorTaskId: 69, createdAt: '2026-11-25 14:46:00.000', updatedAt: '2026-11-25 14:46:00.000',
     }),
     row('chatMessage', 710, { projectId: 1, taskId: 71, kind: 'note', text: 'Created from the roadmap. It starts when Add the usage API merges.', createdAt: '2026-11-25 14:46:00.000' }),
     row('chatMessage', 202, {
       projectId: 1, taskId: 20, kind: 'specDraft', title: 'Usage roadmap', status: 'open', createdAt: '2026-11-25 14:45:00.000',
-      text: JSON.stringify({ version: 1, criteria: 3, brief: 'Three tasks: the API, the screen on top of it, and the docs.', draftId: 'roadmap', tasks }),
+      text: JSON.stringify({ version: 1, criteria: 3, brief: 'Three tasks: the API, the screen on top of it, and the docs.', draftId: 'roadmap', majorTaskId: 69, tasks }),
     }),
   ]
 }

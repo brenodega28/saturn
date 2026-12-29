@@ -162,6 +162,14 @@ export interface ChatSummary {
   daemonID?: string
   machine?: string
   taskMachine?: TaskMachine
+  closedChildCount?: number
+  majorTask?: MajorTaskGroup<ChatSummary>
+}
+
+export interface MajorTaskGroup<T> {
+  children: T[]
+  resolved: number
+  total: number
 }
 
 function later(left: Date | undefined, right: Date): Date {
@@ -290,6 +298,14 @@ export function chatSummaries(records: Records, live: LiveState): { open: ChatSu
     if (chat.closedAt) closed.push(summary)
     else open.push(summary)
   }
+  const closedChildren = new Map<number, number>()
+  for (const summary of closed) {
+    const majorID = summary.chat.majorTaskId
+    if (majorID !== undefined && summary.chat.closeReason !== 'dropped') closedChildren.set(majorID, (closedChildren.get(majorID) ?? 0) + 1)
+  }
+  for (const summary of open) {
+    if (summary.chat.isMajorTask) summary.closedChildCount = closedChildren.get(summary.chat.id) ?? 0
+  }
   const byKey = (summary: ChatSummary) => `${summary.chat.id}`.padStart(12, '0')
   open.sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime() || (byKey(b) > byKey(a) ? 1 : -1))
   closed.sort((a, b) => (b.chat.closedAt?.getTime() ?? 0) - (a.chat.closedAt?.getTime() ?? 0) || b.chat.id - a.chat.id)
@@ -364,6 +380,39 @@ export interface SidebarItem {
   stage: ChatStage
   lastActivity: Date
   queueEntry?: MergeQueueEntry | null
+  closedChildCount?: number
+  majorTask?: MajorTaskGroup<SidebarItem>
+}
+
+const MAJOR_STAGE_PRIORITY: ChatStage[] = ['stuck', 'needsYou', 'readyToMerge', 'building', 'inReview', 'queuedToMerge', 'waiting', 'idle']
+
+export function combinedMajorStage(childStages: ChatStage[], hasResolvedChildren: boolean): ChatStage {
+  const worst = MAJOR_STAGE_PRIORITY.find((stage) => childStages.includes(stage))
+  if (worst) return worst
+  return childStages.length > 0 || hasResolvedChildren ? 'finished' : 'idle'
+}
+
+export function majorProgressLabel(group: Pick<MajorTaskGroup<unknown>, 'resolved' | 'total'>): string {
+  return `${group.resolved}/${group.total} merged`
+}
+
+export function nestUnderMajorTasks<T extends SidebarItem>(items: T[]): T[] {
+  const majorIDs = new Set(items.filter((item) => item.chat.isMajorTask).map((item) => item.chat.id))
+  const isNested = (item: T) => item.chat.majorTaskId !== undefined && majorIDs.has(item.chat.majorTaskId)
+  const childrenOf = new Map<number, T[]>()
+  for (const item of items.filter(isNested)) {
+    const majorID = item.chat.majorTaskId!
+    childrenOf.set(majorID, [...(childrenOf.get(majorID) ?? []), item])
+  }
+  return items.filter((item) => !isNested(item)).map((item) => {
+    if (!item.chat.isMajorTask) return item
+    const children = (childrenOf.get(item.chat.id) ?? []).sort((left, right) => left.chat.id - right.chat.id)
+    const closedCount = item.closedChildCount ?? 0
+    const resolvedOpen = children.filter((child) => child.stage === 'finished' || child.stage === 'done').length
+    const group: MajorTaskGroup<SidebarItem> = { children, resolved: resolvedOpen + closedCount, total: children.length + closedCount }
+    const stage = children.length + closedCount === 0 ? item.stage : combinedMajorStage(children.map((child) => child.stage), closedCount > 0)
+    return { ...item, stage, majorTask: group } as T
+  })
 }
 
 export interface ProjectEntry<T extends SidebarItem = ChatSummary> {
@@ -413,7 +462,7 @@ export function opensByDefault(entry: Pick<ProjectEntry<SidebarItem>, 'rank' | '
 const TASK_STAGE_ORDER: ChatStage[] = ['needsYou', 'stuck', 'building', 'inReview', 'queuedToMerge', 'waiting', 'idle']
 
 export function projectSections<T extends SidebarItem>(projects: Project[], chats: T[], needsYouOnly: boolean): ProjectSidebar<T> {
-  const entries = projects.filter((project) => !isGlobalProject(project)).map((project) => projectEntry(project, chats.filter((item) => item.chat.projectId === project.id)))
+  const entries = projects.filter((project) => !isGlobalProject(project)).map((project) => projectEntry(project, nestUnderMajorTasks(chats.filter((item) => item.chat.projectId === project.id))))
   entries.sort(compareProjectEntries)
   const needsYouTotal = entries.reduce((total, entry) => total + entry.needsYouCount, 0)
   if (!needsYouOnly) return { projects: entries, needsYouTotal }

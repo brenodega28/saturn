@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ChatSummary } from '../chats'
-import { stageLabel, needsAttention } from '../chats'
+import { majorProgressLabel, needsAttention, stageLabel, STAGE_TITLES, STAGE_TONE } from '../chats'
 import { WaitingBadge } from './WaitingBadge'
 import type { MachineProjectEntry } from '../fleet'
 import { chatKey, projectSubtitle } from '../fleet'
@@ -28,7 +28,7 @@ export function ProjectRow({ entry, open, current, onToggle, onOpenCommander, on
   const subtitle = projectSubtitle(entry)
   const remote = !entry.primary || !!project.host
   const empty = entry.chats.length + entry.queued.length + entry.ready.length === 0
-  const openRow = (summary: ChatSummary) => <li key={chatKey(summary)}><TaskChatRow summary={summary} current={isSameChat(current, summary)} onOpen={() => onOpenChat(summary)} /></li>
+  const openRow = (summary: ChatSummary) => <li key={chatKey(summary)}><TaskChatRow summary={summary} current={isSameChat(current, summary)} onOpen={() => onOpenChat(summary)} onOpenChild={onOpenChat} currentChat={current} /></li>
   const label = `${project.name}, ${subtitle}${needsYouCount ? `, ${needsYouCount} need you` : ''}${runningCount ? `, ${runningCount} running` : ''}`
   return (
     <div className={`project ${entry.offline ? 'offline' : ''}`}>
@@ -92,7 +92,15 @@ function MergeSubGroup({ title, project, summaries, renderRow }: MergeSubGroupPr
   )
 }
 
-export function TaskChatRow({ summary, current, onOpen }: { summary: ChatSummary; current: boolean; onOpen: () => void }) {
+interface TaskChatRowProps {
+  summary: ChatSummary
+  current: boolean
+  onOpen: () => void
+  onOpenChild?: (summary: ChatSummary) => void
+  currentChat?: ChatSummary | null
+}
+
+export function TaskChatRow({ summary, current, onOpen, onOpenChild, currentChat = null }: TaskChatRowProps) {
   const busy = summary.stage === 'building' || summary.stage === 'inReview'
   const crew = ['finished', 'done', 'dropped'].includes(summary.stage) ? [] : summary.workers.slice(0, 3)
   const classes = ['chat-row', 'hover', needsAttention(summary.stage) ? 'attention' : '', summary.isUnread ? 'unread' : ''].join(' ')
@@ -108,6 +116,9 @@ export function TaskChatRow({ summary, current, onOpen }: { summary: ChatSummary
             <span className="time">{shortTime(summary.lastActivity)}</span>
           </span>
           <span className="meta">
+            {summary.majorTask && <span className={`pill major-stage bg-${STAGE_TONE[summary.stage]} tone-${STAGE_TONE[summary.stage]}`}>{STAGE_TITLES[summary.stage]}</span>}
+            {summary.majorTask && <span className="major-progress">{majorProgressLabel(summary.majorTask)}</span>}
+            {summary.majorTask && <span className="dim">·</span>}
             <WaitingBadge summary={summary} />
             {summary.stage === 'waiting' && <span className="dim">·</span>}
             {queueState && summary.queueEntry &&<span className="queue-state" style={{ color: `var(--${MERGE_QUEUE_STATE_TONE[summary.queueEntry.state]})` }}>{queueState}</span>}
@@ -124,7 +135,29 @@ export function TaskChatRow({ summary, current, onOpen }: { summary: ChatSummary
           </span>
         </span>
       </button>
+      {summary.majorTask && summary.majorTask.children.length > 0 && onOpenChild && (
+        <MajorTaskChildren group={summary.majorTask} currentChat={currentChat} onOpenChild={onOpenChild} />
+      )}
       {summary.workers.length > 0 && <SubtaskDisclosure workers={summary.workers} daemonID={summary.daemonID} />}
+    </div>
+  )
+}
+
+function MajorTaskChildren({ group, currentChat, onOpenChild }: { group: NonNullable<ChatSummary['majorTask']>; currentChat: ChatSummary | null; onOpenChild: (summary: ChatSummary) => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="major-children">
+      <button type="button" className="subtask-toggle hover" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="chevronDown" size={12} stroke={2.4} />
+        <span>{plural(group.children.length, 'task')} · {majorProgressLabel(group)}</span>
+      </button>
+      {open && (
+        <ul className="major-child-list" aria-label="Tasks in this major task">
+          {group.children.map((child) => (
+            <li key={chatKey(child)}><TaskChatRow summary={child} current={isSameChat(currentChat, child)} onOpen={() => onOpenChild(child)} /></li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

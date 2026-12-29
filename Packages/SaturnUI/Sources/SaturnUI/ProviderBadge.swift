@@ -11,20 +11,6 @@ public enum BadgeProvider: String, Sendable, Hashable, CaseIterable {
         }
     }
 
-    var symbol: String {
-        switch self {
-        case .claude: "sparkle"
-        case .antigravity: "arrow.up.forward.circle"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .claude: Color(red: 0.80, green: 0.42, blue: 0.27)
-        case .antigravity: Color(red: 0.30, green: 0.52, blue: 0.92)
-        }
-    }
-
     public static func forModel(_ id: String) -> BadgeProvider {
         id.hasPrefix("agy:") ? .antigravity : .claude
     }
@@ -59,15 +45,9 @@ public struct ProviderBadge: View {
     public init(_ provider: BadgeProvider) { self.provider = provider }
 
     public var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: provider.symbol).font(.system(size: 8.5, weight: .bold))
-            Text(provider.title).font(.system(size: 10.5, weight: .semibold))
-        }
-        .foregroundStyle(provider.tint)
-        .padding(.horizontal, 6)
-        .frame(height: 17)
-        .background(provider.tint.opacity(0.14), in: Capsule())
+        ProviderMark(provider, size: 14)
         .fixedSize()
+        .help(provider.title)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(provider.title) models")
     }

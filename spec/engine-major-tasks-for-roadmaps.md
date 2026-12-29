@@ -1,6 +1,6 @@
 ---
 title: "Engine: major tasks for roadmaps"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: "Builds the record, migration, routing and backfill", model: opus, model_reason: "Engine, migration and protocol work"}
@@ -23,9 +23,9 @@ Owns Packages/SaturnCore (Records, migrations, ChatSession+Tasks launchRoadmap, 
 
 ## Acceptance criteria
 
-- [ ] All engine interfaces in the spec are implemented and unit tested
-- [ ] Backfill groups existing roadmaps; non-roadmap tasks stay untouched
-- [ ] protocol.ts mirrors the new fields; npm run build passes
-- [ ] swift test for the touched suites passes
+- [x] All engine interfaces in the spec are implemented and unit tested
+- [x] Backfill groups existing roadmaps; non-roadmap tasks stay untouched
+- [x] protocol.ts mirrors the new fields; npm run build passes
+- [x] swift test for the touched suites passes
 
 ## Verification

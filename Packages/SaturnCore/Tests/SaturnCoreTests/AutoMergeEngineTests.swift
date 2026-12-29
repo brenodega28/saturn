@@ -35,6 +35,7 @@ import Testing
         #expect(hold.reason == .gates && hold.handledBy == .pilot)
         #expect(try h.database.chatRequests(runId: id).isEmpty)
         #expect(inbox.briefs.first?.brief.contains("`continue` or `retry`") == true)
+        #expect(inbox.briefs.first?.brief.contains("• Decide: New dependency: left-padder (Dev 1 · package.json)") == true)
 
         try h.engine.resolvePilotHold(try h.run(id), action: .continue)
         await h.settle(id)

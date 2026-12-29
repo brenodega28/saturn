@@ -132,7 +132,9 @@ import Testing
         #expect(try h.hold(id)?.reason == .gates)
         let item = try #require(try h.database.chatRequests(runId: id).last)
         #expect(item.kind == .gate)
-        #expect(item.body.contains("• Decide: New dependency: left-padder (Dev 1 · package.json)"))
+        #expect(item.body == GateReport(findings: [Self.dependency]).plainSummary)
+        #expect(item.body.hasPrefix("A new dependency was added."))
+        #expect(!item.body.contains("•"))
 
         try h.engine.resolveGates(try h.run(id), proceed: true)
         await h.settle(id)

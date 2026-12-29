@@ -1,6 +1,6 @@
 ---
 title: Tidy the sidebar project row
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Mac Dev, reason: Makes the sidebar row changes, model: sonnet, model_reason: Small UI tweak in a few files}
@@ -24,12 +24,12 @@ ProjectRow in Saturn/Views/MainWindow/Sidebar/ProjectSectionView.swift shows a c
 
 ## Acceptance criteria
 
-- [ ] A project with no tasks, drafts or merge entries shows no chevron and no expanded hint block. Clicking the row still opens the Commander.
-- [ ] A project with tasks shows the chevron and expands and collapses as before.
-- [ ] The row no longer has the project-page or terminal buttons. Right-clicking the project shows Open Project Page and Open Terminal for non-global projects, and both work.
-- [ ] A ⋯ button at the row's right end opens a menu with the same items as the right-click menu.
-- [ ] render-view light and dark screenshots of ProjectRow and the sidebar fixture show the empty and non-empty projects.
-- [ ] xcodegen generate and the unsigned agent build succeed. SaturnUI or app tests touching the sidebar pass.
+- [x] A project with no tasks, drafts or merge entries shows no chevron and no expanded hint block. Clicking the row still opens the Commander.
+- [x] A project with tasks shows the chevron and expands and collapses as before.
+- [x] The row no longer has the project-page or terminal buttons. Right-clicking the project shows Open Project Page and Open Terminal for non-global projects, and both work.
+- [x] A ⋯ button at the row's right end opens a menu with the same items as the right-click menu.
+- [x] render-view light and dark screenshots of ProjectRow and the sidebar fixture show the empty and non-empty projects.
+- [x] xcodegen generate and the unsigned agent build succeed. SaturnUI or app tests touching the sidebar pass.
 
 ## Verification
 

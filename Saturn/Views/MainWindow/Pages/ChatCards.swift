@@ -19,7 +19,7 @@ extension PermissionCapability {
         switch self {
         case .editFiles: Theme.link
         case .runShell: Theme.paused
-        case .network, .manageProjects: Theme.info
+        case .network, .manageProjects, .runApps: Theme.info
         case .installPackages: Theme.warning
         case .gitPush, .riskyCommands: Color(hex: 0xFF8A80)
         }

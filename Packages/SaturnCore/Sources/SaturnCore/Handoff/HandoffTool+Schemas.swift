@@ -266,6 +266,27 @@ extension HandoffTool {
             ], required: ["summary"])
         case .messageMergeAgent:
             return object(["text": string("The message for the merge agent, such as the user's answer")], required: ["text"])
+        case .listApps:
+            return object([:], required: [])
+        case .startApp:
+            return object([
+                "name": string("A short name for this instance, such as web or api; unique among the project's running apps"),
+                "command": string("The shell command to run; defaults to the project's run command"),
+                "directory": string("The folder to run it in, absolute or relative to the project; defaults to the project folder"),
+                "port": .object(["type": .string("integer"), "description": .string("The port passed as PORT; defaults to the project's base port")]),
+                "project": string("Leave out: the tool acts on this chat's own project"),
+            ], required: ["name"])
+        case .stopApp:
+            return object([
+                "name": string("The instance name from list_apps"),
+                "project": string("Leave out: the tool acts on this chat's own project"),
+            ], required: ["name"])
+        case .appLogs:
+            return object([
+                "name": string("The instance name from list_apps"),
+                "lines": .object(["type": .string("integer"), "description": .string("How many of the last lines to return; defaults to 200")]),
+                "project": string("Leave out: the tool acts on this chat's own project"),
+            ], required: ["name"])
         case .holdMerge:
             return object([
                 "task_id": taskID,

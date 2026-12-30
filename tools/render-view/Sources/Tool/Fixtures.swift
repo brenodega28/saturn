@@ -261,6 +261,28 @@ enum FixtureCatalog {
         ViewFixture(view: "ChatComposerToolbar", name: "machine-picker", size: ComposerToolbarFixtures.size) {
             ComposerToolbarFixtures.toolbar(plan: PlanOptions(mode: .spec, grill: .standard), machines: AddMachineFixtures.machines, machine: AddMachineFixtures.machines[1])
         },
+        ViewFixture(view: "CommanderGlyph", name: "idle", size: CGSize(width: 120, height: 60)) {
+            HStack(spacing: 18) {
+                CommanderGlyph(badge: .none)
+                CommanderGlyph(badge: .needsYou, needsYou: 2)
+                CommanderGlyph(badge: .none, running: 3)
+            }
+            .padding(18)
+        },
+        ViewFixture(view: "CommanderGlyph", name: "running", size: CGSize(width: 120, height: 60)) {
+            HStack(spacing: 18) {
+                CommanderGlyph(badge: .none, appsRunning: true)
+                CommanderGlyph(badge: .needsYou, needsYou: 2, appsRunning: true)
+                CommanderGlyph(badge: .none, running: 3, appsRunning: true)
+            }
+            .padding(18)
+        },
+        ViewFixture(view: "RunningAppsRow", name: "one-app", size: CGSize(width: 520, height: 110)) {
+            RunningAppsRow(instances: RunningAppFixtures.three.prefix(1).map { $0 }).padding(16)
+        },
+        ViewFixture(view: "RunningAppsRow", name: "three-apps", size: CGSize(width: 520, height: 230)) {
+            RunningAppsRow(instances: RunningAppFixtures.three).padding(16)
+        },
         ViewFixture(view: "BackgroundJobsRow", name: "collapsed", size: CGSize(width: 520, height: 70)) {
             BackgroundJobsRow(jobs: BackgroundJobFixtures.three, fixedNow: BackgroundJobFixtures.now).padding(16)
         },
@@ -362,6 +384,9 @@ enum FixtureCatalog {
         },
         ViewFixture(view: "PermissionCard", name: "manage-projects", size: CGSize(width: 680, height: 380)) {
             MirroredTaskCardsFixtures.manageProjects()
+        },
+        ViewFixture(view: "PermissionCard", name: "run-apps", size: CGSize(width: 640, height: 150)) {
+            MirroredTaskCardsFixtures.runAppsCard()
         },
         ViewFixture(view: "ApprovalCardContent", name: "preparing", size: CGSize(width: 640, height: 150)) {
             approvalCard(FinishProgress(runId: 7, phase: .preparingDelivery))
@@ -1303,6 +1328,20 @@ enum MirroredTaskCardsFixtures {
         )
     }
 
+    static let runAppsPermission = ChatMessage(
+        id: 15, projectId: 1, taskId: 1, kind: .permission, text: "Start the app “web” for checkout: `npm run dev` on port 5173.",
+        title: "Commander", createdAt: .now, permissionStatus: .pending, capability: .runApps
+    )
+
+    static func runAppsCard() -> some View {
+        ProjectPaneFixtures.injected(
+            PermissionCard(card: runAppsPermission, project: project)
+                .padding(24)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(Tokens.window)
+        )
+    }
+
     static func chat() -> some View {
         let timeline = RunTimeline(run: gateRun, pipeline: DeliveryPipeline(), steps: [], hold: gateHold, inbox: [gateRequest])
         return ProjectPaneFixtures.injected(
@@ -1527,6 +1566,14 @@ enum CommanderFixtures {
             .background(Tokens.side)
         )
     }
+}
+
+enum RunningAppFixtures {
+    static let three = [
+        AppInstance(projectId: 1, name: "main", command: "npm run dev", directory: "/Users/me/saturn", branch: "main", state: .running, ports: [3000]),
+        AppInstance(projectId: 1, name: "crew/builder-12/login-form", command: "npm run dev", directory: "/Users/me/saturn/.crew/builder-12", branch: "crew/builder-12/login-form", state: .running, ports: [3101]),
+        AppInstance(projectId: 1, name: "docs", command: "npm run docs", directory: "/Users/me/saturn/docs", branch: "docs-refresh", state: .starting),
+    ]
 }
 
 enum BackgroundJobFixtures {

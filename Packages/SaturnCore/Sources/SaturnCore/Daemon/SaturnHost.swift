@@ -83,6 +83,7 @@ public final class SaturnHost {
     public let stallReporter: StallReporter
     public let specReviews: SpecReviews
     public let activityFeed: TaskActivityFeed
+    public let apps: AppInstanceManager
     public let originFetches = OriginFetchThrottle()
     public private(set) var planLimits: PlanLimitsPoller!
     private var hasPlanLimitReading = false
@@ -182,6 +183,7 @@ public final class SaturnHost {
         self.stallReporter = StallReporter(database: database)
         self.specReviews = SpecReviews(paths: paths, database: database) { throw LavishError.packageMissing }
         self.activityFeed = TaskActivityFeed(database: database, paths: paths)
+        self.apps = AppInstanceManager(environment: environment, killGracePeriod: options.stopGracePeriod)
         self.fleet = FleetBridge(
             database: database, clientID: identity.id, replicasDirectory: paths.root.appending(path: "fleet", directoryHint: .isDirectory),
             transport: options.fleetTransport
@@ -224,6 +226,7 @@ public final class SaturnHost {
         wireChatRelay()
         wireFleet()
         wireProjectMachines()
+        wireApps()
         machine.onProgress = { [weak self] report in self?.server?.broadcast(.event(.machineDiagnostics(report))) }
         registerCommands()
     }
@@ -370,6 +373,7 @@ public final class SaturnHost {
         specReviews.stopListening()
         engine.stopOrphanWatchdog()
         fleet.stop()
+        await apps.stopAll()
         await runtime.terminateAllAsync(gracePeriod: options.stopGracePeriod)
         changeLog.waitUntilFlushed()
         return true

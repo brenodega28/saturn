@@ -39,6 +39,9 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     var settingsSections: [Int64: SettingsSection] = [:]
     var appRunners: [Int64: AppRunner] = [:]
     var runTargetSelections: [Int64: String] = [:]
+    var appInstances: [Int64: [AppInstance]] = [:]
+    var appLogs: [Int64: [String: [LogEntry]]] = [:]
+    @ObservationIgnored var appLogClearedAt: [Int64: Date] = [:]
     var newChatOptionsByProject: [Int64: NewChatOptions] = [:]
     var chatSettingOverrides = ChatSettingOverrides()
     var projectMachines: [Int64: ProjectMachineList] = [:]
@@ -155,6 +158,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
                 guard let self else { return }
                 if self.isConnected {
                     self.readMarks.flush()
+                    Task { await self.loadAppInstances(force: true) }
                     if self.id == self.app.localID { self.app.handleLocalConnected() }
                 } else {
                     self.closeSpecTunnels()
@@ -245,6 +249,8 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
         case .evalProgress:
             break
 #endif
+        case .appInstances(let projectId, let instances):
+            appInstancesChanged(projectId: projectId, instances: instances)
         case .agentReplied, .shuttingDown, .taskActivity, .machineDiagnostics, .planLimitChanged, .agentCLIs:
             break
         }
@@ -267,6 +273,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
         }
         app.projectsChanged(in: self)
         Task { await refreshProjectMachines() }
+        Task { await loadAppInstances(force: false) }
     }
 
     func project(withID id: Int64) -> Project? {
@@ -469,6 +476,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
         guard let id = project.id else { return }
         projectStates[id] = nil
         remoteStatuses[id] = nil
+        if usesOrbit(project) { Task { await stopApps(in: project) } }
         if let runner = appRunners[id] { Task { await runner.stop() } }
         Task {
             await command("Couldn’t close \(project.name)", key: ActionKey.close(project), ProjectCommands.Close(projectID: id))

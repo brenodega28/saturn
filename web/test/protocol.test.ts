@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AGENT_CLIS_CHECK, AGENT_CLIS_LIST, AGENT_CLIS_UPDATE, agentCLIsFromEvent, decodeJSONData, decodeLive, decodeMessage, encodeJSONData, encodeMessage, type DaemonEvent } from '../src/protocol'
+import { AGENT_CLIS_CHECK, AGENT_CLIS_LIST, AGENT_CLIS_UPDATE, agentCLIsFromEvent, appInstancesFromEvent, decodeJSONData, decodeLive, decodeMessage, encodeJSONData, encodeMessage, type DaemonEvent } from '../src/protocol'
 
 describe('protocol', () => {
   it('encodes enum cases the way Swift’s synthesized Codable does', () => {
@@ -38,5 +38,15 @@ describe('protocol', () => {
     const base = { drivingRunIDs: [1], waitingForCapacity: [], usageRevision: 0, environment: { hostName: 'h', homeDirectory: '/', providerReady: true }, mcpReady: true, startedAt: '' }
     expect(decodeLive({ ...base, agents: [74, agent] }).agents.get(74)?.isRunning).toBe(true)
     expect(decodeLive({ ...base, agents: { '74': agent } }).agents.get(74)?.isRunning).toBe(true)
+  })
+
+  it('decodes the app.instances event', () => {
+    const wire = '{"event":{"_0":{"app.instances":{"projectId":4,"instances":[{"projectId":4,"name":"web","command":"npm run dev","directory":"/tmp/x","branch":"main","state":"running","ports":[5173],"startedAt":"1970-01-01T00:00:00Z"}]}}}}'
+    const decoded = decodeMessage(wire)
+    expect(decoded.kind).toBe('event')
+    const event = appInstancesFromEvent(decoded.value as DaemonEvent)
+    expect(event?.projectId).toBe(4)
+    expect(event?.instances[0]).toMatchObject({ name: 'web', state: 'running', ports: [5173], startedAt: '1970-01-01T00:00:00Z' })
+    expect(appInstancesFromEvent({ shuttingDown: {} })).toBeNull()
   })
 })

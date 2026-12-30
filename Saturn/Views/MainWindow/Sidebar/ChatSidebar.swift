@@ -79,7 +79,8 @@ struct ChatSidebar: View {
                 isSelected: main?.id.map { model.activePage?.kind.shows(chat: $0, on: workspace.id) == true } ?? false,
                 entry: entry,
                 drafts: (drafts[entry.projectId] ?? []).sorted { ($0.draft.updatedAt, $0.id) > ($1.draft.updatedAt, $1.id) },
-                merge: merge[entry.projectId] ?? ProjectMerge()
+                merge: merge[entry.projectId] ?? ProjectMerge(),
+                appsRunning: workspace.hasActiveApp(in: project)
             )
         }
         let ordered = ProjectSidebar.ordered(rows, attention: \.needsAttention, lastActivity: { $0.entry.lastActivity }, name: { $0.project.name })

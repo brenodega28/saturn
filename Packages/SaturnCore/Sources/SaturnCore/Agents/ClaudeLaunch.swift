@@ -389,7 +389,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
     }
 
     public static func askGuide(_ policy: PermissionPolicy) -> String? {
-        let asks = PermissionCapability.allCases.filter { policy.level($0) == .ask }
+        let asks = PermissionCapability.configurable.filter { policy.level($0) == .ask }
         guard !asks.isEmpty else { return nil }
         return "Some actions need the user’s OK first: " + asks.map { $0.title.lowercased() }.joined(separator: ", ")
             + ". Just try the action; Saturn holds it, asks the user once in your chat and messages you with the answer. "

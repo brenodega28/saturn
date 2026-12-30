@@ -137,6 +137,8 @@ extension HandoffTool {
             }
             let reason = arguments["reason"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             return .setChatStatus(status, reason: reason)
+        case .listApps, .startApp, .stopApp, .appLogs:
+            return .appTool(try AppToolAction.decode(self, arguments))
         case .resolveRunHold:
             guard let runID = arguments["run_id"]?.int ?? arguments["run_id"]?.string.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }) else {
                 throw HandoffError.missing("run_id")
@@ -148,6 +150,8 @@ extension HandoffTool {
             }
             let note = arguments["note"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             return .resolveRunHold(runID: Int64(runID), action: action, note: note)
+        case .openProject, .cloneProject, .createProject, .renameProject, .updateProjectSettings, .closeProject, .forgetProject:
+            return try decodeProjectAction(arguments)
         }
     }
 

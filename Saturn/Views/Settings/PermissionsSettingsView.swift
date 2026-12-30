@@ -19,7 +19,7 @@ struct PermissionsSettingsView: View {
                 let profile = $draft.profiles[index]
                 profilePicker
                 SettingsRows {
-                    ForEach(PermissionCapability.allCases, id: \.self) { capability in
+                    ForEach(PermissionCapability.configurable, id: \.self) { capability in
                         HStack(spacing: 14) {
                             SettingsRowLabel(title: capability.title, detail: capability.detail)
                             SectionSegments(label: capability.title, options: PermissionLevel.allCases, title: \.title, selection: level(of: capability, in: profile))
@@ -199,9 +199,11 @@ private extension PermissionCapability {
         case .editFiles: "Inside the worker’s own worktree"
         case .runShell: "Anything not on the list below"
         case .network: "Fetching from the internet"
+        case .runApps: "Starting and stopping the project’s apps"
         case .installPackages: "pip, pnpm and similar"
         case .gitPush: "Pushing branches to the remote"
         case .riskyCommands: "Deleting files, resetting git and similar"
+        case .manageProjects: "Opening, creating, renaming, closing and forgetting projects"
         }
     }
 }

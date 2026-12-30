@@ -4,6 +4,7 @@ extension HandoffTool {
     public var inputSchema: JSONValue {
         func string(_ description: String) -> JSONValue { .object(["type": .string("string"), "description": .string(description)]) }
         let taskID: JSONValue = .object(["type": .string("integer"), "description": .string("The task id from merge_queue")])
+        let projectReference = string("The project's name or id from list_projects; leave it out in a Commander chat")
         func array(_ items: JSONValue) -> JSONValue { .object(["type": .string("array"), "items": items]) }
         func object(_ properties: [String: JSONValue], required: [String]) -> JSONValue {
             .object(["type": .string("object"), "properties": .object(properties), "required": .array(required.map(JSONValue.string))])
@@ -216,6 +217,37 @@ extension HandoffTool {
             return object(properties, required: [])
         case .listTasks, .listProjects, .mergeQueue:
             return object([:], required: [])
+        case .openProject:
+            return object(["path": string("Absolute path of the folder to open")], required: ["path"])
+        case .cloneProject:
+            return object([
+                "url": string("The git URL to clone"),
+                "destination": string("Absolute path of the new folder to clone into; it must not exist yet"),
+            ], required: ["url", "destination"])
+        case .createProject:
+            return object([
+                "name": string("The new project's folder name"),
+                "parent_directory": string("Absolute path of the folder to create it in"),
+            ], required: ["name", "parent_directory"])
+        case .renameProject:
+            return object(["project": projectReference, "name": string("The project's new name")], required: ["name"])
+        case .updateProjectSettings:
+            let integer: (String) -> JSONValue = { .object(["type": .string("integer"), "description": .string($0)]) }
+            return object([
+                "project": projectReference,
+                "settings": object([
+                    "max_concurrent_agents": integer("How many agents may run at once"),
+                    "setup_script": string("Shell script run in each new worktree"),
+                    "base_port": integer("First port handed to worktrees"),
+                    "idle_cleanup_minutes": integer("Minutes before idle worktrees are cleaned up"),
+                    "setup_timeout_minutes": integer("Minutes the setup script may run"),
+                    "review_capacity": integer("How many tasks may wait for review at once"),
+                    "run_command": string("Command that runs the project"),
+                    "oversight_minutes": integer("Minutes between oversight checks"),
+                ], required: []),
+            ], required: ["settings"])
+        case .closeProject, .forgetProject:
+            return object(["project": projectReference], required: [])
         case .takeMergeConflict, .removeFromMergeQueue:
             return object(["task_id": taskID], required: ["task_id"])
         case .requeueMerge:
@@ -234,6 +266,27 @@ extension HandoffTool {
             ], required: ["summary"])
         case .messageMergeAgent:
             return object(["text": string("The message for the merge agent, such as the user's answer")], required: ["text"])
+        case .listApps:
+            return object([:], required: [])
+        case .startApp:
+            return object([
+                "name": string("A short name for this instance, such as web or api; unique among the project's running apps"),
+                "command": string("The shell command to run; defaults to the project's run command"),
+                "directory": string("The folder to run it in, absolute or relative to the project; defaults to the project folder"),
+                "port": .object(["type": .string("integer"), "description": .string("The port passed as PORT; defaults to the project's base port")]),
+                "project": string("Leave out: the tool acts on this chat's own project"),
+            ], required: ["name"])
+        case .stopApp:
+            return object([
+                "name": string("The instance name from list_apps"),
+                "project": string("Leave out: the tool acts on this chat's own project"),
+            ], required: ["name"])
+        case .appLogs:
+            return object([
+                "name": string("The instance name from list_apps"),
+                "lines": .object(["type": .string("integer"), "description": .string("How many of the last lines to return; defaults to 200")]),
+                "project": string("Leave out: the tool acts on this chat's own project"),
+            ], required: ["name"])
         case .holdMerge:
             return object([
                 "task_id": taskID,

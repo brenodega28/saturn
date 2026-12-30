@@ -763,6 +763,71 @@ export function planLimitGuardsFromEvent(event: DaemonEvent): PlanLimitGuard[] |
   return 'planLimit.changed' in event ? event['planLimit.changed'].guards : null
 }
 
+export type AppInstanceState = 'starting' | 'running' | 'stopped' | 'failed'
+
+export interface AppInstance {
+  projectId: number
+  name: string
+  command: string
+  directory: string
+  branch?: string | null
+  state: AppInstanceState
+  ports: number[]
+  startedAt?: ISODate | null
+  exitCode?: number | null
+  error?: string | null
+}
+
+export interface AppLogLine {
+  date: ISODate
+  text: string
+  isError: boolean
+}
+
+export const APP_LIST = 'app.list'
+export const APP_START = 'app.start'
+export const APP_STOP = 'app.stop'
+export const APP_LOGS = 'app.logs'
+
+export interface AppListArgs {
+  projectID: number
+}
+
+export interface AppStartArgs {
+  projectID: number
+  name: string
+  command?: string
+  directory?: string
+  port?: number
+}
+
+export interface AppStopArgs {
+  projectID: number
+  name: string
+}
+
+export interface AppLogsArgs {
+  projectID: number
+  name: string
+  limit?: number
+}
+
+export interface AppCommandResponses {
+  'app.list': AppInstance[]
+  'app.start': AppInstance
+  'app.stop': AppInstance
+  'app.logs': AppLogLine[]
+}
+
+export interface AppInstancesEvent {
+  projectId: number
+  instances: AppInstance[]
+}
+
+export function appInstancesFromEvent(event: DaemonEvent): AppInstancesEvent | null {
+  return 'app.instances' in event ? event['app.instances'] : null
+}
+
 export type DaemonEvent =
   | { 'planLimit.changed': { guards: PlanLimitGuard[] } }
   | { chatTurnEnded: { taskId: number } }
@@ -775,6 +840,7 @@ export type DaemonEvent =
   | { taskActivity: { taskId: number; lines: TaskActivityLineWire[] } }
   | { machineDiagnostics: DiagnosticsReport | { _0: DiagnosticsReport } }
   | { evalProgress: { _0: { runID: string; caseID: string; attempt: number; status: 'queued' | 'running' | 'passed' | 'failed' | 'cancelled'; costUSD: number } } }
+  | { 'app.instances': AppInstancesEvent }
   | { shuttingDown: Record<string, never> }
 
 export type MessageKind = 'event' | 'hello' | 'welcome' | 'refused' | 'resync' | 'snapshotBegin' | 'snapshotChunk'

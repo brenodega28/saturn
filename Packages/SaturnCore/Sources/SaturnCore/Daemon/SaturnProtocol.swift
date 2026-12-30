@@ -5,7 +5,7 @@ public typealias DaemonID = UUID
 
 public enum SaturnProtocol {
     public static let version = 1
-    public static let buildVersion = "0.4.1"
+    public static let buildVersion = "0.5.0"
 
     public static func displayVersion(build: DaemonBuild?) -> String {
         guard let build, !build.binaryHash.isEmpty else { return buildVersion }
@@ -270,12 +270,14 @@ public enum DaemonEvent: Codable, Sendable, Hashable {
     case machineDiagnostics(DiagnosticsReport)
     case planLimitChanged(guards: [PlanLimitGuard])
     case evalProgress(EvalProgress)
+    case appInstances(projectId: Int64, instances: [AppInstance])
     case shuttingDown
 
     enum CodingKeys: String, CodingKey {
         case chatTurnEnded, worktreeRemoving, agentReplied, specDrafted, specReviewEnded, specFeedbackSent, readChat
         case taskActivity, machineDiagnostics, evalProgress, shuttingDown
         case planLimitChanged = "planLimit.changed"
+        case appInstances = "app.instances"
     }
 }
 

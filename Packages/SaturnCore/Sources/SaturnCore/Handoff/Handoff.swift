@@ -434,6 +434,8 @@ public enum HandoffMessage: Sendable, Hashable {
     case removeFromMergeQueue(taskID: Int64)
     case reportToCommander(MergeReport)
     case messageMergeAgent(String)
+    case manageProject(ProjectAction)
+    case appTool(AppToolAction)
 }
 
 public struct MergeReport: Sendable, Hashable {
@@ -586,12 +588,29 @@ public enum HandoffTool: String, Sendable, CaseIterable {
     case removeFromMergeQueue = "remove_from_merge_queue"
     case reportToCommander = "report_to_commander"
     case messageMergeAgent = "message_merge_agent"
+    case openProject = "open_project"
+    case cloneProject = "clone_project"
+    case createProject = "create_project"
+    case renameProject = "rename_project"
+    case updateProjectSettings = "update_project_settings"
+    case closeProject = "close_project"
+    case forgetProject = "forget_project"
+    case listApps = "list_apps"
+    case startApp = "start_app"
+    case stopApp = "stop_app"
+    case appLogs = "app_logs"
 
     public static let mergeQueueTools: Set<HandoffTool> = [.mergeQueue, .reorderMergeQueue, .holdMerge, .removeFromMergeQueue]
 
     public static let mergerTools: Set<HandoffTool> = [.mergeQueue, .takeMergeConflict, .requeueMerge, .removeFromMergeQueue, .reportToCommander, .readChat]
 
     public static let chatOwnerTools: Set<HandoffTool> = [.messageAgent, .listAgents, .spawnAgent, .stopAgent, .deleteAgent]
+
+    public static let commanderAppTools: Set<HandoffTool> = [.listApps, .startApp, .stopApp, .appLogs]
+
+    static let appGateRule = "Every call posts a Run apps card in this chat and does nothing until the user answers; no earlier answer or setting skips it. End your turn after calling it; Saturn messages you with the result or the denial."
+
+    static let appProjectRule = "It always acts on this chat's own project; leave `project` out."
 
     public static let serverName = "saturn"
 
@@ -657,12 +676,34 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             "Report to the project's Commander after each conflict you resolve or can't: one or two lines on what you resolved and the checks you ran, or why you're blocked. Saturn posts it as a note in the Commander chat and wakes the Commander. Set needs_user and give one question only when the user must decide (incompatible product choices) or fix the main checkout; the Commander asks them and relays the answer to you. Then end your turn."
         case .messageMergeAgent:
             "Send a message to this project's hidden merge agent, such as the user's answer to the question in its merge report. It arrives as the merge agent's next message."
+        case .listApps:
+            "List the apps Saturn runs for this project: each named instance with its command, folder, branch, state (starting, running, stopped or failed), ports and exit code."
+        case .startApp:
+            "Start a named app instance for this project, such as `web` or `api`, so the user can try it. command defaults to the project's run command, directory to the project folder (a relative path is resolved inside it) and port to the project's base port, passed as PORT. Refused while an instance with that name is still running. \(HandoffTool.appProjectRule) \(HandoffTool.appGateRule)"
+        case .stopApp:
+            "Stop a named app instance of this project: Saturn ends its whole process group. \(HandoffTool.appProjectRule) \(HandoffTool.appGateRule)"
+        case .appLogs:
+            "Read the last lines a named app instance of this project printed, oldest first (default 200). \(HandoffTool.appProjectRule)"
         case .holdMerge:
             "Hold a queued task until another task merges, for example one that builds on it; it then merges right after that task. Leave until_task_id out to release the hold."
         case .removeFromMergeQueue:
             "Remove a task from the merge queue when the user rules it out. Saturn cancels its run, cleans up its worktrees and keeps its delivery branch, releases tasks held until it, and starts the next merge. A task that is merging right now can't be removed."
         case .resolveRunHold:
             "Resolve a run hold Saturn sent you: a failed, timed-out or looping step of this chat’s run, or gate findings in a Vibe task. Fix the problem first, then pick retry (run the failed step again), continue (allow one more loop round) or fail (stop the run). These do exactly what the user’s Retry, Continue once and Fail buttons do. For gate findings, continue accepts them and retry sends the work back to the builders with them."
+        case .openProject:
+            "Open a folder on this Mac as a Saturn project, by its absolute path (~ is expanded). \(HandoffTool.projectGateRule)"
+        case .cloneProject:
+            "Clone a git repository into a new folder on this Mac and open it as a Saturn project. The destination must not exist yet. \(HandoffTool.projectGateRule)"
+        case .createProject:
+            "Create a new project: Saturn makes the folder <parent_directory>/<name>, runs git init with an empty initial commit and opens it. Refused when that folder exists and isn't empty. \(HandoffTool.projectGateRule)"
+        case .renameProject:
+            "Rename a Saturn project. Only its name in Saturn changes, never the folder. \(HandoffTool.projectReferenceRule) \(HandoffTool.projectGateRule)"
+        case .updateProjectSettings:
+            "Change some of a project's settings; fields you leave out keep their values, and Saturn applies its usual limits. \(HandoffTool.projectReferenceRule) \(HandoffTool.projectGateRule)"
+        case .closeProject:
+            "Close a project: it leaves the sidebar and stops taking tasks, while its chats and history stay in Saturn and the folder stays on disk. \(HandoffTool.projectReferenceRule) \(HandoffTool.projectGateRule)"
+        case .forgetProject:
+            "Forget a project: Saturn removes it with its chats and history; the folder stays on disk. \(HandoffTool.projectReferenceRule) \(HandoffTool.projectGateRule)"
         }
     }
 }

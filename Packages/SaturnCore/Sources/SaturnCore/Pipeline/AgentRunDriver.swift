@@ -92,6 +92,10 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
     public weak var remoteTasks: (any RemoteTaskRouting)?
     public weak var engine: RunEngine?
     public weak var mergeQueue: MergeQueue?
+    public weak var projectHost: (any ProjectManagementHost)?
+    var pendingProjectActions: [Int64: PendingProjectAction] = [:]
+    public weak var appHost: (any AppToolHost)?
+    var pendingAppActions: [Int64: PendingAppAction] = [:]
     public var daemonID: DaemonID?
     private(set) lazy var questionRelay = QuestionRelay { [weak self] runId, batch in self?.deliverQuestions(batch, runId: runId) }
 
@@ -99,6 +103,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
         self.runtime = runtime
         runtime.handoffTools = { [weak self] agent in self?.tools(for: agent) ?? [] }
         runtime.waitsOnBackgroundWork = { [weak self] agent in self?.waitsOnBackgroundWork(agent) ?? false }
+        runtime.onceAnswered = { [weak self] request, decision in self?.onceAnswered(request, decision: decision) }
         runtime.observeTurnEnds { [weak self] session in self?.reportToSpawner(session) }
     }
 
@@ -348,6 +353,10 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
             return try listProjects(from: agent)
         case .mergeQueue, .takeMergeConflict, .requeueMerge, .reorderMergeQueue, .holdMerge, .removeFromMergeQueue, .reportToCommander, .messageMergeAgent:
             return try await runMergeQueueTool(message, from: agent)
+        case .manageProject(let action):
+            return try manageProject(action, from: agent)
+        case .appTool(let action):
+            return try await runAppTool(action, from: agent)
         }
     }
 

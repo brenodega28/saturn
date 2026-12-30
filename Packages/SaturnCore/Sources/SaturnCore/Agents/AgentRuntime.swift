@@ -127,6 +127,7 @@ public final class AgentRuntime {
     @ObservationIgnored private var permissionCardObservers: [@MainActor (PermissionRequest, Agent) -> Void] = []
     @ObservationIgnored var turnRouter: (@MainActor (Agent, String, [ChatAttachment], Int64?) -> String?)?
     @ObservationIgnored var relayedPermissionAnswer: (@MainActor (PermissionRequest, PermissionDecision) -> Bool)?
+    @ObservationIgnored var onceAnswered: (@MainActor (PermissionRequest, PermissionDecision) -> Void)?
     private var turnQueue: [Int64: [Int64]] = [:]
     @ObservationIgnored public internal(set) var memoryUpdateAgents: Set<Int64> = []
     @ObservationIgnored var reservedPorts: [String: Int] = [:]

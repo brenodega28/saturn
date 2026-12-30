@@ -219,6 +219,7 @@ public final class SaturnHost {
         driver.onFinishProgress = { [weak self] in self?.publishLive() }
         wirePlanLimits()
         wireSpecReviews()
+        wireProjectTools()
         wireChatRelay()
         wireFleet()
         wireProjectMachines()

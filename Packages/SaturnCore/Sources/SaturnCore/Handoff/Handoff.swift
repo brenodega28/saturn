@@ -434,6 +434,7 @@ public enum HandoffMessage: Sendable, Hashable {
     case removeFromMergeQueue(taskID: Int64)
     case reportToCommander(MergeReport)
     case messageMergeAgent(String)
+    case manageProject(ProjectAction)
 }
 
 public struct MergeReport: Sendable, Hashable {
@@ -586,6 +587,13 @@ public enum HandoffTool: String, Sendable, CaseIterable {
     case removeFromMergeQueue = "remove_from_merge_queue"
     case reportToCommander = "report_to_commander"
     case messageMergeAgent = "message_merge_agent"
+    case openProject = "open_project"
+    case cloneProject = "clone_project"
+    case createProject = "create_project"
+    case renameProject = "rename_project"
+    case updateProjectSettings = "update_project_settings"
+    case closeProject = "close_project"
+    case forgetProject = "forget_project"
 
     public static let mergeQueueTools: Set<HandoffTool> = [.mergeQueue, .reorderMergeQueue, .holdMerge, .removeFromMergeQueue]
 
@@ -663,6 +671,20 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             "Remove a task from the merge queue when the user rules it out. Saturn cancels its run, cleans up its worktrees and keeps its delivery branch, releases tasks held until it, and starts the next merge. A task that is merging right now can't be removed."
         case .resolveRunHold:
             "Resolve a run hold Saturn sent you: a failed, timed-out or looping step of this chat’s run, or gate findings in a Vibe task. Fix the problem first, then pick retry (run the failed step again), continue (allow one more loop round) or fail (stop the run). These do exactly what the user’s Retry, Continue once and Fail buttons do. For gate findings, continue accepts them and retry sends the work back to the builders with them."
+        case .openProject:
+            "Open a folder on this Mac as a Saturn project, by its absolute path (~ is expanded). \(HandoffTool.projectGateRule)"
+        case .cloneProject:
+            "Clone a git repository into a new folder on this Mac and open it as a Saturn project. The destination must not exist yet. \(HandoffTool.projectGateRule)"
+        case .createProject:
+            "Create a new project: Saturn makes the folder <parent_directory>/<name>, runs git init with an empty initial commit and opens it. Refused when that folder exists and isn't empty. \(HandoffTool.projectGateRule)"
+        case .renameProject:
+            "Rename a Saturn project. Only its name in Saturn changes, never the folder. \(HandoffTool.projectReferenceRule) \(HandoffTool.projectGateRule)"
+        case .updateProjectSettings:
+            "Change some of a project's settings; fields you leave out keep their values, and Saturn applies its usual limits. \(HandoffTool.projectReferenceRule) \(HandoffTool.projectGateRule)"
+        case .closeProject:
+            "Close a project: it leaves the sidebar and stops taking tasks, while its chats and history stay in Saturn and the folder stays on disk. \(HandoffTool.projectReferenceRule) \(HandoffTool.projectGateRule)"
+        case .forgetProject:
+            "Forget a project: Saturn removes it with its chats and history; the folder stays on disk. \(HandoffTool.projectReferenceRule) \(HandoffTool.projectGateRule)"
         }
     }
 }

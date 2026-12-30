@@ -13,6 +13,9 @@ struct MachinePageState {
     var problem: String?
     var daemonUpdate = DaemonUpdateState()
     var now: Date = .now
+    var tab: MachinePageTab = .overview
+    var agents: [AgentCLI] = []
+    var agentsProblem: String?
 }
 
 struct MachinePageActions {
@@ -28,12 +31,16 @@ struct MachinePageActions {
     var askDaemonUpdate: () -> Void = {}
     var confirmDaemonUpdate: () -> Void = {}
     var cancelDaemonUpdate: () -> Void = {}
+    var selectTab: (MachinePageTab) -> Void = { _ in }
+    var checkAgents: () -> Void = {}
+    var updateAgent: (AgentCLI.Provider) -> Void = { _ in }
 }
 
 struct MachinePage: View {
     @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
     @State private var isConfirmingUpdate = false
+    @State private var tab: MachinePageTab = .overview
     let close: () -> Void
 
     var body: some View {
@@ -53,6 +60,15 @@ struct MachinePage: View {
             }
         }
         .task(id: workspace.isConnected) { await machine.watch() }
+        .task(id: AgentsLoadKey(tab: tab, isConnected: workspace.isConnected)) {
+            guard tab == .agents, workspace.isConnected else { return }
+            await workspace.agentCLIs.load()
+        }
+    }
+
+    private struct AgentsLoadKey: Hashable {
+        let tab: MachinePageTab
+        let isConnected: Bool
     }
 
     private func state(_ machine: MachinePageModel, detail: MachineDetail, now: Date) -> MachinePageState {
@@ -63,7 +79,7 @@ struct MachinePage: View {
                 isUpdating: model.isUpdatingDaemon(workspace), isConfirming: isConfirmingUpdate,
                 runningTasks: workspace.live.activeRunCount, problem: model.daemonUpdateProblems[workspace.id]
             ),
-            now: now
+            now: now, tab: tab, agents: workspace.agentCLIs.agents, agentsProblem: workspace.agentCLIs.problem
         )
     }
 
@@ -89,7 +105,10 @@ struct MachinePage: View {
                 isConfirmingUpdate = false
                 Task { await model.updateDaemon(workspace) }
             },
-            cancelDaemonUpdate: { isConfirmingUpdate = false }
+            cancelDaemonUpdate: { isConfirmingUpdate = false },
+            selectTab: { tab = $0 },
+            checkAgents: { Task { await workspace.agentCLIs.check() } },
+            updateAgent: { provider in Task { await workspace.agentCLIs.update(provider) } }
         )
     }
 }
@@ -106,21 +125,10 @@ struct MachinePageView: View {
             if let problem = state.daemonUpdate.problem {
                 DaemonUpdateProblem(message: problem)
             }
-            ScrollView {
-                HStack(alignment: .top, spacing: 28) {
-                    VStack(alignment: .leading, spacing: 26) {
-                        ResourceCards(cards: detail.resources)
-                        MachineProjectsTable(projects: detail.projects, open: actions.openProject, add: actions.addProject)
-                        RunningNowList(agents: detail.agents, now: state.now)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 22) {
-                        DiagnosticsCard(state: state, actions: actions)
-                        InstalledToolsList(tools: detail.tools)
-                    }
-                    .frame(width: 340)
-                }
-                .padding(EdgeInsets(top: 24, leading: 40, bottom: 40, trailing: 40))
+            MachineTabPicker(selection: state.tab, select: actions.selectTab)
+            switch state.tab {
+            case .overview: overview
+            case .agents: MachineAgentsTab(state: state, actions: actions)
             }
         }
         .background(Tokens.window)
@@ -134,6 +142,25 @@ struct MachinePageView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Machine \(detail.name)")
+    }
+
+    private var overview: some View {
+        ScrollView {
+            HStack(alignment: .top, spacing: 28) {
+                VStack(alignment: .leading, spacing: 26) {
+                    ResourceCards(cards: detail.resources)
+                    MachineProjectsTable(projects: detail.projects, open: actions.openProject, add: actions.addProject)
+                    RunningNowList(agents: detail.agents, now: state.now)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 22) {
+                    DiagnosticsCard(state: state, actions: actions)
+                    InstalledToolsList(tools: detail.tools)
+                }
+                .frame(width: 340)
+            }
+            .padding(EdgeInsets(top: 24, leading: 40, bottom: 40, trailing: 40))
+        }
     }
 }
 

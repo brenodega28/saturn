@@ -502,6 +502,21 @@ enum FixtureCatalog {
         ViewFixture(view: "MachinePageView", name: "running", size: MachinePageFixtures.size) {
             MachinePageView(state: MachinePageFixtures.running)
         },
+        ViewFixture(view: "MachinePageView", name: "agents-up-to-date", size: MachinePageFixtures.size) {
+            MachinePageView(state: MachinePageFixtures.agents(.upToDate))
+        },
+        ViewFixture(view: "MachinePageView", name: "agents-update-available", size: MachinePageFixtures.size) {
+            MachinePageView(state: MachinePageFixtures.agents(.updateAvailable))
+        },
+        ViewFixture(view: "MachinePageView", name: "agents-updating", size: MachinePageFixtures.size) {
+            MachinePageView(state: MachinePageFixtures.agents(.updating))
+        },
+        ViewFixture(view: "MachinePageView", name: "agents-failed", size: MachinePageFixtures.size) {
+            MachinePageView(state: MachinePageFixtures.agents(.failed))
+        },
+        ViewFixture(view: "MachinePageView", name: "agents-empty", size: MachinePageFixtures.size) {
+            MachinePageView(state: MachinePageFixtures.agents(.empty))
+        },
         ViewFixture(view: "MachinePageView", name: "done-with-warnings", size: MachinePageFixtures.size) {
             MachinePageView(state: MachinePageFixtures.doneWithWarnings)
         },
@@ -1166,6 +1181,38 @@ enum MachinePageFixtures {
     }
 
     static var upToDate: MachinePageState { idle }
+
+    enum AgentsCase { case upToDate, updateAvailable, updating, failed, empty }
+
+    static func agents(_ kind: AgentsCase) -> MachinePageState {
+        var state = idle
+        state.tab = .agents
+        let checked = now.addingTimeInterval(-300)
+        let claude = AgentCLI(provider: .claude, installedVersion: "2.1.4", latestVersion: "2.1.4", checkedAt: checked)
+        let agy = AgentCLI(provider: .antigravity, installedVersion: "1.0.3", latestVersion: "1.0.3", checkedAt: checked)
+        switch kind {
+        case .upToDate:
+            state.agents = [claude, agy]
+        case .updateAvailable:
+            state.agents = [
+                AgentCLI(provider: .claude, installedVersion: "2.1.2", latestVersion: "2.1.4", updateAvailable: true, checkedAt: checked), agy,
+            ]
+        case .updating:
+            state.agents = [
+                AgentCLI(provider: .claude, installedVersion: "2.1.2", latestVersion: "2.1.4", updateAvailable: true, state: .updating, checkedAt: checked),
+                AgentCLI(provider: .antigravity, state: .checking),
+            ]
+        case .failed:
+            state.agents = [
+                AgentCLI(provider: .claude, installedVersion: "2.1.2", latestVersion: "2.1.4", updateAvailable: true, state: .failed, error: "npm install exited with status 1: EACCES permission denied", checkedAt: checked),
+                AgentCLI(provider: .antigravity),
+            ]
+            state.agentsProblem = "Couldn’t reach the daemon: the connection timed out."
+        case .empty:
+            state.agents = []
+        }
+        return state
+    }
 
     static var updateAvailable: MachinePageState {
         var state = idle

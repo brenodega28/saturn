@@ -118,6 +118,7 @@ public final class AgentRuntime {
     @ObservationIgnored var loweredModes: [Int64: PermissionMode] = [:]
 
     @ObservationIgnored let secrets: any SecretStore
+    @ObservationIgnored public var projectEnvironmentStore: (any ProjectEnvironmentStore)?
     @ObservationIgnored let launcher: any AgentProcessLauncher
     @ObservationIgnored let stopGracePeriod: Duration
     @ObservationIgnored private var sessions: [Int64: AgentSession] = [:]

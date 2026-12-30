@@ -75,11 +75,16 @@ public struct SetupScriptRunner: Sendable {
     public var environment: [String: String]
     public var timeout: Duration
     public var killGracePeriod: Duration
+    public var redactor: OutputRedactor
 
-    public init(environment: [String: String], timeout: Duration = .seconds(600), killGracePeriod: Duration = .seconds(3)) {
+    public init(
+        environment: [String: String], timeout: Duration = .seconds(600), killGracePeriod: Duration = .seconds(3),
+        redactor: OutputRedactor = .none
+    ) {
         self.environment = environment
         self.timeout = timeout
         self.killGracePeriod = killGracePeriod
+        self.redactor = redactor
     }
 
     @discardableResult
@@ -95,13 +100,15 @@ public struct SetupScriptRunner: Sendable {
         } catch {
             record.status = .failed
             record.endedAt = .now
-            record.tail = error.localizedDescription
+            let reason = redactor.redact(error.localizedDescription)
+            record.tail = reason
             try? record.save(in: logDirectory)
-            throw SetupScriptError.launchFailed(error.localizedDescription)
+            throw SetupScriptError.launchFailed(reason)
         }
 
+        redactor.redactFile(at: log)
         record.endedAt = .now
-        record.tail = Self.tail(of: log)
+        record.tail = redactor.redact(Self.tail(of: log))
         switch outcome {
         case .exited(0):
             record.status = .succeeded

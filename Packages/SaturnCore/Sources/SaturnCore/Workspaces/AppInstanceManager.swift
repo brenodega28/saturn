@@ -80,18 +80,21 @@ public final class AppInstanceManager {
         let command: String
         let directory: String
         let order: Int
+        let redactor: OutputRedactor
 
-        init(runner: AppRunner, log: ActivityLog, command: String, directory: String, order: Int) {
+        init(runner: AppRunner, log: ActivityLog, command: String, directory: String, order: Int, redactor: OutputRedactor) {
             self.runner = runner
             self.log = log
             self.command = command
             self.directory = directory
             self.order = order
+            self.redactor = redactor
         }
     }
 
     public var onChange: (@MainActor (Int64, [AppInstance]) -> Void)?
     public var environment: [String: String]
+    public var projectEnvironment: (any ProjectEnvironmentStore)?
     public var killGracePeriod: Duration
     public var portWait: Duration
     public var portPollInterval: Duration
@@ -133,10 +136,11 @@ public final class AppInstanceManager {
         let key = Key(projectId: projectId, name: name)
         if let existing = entries[key], existing.runner.state.isActive { throw AppInstanceError.alreadyRunning(name) }
         let log = ActivityLog()
-        let runner = AppRunner(projectId: projectId, log: log, environment: environment, killGracePeriod: killGracePeriod, portWait: portWait, portPollInterval: portPollInterval)
+        let variables = (try projectEnvironment?.variables(projectId: projectId)) ?? [:]
+        let runner = AppRunner(projectId: projectId, log: log, environment: environment.merging(variables) { _, project in project }, killGracePeriod: killGracePeriod, portWait: portWait, portPollInterval: portPollInterval)
         let order = entries[key]?.order ?? nextOrder
         nextOrder += 1
-        let entry = Entry(runner: runner, log: log, command: command, directory: directory.path, order: order)
+        let entry = Entry(runner: runner, log: log, command: command, directory: directory.path, order: order, redactor: OutputRedactor(values: variables))
         entries[key] = entry
         await runner.start(command: command, label: name, in: directory, branch: branch, port: port)
         observe(key, runner)
@@ -155,7 +159,7 @@ public final class AppInstanceManager {
 
     public func logs(projectId: Int64, name: String, limit: Int? = nil) throws -> [AppLogLine] {
         guard let entry = entries[Key(projectId: projectId, name: name)] else { throw AppInstanceError.unknown(name) }
-        let lines = entry.log.entries.map { AppLogLine(date: $0.date, text: $0.message, isError: $0.level == .error) }
+        let lines = entry.log.entries.map { AppLogLine(date: $0.date, text: entry.redactor.redact($0.message), isError: $0.level == .error) }
         let limit = max(0, limit ?? Self.defaultLogLimit)
         return Array(lines.suffix(limit))
     }
@@ -214,7 +218,7 @@ public final class AppInstanceManager {
             }
         case .failed(let message):
             instance.state = .failed
-            instance.error = message
+            instance.error = entry.redactor.redact(message)
         }
         return instance
     }

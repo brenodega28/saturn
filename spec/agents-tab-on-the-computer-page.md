@@ -1,6 +1,6 @@
 ---
 title: Agents tab on the computer page
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Mac Dev, reason: Builds the tab and rows against the frozen contract, model: sonnet, model_reason: "Small, well-scoped UI work"}
@@ -32,10 +32,10 @@ Split MachinePageView into two tabs: Overview (current content, unchanged) and A
 
 ## Acceptance criteria
 
-- [ ] The computer page shows Overview and Agents tabs and Overview is unchanged
-- [ ] Rows show the four states correctly and Update is enabled only when an update is available
-- [ ] Clicking Update sends agentCLIs.update and the row follows the event to the new version
-- [ ] Light and dark render-view screenshots of every state are attached
+- [x] The computer page shows Overview and Agents tabs and Overview is unchanged
+- [x] Rows show the four states correctly and Update is enabled only when an update is available
+- [x] Clicking Update sends agentCLIs.update and the row follows the event to the new version
+- [x] Light and dark render-view screenshots of every state are attached
 
 ## Verification
 

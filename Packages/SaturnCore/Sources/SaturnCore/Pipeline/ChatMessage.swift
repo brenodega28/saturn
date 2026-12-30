@@ -160,6 +160,9 @@ public struct SpecDraftInfo: Codable, Sendable, Hashable {
     public var workers: [SpecWorker]?
     public var tasks: [SpecDraftTask]?
     public var majorTaskId: Int64?
+    public var createdTaskId: Int64?
+
+    public var startedTaskId: Int64? { createdTaskId ?? majorTaskId }
 
     public init(
         version: Int, criteria: Int, review: SpecReviewStatus, draftId: String? = nil, brief: String? = nil, criteriaText: [String]? = nil,
@@ -245,12 +248,27 @@ extension AppDatabase {
         }
     }
 
-    public func markSpecDraftStarted(chatId: Int64, draftId: String?, runId: Int64?) throws {
+    public func markSpecDraftStarted(chatId: Int64, draftId: String?, runId: Int64?, createdTaskId: Int64?) throws {
         try writer.write { db in
             try db.execute(
-                sql: "UPDATE chatMessage SET status = ?, runId = ? WHERE taskId = ? AND kind = ? AND status = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?",
-                arguments: [ProposalStatus.started.rawValue, runId, chatId, ChatMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue, draftId ?? ""]
+                sql: """
+                    UPDATE chatMessage SET status = ?, runId = ?, text = CASE WHEN ? IS NULL THEN text ELSE json_set(text, '$.createdTaskId', ?) END
+                    WHERE taskId = ? AND kind = ? AND status = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?
+                    """,
+                arguments: [
+                    ProposalStatus.started.rawValue, runId, createdTaskId, createdTaskId,
+                    chatId, ChatMessageKind.specDraft.rawValue, ProposalStatus.open.rawValue, draftId ?? "",
+                ]
             )
+        }
+    }
+
+    public func startedSpecDraft(chatId: Int64, draftId: String?) throws -> ChatMessage? {
+        try writer.read { db in
+            try ChatMessage.fetchOne(db, sql: """
+                SELECT * FROM chatMessage WHERE taskId = ? AND kind = ? AND status = ? AND ifnull(json_extract(text, '$.draftId'), '') = ?
+                ORDER BY createdAt DESC, id DESC LIMIT 1
+                """, arguments: [chatId, ChatMessageKind.specDraft.rawValue, ProposalStatus.started.rawValue, draftId ?? ""])
         }
     }
 

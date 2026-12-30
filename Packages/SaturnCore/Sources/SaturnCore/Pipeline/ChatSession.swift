@@ -516,7 +516,7 @@ public final class ChatSession {
         for message in messages.reversed() {
             if message.kind == .user || message.kind == .agent { break }
             guard message.kind == .note,
-                  TaskReport.wokeCommander(message, database: database) == false else { continue }
+                  message.title == SpecDraftNotes.approvedTitle || TaskReport.wokeCommander(message, database: database) == false else { continue }
             updates.append("- \(message.text)")
         }
         guard !updates.isEmpty else { return nil }

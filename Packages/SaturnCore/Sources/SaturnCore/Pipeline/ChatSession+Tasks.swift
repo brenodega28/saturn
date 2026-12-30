@@ -12,6 +12,7 @@ extension ChatSession: TaskHost {
         do {
             let created = try await createTasks(fromDraft: draftId, dependsOn: [], inChat: chatId)
             guard let first = created.first(where: { database.waitingOn($0).isEmpty }) ?? created.first else { throw SpecReviewError.noDraft }
+            noteApproval(of: document, draftId: draftId, created: created, in: chat)
             return first
         } catch {
             if document.status != .approved, (try? store.draft(projectId: chat.projectId, taskId: chatId, draftId: draftId)) != nil {
@@ -65,6 +66,14 @@ extension ChatSession: TaskHost {
         return [try await launchTask(document, draftId: draftId, source: source, chat: chat, project: project, dependsOn: dependsOn)]
     }
 
+    private func noteApproval(of document: SpecDocument, draftId: String?, created: [Chat], in chat: Chat) {
+        guard let chatId = chat.id else { return }
+        let major = created.first?.majorTaskId.flatMap { try? database.task(id: $0) }
+        let task = major ?? created.first
+        let text = SpecDraftNotes.approved(title: document.title, draftId: draftId, task: task?.id, taskTitle: task?.title)
+        _ = try? database.insert(ChatMessage(projectId: chat.projectId, taskId: chatId, kind: .note, text: text, title: SpecDraftNotes.approvedTitle, createdAt: .now))
+    }
+
     static let dependenciesOnSSHHost = "Tasks on SSH hosts can’t depend on other tasks yet. Draft them as separate specs without depends_on."
     static let roadmapWithDependsOn = "This draft is a roadmap: its tasks list their own depends_on. Call create_task with only its draft_id."
 
@@ -95,11 +104,11 @@ extension ChatSession: TaskHost {
         await retireDraft(source: source, chatId: chatId, draftId: draftId)
         let created = try database.task(id: taskId) ?? task
         guard database.waitingOn(created).isEmpty else {
-            try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: nil)
+            try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: nil, createdTaskId: taskId)
             return created
         }
         let run = try await startTask(created, in: project)
-        try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: run.id)
+        try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: run.id, createdTaskId: taskId)
         return try database.task(id: taskId) ?? created
     }
 
@@ -129,7 +138,7 @@ extension ChatSession: TaskHost {
                 failures.append(error.localizedDescription)
             }
         }
-        try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: firstRunId)
+        try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: firstRunId, createdTaskId: major.id)
         let refreshed = created.map { task in task.id.flatMap { try? database.task(id: $0) } ?? task }
         if let majorId = major.id {
             try database.linkSpecDraft(chatId: chatId, draftId: draftId, majorTaskId: majorId, tasks: refreshed)

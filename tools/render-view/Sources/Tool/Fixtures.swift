@@ -228,7 +228,7 @@ enum FixtureCatalog {
             }
             .padding(12)
         },
-        ViewFixture(view: "CommanderRowLabel", name: "states", size: CGSize(width: 300, height: 150)) {
+        ViewFixture(view: "CommanderRowLabel", name: "states", size: CGSize(width: 300, height: 230)) {
             VStack(alignment: .leading, spacing: 4) {
                 CommanderRowLabel(title: "saturn", subtitle: "Local", badge: .none, openTitle: {})
                 CommanderRowLabel(title: "monorepo", subtitle: "Local", badge: .none, openTitle: {}, appsRunning: true)
@@ -276,7 +276,7 @@ enum FixtureCatalog {
         ViewFixture(view: "ChatComposerToolbar", name: "machine-picker", size: ComposerToolbarFixtures.size) {
             ComposerToolbarFixtures.toolbar(plan: PlanOptions(mode: .spec, grill: .standard), machines: AddMachineFixtures.machines, machine: AddMachineFixtures.machines[1])
         },
-        ViewFixture(view: "CommanderGlyph", name: "idle", size: CGSize(width: 120, height: 60)) {
+        ViewFixture(view: "CommanderGlyph", name: "idle", size: CGSize(width: 190, height: 70)) {
             HStack(spacing: 18) {
                 CommanderGlyph(badge: .none)
                 CommanderGlyph(badge: .needsYou, needsYou: 2)
@@ -284,7 +284,7 @@ enum FixtureCatalog {
             }
             .padding(18)
         },
-        ViewFixture(view: "CommanderGlyph", name: "running", size: CGSize(width: 120, height: 60)) {
+        ViewFixture(view: "CommanderGlyph", name: "running", size: CGSize(width: 190, height: 70)) {
             HStack(spacing: 18) {
                 CommanderGlyph(badge: .none, appsRunning: true)
                 CommanderGlyph(badge: .needsYou, needsYou: 2, appsRunning: true)

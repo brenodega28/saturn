@@ -88,8 +88,8 @@ final class FrameTap: Sendable {
             let notes = try h.host.database.chatMessages(taskId: chat.id!).filter { $0.kind == .note }.map(\.text)
             #expect(notes.contains("Needs a value: API_TOKEN — The app calls the payments API"))
 
-            let untouched = try await client.send(EnvCommands.Touch(projectId: projectId, name: "API_TOKEN"))
-            #expect(untouched.variable.requested && !untouched.variable.hasValue && untouched.variable.touchedAt != nil)
+            let listedRequested = try await client.send(EnvCommands.List(projectId: projectId))
+            #expect(listedRequested.variables.first { $0.name == "API_TOKEN" }?.requested == true)
 
             try store.set(Self.laterSecret, name: "API_TOKEN", projectId: projectId)
             let heardBefore = heard.count

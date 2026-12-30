@@ -123,9 +123,7 @@ struct CommanderGlyph: View {
 
     var body: some View {
         SaturnMark(style: .orbiting, tint: appsRunning ? Tokens.spaceGreen : Tokens.idle, animated: appsRunning)
-            .frame(width: 14, height: 14)
             .frame(width: 22, height: 22)
-            .background(Tokens.fill, in: .rect(cornerRadius: 7, style: .continuous))
             .overlay(alignment: .topTrailing) { corner }
             .accessibilityHidden(true)
     }
@@ -264,6 +262,7 @@ struct ChatHistoryItems: View {
         }
         if !project.isGlobal, let id = project.id {
             Divider()
+            Button("Environment Variables…") { model.environmentProject = workspace.ref(id) }
             Button("Add Machine…") { model.addMachineProject = workspace.ref(id) }
             if let list = workspace.machines(in: project) {
                 ForEach(list.active.filter { !$0.isHome }) { machine in

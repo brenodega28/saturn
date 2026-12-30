@@ -140,7 +140,11 @@ extension AppDatabase {
     public func touchEnv(projectId: Int64, name: String, hasValue: Bool, at date: Date = .now) throws -> ProjectEnvironmentMetadata {
         try writer.write { db in
             var metadata = try Self.envMetadata(projectId: projectId, name: name, db: db)
-            if hasValue { metadata.requested = false }
+            guard hasValue else {
+                _ = try metadata.delete(db)
+                return metadata
+            }
+            metadata.requested = false
             metadata.touchedAt = date
             try metadata.save(db)
             return metadata

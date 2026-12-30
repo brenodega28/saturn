@@ -22,6 +22,7 @@ public struct HostOptions: Sendable {
     public var fleetBackoff: [Duration]?
     public var skipsInitialEnvironmentCheck: Bool
     public var remoteAccessShutdownGrace: Duration
+    public var projectEnvironment: (any ProjectEnvironmentStore)?
 
     public init(
         claudeExecutable: URL? = nil,
@@ -42,7 +43,8 @@ public struct HostOptions: Sendable {
         claudeLimits: PlanLimitsPoller.ClaudeFetch? = nil,
         antigravityLimits: PlanLimitsPoller.AntigravityFetch? = nil,
         skipsInitialEnvironmentCheck: Bool = false,
-        remoteAccessShutdownGrace: Duration = .seconds(2)
+        remoteAccessShutdownGrace: Duration = .seconds(2),
+        projectEnvironment: (any ProjectEnvironmentStore)? = nil
     ) {
         self.claudeLimits = claudeLimits
         self.antigravityLimits = antigravityLimits
@@ -63,6 +65,7 @@ public struct HostOptions: Sendable {
         self.providerMode = providerMode
         self.skipsInitialEnvironmentCheck = skipsInitialEnvironmentCheck
         self.remoteAccessShutdownGrace = remoteAccessShutdownGrace
+        self.projectEnvironment = projectEnvironment
     }
 }
 
@@ -84,6 +87,7 @@ public final class SaturnHost {
     public let specReviews: SpecReviews
     public let activityFeed: TaskActivityFeed
     public let apps: AppInstanceManager
+    public let projectEnvironment: ProjectEnvironment
     public let originFetches = OriginFetchThrottle()
     public private(set) var planLimits: PlanLimitsPoller!
     private var hasPlanLimitReading = false
@@ -184,6 +188,7 @@ public final class SaturnHost {
         self.specReviews = SpecReviews(paths: paths, database: database) { throw LavishError.packageMissing }
         self.activityFeed = TaskActivityFeed(database: database, paths: paths)
         self.apps = AppInstanceManager(environment: environment, killGracePeriod: options.stopGracePeriod)
+        self.projectEnvironment = ProjectEnvironment(store: options.projectEnvironment ?? KeychainProjectEnvironmentStore(), database: database)
         self.fleet = FleetBridge(
             database: database, clientID: identity.id, replicasDirectory: paths.root.appending(path: "fleet", directoryHint: .isDirectory),
             transport: options.fleetTransport
@@ -227,6 +232,7 @@ public final class SaturnHost {
         wireFleet()
         wireProjectMachines()
         wireApps()
+        wireEnv()
         machine.onProgress = { [weak self] report in self?.server?.broadcast(.event(.machineDiagnostics(report))) }
         registerCommands()
     }

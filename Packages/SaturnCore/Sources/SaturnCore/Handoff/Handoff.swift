@@ -436,6 +436,7 @@ public enum HandoffMessage: Sendable, Hashable {
     case messageMergeAgent(String)
     case manageProject(ProjectAction)
     case appTool(AppToolAction)
+    case envTool(EnvToolAction)
 }
 
 public struct MergeReport: Sendable, Hashable {
@@ -599,6 +600,8 @@ public enum HandoffTool: String, Sendable, CaseIterable {
     case startApp = "start_app"
     case stopApp = "stop_app"
     case appLogs = "app_logs"
+    case listEnvVars = "list_env_vars"
+    case requestEnvVar = "request_env_var"
 
     public static let mergeQueueTools: Set<HandoffTool> = [.mergeQueue, .reorderMergeQueue, .holdMerge, .removeFromMergeQueue]
 
@@ -607,6 +610,8 @@ public enum HandoffTool: String, Sendable, CaseIterable {
     public static let chatOwnerTools: Set<HandoffTool> = [.messageAgent, .listAgents, .spawnAgent, .stopAgent, .deleteAgent]
 
     public static let commanderAppTools: Set<HandoffTool> = [.listApps, .startApp, .stopApp, .appLogs]
+
+    public static let envTools: Set<HandoffTool> = [.listEnvVars, .requestEnvVar]
 
     static let appGateRule = "Every call posts a Run apps card in this chat and does nothing until the user answers; no earlier answer or setting skips it. End your turn after calling it; Saturn messages you with the result or the denial."
 
@@ -684,6 +689,10 @@ public enum HandoffTool: String, Sendable, CaseIterable {
             "Stop a named app instance of this project: Saturn ends its whole process group. \(HandoffTool.appProjectRule) \(HandoffTool.appGateRule)"
         case .appLogs:
             "Read the last lines a named app instance of this project printed, oldest first (default 200). \(HandoffTool.appProjectRule)"
+        case .listEnvVars:
+            "List the environment variables this project's setup script, checks and apps get: each name, whether it has a value and whether someone asked the user for one. Values are never shown to agents."
+        case .requestEnvVar:
+            "Ask the user for a value for an environment variable this project needs, such as an API key a check or the app reads. Give its name (capital letters, digits and underscores) and why it's needed. Saturn posts the request in the Commander chat; the user enters the value in Saturn and it reaches the setup script, checks and apps, never agents. Don't wait for it in this turn."
         case .holdMerge:
             "Hold a queued task until another task merges, for example one that builds on it; it then merges right after that task. Leave until_task_id out to release the hold."
         case .removeFromMergeQueue:

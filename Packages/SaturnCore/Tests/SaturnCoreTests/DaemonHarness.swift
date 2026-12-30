@@ -30,13 +30,14 @@ struct DaemonHarness {
     static func make(
         mode: String = "workflow",
         retention: Int = ChangeLog.defaultRetention,
-        launcher: any AgentProcessLauncher = InProcessAgentLauncher()
+        launcher: any AgentProcessLauncher = InProcessAgentLauncher(),
+        projectEnvironment: any ProjectEnvironmentStore = InMemoryProjectEnvironmentStore()
     ) async throws -> DaemonHarness {
         let repo = try await TestRepository.make()
         let bin = try FakeClaude.install()
         try mode.write(to: bin.appending(path: "mode"), atomically: true, encoding: .utf8)
         let data = DaemonTestPaths.shortDirectory()
-        let options = hostOptions(bin: bin, retention: retention, launcher: launcher)
+        let options = hostOptions(bin: bin, retention: retention, launcher: launcher, projectEnvironment: projectEnvironment)
         let host = try await SaturnHost.start(paths: AppPaths(root: data), secrets: InMemorySecretStore(), options: options)
         return DaemonHarness(repo: repo, bin: bin, data: data, clientRoot: DaemonTestPaths.shortDirectory("ec"), host: host)
     }
@@ -44,7 +45,8 @@ struct DaemonHarness {
     static func hostOptions(
         bin: URL,
         retention: Int = ChangeLog.defaultRetention,
-        launcher: any AgentProcessLauncher = InProcessAgentLauncher()
+        launcher: any AgentProcessLauncher = InProcessAgentLauncher(),
+        projectEnvironment: any ProjectEnvironmentStore = InMemoryProjectEnvironmentStore()
     ) -> HostOptions {
         var environment = ProcessInfo.processInfo.environment
         environment["FAKE_DIR"] = bin.path
@@ -60,13 +62,14 @@ struct DaemonHarness {
             runsBackgroundLoops: false,
             providerMode: .claudeSignIn,
             skipsInitialEnvironmentCheck: true,
-            remoteAccessShutdownGrace: .milliseconds(100)
+            remoteAccessShutdownGrace: .milliseconds(100),
+            projectEnvironment: projectEnvironment
         )
     }
 
     func restarted() async throws -> DaemonHarness {
         await host.stop()
-        let host = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: Self.hostOptions(bin: bin))
+        let host = try await SaturnHost.start(paths: paths, secrets: InMemorySecretStore(), options: Self.hostOptions(bin: bin, projectEnvironment: self.host.projectEnvironment.store))
         return DaemonHarness(repo: repo, bin: bin, data: data, clientRoot: clientRoot, host: host)
     }
 

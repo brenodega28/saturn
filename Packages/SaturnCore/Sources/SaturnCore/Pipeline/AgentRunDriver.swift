@@ -95,6 +95,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
     public weak var projectHost: (any ProjectManagementHost)?
     var pendingProjectActions: [Int64: PendingProjectAction] = [:]
     public weak var appHost: (any AppToolHost)?
+    public weak var envHost: (any EnvToolHost)?
     var pendingAppActions: [Int64: PendingAppAction] = [:]
     public var daemonID: DaemonID?
     private(set) lazy var questionRelay = QuestionRelay { [weak self] runId, batch in self?.deliverQuestions(batch, runId: runId) }
@@ -119,7 +120,10 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
         let ownsChat = agent.ownsChat
         if ownsChat, let request = mainChat(of: agent) {
             var tools = commanderTools(agent, chat: request)
-            if !isGlobal(request) { tools.insert(.messageMergeAgent) }
+            if !isGlobal(request) {
+                tools.insert(.messageMergeAgent)
+                tools.formUnion(envTools(for: agent))
+            }
             return tools
         }
         if ownsChat, majorTaskChat(of: agent) != nil { return HandoffTool.majorTaskTools }
@@ -129,7 +133,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
         if ownsChat, agent.taskId != nil { chatTools.formUnion([.setChatStatus, .replySpec, .resolveRunHold, .postRepoRating]) }
         if ownsChat, let taskId = agent.taskId, let chat = (try? runtime.database.task(id: taskId)) ?? nil, chat.isOnboarding, !isGlobal(chat) { chatTools.insert(.proposeSetup) }
         let spawnedTools: Set<HandoffTool> = agent.spawnedById == nil ? [] : [.messageAgent, .askHuman, .submitResult]
-        let requestTools = chatTools.union(chatOwnerTools).union(spawnedTools).union([.readChat])
+        let requestTools = chatTools.union(chatOwnerTools).union(spawnedTools).union([.readChat]).union(envTools(for: agent))
         guard agent.runId != nil else { return requestTools }
         var tools: Set<HandoffTool> = requestTools.union([.askHuman, .createPin, .attachEvidence])
         if ownsChat { tools.formUnion([.submitPlan, .submitVerdict]) }
@@ -145,6 +149,11 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
         #if DEBUG
         runtime.debugTrace?.handoff(message, from: agent)
         #endif
+        let reply = try await handle(message, from: agent, agentID: agentID)
+        return runtime.projectRedactor(projectId: agent.projectId).redact(reply)
+    }
+
+    private func handle(_ message: HandoffMessage, from agent: Agent, agentID: Int64) async throws -> String {
         switch message {
         case .plan(let plan):
             let others = plan.tasks.filter { $0.agent != .builder }
@@ -357,6 +366,8 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
             return try manageProject(action, from: agent)
         case .appTool(let action):
             return try await runAppTool(action, from: agent)
+        case .envTool(let action):
+            return try runEnvTool(action, from: agent)
         }
     }
 

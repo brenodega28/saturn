@@ -93,11 +93,16 @@ public struct CheckRunner: Sendable {
     public var environment: [String: String]
     public var killGracePeriod: Duration
     public var minute: Duration
+    public var redactor: OutputRedactor
 
-    public init(environment: [String: String], killGracePeriod: Duration = .seconds(3), minute: Duration = .seconds(60)) {
+    public init(
+        environment: [String: String], killGracePeriod: Duration = .seconds(3), minute: Duration = .seconds(60),
+        redactor: OutputRedactor = .none
+    ) {
         self.environment = environment
         self.killGracePeriod = killGracePeriod
         self.minute = minute
+        self.redactor = redactor
     }
 
     public func run(_ checks: [CheckDefinition], in directory: URL, variables: [String: String] = [:], logDirectory: URL) async -> [CheckResult] {
@@ -129,9 +134,10 @@ public struct CheckRunner: Sendable {
             case .timedOut:
                 result.status = .timedOut
             }
-            result.output = ShellScript.tail(of: log, lines: Self.outputLineCount)
+            redactor.redactFile(at: log)
+            result.output = redactor.redact(ShellScript.tail(of: log, lines: Self.outputLineCount))
         } catch {
-            result.output = error.localizedDescription
+            result.output = redactor.redact(error.localizedDescription)
         }
         result.durationSeconds = (ContinuousClock.now - started) / .seconds(1)
         return result

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AGENT_CLIS_CHECK, AGENT_CLIS_LIST, AGENT_CLIS_UPDATE, agentCLIsFromEvent, appInstancesFromEvent, decodeJSONData, decodeLive, decodeMessage, encodeJSONData, encodeMessage, type DaemonEvent } from '../src/protocol'
+import { AGENT_CLIS_CHECK, AGENT_CLIS_LIST, AGENT_CLIS_UPDATE, agentCLIsFromEvent, appInstancesFromEvent, envChangedFromEvent, decodeJSONData, decodeLive, decodeMessage, encodeJSONData, encodeMessage, type DaemonEvent } from '../src/protocol'
 
 describe('protocol', () => {
   it('encodes enum cases the way Swift’s synthesized Codable does', () => {
@@ -48,5 +48,15 @@ describe('protocol', () => {
     expect(event?.projectId).toBe(4)
     expect(event?.instances[0]).toMatchObject({ name: 'web', state: 'running', ports: [5173], startedAt: '1970-01-01T00:00:00Z' })
     expect(appInstancesFromEvent({ shuttingDown: {} })).toBeNull()
+  })
+
+  it('decodes the env.changed event without any value', () => {
+    const wire = '{"event":{"_0":{"env.changed":{"projectId":4,"variables":[{"name":"API_TOKEN","hasValue":false,"requested":true,"requestedBy":"Pilot 7","reason":"Calls the API","requestedAt":"2027-01-15T08:00:00Z"}]}}}}'
+    const decoded = decodeMessage(wire)
+    expect(decoded.kind).toBe('event')
+    const event = envChangedFromEvent(decoded.value as DaemonEvent)
+    expect(event?.projectId).toBe(4)
+    expect(event?.variables[0]).toEqual({ name: 'API_TOKEN', hasValue: false, requested: true, requestedBy: 'Pilot 7', reason: 'Calls the API', requestedAt: '2027-01-15T08:00:00Z' })
+    expect(envChangedFromEvent({ shuttingDown: {} })).toBeNull()
   })
 })

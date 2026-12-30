@@ -287,6 +287,13 @@ extension HandoffTool {
                 "lines": .object(["type": .string("integer"), "description": .string("How many of the last lines to return; defaults to 200")]),
                 "project": string("Leave out: the tool acts on this chat's own project"),
             ], required: ["name"])
+        case .listEnvVars:
+            return object([:], required: [])
+        case .requestEnvVar:
+            return object([
+                "name": string("The variable name, such as STRIPE_API_KEY: capital letters, digits and underscores"),
+                "reason": string("Why the project needs it, in one line the user reads"),
+            ], required: ["name", "reason"])
         case .holdMerge:
             return object([
                 "task_id": taskID,

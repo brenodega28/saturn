@@ -393,6 +393,34 @@ import Testing
         #expect(try fixture.notes().filter { $0.hasPrefix("Merged “Add alpha”") }.count == 1)
     }
 
+    @Test func restartingHandsConflictAndResolvingItemsToTheMergeAgentAgain() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.harness.cleanUp() }
+        _ = try await fixture.approvedRun("Rewrite readme", files: ["README.md": "first\n"])
+        let second = try await fixture.approvedRun("Rewrite readme again", files: ["README.md": "second\n"])
+        let third = try await fixture.approvedRun("Rewrite readme once more", files: ["README.md": "third\n"])
+        await fixture.drain()
+        try await fixture.waitForMerger()
+        try await fixture.harness.database.writer.write { db in
+            try db.execute(sql: "UPDATE mergeQueue SET state = 'resolving' WHERE runId = ?", arguments: [second.id!])
+        }
+        #expect(try fixture.state(of: third) == .conflict)
+
+        fixture.queue = MergeQueue(driver: fixture.driver, engine: fixture.engine)
+        fixture.listen()
+        try fixture.queue.recover()
+        try fixture.queue.recover()
+        try await fixture.waitForMerger(prompts: 2)
+        try await Task.sleep(for: .milliseconds(60))
+
+        let agents = fixture.queue.mergeAgents
+        #expect(agents.current[fixture.projectId] == second.taskId)
+        #expect(agents.waiting(projectId: fixture.projectId) == [third.taskId])
+        #expect(fixture.mergerPrompts.count == 2)
+        #expect(fixture.mergerPrompts[1].prompt.contains("merging task \(second.taskId)"))
+        #expect(!fixture.mergerPrompts[1].prompt.contains("Message from the Commander"))
+    }
+
     @Test func globalCommanderTasksQueueInTheirProjectAndConflictsGoToTheProjectsMergeAgent() async throws {
         let fixture = try await makeFixture()
         defer { fixture.harness.cleanUp() }

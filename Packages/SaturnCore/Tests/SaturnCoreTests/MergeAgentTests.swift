@@ -227,6 +227,88 @@ import Testing
         #expect(fixture.mergerPrompts.last?.prompt == "Message from the Commander, passing on the user’s answer:\n\nKeep Gold")
     }
 
+    @Test func messageMergeAgentHandsAStuckConflictToANewMergeAgentWhenNoneIsWorking() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.harness.cleanUp() }
+        _ = try await fixture.approvedRun("Rewrite readme", files: ["README.md": "first\n"])
+        let second = try await fixture.approvedRun("Also rewrite readme", files: ["README.md": "second\n"])
+        await fixture.drain()
+        try await fixture.waitForMerger()
+        let oldMerger = try #require(fixture.merger)
+        try await fixture.harness.database.writer.write { db in
+            try db.execute(sql: "UPDATE agent SET archivedAt = ? WHERE id = ?", arguments: [Date(), oldMerger.id!])
+        }
+        fixture.queue = MergeQueue(driver: fixture.driver, engine: fixture.engine)
+        fixture.listen()
+        let commander = try fixture.harness.runtime.createChatOwner(in: fixture.harness.project, taskId: fixture.mainChat.id!).agent
+
+        let reply = try await fixture.driver.receive(.messageMergeAgent("Keep Gold"), from: commander.id!)
+        try await fixture.waitForMerger(prompts: 2)
+
+        #expect(reply.contains("No merge agent was working on task \(second.taskId)"))
+        let prompt = try #require(fixture.mergerPrompts.last?.prompt)
+        #expect(prompt.contains("merging task \(second.taskId)"))
+        #expect(prompt.hasSuffix("\n\nMessage from the Commander, passing on the user’s answer:\n\nKeep Gold"))
+        let merger = try #require(fixture.merger)
+        #expect(merger.id != oldMerger.id && fixture.mergerPrompts.last?.agent.id == merger.id)
+        #expect(fixture.queue.mergeAgents.current[fixture.projectId] == second.taskId)
+    }
+
+    @Test func messageMergeAgentRefusesWhenNothingIsInConflictOrFailed() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.harness.cleanUp() }
+        let commander = try fixture.harness.runtime.createChatOwner(in: fixture.harness.project, taskId: fixture.mainChat.id!).agent
+        let alpha = try await fixture.approvedRun("Add alpha", files: ["alpha.txt": "a\n"])
+        await fixture.drain()
+        #expect(try fixture.state(of: alpha) == .merged)
+
+        do {
+            _ = try await fixture.driver.receive(.messageMergeAgent("Keep Gold"), from: commander.id!)
+            Issue.record("message_merge_agent didn’t refuse")
+        } catch HandoffError.notAllowed(let reason) {
+            #expect(reason.contains("Nothing in this project’s merge queue is in conflict or failed"))
+        }
+        #expect(fixture.mergerPrompts.isEmpty && fixture.merger == nil)
+    }
+
+    @Test func aMergeAgentThatGivesUpCanBeRetriedWithMessageMergeAgent() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.harness.cleanUp() }
+        try await fixture.driver.ensureServer()
+        fixture.queue.mergeAgents.deliver = { [weak fixture] session, prompt in
+            fixture?.mergerPrompts.append((session.agent, prompt))
+            session.send(prompt)
+        }
+        _ = try await fixture.approvedRun("Rewrite readme", files: ["README.md": "first\n"])
+        let second = try await fixture.approvedRun("Also rewrite readme", files: ["README.md": "second\n"])
+        await fixture.drain()
+        try await waitUntil(timeout: .seconds(60)) { fixture.wakes.contains { $0.prompt.contains("ended its turn twice") } }
+
+        let note = try #require(try fixture.notes().first { $0.contains("ended its turn twice without reporting on task \(second.taskId)") })
+        #expect(note.contains("The Commander can retry with `\(HandoffTool.messageMergeAgent.qualifiedName)`."))
+        #expect(fixture.queue.mergeAgents.current[fixture.projectId] == nil)
+        let merger = try #require(fixture.merger)
+        try await waitUntil(timeout: .seconds(30)) { fixture.harness.runtime.session(for: merger)?.isRunning == false }
+        let commander = try fixture.harness.runtime.createChatOwner(in: fixture.harness.project, taskId: fixture.mainChat.id!).agent
+
+        let before = fixture.mergerPrompts.count
+        let reply = try await fixture.driver.receive(.messageMergeAgent("Try again"), from: commander.id!)
+        try await fixture.waitForMerger(prompts: before + 1)
+
+        #expect(reply.contains("handed it the conflict again"))
+        let retry = fixture.mergerPrompts[before]
+        #expect(retry.agent.id == merger.id)
+        #expect(retry.prompt.contains("merging task \(second.taskId)"))
+        #expect(retry.prompt.hasSuffix("Message from the Commander, passing on the user’s answer:\n\nTry again"))
+    }
+
+    @Test func theGiveUpNotePointsTheCommanderAtMessageMergeAgent() {
+        let note = MergeAgents.gaveUp(taskId: 277)
+        #expect(note.hasPrefix("The merge agent ended its turn twice without reporting on task 277."))
+        #expect(note.contains(HandoffTool.messageMergeAgent.qualifiedName))
+        #expect(MergeQueue.stoppedPrompt(taskId: 277, reason: note).contains("Saturn hands the task to a merge agent again"))
+    }
+
     @Test func reportToCommanderDecodesItsArguments() throws {
         let report = try HandoffTool.reportToCommander.decode(.object(["summary": .string("Blocked"), "needs_user": .bool(true), "question": .string("Gold or Premium?")]))
         #expect(report == .reportToCommander(MergeReport(summary: "Blocked", needsUser: true, question: "Gold or Premium?")))

@@ -275,7 +275,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
         """
     }
 
-    public static let delegateRule = "You do the work yourself, like Claude Code: run commands, read and edit files and commit, and push with the user's OK. Use your own judgement to hand work to a Pilot instead (create_task in Vibe mode, draft_spec otherwise) when it can run in the background or would keep the user waiting, such as changes that span many files, build the app or run long suites; it then gets its own worktree, checks and review."
+    public static let delegateRule = "You do the work yourself, like Claude Code: run commands, read and edit files and commit, and push with the user's OK. \(PlanGuide.draftOnlyWhenAsked) Once asked, use your own judgement to hand work to a Pilot instead (create_task in Vibe mode, draft_spec otherwise) when it can run in the background or would keep the user waiting, such as changes that span many files, build the app or run long suites; it then gets its own worktree, checks and review."
 
     public static func delegatingSystemPrompt(
         agentName: String, directory: URL, canOpenWorktree: Bool = false, shellRules rules: String, selfService: String = ownerSelfService

@@ -90,11 +90,6 @@ extension AgentRunDriver {
         }
     }
 
-    func tellAgent(_ agentId: Int64, _ text: String) {
-        guard let agent = try? runtime.database.agent(id: agentId) else { return }
-        runtime.session(for: agent)?.send(text)
-    }
-
     static func describe(_ instances: [AppInstance], project: Project) -> String {
         guard !instances.isEmpty else { return "No apps of \(project.name) have run since Saturn started." }
         return instances.map(describe).joined(separator: "\n")

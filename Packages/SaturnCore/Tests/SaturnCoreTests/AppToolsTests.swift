@@ -85,6 +85,12 @@ import Testing
         }
     }
 
+    @Test func runAppsAndManageProjectsAreBothAlwaysAsk() {
+        #expect(PermissionCapability.alwaysAsk == [.manageProjects, .runApps])
+        #expect(PermissionCapability.configurable.allSatisfy { !PermissionCapability.alwaysAsk.contains($0) })
+        #expect(PermissionCapability.manageProjects.defaultLevel == .ask && PermissionCapability.runApps.defaultLevel == .ask)
+    }
+
     @Test func toolArgumentsDecode() throws {
         #expect(try HandoffTool.listApps.decode(.object([:])) == .appTool(.list))
         #expect(try HandoffTool.startApp.decode(.object([

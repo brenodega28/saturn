@@ -258,6 +258,12 @@ enum FixtureCatalog {
         ViewFixture(view: "AddMachineSheet", name: "different-history", size: CGSize(width: 600, height: 380)) {
             AddMachineFixtures.sheet(error: "That folder has a different history. Saturn root commit 3f9c2ab71d04e8c5a6b0f1d2e3a4b5c6d7e8f901, build-box root commit 9a1b2c3d4e5f60718293a4b5c6d7e8f9012a3b4c. Nothing was linked.")
         },
+        ViewFixture(view: "EnvironmentVariablesView", name: "populated", size: CGSize(width: 600, height: 560)) {
+            EnvironmentVariablesFixtures.view(rows: EnvironmentVariablesFixtures.populated)
+        },
+        ViewFixture(view: "EnvironmentVariablesView", name: "empty", size: CGSize(width: 600, height: 340)) {
+            EnvironmentVariablesFixtures.view(rows: [])
+        },
         ViewFixture(view: "ChatComposerToolbar", name: "machine-picker", size: ComposerToolbarFixtures.size) {
             ComposerToolbarFixtures.toolbar(plan: PlanOptions(mode: .spec, grill: .standard), machines: AddMachineFixtures.machines, machine: AddMachineFixtures.machines[1])
         },
@@ -1601,4 +1607,23 @@ enum OrbitFixtures {
         OrbitCheck(kind: .lockedDatabase, status: .fixed, detail: "Stopped another Orbit (pid 8123) that held saturn.sqlite."),
         OrbitCheck(kind: .launchAgent, status: .fixed, detail: "Registered Orbit’s login item again."),
     ])
+}
+
+@MainActor
+enum EnvironmentVariablesFixtures {
+    static let populated: [EnvVariable] = [
+        EnvVariable(name: "DATABASE_URL", hasValue: true, reason: "Postgres connection for the integration tests"),
+        EnvVariable(name: "STRIPE_API_KEY", hasValue: true, reason: "Sandbox key for checkout tests"),
+        EnvVariable(name: "SENTRY_DSN", hasValue: true),
+        EnvVariable(name: "OPENAI_API_KEY", hasValue: false, requested: true, requestedBy: "Pilot", reason: "Needed to run the embeddings backfill script"),
+    ]
+
+    static func view(rows: [EnvVariable]) -> some View {
+        let values = Dictionary(uniqueKeysWithValues: rows.filter(\.hasValue).map { ($0.name, "value-of-\($0.name.lowercased())") })
+        let model = EnvironmentVariablesModel(
+            projectId: 1, store: InMemoryProjectEnvironmentStore([1: values]), list: { rows }, touch: { _ in }
+        )
+        return EnvironmentVariablesView(projectName: "Saturn", model: model, onClose: {})
+            .background(Theme.windowBackground)
+    }
 }

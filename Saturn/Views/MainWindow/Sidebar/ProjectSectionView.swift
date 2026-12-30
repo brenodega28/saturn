@@ -13,6 +13,7 @@ struct SidebarProject: Identifiable {
     let entry: Entry
     var drafts: [DraftSummary] = []
     var merge = ProjectMerge()
+    var appsRunning = false
 
     var id: String { entry.projectId }
     var needsAttention: Bool { entry.rank == 0 || !merge.ready.isEmpty }
@@ -119,7 +120,7 @@ struct ProjectRow: View {
         HStack(spacing: 0) {
             Button(action: open) {
                 HStack(spacing: 9) {
-                    CommanderGlyph(badge: project.badge, needsYou: project.entry.needsYouCount, running: project.entry.runningCount)
+                    CommanderGlyph(badge: project.badge, needsYou: project.entry.needsYouCount, running: project.entry.runningCount, appsRunning: project.appsRunning)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(project.project.name)
                             .font(.system(size: 13.5, weight: .semibold))

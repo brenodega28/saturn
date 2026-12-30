@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decodeJSONData, decodeLive, decodeMessage, encodeJSONData, encodeMessage } from '../src/protocol'
+import { appInstancesFromEvent, envChangedFromEvent, decodeJSONData, decodeLive, decodeMessage, encodeJSONData, encodeMessage, type DaemonEvent } from '../src/protocol'
 
 describe('protocol', () => {
   it('encodes enum cases the way Swift’s synthesized Codable does', () => {
@@ -26,5 +26,25 @@ describe('protocol', () => {
     const base = { drivingRunIDs: [1], waitingForCapacity: [], usageRevision: 0, environment: { hostName: 'h', homeDirectory: '/', providerReady: true }, mcpReady: true, startedAt: '' }
     expect(decodeLive({ ...base, agents: [74, agent] }).agents.get(74)?.isRunning).toBe(true)
     expect(decodeLive({ ...base, agents: { '74': agent } }).agents.get(74)?.isRunning).toBe(true)
+  })
+
+  it('decodes the app.instances event', () => {
+    const wire = '{"event":{"_0":{"app.instances":{"projectId":4,"instances":[{"projectId":4,"name":"web","command":"npm run dev","directory":"/tmp/x","branch":"main","state":"running","ports":[5173],"startedAt":"1970-01-01T00:00:00Z"}]}}}}'
+    const decoded = decodeMessage(wire)
+    expect(decoded.kind).toBe('event')
+    const event = appInstancesFromEvent(decoded.value as DaemonEvent)
+    expect(event?.projectId).toBe(4)
+    expect(event?.instances[0]).toMatchObject({ name: 'web', state: 'running', ports: [5173], startedAt: '1970-01-01T00:00:00Z' })
+    expect(appInstancesFromEvent({ shuttingDown: {} })).toBeNull()
+  })
+
+  it('decodes the env.changed event without any value', () => {
+    const wire = '{"event":{"_0":{"env.changed":{"projectId":4,"variables":[{"name":"API_TOKEN","hasValue":false,"requested":true,"requestedBy":"Pilot 7","reason":"Calls the API","requestedAt":"2027-01-15T08:00:00Z"}]}}}}'
+    const decoded = decodeMessage(wire)
+    expect(decoded.kind).toBe('event')
+    const event = envChangedFromEvent(decoded.value as DaemonEvent)
+    expect(event?.projectId).toBe(4)
+    expect(event?.variables[0]).toEqual({ name: 'API_TOKEN', hasValue: false, requested: true, requestedBy: 'Pilot 7', reason: 'Calls the API', requestedAt: '2027-01-15T08:00:00Z' })
+    expect(envChangedFromEvent({ shuttingDown: {} })).toBeNull()
   })
 })

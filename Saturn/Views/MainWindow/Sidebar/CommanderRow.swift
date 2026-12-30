@@ -18,7 +18,7 @@ struct CommanderRow: View {
         let isSelected = main?.id.map { model.activePage?.kind.shows(chat: $0, on: workspace.id) == true } ?? false
         HStack(spacing: 2) {
             Button { workspace.openMainChat(in: project) } label: {
-                CommanderRowLabel(title: title, subtitle: subtitle, badge: badge, openTitle: Self.opensProjectPage(project) ? { workspace.openProject(project) } : nil, backgroundJobs: main.flatMap { workspace.ownerSession(for: $0) }?.backgroundJobs.count ?? 0)
+                CommanderRowLabel(title: title, subtitle: subtitle, badge: badge, openTitle: Self.opensProjectPage(project) ? { workspace.openProject(project) } : nil, backgroundJobs: main.flatMap { workspace.ownerSession(for: $0) }?.backgroundJobs.count ?? 0, appsRunning: workspace.hasActiveApp(in: project))
             }
             .buttonStyle(.plain)
             HistoryMenu(project: project)
@@ -54,10 +54,11 @@ struct CommanderRowLabel: View {
     var needsYou = 0
     var running = 0
     var backgroundJobs = 0
+    var appsRunning = false
 
     var body: some View {
         HStack(spacing: 9) {
-            CommanderGlyph(badge: badge, needsYou: needsYou, running: running)
+            CommanderGlyph(badge: badge, needsYou: needsYou, running: running, appsRunning: appsRunning)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     if let openTitle {
@@ -118,11 +119,11 @@ struct CommanderGlyph: View {
     let badge: CommanderBadge
     var needsYou = 0
     var running = 0
+    var appsRunning = false
 
     var body: some View {
-        Image(systemName: "sparkles")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Tokens.accent)
+        SaturnMark(style: .orbiting, tint: appsRunning ? Tokens.spaceGreen : Tokens.idle, animated: appsRunning)
+            .frame(width: 14, height: 14)
             .frame(width: 22, height: 22)
             .background(Tokens.fill, in: .rect(cornerRadius: 7, style: .continuous))
             .overlay(alignment: .topTrailing) { corner }

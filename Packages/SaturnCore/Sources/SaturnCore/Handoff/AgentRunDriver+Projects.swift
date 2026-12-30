@@ -118,7 +118,7 @@ extension AgentRunDriver {
 
     func tellAgent(_ agentId: Int64, _ text: String) {
         guard let agent = try? runtime.database.agent(id: agentId) else { return }
-        runtime.session(for: agent)?.send(text)
+        runtime.session(for: agent)?.send(runtime.projectRedactor(projectId: agent.projectId).redact(text))
     }
 }
 

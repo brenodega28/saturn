@@ -22,10 +22,13 @@ public enum PermissionCapability: String, Sendable, Hashable, Codable, CaseItera
     case gitPush = "git_push"
     case riskyCommands = "risky_commands"
     case manageProjects = "manage_projects"
+    case runApps = "run_apps"
+
+    public static let alwaysAsk: Set<PermissionCapability> = [.manageProjects, .runApps]
 
     public static let configurable: [PermissionCapability] = allCases.filter { !$0.isAskedEveryTime }
 
-    public var isAskedEveryTime: Bool { self == .manageProjects }
+    public var isAskedEveryTime: Bool { Self.alwaysAsk.contains(self) }
 
     public var title: String {
         switch self {
@@ -36,6 +39,7 @@ public enum PermissionCapability: String, Sendable, Hashable, Codable, CaseItera
         case .gitPush: "Git push"
         case .riskyCommands: "Risky commands"
         case .manageProjects: "Manage projects"
+        case .runApps: "Run apps"
         }
     }
 
@@ -52,6 +56,7 @@ public enum PermissionCapability: String, Sendable, Hashable, Codable, CaseItera
         case .gitPush: "push: `\(request)`"
         case .riskyCommands: "run `\(request)`"
         case .manageProjects: "manage projects"
+        case .runApps: request.prefix(1).lowercased() + request.dropFirst()
         }
     }
 }

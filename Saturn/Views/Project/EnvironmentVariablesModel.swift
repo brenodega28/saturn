@@ -42,7 +42,8 @@ final class EnvironmentVariablesModel {
     @ObservationIgnored private let list: Lister
     @ObservationIgnored private let touch: Toucher
 
-    init(projectId: Int64, store: any ProjectEnvironmentStore, list: @escaping Lister, touch: @escaping Toucher) {
+    init(projectId: Int64, store: any ProjectEnvironmentStore, list: @escaping Lister, touch: @escaping Toucher, rows: [EnvVariableRow] = []) {
+        self.rows = rows
         self.projectId = projectId
         self.store = store
         self.list = list

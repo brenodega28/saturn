@@ -1621,7 +1621,8 @@ enum EnvironmentVariablesFixtures {
     static func view(rows: [EnvVariable]) -> some View {
         let values = Dictionary(uniqueKeysWithValues: rows.filter(\.hasValue).map { ($0.name, "value-of-\($0.name.lowercased())") })
         let model = EnvironmentVariablesModel(
-            projectId: 1, store: InMemoryProjectEnvironmentStore([1: values]), list: { rows }, touch: { _ in }
+            projectId: 1, store: InMemoryProjectEnvironmentStore([1: values]), list: { rows }, touch: { _ in },
+            rows: EnvVariableRow.merge(rows, values: values)
         )
         return EnvironmentVariablesView(projectName: "Saturn", model: model, onClose: {})
             .background(Theme.windowBackground)

@@ -205,7 +205,8 @@ public struct RemoteDaemonInstaller: Sendable {
         if reinstall, plan == .upToDate { plan = .upgrade }
         switch plan {
         case .upToDate:
-            if !state.isListening { try await waitUntilListening(state) }
+            if state.isListening { return state }
+            try await waitUntilListening(state)
         case .daemonIsNewer:
             throw RemoteDaemonInstallerError.daemonIsNewer(host)
         case .install:

@@ -15,6 +15,7 @@ extension SaturnHost {
         registerProjectMachineCommands()
         registerUsageCommands()
         registerMachineCommands()
+        registerAgentCLICommands()
         registerMergeQueueCommands()
         registerOriginCommands()
         registerEvalSuiteCommands()

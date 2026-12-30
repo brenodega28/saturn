@@ -314,6 +314,32 @@ export interface MachineFixArgs { fixID: MachineFixID }
 export interface MachineFixResult { topApps?: MachineApp[] }
 export interface MachineReport { text: string }
 
+export const AGENT_CLIS_LIST = 'agentCLIs.list'
+export const AGENT_CLIS_CHECK = 'agentCLIs.check'
+export const AGENT_CLIS_UPDATE = 'agentCLIs.update'
+
+export type AgentCLIProvider = 'claude' | 'antigravity'
+export type AgentCLIState = 'idle' | 'checking' | 'updating' | 'failed'
+
+export interface AgentCLI {
+  provider: AgentCLIProvider
+  name: string
+  installedVersion?: string
+  latestVersion?: string
+  updateAvailable: boolean
+  state: AgentCLIState
+  error?: string
+  checkedAt?: ISODate
+}
+
+export interface AgentCLIList { agents: AgentCLI[] }
+export interface AgentCLIUpdateArgs { provider: AgentCLIProvider }
+export interface AgentCLIUpdateResult { agent: AgentCLI }
+
+export function agentCLIsFromEvent(event: DaemonEvent): AgentCLI[] | null {
+  return 'agentCLIs' in event ? event.agentCLIs.agents : null
+}
+
 export function diagnosticsFromEvent(event: DaemonEvent): DiagnosticsReport | null {
   if (!('machineDiagnostics' in event)) return null
   const value = event.machineDiagnostics
@@ -775,6 +801,7 @@ export type DaemonEvent =
   | { taskActivity: { taskId: number; lines: TaskActivityLineWire[] } }
   | { machineDiagnostics: DiagnosticsReport | { _0: DiagnosticsReport } }
   | { evalProgress: { _0: { runID: string; caseID: string; attempt: number; status: 'queued' | 'running' | 'passed' | 'failed' | 'cancelled'; costUSD: number } } }
+  | { agentCLIs: { agents: AgentCLI[] } }
   | { shuttingDown: Record<string, never> }
 
 export type MessageKind = 'event' | 'hello' | 'welcome' | 'refused' | 'resync' | 'snapshotBegin' | 'snapshotChunk'

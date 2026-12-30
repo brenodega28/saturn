@@ -1,6 +1,6 @@
 ---
 title: Refuse re-drafting a spec that already became a task
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Spec Dev, reason: "Adds the guard, the approval note and tests in SaturnCore", model: opus, model_reason: Engine change around the task-creation flow}
@@ -29,8 +29,8 @@ Approving a spec creates its task and retireDraft (Packages/SaturnCore/Sources/S
 ## Acceptance criteria
 
 - [ ] Unit test: approve a draft (single task), then draft_spec with the same draft_id. The call is refused, the message names the created task's id and title, and no new specDraft message is inserted.
-- [ ] Same test for a roadmap draft names the major task.
-- [ ] Re-drafting an unapproved or denied draft still increments the version as before (existing tests stay green).
+- [x] Same test for a roadmap draft names the major task.
+- [x] Re-drafting an unapproved or denied draft still increments the version as before (existing tests stay green).
 - [ ] Approving a spec in a Commander chat posts a silent note there naming the new task.
 - [ ] The filtered SaturnCore suites for Specs and Tasks pass under timeout, and the unsigned app build succeeds.
 

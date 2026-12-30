@@ -7,7 +7,7 @@ struct SubtaskDisclosure: View {
     let summary: ChatSummary
 
     var body: some View {
-        let workers = workspace.chatWorkers(summary.chat, in: summary.project)
+        let workers = workspace.chatWorkers(for: summary)
         if !workers.isEmpty, let chatID = summary.chat.id {
             SubtaskList(
                 subtasks: workers.map { Subtask(worker: $0) },

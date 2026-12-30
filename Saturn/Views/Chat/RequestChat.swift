@@ -15,88 +15,88 @@ struct RequestChat: View {
     @State private var loadGeneration = 0
 
     var body: some View {
-        let session = workspace.ownerSession(for: task)
-        let isThinking = (session.map { $0.isRunning || $0.isQueued } ?? false)
-            && !Self.ownerActivityRunning(items: data?.thread.items ?? [], ownerId: session?.id)
-        let working = workspace.workingSessions(for: task)
+        let session = data?.ownerAgent.flatMap(workspace.connection.session(for:)) ?? workspace.ownerSession(for: task)
+        let ownerRunning = session.map { data?.runningActivityAgentIds.contains($0.id) ?? false } ?? false
+        let isThinking = (session.map { $0.isRunning || $0.isQueued } ?? false) && !ownerRunning
+        let working = (data?.workerAgents ?? []).compactMap { workspace.connection.session(for: $0) }.filter { $0.isRunning || $0.isQueued }
         thread(isThinking: isThinking, session: session, working: working)
             .onChange(of: data?.thread.items.count, initial: true) { workspace.markViewed(task) }
     }
 
     private var listedAgentIds: Set<Int64> {
-        Set((data?.thread.items ?? []).compactMap { item in
-            if case .activity(let line) = item { line.agentId } else { nil }
-        })
+        data?.listedAgentIds ?? []
     }
 
     private func thread(isThinking: Bool, session: LiveAgentSession?, working: [LiveAgentSession]) -> some View {
         let delivering = workspace.sendsDelivering(to: workspace.chatSendTarget(for: task, in: project))
+        let deliveringIDs = delivering.map(\.id)
+        let itemsKey = ItemsKey(data?.thread.items)
         return ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
-                    if task.isClosed {
-                        ClosedChatBanner(chat: task)
-                    }
-                    WaitingBanner(waitingOn: workspace.summary(of: task)?.waitingOn ?? [])
-                    if let data {
-                        ForEach(data.thread.items) { item in
-                            row(item, data: data)
-                                .background {
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .fill(Theme.accent.opacity(highlightedItemID == item.id ? 0.2 : 0))
-                                        .padding(-8)
-                                }
-                                .id(item.id)
-                                .transition(.asymmetric(insertion: insertion(of: item), removal: .opacity))
+            RequestChatFollowContainer(
+                session: session,
+                working: working,
+                itemsKey: itemsKey,
+                deliveringIDs: deliveringIDs,
+                isThinking: isThinking,
+                sendCount: sendCount,
+                revealCount: revealCount
+            ) {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        if task.isClosed {
+                            ClosedChatBanner(chat: task)
                         }
+                        WaitingBanner(waitingOn: data?.waitingOn ?? [])
+                        if let data {
+                            ForEach(data.thread.items) { item in
+                                row(item, data: data, session: session)
+                                    .background {
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .fill(Theme.accent.opacity(highlightedItemID == item.id ? 0.2 : 0))
+                                            .padding(-8)
+                                    }
+                                    .id(item.id)
+                                    .transition(.asymmetric(insertion: insertion(of: item), removal: .opacity))
+                            }
+                        }
+                        ForEach(delivering) { send in
+                            RequestBubble(delivering: send)
+                                .id(send.id.uuidString)
+                        }
+                        WorkerRoster(chat: task, project: project, listedAgentIds: listedAgentIds)
+                            .id(Self.workingID)
+                        if isThinking {
+                            ThinkingRow(role: data?.ownerRole, name: data?.ownerName ?? AgentKind.pilot.name, session: session)
+                                .id(Self.thinkingID)
+                        }
+                        BackgroundJobsRow(jobs: Self.ownsBackgroundJobs(workspace.ownerRole(of: task, in: project)) ? session?.backgroundJobs ?? [] : [])
                     }
-                    ForEach(delivering) { send in
-                        RequestBubble(delivering: send)
-                            .id(send.id.uuidString)
-                    }
-                    WorkerRoster(chat: task, project: project, listedAgentIds: listedAgentIds)
-                        .id(Self.workingID)
-                    if isThinking {
-                        ThinkingRow(role: data?.ownerRole, name: data?.ownerName ?? AgentKind.pilot.name, session: session)
-                            .id(Self.thinkingID)
-                    }
-                    BackgroundJobsRow(jobs: Self.ownsBackgroundJobs(workspace.ownerRole(of: task, in: project)) ? session?.backgroundJobs ?? [] : [])
+                    .animation(.snappy(duration: 0.25), value: itemsKey)
+                    .frame(maxWidth: Tokens.Size.transcript)
+                    .frame(maxWidth: .infinity)
+                    .padding(EdgeInsets(top: 22, leading: 28, bottom: 16, trailing: 28))
                 }
-                .animation(.snappy(duration: 0.25), value: ItemsKey(data?.thread.items))
-                .frame(maxWidth: Tokens.Size.transcript)
-                .frame(maxWidth: .infinity)
-                .padding(EdgeInsets(top: 22, leading: 28, bottom: 16, trailing: 28))
-            }
-            .scrollIndicators(.never)
-            .defaultScrollAnchor(.bottom)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 0) {
-                    runningApps
-                    mergeQueue
+                .scrollIndicators(.never)
+                .defaultScrollAnchor(.bottom)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(spacing: 0) {
+                        runningApps
+                        mergeQueue
+                    }
                 }
             }
-            .followsBottom(
-                of: FollowSignature(
-                    items: ItemsKey(data?.thread.items),
-                    delivering: delivering.map(\.id),
-                    isThinking: isThinking,
-                    entries: [session.flatMap { $0.isRunning || $0.isQueued ? Self.latestEntry(of: $0) : nil }] + working.map(Self.latestEntry)
-                ),
-                jumpingOn: sendCount,
-                releasingOn: revealCount
-            )
             .onChange(of: data?.thread.items.last?.id) { revealHighlight(proxy) }
-            .onChange(of: delivering.map(\.id)) { old, new in
+            .onChange(of: deliveringIDs) { old, new in
                 if new.contains(where: { !old.contains($0) }) { sendCount += 1 }
             }
-            .onChange(of: data.map(Self.userMessageCount)) { old, new in
+            .onChange(of: data?.userMessageCount) { old, new in
                 if let old, let new, new > old { sendCount += 1 }
             }
             .onChange(of: model.chatHighlight) { revealHighlight(proxy) }
         }
         .task(id: task.id) { reload() }
         .onChange(of: model.chatRevision) { reload() }
-        .onChange(of: workspace.connection.revision) { reload() }
+        .onChange(of: task.id.map { workspace.connection.taskRevision(for: $0) }) { reload() }
         .onChange(of: task.id.flatMap { workspace.connection.taskActivity[$0] }) { reload() }
     }
 
@@ -127,7 +127,7 @@ struct RequestChat: View {
     private static let thinkingID = "thinking"
     private static let workingID = "working-agents"
 
-    private struct ItemsKey: Equatable {
+    fileprivate struct ItemsKey: Equatable {
         let count: Int
         let lastID: String?
 
@@ -135,13 +135,6 @@ struct RequestChat: View {
             count = items?.count ?? 0
             lastID = items?.last?.id
         }
-    }
-
-    private struct FollowSignature: Equatable {
-        let items: ItemsKey
-        let delivering: [UUID]
-        let isThinking: Bool
-        let entries: [TranscriptEntry?]
     }
 
     private static func ownsBackgroundJobs(_ role: RoleDefinition) -> Bool {
@@ -153,14 +146,6 @@ struct RequestChat: View {
         return items.contains { item in
             if case .activity(let line) = item { line.agentId == ownerId && line.isRunning } else { false }
         }
-    }
-
-    private static func latestEntry(of session: LiveAgentSession) -> TranscriptEntry? {
-        session.transcript.liveEntry ?? session.transcript.entries.last
-    }
-
-    private static func userMessageCount(in data: RequestThreadData) -> Int {
-        data.thread.items.count { if case .message(let message) = $0 { message.kind == .user } else { false } }
     }
 
     private func revealHighlight(_ proxy: ScrollViewProxy) {
@@ -199,7 +184,7 @@ struct RequestChat: View {
     }
 
     @ViewBuilder
-    private func row(_ item: RequestThread.Item, data: RequestThreadData) -> some View {
+    private func row(_ item: RequestThread.Item, data: RequestThreadData, session: LiveAgentSession?) -> some View {
         switch item {
         case .request(let task):
             let request = ChatAttachment.splitPrompt(task.body)
@@ -213,12 +198,12 @@ struct RequestChat: View {
             )
         case .message(let message):
             if message.id != nil {
-                messageRow(message, data: data)
+                messageRow(message, data: data, session: session)
                     .contextMenu {
                         Button("Copy Link to Message") { workspace.copyLink(to: task, message: message) }
                     }
             } else {
-                messageRow(message, data: data)
+                messageRow(message, data: data, session: session)
             }
         case .runStarted(let run):
             AgentBubble(role: data.ownerRole, name: data.ownerName, date: run.startedAt) {
@@ -292,27 +277,25 @@ struct RequestChat: View {
     }
 
     @ViewBuilder
-    private func messageRow(_ message: ChatMessage, data: RequestThreadData) -> some View {
+    private func messageRow(_ message: ChatMessage, data: RequestThreadData, session: LiveAgentSession?) -> some View {
         switch message.kind {
         case .user:
-            RequestBubble(text: message.text, date: message.createdAt, attachments: message.storedAttachments, isQueued: isQueued(message))
+            RequestBubble(text: message.text, date: message.createdAt, attachments: message.storedAttachments, isQueued: isQueued(message, session: session))
         case .agent:
             AgentBubble(role: data.ownerRole, name: data.ownerName, date: message.createdAt) {
                 ChatText(message.text)
             }
         case .proposal:
-            let hasActiveRun = data.thread.items.contains { if case .hold = $0 { true } else { false } } || activeRun(in: data) != nil
             let document = spec.flatMap { ProposalCard.attachedSpec($0, to: message) }
             ProposalCard(
                 proposal: message, project: project, spec: document.flatMap { _ in spec }, document: document,
-                hasActiveRun: hasActiveRun, isRequestClosed: task.isClosed
+                hasActiveRun: data.hasActiveRun, isRequestClosed: task.isClosed
             )
         case .specFeedback:
             SpecFeedbackBubble(message: message) { workspace.openSpecTab(for: task, in: project) }
         case .specDraft:
-            let hasActiveRun = data.thread.items.contains { if case .hold = $0 { true } else { false } } || activeRun(in: data) != nil
             let draftId = message.specDraft?.draftId
-            SpecCard(card: message, task: task, project: project, spec: draftId == nil ? spec?.document : workspace.specDraft(for: task, draftId: draftId)?.document, hasActiveRun: hasActiveRun)
+            SpecCard(card: message, task: task, project: project, spec: draftId == nil ? spec?.document : workspace.specDraft(for: task, draftId: draftId)?.document, hasActiveRun: data.hasActiveRun)
         case .note:
             ChatNote(text: message.text)
         case .permission:
@@ -324,16 +307,9 @@ struct RequestChat: View {
         }
     }
 
-    private func isQueued(_ message: ChatMessage) -> Bool {
+    private func isQueued(_ message: ChatMessage, session: LiveAgentSession?) -> Bool {
         guard let id = message.id else { return false }
-        return workspace.ownerSession(for: task)?.queuedMessageIds.contains(id) ?? false
-    }
-
-    private func activeRun(in data: RequestThreadData) -> Run? {
-        data.thread.items.lazy.compactMap { item -> Run? in
-            if case .runStarted(let run) = item { return self.live(run) }
-            return nil
-        }.first { $0.isActive }
+        return session?.queuedMessageIds.contains(id) ?? false
     }
 
     private func live(_ run: Run) -> Run {
@@ -355,6 +331,63 @@ struct RequestChat: View {
         case .gates: return "The gates found things you need to decide on: continue, or send the work back."
         case .planLimit: return "A plan limit is nearly used up. Resume anyway, or stop the run."
         }
+    }
+}
+
+/// Isolates observation of streaming `transcript.liveEntry` updates into a leaf container so
+/// streaming tokens do not invalidate `RequestChat.body` (which owns the full message list).
+private struct RequestChatFollowContainer<Content: View>: View {
+    let session: LiveAgentSession?
+    let working: [LiveAgentSession]
+    let itemsKey: RequestChat.ItemsKey
+    let deliveringIDs: [UUID]
+    let isThinking: Bool
+    let sendCount: Int
+    let revealCount: Int
+    let content: Content
+
+    init(
+        session: LiveAgentSession?,
+        working: [LiveAgentSession],
+        itemsKey: RequestChat.ItemsKey,
+        deliveringIDs: [UUID],
+        isThinking: Bool,
+        sendCount: Int,
+        revealCount: Int,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.session = session
+        self.working = working
+        self.itemsKey = itemsKey
+        self.deliveringIDs = deliveringIDs
+        self.isThinking = isThinking
+        self.sendCount = sendCount
+        self.revealCount = revealCount
+        self.content = content()
+    }
+
+    var body: some View {
+        content.followsBottom(
+            of: FollowSignature(
+                items: itemsKey,
+                delivering: deliveringIDs,
+                isThinking: isThinking,
+                entries: [session.flatMap { $0.isRunning || $0.isQueued ? Self.latestEntry(of: $0) : nil }] + working.map(Self.latestEntry)
+            ),
+            jumpingOn: sendCount,
+            releasingOn: revealCount
+        )
+    }
+
+    private struct FollowSignature: Equatable {
+        let items: RequestChat.ItemsKey
+        let delivering: [UUID]
+        let isThinking: Bool
+        let entries: [TranscriptEntry?]
+    }
+
+    private static func latestEntry(of session: LiveAgentSession) -> TranscriptEntry? {
+        session.transcript.liveEntry ?? session.transcript.entries.last
     }
 }
 

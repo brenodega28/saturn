@@ -63,6 +63,12 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     @ObservationIgnored private var notificationGate = NotificationGate()
     @ObservationIgnored let readMarks: PendingReadMarks
     @ObservationIgnored let derived = DerivedCache()
+    @ObservationIgnored var sidebarSnapshotCache: [Int64: (revision: ScopedRevision, data: SidebarSnapshot.ProjectData)] = [:]
+    @ObservationIgnored var projectMachinesRefreshTask: Task<Void, Never>?
+    @ObservationIgnored var projectMachinesRefreshPending = false
+    @ObservationIgnored var remoteSyncTask: Task<Void, Never>?
+    @ObservationIgnored let remoteSyncScanner = RemoteConfigSyncScanner()
+    @ObservationIgnored private var hasLoadedProjects = false
 
     init(connection: DaemonConnection, app: AppModel) {
         self.connection = connection
@@ -88,6 +94,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
         reloadProjects()
         migrateLegacyNewChatPages()
         observeReplica()
+        observeMachines()
         observeConnection()
         rememberSpend()
         observeSpend()
@@ -133,6 +140,14 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
         derived.value(key, stamp: [connection.revision, chatRevision], build: build)
     }
 
+    func cachedSidebar<Value>(_ key: DerivedKey, build: () -> Value) -> Value {
+        derived.value(key, stamp: [connection.sidebarRevision, connection.usageRevision, chatRevision], build: build)
+    }
+
+    func cached<Value>(forProject projectID: Int64, _ key: DerivedKey, build: () -> Value) -> Value {
+        derived.value(key, stamp: [connection.projectRevision(for: projectID), chatRevision] as [AnyHashable], build: build)
+    }
+
     var composerFocusToken: Int {
         get { app.composerFocusToken }
         set { app.composerFocusToken = newValue }
@@ -140,12 +155,24 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
 
     private func observeReplica() {
         withObservationTracking {
-            _ = connection.revision
+            _ = connection.projectsRevision
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.reloadProjects()
                 self.observeReplica()
+            }
+        }
+    }
+
+    private func observeMachines() {
+        withObservationTracking {
+            _ = connection.machinesRevision
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.scheduleRefreshProjectMachines()
+                self.observeMachines()
             }
         }
     }
@@ -158,6 +185,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
                 guard let self else { return }
                 if self.isConnected {
                     self.readMarks.flush()
+                    self.scheduleRefreshProjectMachines()
                     Task { await self.loadAppInstances(force: true) }
                     if self.id == self.app.localID { self.app.handleLocalConnected() }
                 } else {
@@ -185,6 +213,10 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     }
 
     func stop() {
+        projectMachinesRefreshTask?.cancel()
+        projectMachinesRefreshTask = nil
+        remoteSyncTask?.cancel()
+        remoteSyncTask = nil
         requests.stop()
         chatNotifications.stop()
         pendingPermissions.stop()
@@ -257,23 +289,40 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     }
 
     func reloadProjects() {
+        let previousOpenIDs = Set(openProjects.compactMap(\.id))
         guard !connection.needsDaemonUpgrade else {
-            openProjects = []
-            recentProjects = []
-            globalProject = nil
-            app.projectsChanged(in: self)
+            let openChanged = !openProjects.isEmpty
+            if openChanged { openProjects = [] }
+            if !recentProjects.isEmpty { recentProjects = [] }
+            if globalProject != nil { globalProject = nil }
+            if openChanged || !hasLoadedProjects {
+                hasLoadedProjects = true
+                app.projectsChanged(in: self)
+            }
             return
         }
+        var openChanged = false
         do {
-            openProjects = try database.openProjects()
-            recentProjects = try database.recentProjects()
-            globalProject = isRemote ? nil : try database.existingGlobalProject()
+            let nextOpen = try database.openProjects()
+            let nextRecent = try database.recentProjects()
+            let nextGlobal = isRemote ? nil : try database.existingGlobalProject()
+            openChanged = openProjects != nextOpen
+            if openChanged { openProjects = nextOpen }
+            if recentProjects != nextRecent { recentProjects = nextRecent }
+            if globalProject != nextGlobal { globalProject = nextGlobal }
         } catch {
             alert = AppAlert(title: "Couldn’t load projects", message: error.localizedDescription)
         }
-        app.projectsChanged(in: self)
-        Task { await refreshProjectMachines() }
-        Task { await loadAppInstances(force: false) }
+        let nextOpenIDs = Set(openProjects.compactMap(\.id))
+        let isInitialLoad = !hasLoadedProjects
+        hasLoadedProjects = true
+        if openChanged || isInitialLoad {
+            app.projectsChanged(in: self)
+        }
+        if isInitialLoad || previousOpenIDs != nextOpenIDs {
+            scheduleRefreshProjectMachines()
+            Task { await loadAppInstances(force: false) }
+        }
     }
 
     func project(withID id: Int64) -> Project? {
@@ -494,8 +543,21 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     }
 
     func refreshAllProjects() async {
-        for project in openProjects {
-            await refresh(project)
+        let projects = openProjects
+        guard !projects.isEmpty else { return }
+        let limit = 6
+        await withTaskGroup(of: Void.self) { group in
+            var index = 0
+            while index < min(limit, projects.count) {
+                let project = projects[index]
+                index += 1
+                group.addTask { await self.refresh(project) }
+            }
+            while await group.next() != nil, index < projects.count {
+                let project = projects[index]
+                index += 1
+                group.addTask { await self.refresh(project) }
+            }
         }
     }
 

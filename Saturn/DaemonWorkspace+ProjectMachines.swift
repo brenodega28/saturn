@@ -2,11 +2,48 @@ import SaturnCore
 import Foundation
 
 extension DaemonWorkspace {
+    func scheduleRefreshProjectMachines() {
+        guard isConnected else { return }
+        if projectMachinesRefreshTask != nil {
+            projectMachinesRefreshPending = true
+            return
+        }
+        projectMachinesRefreshPending = false
+        projectMachinesRefreshTask = Task { @MainActor [weak self] in
+            while let self, !Task.isCancelled {
+                await self.refreshProjectMachines()
+                guard self.projectMachinesRefreshPending, !Task.isCancelled else { break }
+                self.projectMachinesRefreshPending = false
+            }
+            self?.projectMachinesRefreshTask = nil
+        }
+    }
+
     func refreshProjectMachines() async {
         guard isConnected else { return }
-        for project in openProjects where !project.isGlobal {
-            guard let id = project.id, let list = try? await send(ProjectMachineCommands.Machines(projectID: id)) else { continue }
-            if projectMachines[id] != list { projectMachines[id] = list }
+        let projectIDs = openProjects.filter { !$0.isGlobal }.compactMap(\.id)
+        guard !projectIDs.isEmpty else { return }
+        let limit = 6
+        await withTaskGroup(of: (Int64, ProjectMachineList?).self) { group in
+            var index = 0
+            func enqueue(_ id: Int64) {
+                group.addTask { [weak self] in
+                    guard let self, !Task.isCancelled else { return (id, nil) }
+                    let list = try? await self.send(ProjectMachineCommands.Machines(projectID: id))
+                    return (id, list)
+                }
+            }
+            while index < min(limit, projectIDs.count) {
+                enqueue(projectIDs[index])
+                index += 1
+            }
+            while let (id, list) = await group.next() {
+                if let list, projectMachines[id] != list { projectMachines[id] = list }
+                if !Task.isCancelled, index < projectIDs.count {
+                    enqueue(projectIDs[index])
+                    index += 1
+                }
+            }
         }
     }
 
@@ -36,8 +73,7 @@ extension DaemonWorkspace {
     func chatMachineChoice(_ chat: Chat?) -> String? {
         guard let chat else { return nil }
         if let id = chat.id, let override = chatMachineOverrides[id] { return override }
-        guard let id = chat.id else { return nil }
-        return (try? database.chatMachine(chatId: id)) ?? nil
+        return chat.machineDaemonId
     }
 
     func chatMachine(_ chat: Chat?, in project: Project) -> ProjectMachine? {
@@ -82,6 +118,11 @@ extension DaemonWorkspace {
                 alert = AppAlert(title: "Couldn’t remove the machine", message: error.localizedDescription)
             }
         }
+    }
+
+    func machineLabel(of task: Chat, in project: Project) -> String? {
+        guard let daemonID = chatMachineChoice(task) else { return nil }
+        return machines(in: project)?.awayMachine(daemonID)?.name
     }
 
     func machineLabel(of task: Chat) -> String? {

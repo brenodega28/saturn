@@ -13,6 +13,8 @@ struct PaletteCommand: Identifiable {
     let id: String
     let title: String
     var meta: String = ""
+    var metaDate: Date? = nil
+    var metaSuffix: String = ""
     var keywords: String = ""
     var glyph: Glyph
     var tint: Color = Theme.fillSelected
@@ -21,9 +23,18 @@ struct PaletteCommand: Identifiable {
     var matchesTitleOnly = false
     let action: () -> Void
 
+    var displayMeta: String {
+        guard let metaDate else { return meta }
+        let dateLabel = ChatTime.label(metaDate)
+        return metaSuffix.isEmpty ? "\(meta) · \(dateLabel)" : "\(meta) · \(dateLabel) · \(metaSuffix)"
+    }
+
     func matches(_ needle: String) -> Bool {
         if matchesTitleOnly { return ProjectSearch.matches(title, query: needle) }
-        return title.localizedCaseInsensitiveContains(needle) || keywords.localizedCaseInsensitiveContains(needle) || meta.localizedCaseInsensitiveContains(needle)
+        return title.localizedCaseInsensitiveContains(needle)
+            || keywords.localizedCaseInsensitiveContains(needle)
+            || meta.localizedCaseInsensitiveContains(needle)
+            || metaSuffix.localizedCaseInsensitiveContains(needle)
     }
 }
 
@@ -34,6 +45,36 @@ struct PaletteGroup: Identifiable {
     var id: String { name }
 }
 
+private struct IndexedPaletteCommand: Identifiable {
+    let index: Int
+    let command: PaletteCommand
+
+    var id: String { command.id }
+}
+
+private struct IndexedPaletteGroup: Identifiable {
+    let name: String
+    let commands: [IndexedPaletteCommand]
+
+    var id: String { name }
+}
+
+private struct PaletteCatalog {
+    let mode: PaletteMode
+    let chats: [PaletteCommand]
+    let projects: [PaletteCommand]
+    let runs: [PaletteCommand]
+    let actions: [PaletteCommand]
+    let agents: [PaletteCommand]
+    let goTo: [PaletteCommand]
+    let menuGroups: [PaletteGroup]
+}
+
+private struct PaletteFilteredResults {
+    let groups: [IndexedPaletteGroup]
+    let flat: [PaletteCommand]
+}
+
 struct CommandPalette: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
@@ -42,6 +83,8 @@ struct CommandPalette: View {
     @State private var stage: PaletteStage
     @State private var headerFrame: CGRect = .zero
     @State private var layerFrame: CGRect = .zero
+    @State private var catalog: PaletteCatalog?
+    @State private var filteredResults: PaletteFilteredResults?
     @FocusState private var isFocused: Bool
     private let entrance: PaletteEntrance
 
@@ -51,8 +94,9 @@ struct CommandPalette: View {
     }
 
     var body: some View {
-        let groups = results
-        let flat = groups.flatMap(\.commands)
+        let current = filteredResults ?? filterResults(from: catalog ?? buildCatalog())
+        let groups = current.groups
+        let flat = current.flat
         ZStack(alignment: .top) {
             Color.black.opacity(0.42 * stage.backdropOpacity)
                 .ignoresSafeArea()
@@ -83,17 +127,16 @@ struct CommandPalette: View {
 
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 2) {
+                        LazyVStack(alignment: .leading, spacing: 2) {
                             ForEach(groups) { group in
                                 Text(group.name)
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(Theme.secondaryText)
                                     .padding(EdgeInsets(top: 8, leading: 10, bottom: 4, trailing: 10))
-                                ForEach(group.commands) { command in
-                                    let index = flat.firstIndex { $0.id == command.id } ?? 0
-                                    row(command, isHighlighted: index == highlighted)
-                                        .id(command.id)
-                                        .onHover { if $0 { highlighted = index } }
+                                ForEach(group.commands) { item in
+                                    row(item.command, isHighlighted: item.index == highlighted)
+                                        .id(item.id)
+                                        .onHover { if $0 { highlighted = item.index } }
                                 }
                             }
                             if flat.isEmpty {
@@ -148,14 +191,30 @@ struct CommandPalette: View {
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(RootView.space)) } action: { layerFrame = $0 }
         .defaultFocus($isFocused, true)
-        .onAppear { isFocused = true }
+        .onAppear {
+            isFocused = true
+            reloadCatalog()
+        }
         .task { await holdFocus() }
         .task { await playEntrance() }
         .task {
-            if let project = model.currentProject { await workspace.codeBrowser(for: project).refreshSources() }
+            if let project = model.currentProject {
+                await workspace.codeBrowser(for: project).refreshSources()
+                if !searchText.isEmpty, let catalog {
+                    filteredResults = filterResults(from: catalog)
+                }
+            }
         }
         .onDisappear { model.paletteEntrance = .instant }
-        .onChange(of: query) { highlighted = 0 }
+        .onChange(of: model.paletteMode) {
+            reloadCatalog()
+        }
+        .onChange(of: query) {
+            highlighted = 0
+            if let catalog {
+                filteredResults = filterResults(from: catalog)
+            }
+        }
         .onKeyPress(.downArrow) {
             highlighted = min(highlighted + 1, max(flat.count - 1, 0))
             return .handled
@@ -175,6 +234,74 @@ struct CommandPalette: View {
         }
     }
 
+    private func reloadCatalog() {
+        let built = buildCatalog()
+        catalog = built
+        filteredResults = filterResults(from: built)
+    }
+
+    private func buildCatalog() -> PaletteCatalog {
+        let mode = model.paletteMode
+        if mode == .agents {
+            return PaletteCatalog(
+                mode: mode, chats: [], projects: [], runs: [], actions: [],
+                agents: agentCommands, goTo: [], menuGroups: []
+            )
+        }
+        return PaletteCatalog(
+            mode: mode,
+            chats: chatCommands,
+            projects: projectCommands,
+            runs: runCommands,
+            actions: actionCommands,
+            agents: agentCommands,
+            goTo: goToCommands,
+            menuGroups: menuGroups
+        )
+    }
+
+    private func filterResults(from catalog: PaletteCatalog) -> PaletteFilteredResults {
+        let source: [PaletteGroup]
+        let needle = searchText
+        if catalog.mode == .agents {
+            source = [PaletteGroup(name: "Agents", commands: catalog.agents)]
+        } else if isCommandsOnly {
+            source = catalog.menuGroups
+        } else {
+            source = [
+                PaletteGroup(name: needle.isEmpty ? "Recent chats" : "Chats", commands: catalog.chats),
+                PaletteGroup(name: "Projects", commands: catalog.projects),
+                PaletteGroup(name: "Runs", commands: catalog.runs),
+                PaletteGroup(name: "Actions", commands: catalog.actions),
+                PaletteGroup(name: "Agents", commands: catalog.agents),
+                PaletteGroup(name: "Go to", commands: catalog.goTo),
+            ] + (needle.isEmpty ? [] : [PaletteGroup(name: "Files", commands: fileCommands)]) + catalog.menuGroups
+        }
+
+        var groups: [IndexedPaletteGroup] = []
+        var flat: [PaletteCommand] = []
+        groups.reserveCapacity(source.count)
+
+        for group in source {
+            let matches = needle.isEmpty ? group.commands : group.commands.filter { $0.matches(needle) }
+            let limited: [PaletteCommand]
+            if group.name == "Files" || group.name.hasSuffix("chats") || group.name == "Chats" {
+                limited = Array(matches.prefix(8))
+            } else {
+                limited = matches
+            }
+            guard !limited.isEmpty else { continue }
+            var indexed: [IndexedPaletteCommand] = []
+            indexed.reserveCapacity(limited.count)
+            for command in limited {
+                indexed.append(IndexedPaletteCommand(index: flat.count, command: command))
+                flat.append(command)
+            }
+            groups.append(IndexedPaletteGroup(name: group.name, commands: indexed))
+        }
+        return PaletteFilteredResults(groups: groups, flat: flat)
+    }
+
     private func row(_ command: PaletteCommand, isHighlighted: Bool) -> some View {
         Button {
             run(command, newWindow: false)
@@ -183,8 +310,9 @@ struct CommandPalette: View {
                 glyph(command)
                 HStack(spacing: 8) {
                     Text(highlightedTitle(command.title)).fontWeight(.semibold).lineLimit(1)
-                    if !command.meta.isEmpty {
-                        Text(command.meta).font(.system(size: 12)).foregroundStyle(Theme.secondaryText).lineLimit(1)
+                    let displayMeta = command.displayMeta
+                    if !displayMeta.isEmpty {
+                        Text(displayMeta).font(.system(size: 12)).foregroundStyle(Theme.secondaryText).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
@@ -244,30 +372,6 @@ struct CommandPalette: View {
         return "No matches. Press ↵ to send “\(searchText)” to the Commander as a new chat."
     }
 
-    private var results: [PaletteGroup] {
-        let source: [PaletteGroup]
-        if model.paletteMode == .agents {
-            source = [PaletteGroup(name: "Agents", commands: agentCommands)]
-        } else if isCommandsOnly {
-            source = menuGroups
-        } else {
-            source = [
-                PaletteGroup(name: searchText.isEmpty ? "Recent chats" : "Chats", commands: chatCommands),
-                PaletteGroup(name: "Projects", commands: projectCommands),
-                PaletteGroup(name: "Runs", commands: runCommands),
-                PaletteGroup(name: "Actions", commands: actionCommands),
-                PaletteGroup(name: "Agents", commands: agentCommands),
-                PaletteGroup(name: "Go to", commands: goToCommands),
-            ] + (searchText.isEmpty ? [] : [PaletteGroup(name: "Files", commands: fileCommands)]) + menuGroups
-        }
-        let needle = searchText
-        return source.compactMap { group in
-            let matches = needle.isEmpty ? group.commands : group.commands.filter { $0.matches(needle) }
-            let limited = group.name == "Files" || group.name.hasSuffix("chats") || group.name == "Chats" ? Array(matches.prefix(8)) : matches
-            return limited.isEmpty ? nil : PaletteGroup(name: group.name, commands: limited)
-        }
-    }
-
     private var workspace: DaemonWorkspace { model.currentWorkspace }
 
     private func place(_ project: Project, on workspace: DaemonWorkspace) -> String {
@@ -282,7 +386,9 @@ struct CommandPalette: View {
             let state = chat.isTask ? "Pilot · \(summary.stage.title)" : chat.isArchived ? "Commander chat · history" : "Commander chat"
             return PaletteCommand(
                 id: "chat-\(summary.id)", title: chat.title,
-                meta: "\(place(summary.project, on: workspace)) · \(ChatTime.label(summary.lastActivity)) · \(state)",
+                meta: place(summary.project, on: workspace),
+                metaDate: summary.lastActivity,
+                metaSuffix: state,
                 keywords: chat.body + " " + workspace.displayName + (chat.isTask ? " task pilot" : " commander"),
                 glyph: .symbol(chat.isTask ? "checklist" : "sparkles"), tint: Tokens.fill2
             ) { workspace.openChat(chat) }
@@ -292,19 +398,34 @@ struct CommandPalette: View {
     private var runCommands: [PaletteCommand] {
         model.allOpenProjects.flatMap { workspace, project -> [PaletteCommand] in
             guard let projectID = project.id else { return [] }
-            let active = workspace.connection.activeRuns(projectID: projectID)
-            let recent = workspace.projectRuns(projectID).sorted { $0.startedAt > $1.startedAt }.prefix(5)
+            let allRuns: [Run]
+            if let data = workspace.cachedSidebarProjectData(for: projectID) {
+                allRuns = data.runsByChat.values.flatMap(\.self)
+            } else {
+                allRuns = workspace.projectRuns(projectID)
+            }
+            let active = allRuns.filter(\.isActive).sorted { ($0.startedAt, $0.id ?? 0) < ($1.startedAt, $1.id ?? 0) }
+            let recent = allRuns.sorted { $0.startedAt > $1.startedAt }.prefix(5)
             var seen = Set<Int64>()
+            let cachedSteps = workspace.cachedSidebarProjectData(for: projectID)?.latestRunCurrentStepByChat
+            let cachedLatest = workspace.cachedSidebarProjectData(for: projectID)?.latestRunByChat
             return (active + recent).compactMap { run in
                 guard let id = run.id, seen.insert(id).inserted else { return PaletteCommand?.none }
-                let live = run
-                let step = live.currentStep.flatMap { stepID in workspace.runPipeline(live).step(stepID)?.displayTitle }
-                let state = live.isActive ? step : live.status.rawValue.replacingOccurrences(of: "_", with: " ")
-                let meta = [place(project, on: workspace), state, live.costUSD > 0 ? String(format: "$%.2f", live.costUSD) : nil].compactMap(\.self).joined(separator: " · ")
+                let state: String?
+                if run.isActive {
+                    if cachedLatest?[run.taskId]?.id == id, let step = cachedSteps?[run.taskId] {
+                        state = step.displayTitle
+                    } else {
+                        state = run.currentStep.flatMap { stepID in workspace.runPipeline(run).step(stepID)?.displayTitle }
+                    }
+                } else {
+                    state = run.status.rawValue.replacingOccurrences(of: "_", with: " ")
+                }
+                let meta = [place(project, on: workspace), state, run.costUSD > 0 ? String(format: "$%.2f", run.costUSD) : nil].compactMap(\.self).joined(separator: " · ")
                 return PaletteCommand(
-                    id: "run-\(workspace.id)-\(id)", title: live.title, meta: meta, glyph: .symbol("play.fill"),
+                    id: "run-\(workspace.id)-\(id)", title: run.title, meta: meta, glyph: .symbol("play.fill"),
                     tint: Color(hex: 0x1F5FD1), newWindow: .run(project: workspace.ref(projectID), run: id)
-                ) { workspace.showRun(live) }
+                ) { workspace.showRun(run) }
             }
         }
     }

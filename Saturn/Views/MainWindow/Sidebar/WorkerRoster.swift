@@ -126,7 +126,26 @@ enum WorkerRow {
 }
 
 extension DaemonWorkspace {
+    func chatWorkers(for summary: ChatSummary, now: Date = .now) -> [ChatWorker] {
+        guard !summary.workers.isEmpty else { return [] }
+        let finished = summary.finishedRunIDs
+        let needsYou = Set(needsYouItems.compactMap(\.agentId))
+        return summary.workers.compactMap { agent in
+            guard let session = connection.session(for: agent) else { return nil }
+            let facts = WorkerState.Facts(
+                status: session.agent.status, isRunning: session.isRunning, isQueued: session.isQueued,
+                needsYou: session.agent.id.map(needsYou.contains) ?? false,
+                runFinished: session.agent.runId.map(finished.contains) ?? false,
+                lastOutputAt: session.lastOutputAt
+            )
+            return ChatWorker(agent: session.agent, session: session, state: WorkerState.of(facts, now: now))
+        }
+    }
+
     func chatWorkers(_ chat: Chat, in project: Project, now: Date = .now) -> [ChatWorker] {
+        if let summary = summary(of: chat) {
+            return chatWorkers(for: summary, now: now)
+        }
         guard let chatID = chat.id else { return [] }
         let runs = chatRuns(chatID)
         let runIDs = Set(runs.compactMap(\.id))

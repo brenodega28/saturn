@@ -11,6 +11,13 @@ struct RequestThreadData: Sendable {
     var timelines: [Int64: RunTimeline]
     var ownerRole: RoleDefinition?
     var ownerName: String
+    var ownerAgent: Agent? = nil
+    var workerAgents: [Agent] = []
+    var waitingOn: [String] = []
+    var listedAgentIds: Set<Int64> = []
+    var runningActivityAgentIds: Set<Int64> = []
+    var userMessageCount: Int = 0
+    var hasActiveRun: Bool = false
 }
 
 extension DaemonWorkspace {
@@ -33,7 +40,10 @@ extension DaemonWorkspace {
 
     func chats(in project: Project) -> [Chat] {
         guard let id = project.id else { return [] }
-        return cached(.chats(id)) { (try? database.chats(projectId: id)) ?? [] }
+        return cached(forProject: id, .chats(id)) {
+            if let data = cachedSidebarProjectData(for: id) { return data.chats }
+            return (try? database.chats(projectId: id)) ?? []
+        }
     }
 
     func selectedRequest(in project: Project) -> Chat? {
@@ -51,7 +61,7 @@ extension DaemonWorkspace {
 
     func requestHasActiveRun(_ task: Chat) -> Bool {
         guard let id = task.id else { return false }
-        _ = connection.revision
+        _ = connection.taskRevision(for: id)
         return ((try? database.runs(taskId: id)) ?? []).contains { run in (run).isActive }
     }
 
@@ -146,7 +156,10 @@ extension DaemonWorkspace {
     }
 
     func ownerSession(for task: Chat) -> LiveAgentSession? {
-        connection.ownerSession(for: task)
+        if let summary = summary(of: task), !summary.chat.isClosed {
+            return summary.ownerAgent.flatMap { connection.session(for: $0) }
+        }
+        return connection.ownerSession(for: task)
     }
 
     func workingSessions(for task: Chat) -> [LiveAgentSession] {
@@ -339,7 +352,40 @@ extension DaemonWorkspace {
             childTasks: childTasks
         )
         thread.items = placingPermissions(messages.filter { $0.kind == .permission }, in: thread.items)
-        return RequestThreadData(thread: thread, timelines: timelines, ownerRole: role, ownerName: owner.map { AgentNaming.displayName(of: $0) } ?? role.name)
+        let workerAgents = (try? database.workerAgents(taskId: input.taskID)) ?? []
+        let waitingOn = input.task.isClosed ? [] : database.waitingOn(input.task)
+        var listedAgentIds: Set<Int64> = []
+        var runningActivityAgentIds: Set<Int64> = []
+        var userMessageCount = 0
+        var hasActiveRun = false
+        for item in thread.items {
+            switch item {
+            case .activity(let line):
+                listedAgentIds.insert(line.agentId)
+                if line.isRunning { runningActivityAgentIds.insert(line.agentId) }
+            case .message(let message):
+                if message.kind == .user { userMessageCount += 1 }
+            case .hold:
+                hasActiveRun = true
+            case .runStarted(let run):
+                if run.isActive { hasActiveRun = true }
+            default:
+                break
+            }
+        }
+        return RequestThreadData(
+            thread: thread,
+            timelines: timelines,
+            ownerRole: role,
+            ownerName: owner.map { AgentNaming.displayName(of: $0) } ?? role.name,
+            ownerAgent: owner,
+            workerAgents: workerAgents,
+            waitingOn: waitingOn,
+            listedAgentIds: listedAgentIds,
+            runningActivityAgentIds: runningActivityAgentIds,
+            userMessageCount: userMessageCount,
+            hasActiveRun: hasActiveRun
+        )
     }
 
     nonisolated private static func childTimelines(_ groups: [ChildTaskCards], database: AppDatabase) -> [Int64: RunTimeline] {

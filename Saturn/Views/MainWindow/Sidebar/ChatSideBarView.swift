@@ -16,9 +16,10 @@ struct ChatSideBar: View {
         let tab = pages.sideBarTab
         let summary = workspace.summary(of: chat)
         let stage = summary?.stage ?? .idle
-        let log = workspace.chatLog(for: chat, in: project)
+        let log: [ChatLogEntry] = tab == .log ? workspace.chatLog(for: chat, in: project) : []
+        let latestLogDate = tab == .log ? log.first?.date : summary?.lastActivity
         VStack(spacing: 0) {
-            SideBarHeader(selection: $pages.sideBarTab, news: news(stage: stage, log: log)) { pages.isSideBarOpen = false }
+            SideBarHeader(selection: $pages.sideBarTab, news: news(stage: stage, latestLogDate: latestLogDate)) { pages.isSideBarOpen = false }
             switch tab {
             case .task:
                 if chat.isTask { TaskPane(project: project, chat: chat, stage: stage, waitingOn: summary?.waitingOn ?? []) } else { CommanderPane(project: project, chat: chat) }
@@ -34,13 +35,13 @@ struct ChatSideBar: View {
         .accessibilityLabel("Chat side bar")
         .onChange(of: tab, initial: true) { markLogSeen(force: tab == .log) }
         .onChange(of: chat.id) { markLogSeen(force: tab == .log) }
-        .onChange(of: log.first?.date) { if tab == .log { markLogSeen(force: true) } }
+        .onChange(of: latestLogDate) { if tab == .log { markLogSeen(force: true) } }
     }
 
-    private func news(stage: ChatStage, log: [ChatLogEntry]) -> [SideBarTab: Color] {
+    private func news(stage: ChatStage, latestLogDate: Date?) -> [SideBarTab: Color] {
         var news: [SideBarTab: Color] = [:]
         if [.readyToMerge, .needsYou, .stuck, .inReview].contains(stage) { news[.task] = stage.color }
-        if let id = chat.id, let seen = logSeenAt[id], let latest = log.first?.date, latest > seen { news[.log] = Tokens.accent }
+        if let id = chat.id, let seen = logSeenAt[id], let latest = latestLogDate, latest > seen { news[.log] = Tokens.accent }
         return news
     }
 

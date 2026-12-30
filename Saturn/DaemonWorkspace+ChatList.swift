@@ -16,6 +16,8 @@ struct ChatSummary: Identifiable, Hashable {
     var detail: String?
     var queueEntry: MergeQueueEntry?
     var waitingOn: [String] = []
+    var ownerAgent: Agent? = nil
+    var finishedRunIDs: Set<Int64> = []
 
     var id: String { "\(daemon.uuidString)-\(chat.id ?? -1)" }
     var statusTitle: String { detail ?? stage.title }
@@ -31,7 +33,10 @@ struct DraftSummary: Identifiable, Hashable {
 
 extension AppModel {
     func chatSummaries() -> (open: [ChatSummary], closed: [ChatSummary]) {
-        let stamp: [AnyHashable] = [chatRevision, workspaces.mapValues(\.connection.revision)]
+        let stamp: [AnyHashable] = [
+            chatRevision,
+            workspaces.mapValues { [$0.connection.sidebarRevision, $0.connection.usageRevision] },
+        ]
         return derived.value(DerivedKey.chatSummaries, stamp: stamp, build: buildChatSummaries)
     }
 
@@ -89,52 +94,102 @@ extension AppModel {
 
 extension DaemonWorkspace {
     func chatSummaries() -> (open: [ChatSummary], closed: [ChatSummary]) {
-        cached(.chatSummaries, build: buildChatSummaries)
+        cachedSidebar(.chatSummaries, build: buildChatSummaries)
+    }
+
+    private func cachedChatSpend() -> [Int64: Double] {
+        derived.value(DerivedKey.chatSpend, stamp: connection.usageRevision) {
+            (try? database.chatSpend()) ?? [:]
+        }
+    }
+
+    func cachedSidebarProjectData(for projectID: Int64) -> SidebarSnapshot.ProjectData? {
+        guard let cached = sidebarSnapshotCache[projectID],
+              cached.revision == connection.projectRevision(for: projectID) else { return nil }
+        return cached.data
+    }
+
+    private func refreshSidebarSnapshotCache(for projects: [Project]) {
+        let activeIDs = Set(projects.compactMap(\.id))
+        if sidebarSnapshotCache.count > activeIDs.count {
+            sidebarSnapshotCache = sidebarSnapshotCache.filter { activeIDs.contains($0.key) }
+        }
+        var staleIDs: [Int64] = []
+        var targetRevisions: [Int64: ScopedRevision] = [:]
+        for project in projects {
+            guard let pid = project.id else { continue }
+            let rev = connection.projectRevision(for: pid)
+            targetRevisions[pid] = rev
+            if sidebarSnapshotCache[pid]?.revision != rev {
+                staleIDs.append(pid)
+            }
+        }
+        guard !staleIDs.isEmpty else { return }
+        let snapshot = (try? database.sidebarSnapshot(projectIds: staleIDs)) ?? SidebarSnapshot()
+        for pid in staleIDs {
+            if let rev = targetRevisions[pid] {
+                sidebarSnapshotCache[pid] = (rev, snapshot.byProject[pid] ?? SidebarSnapshot.ProjectData())
+            }
+        }
     }
 
     private func buildChatSummaries() -> (open: [ChatSummary], closed: [ChatSummary]) {
         var open: [ChatSummary] = []
         var closed: [ChatSummary] = []
-        _ = connection.usageRevision
-        let spend = (try? database.chatSpend()) ?? [:]
+        let projects = openProjects
+        refreshSidebarSnapshotCache(for: projects)
+        let spend = cachedChatSpend()
         let openRequests = Dictionary(grouping: requests.items.filter { $0.taskId != nil }, by: { $0.taskId ?? -1 })
-        for project in openProjects {
+        let mergeQueueByProject = Dictionary(
+            grouping: (live.mergeQueue ?? []).filter { ChatGroup.queuedStates.contains($0.state) },
+            by: \.projectId
+        )
+
+        for project in projects {
             guard let projectID = project.id else { continue }
-            let chats = chats(in: project)
-            let activity = lastActivity(in: projectID)
-            let proposals = (try? database.openProposalChatIDs(projectId: projectID)) ?? []
-            let runs = ((try? database.runs(projectId: projectID)) ?? [])
-            let runsByChat = Dictionary(grouping: runs, by: \.taskId)
-            let queue = (live.mergeQueue ?? []).filter { $0.projectId == projectID && ChatGroup.queuedStates.contains($0.state) }
-            let chatOfRun = Dictionary(runs.compactMap { run in run.id.map { ($0, run.taskId) } }, uniquingKeysWith: { first, _ in first })
-            var workersByChat: [Int64: [Agent]] = [:]
-            for session in agentSessions(in: project) where !session.agent.ownsChat && session.agent.archivedAt == nil {
-                guard let chatID = session.agent.taskId ?? session.agent.runId.flatMap({ chatOfRun[$0] }) else { continue }
-                workersByChat[chatID, default: []].append(session.agent)
-            }
-            for chat in chats {
+            let data = sidebarSnapshotCache[projectID]?.data ?? SidebarSnapshot.ProjectData()
+            let queue = mergeQueueByProject[projectID] ?? []
+
+            for chat in data.chats {
                 guard let chatID = chat.id else { continue }
-                let latest = runsByChat[chatID]?.max { ($0.startedAt, $0.id ?? 0) < ($1.startedAt, $1.id ?? 0) }
-                let hold = latest?.id.flatMap { connection.hold(runID: $0) }
-                let owner = ownerSession(for: chat)
+                let last = data.lastActivity[chatID] ?? chat.updatedAt
+                let isUnread = ChatActivity.isUnread(viewedAt: chat.viewedAt, createdAt: chat.createdAt, lastActivity: data.lastActivity[chatID])
+                let workers = data.workersByChat[chatID] ?? []
+                let costUSD = spend[chatID] ?? 0
+
+                if chat.isClosed {
+                    let stage: ChatStage = chat.closeReason == .dropped ? .dropped : .done
+                    closed.append(ChatSummary(
+                        daemon: id, chat: chat, project: project, stage: stage, lastActivity: max(last, chat.createdAt),
+                        workers: workers, isUnread: isUnread, costUSD: costUSD, detail: nil, queueEntry: nil,
+                        waitingOn: [], ownerAgent: nil, finishedRunIDs: data.finishedRunIDsByChat[chatID] ?? []
+                    ))
+                    continue
+                }
+
+                let latest = data.latestRunByChat[chatID]
+                let hold = data.latestRunHoldByChat[chatID]
+                let currentStep = data.latestRunCurrentStepByChat[chatID]
+                let ownerAgent = data.ownerAgentsByChat[chatID]
+                let owner = ownerAgent.flatMap { connection.session(for: $0) }
+                let waitingOn = data.waitingOnByChat[chatID] ?? []
                 let facts = ChatStage.facts(
                     for: chat, latestRun: latest,
-                    currentStep: latest.flatMap { run in run.currentStep.flatMap { runPipeline(run).step($0) } },
+                    currentStep: currentStep,
                     hold: hold, openRequests: openRequests[chatID]?.map(\.kind) ?? [],
-                    pendingPermissions: pendingPermissions.count(taskId: chatID), hasOpenProposal: proposals.contains(chatID),
+                    pendingPermissions: pendingPermissions.count(taskId: chatID),
+                    hasOpenProposal: data.openProposalChatIDs.contains(chatID),
                     commanderIsWorking: owner.map { $0.isRunning || $0.isQueued } ?? false,
-                    waitingOn: chat.isClosed ? [] : database.waitingOn(chat)
+                    waitingOn: waitingOn
                 )
-                let last = activity[chatID] ?? chat.updatedAt
                 let queued = chat.isTask ? queue.first { $0.taskId == chatID } : nil
-                let summary = ChatSummary(
+                open.append(ChatSummary(
                     daemon: id, chat: chat, project: project, stage: ChatStage.of(facts), lastActivity: max(last, chat.createdAt),
-                    workers: workersByChat[chatID] ?? [],
-                    isUnread: ChatActivity.isUnread(viewedAt: chat.viewedAt, createdAt: chat.createdAt, lastActivity: activity[chatID]),
-                    costUSD: spend[chatID] ?? 0, detail: queued?.state.title ?? ChatStage.detail(facts),
-                    queueEntry: queued, waitingOn: facts.waitingOn
-                )
-                if chat.isClosed { closed.append(summary) } else { open.append(summary) }
+                    workers: workers, isUnread: isUnread, costUSD: costUSD,
+                    detail: queued?.state.title ?? ChatStage.detail(facts),
+                    queueEntry: queued, waitingOn: facts.waitingOn,
+                    ownerAgent: ownerAgent, finishedRunIDs: data.finishedRunIDsByChat[chatID] ?? []
+                ))
             }
         }
         return (open, closed)
@@ -152,7 +207,10 @@ extension DaemonWorkspace {
     }
 
     func lastActivity(in projectID: Int64) -> [Int64: Date] {
-        cached(.lastActivity(projectID)) { (try? database.lastActivity(projectId: projectID)) ?? [:] }
+        cached(forProject: projectID, .lastActivity(projectID)) {
+            if let data = cachedSidebarProjectData(for: projectID) { return data.lastActivity }
+            return (try? database.lastActivity(projectId: projectID)) ?? [:]
+        }
     }
 
     func summary(of chat: Chat) -> ChatSummary? {
@@ -161,7 +219,7 @@ extension DaemonWorkspace {
     }
 
     private func summaryIndex() -> [Int64: ChatSummary] {
-        cached(.summaryIndex) {
+        cachedSidebar(.summaryIndex) {
             let all = chatSummaries()
             return Dictionary((all.open + all.closed).compactMap { summary in summary.chat.id.map { ($0, summary) } }, uniquingKeysWith: { first, _ in first })
         }
@@ -169,12 +227,12 @@ extension DaemonWorkspace {
 
     func mainChat(in project: Project) -> Chat? {
         guard let id = project.id else { return nil }
-        return cached(.mainChat(id)) { try? database.mainChat(projectId: id) }
+        return cached(forProject: id, .mainChat(id)) { try? database.mainChat(projectId: id) }
     }
 
     func archivedChats(in project: Project) -> [Chat] {
         guard let id = project.id else { return [] }
-        return cached(.archivedChats(id)) { (try? database.archivedChats(projectId: id)) ?? [] }
+        return cached(forProject: id, .archivedChats(id)) { (try? database.archivedChats(projectId: id)) ?? [] }
     }
 
     func parentChat(of chat: Chat) -> Chat? {
@@ -184,7 +242,7 @@ extension DaemonWorkspace {
 
     func commanderBadge(in project: Project) -> CommanderBadge {
         guard let id = project.id else { return .none }
-        return cached(.commanderBadge(id)) {
+        return cached(forProject: id, .commanderBadge(id)) {
             guard let chat = mainChat(in: project), let chatID = chat.id else { return .none }
             return CommanderBadge.of(unreadTitles: unreadTitles(chatID: chatID, since: chat.viewedAt ?? chat.createdAt))
         }

@@ -58,6 +58,7 @@ final class DerivedEntry {
 enum DerivedKey: Hashable {
     case chatSummaries
     case summaryIndex
+    case chatSpend
     case chats(Int64)
     case lastActivity(Int64)
     case mainChat(Int64)

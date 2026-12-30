@@ -2,6 +2,229 @@ import Foundation
 import GRDB
 import Observation
 
+public struct ScopedRevision: Hashable, Sendable {
+    public let specific: Int
+    public let broad: Int
+
+    public init(specific: Int, broad: Int) {
+        self.specific = specific
+        self.broad = broad
+    }
+}
+
+@MainActor
+@Observable
+private final class RevisionCounter {
+    private(set) var value = 0
+    func bump() { value += 1 }
+}
+
+struct ReplicaChangeSet: Sendable {
+    var tables: Set<String> = []
+    var broadTables: Set<String> = []
+    var projectIDs: Set<Int64> = []
+    var taskIDs: Set<Int64> = []
+    var agentIDs: Set<Int64> = []
+    var isFullResync = false
+
+    static let empty = ReplicaChangeSet()
+    static let fullResync = ReplicaChangeSet(isFullResync: true)
+
+    var isEmpty: Bool { !isFullResync && tables.isEmpty }
+
+    mutating func merge(_ other: ReplicaChangeSet) {
+        if other.isFullResync {
+            isFullResync = true
+            return
+        }
+        guard !isFullResync else { return }
+        tables.formUnion(other.tables)
+        broadTables.formUnion(other.broadTables)
+        projectIDs.formUnion(other.projectIDs)
+        taskIDs.formUnion(other.taskIDs)
+        agentIDs.formUnion(other.agentIDs)
+    }
+}
+
+private final class ReplicaChangeObserver: TransactionObserver, @unchecked Sendable {
+    private struct Event {
+        let table: String
+        let rowID: Int64
+        let isDelete: Bool
+    }
+
+    private static let maxDetailedRowsPerTable = 64
+
+    var onCommit: (@Sendable (ReplicaChangeSet) -> Void)?
+    private var pending: [Event] = []
+    private var overflowTables: Set<String> = []
+    private var rowCountsByTable: [String: Int] = [:]
+    private var isFullResync = false
+
+    func observes(eventsOfKind eventKind: DatabaseEventKind) -> Bool {
+        !ChangeLog.unreplicatedTables.contains(eventKind.tableName)
+    }
+
+    func databaseDidChange() {
+        isFullResync = true
+    }
+
+    func databaseDidChange(with event: DatabaseEvent) {
+        guard !isFullResync else { return }
+        let table = event.tableName
+        if overflowTables.contains(table) { return }
+        let nextCount = (rowCountsByTable[table] ?? 0) + 1
+        rowCountsByTable[table] = nextCount
+        if nextCount > Self.maxDetailedRowsPerTable {
+            overflowTables.insert(table)
+            return
+        }
+        pending.append(Event(table: table, rowID: event.rowID, isDelete: event.kind == .delete))
+    }
+
+    func databaseDidCommit(_ db: Database) {
+        let full = isFullResync
+        let events = pending
+        let overflow = overflowTables
+        reset()
+
+        if full {
+            onCommit?(.fullResync)
+            return
+        }
+        guard !events.isEmpty || !overflow.isEmpty else { return }
+
+        var changes = ReplicaChangeSet()
+        changes.tables.formUnion(overflow)
+        changes.broadTables.formUnion(overflow)
+
+        var rowIDsByTable: [String: Set<Int64>] = [:]
+        for event in events {
+            changes.tables.insert(event.table)
+            if event.isDelete {
+                changes.broadTables.insert(event.table)
+            } else if !overflow.contains(event.table) {
+                rowIDsByTable[event.table, default: []].insert(event.rowID)
+            }
+        }
+
+        var mergedTaskIDs: Set<Int64> = []
+        for (table, rowIDSet) in rowIDsByTable where !changes.broadTables.contains(table) {
+            let rowIDs = Array(rowIDSet)
+            guard !rowIDs.isEmpty else { continue }
+            let placeholders = Array(repeating: "?", count: rowIDs.count).joined(separator: ",")
+            let args = StatementArguments(rowIDs)
+            switch table {
+            case "project":
+                if let ids = try? Int64.fetchAll(db, sql: "SELECT id FROM project WHERE rowid IN (\(placeholders))", arguments: args) {
+                    changes.projectIDs.formUnion(ids)
+                }
+            case "projectMachine", "projectHome":
+                if let ids = try? Int64.fetchAll(db, sql: "SELECT projectId FROM \(table.quotedDatabaseIdentifier) WHERE rowid IN (\(placeholders))", arguments: args) {
+                    changes.projectIDs.formUnion(ids)
+                }
+            case "task":
+                if let rows = try? Row.fetchAll(db, sql: "SELECT id, projectId, parentChatId, majorTaskId FROM task WHERE rowid IN (\(placeholders))", arguments: args) {
+                    for row in rows {
+                        let pid: Int64 = row["projectId"]
+                        let tid: Int64 = row["id"]
+                        changes.projectIDs.insert(pid)
+                        changes.taskIDs.insert(tid)
+                        if let parent: Int64 = row["parentChatId"] { changes.taskIDs.insert(parent) }
+                        if let major: Int64 = row["majorTaskId"] { changes.taskIDs.insert(major) }
+                    }
+                }
+            case "run":
+                if let rows = try? Row.fetchAll(db, sql: "SELECT projectId, taskId, mergedAt FROM run WHERE rowid IN (\(placeholders))", arguments: args) {
+                    for row in rows {
+                        let pid: Int64 = row["projectId"]
+                        let tid: Int64 = row["taskId"]
+                        changes.projectIDs.insert(pid)
+                        changes.taskIDs.insert(tid)
+                        if (row["mergedAt"] as Date?) != nil { mergedTaskIDs.insert(tid) }
+                    }
+                }
+            case "runStep", "pin", "evidence":
+                if let rows = try? Row.fetchAll(db, sql: """
+                    SELECT r.projectId, r.taskId FROM \(table.quotedDatabaseIdentifier) x
+                    JOIN run r ON r.id = x.runId
+                    WHERE x.rowid IN (\(placeholders))
+                    """, arguments: args) {
+                    for row in rows {
+                        changes.projectIDs.insert(row["projectId"])
+                        changes.taskIDs.insert(row["taskId"])
+                    }
+                }
+            case "agent":
+                if let rows = try? Row.fetchAll(db, sql: """
+                    SELECT a.id, a.projectId, COALESCE(a.taskId, r.taskId) AS resolvedTaskId
+                    FROM agent a
+                    LEFT JOIN run r ON r.id = a.runId
+                    WHERE a.rowid IN (\(placeholders))
+                    """, arguments: args) {
+                    for row in rows {
+                        changes.agentIDs.insert(row["id"])
+                        changes.projectIDs.insert(row["projectId"])
+                        if let tid: Int64 = row["resolvedTaskId"] { changes.taskIDs.insert(tid) }
+                    }
+                }
+            case "chatMessage", "chatRequest", "permissionRequest":
+                if let rows = try? Row.fetchAll(db, sql: "SELECT projectId, taskId FROM \(table.quotedDatabaseIdentifier) WHERE rowid IN (\(placeholders))", arguments: args) {
+                    for row in rows {
+                        changes.projectIDs.insert(row["projectId"])
+                        if let tid: Int64 = row["taskId"] { changes.taskIDs.insert(tid) }
+                    }
+                }
+            default:
+                break
+            }
+        }
+
+        // Propagate child task changes to their parent Commander/General chat (and major task's parent).
+        if !changes.taskIDs.isEmpty && changes.taskIDs.count <= Self.maxDetailedRowsPerTable {
+            let tids = Array(changes.taskIDs)
+            let placeholders = Array(repeating: "?", count: tids.count).joined(separator: ",")
+            if let rows = try? Row.fetchAll(db, sql: """
+                SELECT t.parentChatId, m.parentChatId AS majorParentChatId
+                FROM task t
+                LEFT JOIN task m ON m.id = t.majorTaskId
+                WHERE t.id IN (\(placeholders))
+                """, arguments: StatementArguments(tids)) {
+                for row in rows {
+                    if let parent: Int64 = row["parentChatId"] { changes.taskIDs.insert(parent) }
+                    if let majorParent: Int64 = row["majorParentChatId"] { changes.taskIDs.insert(majorParent) }
+                }
+            }
+        }
+
+        // If a run merged, mark any open dependent tasks/projects so waitingOn updates immediately.
+        if !mergedTaskIDs.isEmpty {
+            if let rows = try? Row.fetchAll(db, sql: """
+                SELECT id, projectId FROM task
+                WHERE dependsOnTaskIds IS NOT NULL AND dependsOnTaskIds != '[]' AND closedAt IS NULL
+                """) {
+                for row in rows {
+                    changes.taskIDs.insert(row["id"])
+                    changes.projectIDs.insert(row["projectId"])
+                }
+            }
+        }
+
+        onCommit?(changes)
+    }
+
+    func databaseDidRollback(_ db: Database) {
+        reset()
+    }
+
+    private func reset() {
+        pending.removeAll(keepingCapacity: true)
+        overflowTables.removeAll(keepingCapacity: true)
+        rowCountsByTable.removeAll(keepingCapacity: true)
+        isFullResync = false
+    }
+}
+
 @MainActor
 @Observable
 public final class DaemonConnection: Identifiable {
@@ -11,6 +234,17 @@ public final class DaemonConnection: Identifiable {
 
     public var isRemote: Bool { destination != nil }
     public private(set) var revision = 0
+    public private(set) var projectsRevision = 0
+    public private(set) var machinesRevision = 0
+    public private(set) var chatsRevision = 0
+    public private(set) var runsRevision = 0
+    public private(set) var agentsRevision = 0
+    public private(set) var messagesRevision = 0
+    public private(set) var requestsRevision = 0
+    public private(set) var sidebarRevision = 0
+    public private(set) var usageTableRevision = 0
+    private var broadProjectsRevision = 0
+    private var broadTasksRevision = 0
     public private(set) var taskActivity: [Int64: [TaskActivityLine]] = [:]
     public private(set) var pendingActions: Set<String> = []
     @ObservationIgnored public var settleTimeout: Duration = .seconds(1.5)
@@ -19,15 +253,32 @@ public final class DaemonConnection: Identifiable {
     @ObservationIgnored private var lastRevisionBump: ContinuousClock.Instant?
     @ObservationIgnored private var trailingBump: Task<Void, Never>?
     @ObservationIgnored private var expeditesNextChange = false
+    @ObservationIgnored private var pendingChanges = ReplicaChangeSet.empty
+    @ObservationIgnored private var projectCounters: [Int64: RevisionCounter] = [:]
+    @ObservationIgnored private var taskCounters: [Int64: RevisionCounter] = [:]
+    @ObservationIgnored private var cachedHoldsRevision = -1
+    @ObservationIgnored private var cachedAllHolds: [Int64: RunHold] = [:]
+    @ObservationIgnored private var cachedUserHolds: [Int64: RunHold] = [:]
+    @ObservationIgnored private var cachedPilotHolds: [Int64: RunHold] = [:]
     @ObservationIgnored var commandSender: (@MainActor (any DaemonCommand) async throws -> Void)?
     @ObservationIgnored private var settlingActions: [String: UUID] = [:]
     @ObservationIgnored private var loadingActivity: Set<Int64> = []
     @ObservationIgnored public var onError: (@MainActor (String, Error) -> Void)?
     @ObservationIgnored public var onEvent: (@MainActor (DaemonEvent) -> Void)?
     @ObservationIgnored private var sessions: [Int64: LiveAgentSession] = [:]
-    @ObservationIgnored private var observation: AnyDatabaseCancellable?
+    @ObservationIgnored private var changeObserver: ReplicaChangeObserver?
     @ObservationIgnored private var wasConnected = false
     @ObservationIgnored public private(set) lazy var machine = MachinePageModel(connection: self)
+
+    private static let sidebarTables: Set<String> = [
+        "project", "task", "run", "agent", "chatMessage", "chatRequest", "permissionRequest",
+    ]
+    private static let projectScopedTables: Set<String> = [
+        "project", "task", "run", "runStep", "pin", "evidence", "agent", "chatMessage", "chatRequest", "permissionRequest", "projectMachine", "projectHome",
+    ]
+    private static let taskScopedTables: Set<String> = [
+        "task", "run", "runStep", "pin", "evidence", "agent", "chatMessage", "chatRequest", "permissionRequest",
+    ]
 
     public init(client: DaemonClient, replica: ReplicaDatabase) {
         self.client = client
@@ -37,13 +288,12 @@ public final class DaemonConnection: Identifiable {
             if case .machineDiagnostics(let report) = event { self?.machine.receive(report) }
             self?.onEvent?(event)
         }
-        observation = DatabaseRegionObservation(tracking: .fullDatabase).start(
-            in: replica.database.writer,
-            onError: { _ in },
-            onChange: { [weak self] _ in
-                Task { @MainActor in self?.replicaChanged() }
-            }
-        )
+        let observer = ReplicaChangeObserver()
+        observer.onCommit = { [weak self] changes in
+            Task { @MainActor in self?.replicaChanged(changes) }
+        }
+        self.changeObserver = observer
+        replica.database.writer.add(transactionObserver: observer, extent: .observerLifetime)
         observeConnection()
     }
 
@@ -74,6 +324,24 @@ public final class DaemonConnection: Identifiable {
 
     public var environment: DaemonEnvironment { live.environment }
 
+    public func projectRevision(for projectID: Int64) -> ScopedRevision {
+        let counter = projectCounters[projectID] ?? {
+            let created = RevisionCounter()
+            projectCounters[projectID] = created
+            return created
+        }()
+        return ScopedRevision(specific: counter.value, broad: broadProjectsRevision)
+    }
+
+    public func taskRevision(for taskID: Int64) -> ScopedRevision {
+        let counter = taskCounters[taskID] ?? {
+            let created = RevisionCounter()
+            taskCounters[taskID] = created
+            return created
+        }()
+        return ScopedRevision(specific: counter.value, broad: broadTasksRevision)
+    }
+
     public func start() { client.start() }
 
     public func stop() {
@@ -91,6 +359,7 @@ public final class DaemonConnection: Identifiable {
                 if connected, !self.wasConnected {
                     self.sessions.values.forEach { $0.connectionResumed() }
                     self.taskActivity = [:]
+                    self.pendingChanges.merge(.fullResync)
                     self.bumpRevision()
                 }
                 self.wasConnected = connected
@@ -99,15 +368,28 @@ public final class DaemonConnection: Identifiable {
         }
     }
 
-    func replicaChanged() {
+    func replicaChanged(_ changes: ReplicaChangeSet = .fullResync) {
+        pendingChanges.merge(changes)
         if settlingActions.isEmpty, !expeditesNextChange { coalesceRevisionBump() } else { bumpRevision() }
         expeditesNextChange = false
         settleAll()
+        refreshSessionsIfNeeded(for: changes)
+    }
+
+    private func refreshSessionsIfNeeded(for changes: ReplicaChangeSet) {
         guard !sessions.isEmpty else { return }
-        let ids = Array(sessions.keys)
+        guard changes.isFullResync || changes.tables.contains("agent") else { return }
+        let ids: [Int64]
+        if changes.isFullResync || changes.broadTables.contains("agent") || changes.agentIDs.isEmpty {
+            ids = Array(sessions.keys)
+        } else {
+            ids = changes.agentIDs.filter { sessions[$0] != nil }
+        }
+        guard !ids.isEmpty else { return }
         let agents = (try? database.writer.read { db in try Agent.filter(ids: ids).fetchAll(db) }) ?? []
         let byID = Dictionary(agents.compactMap { agent in agent.id.map { ($0, agent) } }, uniquingKeysWith: { first, _ in first })
-        for (id, session) in sessions {
+        for id in ids {
+            guard let session = sessions[id] else { continue }
             if let agent = byID[id] {
                 if session.agent != agent { session.agent = agent }
             } else {
@@ -136,7 +418,57 @@ public final class DaemonConnection: Identifiable {
         trailingBump?.cancel()
         trailingBump = nil
         lastRevisionBump = .now
+        let changes = pendingChanges
+        pendingChanges = .empty
         revision += 1
+        applyScopedBumps(changes)
+    }
+
+    private func applyScopedBumps(_ changes: ReplicaChangeSet) {
+        if changes.isFullResync || changes.isEmpty {
+            projectsRevision += 1
+            machinesRevision += 1
+            chatsRevision += 1
+            runsRevision += 1
+            agentsRevision += 1
+            messagesRevision += 1
+            requestsRevision += 1
+            sidebarRevision += 1
+            usageTableRevision += 1
+            broadProjectsRevision += 1
+            broadTasksRevision += 1
+            return
+        }
+        let tables = changes.tables
+        if tables.contains("project") { projectsRevision += 1 }
+        if tables.contains("projectMachine") || tables.contains("projectHome") || tables.contains("fleetHost") {
+            machinesRevision += 1
+        }
+        if tables.contains("task") { chatsRevision += 1 }
+        if tables.contains("run") || tables.contains("runStep") || tables.contains("pin") || tables.contains("evidence") {
+            runsRevision += 1
+        }
+        if tables.contains("agent") { agentsRevision += 1 }
+        if tables.contains("chatMessage") { messagesRevision += 1 }
+        if tables.contains("chatRequest") || tables.contains("permissionRequest") { requestsRevision += 1 }
+        if !tables.isDisjoint(with: Self.sidebarTables) { sidebarRevision += 1 }
+        if tables.contains("usage") { usageTableRevision += 1 }
+
+        if !changes.broadTables.isDisjoint(with: Self.projectScopedTables) {
+            broadProjectsRevision += 1
+        } else {
+            for pid in changes.projectIDs {
+                projectCounters[pid]?.bump()
+            }
+        }
+
+        if !changes.broadTables.isDisjoint(with: Self.taskScopedTables) {
+            broadTasksRevision += 1
+        } else {
+            for tid in changes.taskIDs {
+                taskCounters[tid]?.bump()
+            }
+        }
     }
 
     public func send<C: DaemonCommand>(_ command: C) async throws -> C.Response {
@@ -239,7 +571,7 @@ public final class DaemonConnection: Identifiable {
     }
 
     public func sessions(inProject projectId: Int64) throws -> [LiveAgentSession] {
-        _ = revision
+        _ = projectRevision(for: projectId)
         return try database.agents(inProject: projectId).filter { !$0.isHidden }.compactMap { session(for: $0) }
     }
 
@@ -261,7 +593,7 @@ public final class DaemonConnection: Identifiable {
     }
 
     public func workingSessions(for chat: Chat) -> [LiveAgentSession] {
-        _ = revision
+        if let taskId = chat.id { _ = taskRevision(for: taskId) } else { _ = agentsRevision }
         guard let taskId = chat.id, let agents = try? database.workerAgents(taskId: taskId) else { return [] }
         return agents
             .compactMap { session(for: $0) }
@@ -269,40 +601,58 @@ public final class DaemonConnection: Identifiable {
     }
 
     public func run(id: Int64) -> Run? {
-        _ = revision
+        _ = runsRevision
         return (try? database.run(id: id)) ?? nil
     }
 
     public func activeRuns(projectID: Int64) -> [Run] {
-        _ = revision
+        _ = projectRevision(for: projectID)
         return ((try? database.runs(projectId: projectID)) ?? [])
             .filter(\.isActive)
             .sorted { ($0.startedAt, $0.id ?? 0) < ($1.startedAt, $1.id ?? 0) }
     }
 
     public func hold(runID: Int64) -> RunHold? {
-        _ = revision
-        return (try? database.engineState(runId: runID))?.hold
+        ensureHoldsCache()
+        return cachedAllHolds[runID]
     }
 
-    public var holds: [Int64: RunHold] { allHolds.filter { !$0.value.isPilotFixing } }
+    public var holds: [Int64: RunHold] {
+        ensureHoldsCache()
+        return cachedUserHolds
+    }
 
-    public var pilotHolds: [Int64: RunHold] { allHolds.filter { $0.value.isPilotFixing } }
+    public var pilotHolds: [Int64: RunHold] {
+        ensureHoldsCache()
+        return cachedPilotHolds
+    }
 
-    private var allHolds: [Int64: RunHold] {
-        _ = revision
+    private func ensureHoldsCache() {
+        let rev = runsRevision
+        guard cachedHoldsRevision != rev else { return }
         let states = (try? database.writer.read { db in
             try Row.fetchAll(db, sql: "SELECT id, engineState FROM run WHERE status IN ('waitingOnYou', 'running', 'paused', 'pending', 'interrupted')")
         }) ?? []
-        var holds: [Int64: RunHold] = [:]
+        let decoder = JSONDecoder()
+        var all: [Int64: RunHold] = [:]
+        var user: [Int64: RunHold] = [:]
+        var pilot: [Int64: RunHold] = [:]
         for row in states {
             let id: Int64 = row["id"]
             let json: String = row["engineState"] ?? "{}"
-            if let hold = try? JSONDecoder().decode(RunEngineState.self, from: Data(json.utf8)).hold {
-                holds[id] = hold
+            if let hold = try? decoder.decode(RunEngineState.self, from: Data(json.utf8)).hold {
+                all[id] = hold
+                if hold.isPilotFixing {
+                    pilot[id] = hold
+                } else {
+                    user[id] = hold
+                }
             }
         }
-        return holds
+        cachedAllHolds = all
+        cachedUserHolds = user
+        cachedPilotHolds = pilot
+        cachedHoldsRevision = rev
     }
 
     public func waitingReason(runID: Int64) -> RunHold? {
@@ -318,8 +668,7 @@ public final class DaemonConnection: Identifiable {
     }
 
     public var usageRevision: Int {
-        _ = revision
-        return live.usageRevision
+        live.usageRevision &+ usageTableRevision
     }
 
     public func fileData(_ kind: FileKind, id: String) async throws -> Data {

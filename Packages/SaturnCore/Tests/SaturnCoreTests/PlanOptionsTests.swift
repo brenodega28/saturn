@@ -54,7 +54,7 @@ import Testing
         #expect(PlanGuide.grill(.standard).contains("ask when something important is unclear, and assume the answers to small questions."))
         #expect(PlanGuide.grill(.high).contains("assume nothing, and ask about every doubt before drafting or creating work."))
         #expect(PlanGuide.mode(.spec).contains("draft_spec") && PlanGuide.mode(.spec).contains("approves"))
-        #expect(PlanGuide.mode(.vibe) == "Vibe mode: don't call draft_spec. When the work is clear enough for your grill level, call create_task with title, brief, summary, acceptance_criteria and workers; the task runs and merges without the user's approval. \(HandoffTool.dependsOnRule)")
+        #expect(PlanGuide.mode(.vibe) == PlanGuide.draftOnlyWhenAsked + " Vibe mode: don't call draft_spec. Once the user asked for work and it is clear enough for your grill level, call create_task with title, brief, summary, acceptance_criteria and workers; the task runs and merges without the user's approval. \(HandoffTool.dependsOnRule)")
         let chat = Chat(projectId: 1, title: "t", body: "", source: .chat, status: .incoming, planMode: .vibe, grillLevel: .low, createdAt: .now, updatedAt: .now)
         let section = PlanGuide.section(for: chat)
         #expect(section.contains(PlanGuide.mode(.vibe)) && section.contains(PlanGuide.grill(.low)))

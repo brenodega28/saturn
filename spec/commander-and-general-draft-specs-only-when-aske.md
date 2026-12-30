@@ -1,6 +1,6 @@
 ---
 title: Commander and General draft specs only when asked to build
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Prompt Dev, reason: Rewrites the Commander and General prompt text and tool descriptions, model: sonnet, model_reason: Small text change in a few files}
@@ -24,11 +24,11 @@ The user finds the Commander too eager: while they discuss a feature or use it a
 
 ## Acceptance criteria
 
-- [ ] The Commander and General prompts say a spec or task starts only on an explicit request, a plain build instruction or a yes to 'Do you want me to create a spec?'
-- [ ] The prompts say discussion and questions never get a spec or task unprompted, and give the exact question to ask when an idea looks ready
-- [ ] No remaining prompt or tool description tells the Commander or General to draft a spec for a non-trivial request without that request
-- [ ] Pilot prompts are unchanged
-- [ ] Prompt tests (for example AutoPlanModeTests) are updated or added to pin the rule; the filtered SaturnCore suites pass under timeout
+- [x] The Commander and General prompts say a spec or task starts only on an explicit request, a plain build instruction or a yes to 'Do you want me to create a spec?'
+- [x] The prompts say discussion and questions never get a spec or task unprompted, and give the exact question to ask when an idea looks ready
+- [x] No remaining prompt or tool description tells the Commander or General to draft a spec for a non-trivial request without that request
+- [x] Pilot prompts are unchanged
+- [x] Prompt tests (for example AutoPlanModeTests) are updated or added to pin the rule; the filtered SaturnCore suites pass under timeout
 
 ## Verification
 

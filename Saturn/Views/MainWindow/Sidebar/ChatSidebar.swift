@@ -419,6 +419,15 @@ struct PrimaryPillStyle: ButtonStyle {
 
 struct SecondaryPillStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
+        SecondaryPillBody(configuration: configuration)
+    }
+}
+
+private struct SecondaryPillBody: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let configuration: ButtonStyleConfiguration
+
+    var body: some View {
         configuration.label
             .font(.system(size: 13.5))
             .foregroundStyle(Tokens.text)
@@ -427,6 +436,7 @@ struct SecondaryPillStyle: ButtonStyle {
             .overlay(Capsule().strokeBorder(Tokens.hair2))
             .background(configuration.isPressed ? Tokens.hover : .clear, in: Capsule())
             .contentShape(Capsule())
+            .opacity(isEnabled ? 1 : 0.4)
     }
 }
 

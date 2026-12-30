@@ -64,6 +64,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     @ObservationIgnored private var notificationGate = NotificationGate()
     @ObservationIgnored let readMarks: PendingReadMarks
     @ObservationIgnored let derived = DerivedCache()
+    @ObservationIgnored let agentCLIs: AgentCLIsModel
 
     init(connection: DaemonConnection, app: AppModel) {
         self.connection = connection
@@ -72,6 +73,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
             send: { [unowned connection] id in _ = try await connection.send(ChatCommands.MarkViewed(chatID: id)) }
         )
         self.app = app
+        agentCLIs = AgentCLIsModel(client: .live(connection))
         draftStore = ChatDraftStore(directory: app.clientPaths.root.appending(path: "drafts/\(connection.id.uuidString.lowercased())", directoryHint: .isDirectory))
         requests = ChatRequestFeed(database: connection.database)
         chatNotifications = ChatNotificationFeed(database: connection.database)
@@ -252,9 +254,11 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
 #endif
         case .appInstances(let projectId, let instances):
             appInstancesChanged(projectId: projectId, instances: instances)
+        case .agentCLIs(let agents):
+            agentCLIs.apply(agents)
         case .envChanged:
             envRevision += 1
-        case .agentReplied, .shuttingDown, .taskActivity, .machineDiagnostics, .planLimitChanged, .agentCLIs:
+        case .agentReplied, .shuttingDown, .taskActivity, .machineDiagnostics, .planLimitChanged:
             break
         }
     }

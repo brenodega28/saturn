@@ -1,5 +1,7 @@
 import type { CommandFailure, DaemonEvent, FileKind, LiveState, ResultEnvelope, Welcome } from './protocol'
 import { UNAUTHORIZED_CLOSE, UNKNOWN_MACHINE_CLOSE, UNREACHABLE_CLOSE, decodeJSONData, decodeLive, decodeMessage, encodeJSONData, encodeMessage, fromBase64, newUUID, PROTOCOL_VERSION } from './protocol'
+
+type FileChunkPayload = Extract<ReturnType<typeof decodeMessage>, { kind: 'fileChunk' }>['value']
 import type { Replica } from './replica'
 import { readStored, writeStored } from './storage'
 
@@ -18,10 +20,17 @@ export class CommandError extends Error {
   }
 }
 
+export interface ConnectionBatch {
+  replicaChanged: boolean
+  live?: LiveState
+  online?: boolean
+}
+
 interface ConnectionEvents {
   onStatus?: (status: ConnectionStatus, detail?: string) => void
   onReplica?: () => void
   onLive?: (live: LiveState) => void
+  onBatch?: (batch: ConnectionBatch) => void
   onWelcome?: (welcome: Welcome) => void
   onEvent?: (event: DaemonEvent) => void
 }
@@ -67,7 +76,8 @@ export class Connection {
   private attempt = 0
   private timer: ReturnType<typeof setTimeout> | null = null
   private stopped = false
-  private queue: Promise<void> = Promise.resolve()
+  private incoming: string[] = []
+  private draining = false
   private pending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
   private files = new Map<string, PendingFile>()
 
@@ -80,6 +90,7 @@ export class Connection {
 
   stop(): void {
     this.stopped = true
+    this.incoming = []
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     const socket = this.socket
@@ -143,7 +154,11 @@ export class Connection {
     socket.onopen = () => this.sendHello(socket)
     socket.onmessage = (event) => {
       const text = typeof event.data === 'string' ? event.data : new TextDecoder().decode(event.data as ArrayBuffer)
-      this.queue = this.queue.then(() => this.receive(text)).catch(() => socket.close())
+      this.incoming.push(text)
+      if (!this.draining) {
+        this.draining = true
+        queueMicrotask(() => void this.drain(socket))
+      }
     }
     socket.onclose = (event) => this.closed(socket, event.code, event.reason)
     socket.onerror = () => undefined
@@ -162,6 +177,7 @@ export class Connection {
   private closed(socket: WebSocket, code: number, reason?: string): void {
     if (this.socket !== socket) return
     this.socket = null
+    this.incoming = []
     this.failPending('The connection dropped before Saturn answered.')
     if (this.stopped) return
     if (code === UNAUTHORIZED_CLOSE) {
@@ -192,72 +208,124 @@ export class Connection {
     this.files.clear()
   }
 
-  private async receive(text: string): Promise<void> {
-    const message = decodeMessage(text)
-    const replica = this.options.replica
-    switch (message.kind) {
-      case 'welcome':
-        this.daemonID = message.value.daemon.id
-        this.attempt = 0
-        this.options.onWelcome?.(message.value)
-        this.setStatus('syncing')
-        break
-      case 'refused':
-        this.setStatus('refused', message.value.message)
-        this.stopped = true
-        this.socket?.close()
-        break
-      case 'resync':
-        replica.resync()
-        break
-      case 'snapshotBegin':
-        replica.beginSnapshot()
-        break
-      case 'snapshotChunk':
-        replica.addChunk(message.value.data)
-        break
-      case 'snapshotEnd':
-        await replica.endSnapshot(message.value.seq)
-        this.options.onReplica?.()
-        break
-      case 'changes':
-        replica.apply(message.value)
-        this.options.onReplica?.()
-        break
-      case 'live':
-        this.options.onLive?.(decodeLive(message.value))
-        if (this.status !== 'online') this.setStatus('online')
-        break
-      case 'result':
-        this.resolve(message.value)
-        break
-      case 'fileChunk': {
-        const file = this.files.get(message.value.requestID)
-        if (!file) break
-        if (message.value.error) {
-          this.files.delete(message.value.requestID)
-          file.reject(new Error(message.value.error))
-          break
-        }
-        if (message.value.data) file.parts.push(fromBase64(message.value.data))
-        if (message.value.end) {
-          this.files.delete(message.value.requestID)
-          const size = file.parts.reduce((total, part) => total + part.length, 0)
-          const data = new Uint8Array(size)
-          let offset = 0
-          for (const part of file.parts) {
-            data.set(part, offset)
-            offset += part.length
-          }
-          file.resolve(data)
-        }
-        break
+  private async drain(socket: WebSocket): Promise<void> {
+    let replicaChanged = false
+    let pendingLive: LiveState | undefined
+    let pendingOnline = false
+
+    const flush = () => {
+      if (!replicaChanged && !pendingLive && !pendingOnline) return
+      const batch: ConnectionBatch = { replicaChanged, live: pendingLive, online: pendingOnline }
+      replicaChanged = false
+      pendingLive = undefined
+      pendingOnline = false
+      if (batch.online) this.status = 'online'
+      if (this.options.onBatch) {
+        this.options.onBatch(batch)
+      } else {
+        if (batch.replicaChanged) this.options.onReplica?.()
+        if (batch.live) this.options.onLive?.(batch.live)
+        if (batch.online) this.options.onStatus?.('online')
       }
-      case 'event':
-        this.options.onEvent?.(message.value)
-        break
-      default:
-        break
+    }
+
+    try {
+      let cursor = 0
+      while (cursor < this.incoming.length) {
+        if (this.stopped || this.socket !== socket) {
+          this.incoming = []
+          return
+        }
+        const text = this.incoming[cursor++]
+        const message = decodeMessage(text)
+        const replica = this.options.replica
+        switch (message.kind) {
+          case 'welcome':
+            flush()
+            this.daemonID = message.value.daemon.id
+            this.attempt = 0
+            this.options.onWelcome?.(message.value)
+            this.setStatus('syncing')
+            break
+          case 'refused':
+            flush()
+            this.setStatus('refused', message.value.message)
+            this.stopped = true
+            this.socket?.close()
+            break
+          case 'resync':
+            replica.resync()
+            break
+          case 'snapshotBegin':
+            replica.beginSnapshot()
+            break
+          case 'snapshotChunk':
+            replica.addChunk(message.value.data)
+            break
+          case 'snapshotEnd':
+            await replica.endSnapshot(message.value.seq)
+            if (this.stopped || this.socket !== socket) {
+              this.incoming = []
+              return
+            }
+            replicaChanged = true
+            break
+          case 'changes':
+            replica.apply(message.value)
+            replicaChanged = true
+            break
+          case 'live':
+            pendingLive = decodeLive(message.value)
+            if (this.status !== 'online') pendingOnline = true
+            break
+          case 'result':
+            flush()
+            this.resolve(message.value)
+            break
+          case 'fileChunk':
+            this.receiveFileChunk(message.value)
+            break
+          case 'event':
+            flush()
+            this.options.onEvent?.(message.value)
+            break
+          default:
+            break
+        }
+      }
+      this.incoming = []
+      flush()
+    } catch {
+      this.incoming = []
+      socket.close()
+    } finally {
+      this.draining = false
+      if (this.incoming.length > 0 && !this.stopped && this.socket === socket) {
+        this.draining = true
+        queueMicrotask(() => void this.drain(socket))
+      }
+    }
+  }
+
+  private receiveFileChunk(chunk: FileChunkPayload): void {
+    const file = this.files.get(chunk.requestID)
+    if (!file) return
+    if (chunk.error) {
+      this.files.delete(chunk.requestID)
+      file.reject(new Error(chunk.error))
+      return
+    }
+    if (chunk.data) file.parts.push(fromBase64(chunk.data))
+    if (chunk.end) {
+      this.files.delete(chunk.requestID)
+      const size = file.parts.reduce((total, part) => total + part.length, 0)
+      const data = new Uint8Array(size)
+      let offset = 0
+      for (const part of file.parts) {
+        data.set(part, offset)
+        offset += part.length
+      }
+      file.resolve(data)
     }
   }
 

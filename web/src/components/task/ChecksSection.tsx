@@ -8,10 +8,11 @@ import { Icon } from '../../ui'
 import { Screenshots } from './Screenshots'
 
 export function ChecksSection({ summary, checks }: { summary: ChatSummary; checks: ChatChecks }) {
-  const records = selectRecords(useApp())
+  const allPins = useApp((state) => selectRecords(state).pins)
+  const allEvidence = useApp((state) => selectRecords(state).evidence)
   const runID = summary.latestRun?.id
-  const pins = records.pins.filter((pin) => pin.runId === runID && pin.status === 'open')
-  const shots = records.evidence.filter((item) => item.runId === runID && item.kind === 'screenshot')
+  const pins = allPins.filter((pin) => pin.runId === runID && pin.status === 'open')
+  const shots = allEvidence.filter((item) => item.runId === runID && item.kind === 'screenshot')
   const kind = checks.state.kind
   const tone = pins.length > 0 || kind === 'failed' || kind === 'exhausted' ? 'stuck' : kind === 'passed' ? 'done' : kind === 'running' ? 'build' : 'text2'
   const label = pins.length > 0 ? `${plural(pins.length, 'open pin')}` : checksLabel(checks)

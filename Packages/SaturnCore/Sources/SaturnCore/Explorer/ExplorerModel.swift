@@ -12,6 +12,8 @@ public struct ExplorerModel: Sendable {
         }
     }
 
+    typealias Activity = @Sendable (ExplorerActivity) async -> Void
+
     public static let readOnlyTools = ["Read", "Grep", "Glob"]
 
     public var launch: Launch
@@ -29,7 +31,8 @@ public struct ExplorerModel: Sendable {
         return [
             "-p", prompt,
             "--model", model,
-            "--output-format", "text",
+            "--output-format", "stream-json",
+            "--verbose",
             "--tools", tools,
             "--allowedTools", tools,
             "--permission-mode", "default",
@@ -39,15 +42,40 @@ public struct ExplorerModel: Sendable {
         ]
     }
 
-    func ask<Reply: Decodable>(_ prompt: String, in directory: URL, as type: Reply.Type) async throws -> Reply {
-        let result = try await ExplorerProcess.run(
-            launch.executable, Self.arguments(prompt: prompt, model: model), environment: launch.environment, in: directory, timeout: timeout
-        )
-        guard result.exitCode == 0 else {
-            let detail = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw ExplorerError.modelFailed(detail.isEmpty ? "claude exited with code \(result.exitCode)." : "claude failed: \(detail.prefix(400))")
+    func ask<Reply: Decodable>(
+        _ prompt: String, in directory: URL, as type: Reply.Type, activity: @escaping Activity = { _ in }
+    ) async throws -> Reply {
+        let output = try await run(prompt, in: directory, activity: activity)
+        let result = ExplorerStream.result(in: output.standardOutput)
+        guard output.exitCode == 0, result?.isError != true else {
+            throw ExplorerError.modelFailed(Self.failure(output, result: result))
         }
-        return try Self.decode(Reply.self, from: result.standardOutput)
+        guard let result else { throw ExplorerError.badReply("The model ended without a reply.") }
+        return try Self.decode(Reply.self, from: result.text)
+    }
+
+    private func run(_ prompt: String, in directory: URL, activity: @escaping Activity) async throws -> CommandResult {
+        let (stream, continuation) = AsyncStream.makeStream(of: ExplorerActivity.self)
+        let relay = Task {
+            for await entry in stream { await activity(entry) }
+        }
+        defer { continuation.finish() }
+        let output = try await ExplorerProcess.run(
+            launch.executable, Self.arguments(prompt: prompt, model: model), environment: launch.environment, in: directory, timeout: timeout
+        ) { line in
+            for entry in ExplorerStream.activities(in: line, at: Date()) { continuation.yield(entry) }
+        }
+        continuation.finish()
+        await relay.value
+        return output
+    }
+
+    static func failure(_ output: CommandResult, result: ExplorerStream.Result?) -> String {
+        let errors = output.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
+        let reported = result?.isError == true ? result?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" : ""
+        let detail = errors.isEmpty ? reported : errors
+        guard !detail.isEmpty else { return "claude exited with code \(output.exitCode)." }
+        return "claude failed: \(detail.prefix(400))"
     }
 
     static func decode<Reply: Decodable>(_ type: Reply.Type, from reply: String) throws -> Reply {
@@ -64,11 +92,12 @@ public struct ExplorerModel: Sendable {
 
 enum ExplorerProcess {
     static func run(
-        _ executable: URL, _ arguments: [String], environment: [String: String], in directory: URL, timeout: Duration
+        _ executable: URL, _ arguments: [String], environment: [String: String], in directory: URL, timeout: Duration,
+        onLine: @escaping @Sendable (Substring) -> Void = { _ in }
     ) async throws -> CommandResult {
         let handle = Handle()
         return try await withTaskCancellationHandler {
-            try await handle.start(executable, arguments, environment: environment, in: directory, timeout: timeout)
+            try await handle.start(executable, arguments, environment: environment, in: directory, timeout: timeout, onLine: onLine)
         } onCancel: {
             handle.cancel()
         }
@@ -83,14 +112,17 @@ enum ExplorerProcess {
 
         private let state = Mutex(State())
 
-        func start(_ executable: URL, _ arguments: [String], environment: [String: String], in directory: URL, timeout: Duration) async throws -> CommandResult {
+        func start(
+            _ executable: URL, _ arguments: [String], environment: [String: String], in directory: URL, timeout: Duration,
+            onLine: @escaping @Sendable (Substring) -> Void
+        ) async throws -> CommandResult {
             let process = Process()
             process.executableURL = executable
             process.arguments = arguments
             process.environment = environment
             process.currentDirectoryURL = directory
             process.standardInput = FileHandle.nullDevice
-            let output = Collector()
+            let output = Collector(onLine: onLine)
             let errors = Collector()
             process.standardOutput = output.pipe
             process.standardError = errors.pipe
@@ -137,25 +169,42 @@ enum ExplorerProcess {
     }
 
     final class Collector: Sendable {
+        private struct State {
+            var data = Data()
+            var pending = Data()
+            var ended = false
+        }
+
         private final class Buffer: Sendable {
-            let state = Mutex((data: Data(), ended: false))
+            let state = Mutex(State())
         }
 
         let pipe = Pipe()
         private let storage = Buffer()
 
-        init() {
+        init(onLine: @escaping @Sendable (Substring) -> Void = { _ in }) {
             pipe.fileHandleForReading.readabilityHandler = { [storage] handle in
                 let chunk = handle.availableData
-                storage.state.withLock { state in
+                let lines = storage.state.withLock { state in
                     if chunk.isEmpty {
                         state.ended = true
                         handle.readabilityHandler = nil
-                    } else {
-                        state.data.append(chunk)
+                        defer { state.pending = Data() }
+                        return Self.lines(in: state.pending)
                     }
+                    state.data.append(chunk)
+                    state.pending.append(chunk)
+                    guard let newline = state.pending.lastIndex(of: UInt8(ascii: "\n")) else { return [] }
+                    let complete = state.pending[..<newline]
+                    state.pending = Data(state.pending[state.pending.index(after: newline)...])
+                    return Self.lines(in: complete)
                 }
+                lines.forEach(onLine)
             }
+        }
+
+        private static func lines(in data: Data) -> [Substring] {
+            String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline)
         }
 
         var text: String { storage.state.withLock { String(decoding: $0.data, as: UTF8.self) } }

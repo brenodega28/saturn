@@ -1,6 +1,6 @@
 ---
 title: Bigger planet without a background on the project row
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Sidebar Dev, reason: Resizes the glyph and removes its background, model: sonnet, model_reason: Two-line UI tweak}

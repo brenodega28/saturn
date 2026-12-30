@@ -1,6 +1,6 @@
 ---
 title: Orbit reports and updates agent CLIs
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Orbit Dev, reason: "Builds the service, daemon commands, event and protocol.ts mirror", model: opus, model_reason: Daemon protocol and process work}
@@ -32,12 +32,12 @@ Add an AgentCLIService in SaturnCore (Machine/ area) that, for providers signed 
 
 ## Acceptance criteria
 
-- [ ] Only signed-in, used providers are listed
-- [ ] Version comparison handles semver and the CLIs' real --version output
-- [ ] update runs the CLI's own update with a timeout, emits updating then idle or failed, and returns the new version
-- [ ] A second update while one is running is refused
-- [ ] Tests use fake CLIs and a stubbed latest-version source; no test hits the network or installs anything
-- [ ] web npm test and npm run build pass with the mirrored types
+- [x] Only signed-in, used providers are listed
+- [x] Version comparison handles semver and the CLIs' real --version output
+- [x] update runs the CLI's own update with a timeout, emits updating then idle or failed, and returns the new version
+- [x] A second update while one is running is refused
+- [x] Tests use fake CLIs and a stubbed latest-version source; no test hits the network or installs anything
+- [x] web npm test and npm run build pass with the mirrored types
 
 ## Verification
 

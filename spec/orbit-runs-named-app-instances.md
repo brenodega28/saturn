@@ -1,6 +1,6 @@
 ---
 title: Orbit runs named app instances
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Orbit Dev, reason: "Builds the instance manager, daemon commands, tools and gate", model: opus, model_reason: Daemon protocol and process work}
@@ -23,9 +23,9 @@ Add an instance manager in SaturnCore hosted by saturnd: per-project named insta
 
 ## Acceptance criteria
 
-- [ ] Unit tests: start two named instances, refuse a duplicate, stop one kills its process group, the logs are returned and the event fires on each change.
-- [ ] Commander tool tests: a fresh card every call, Deny runs nothing, another project is refused, Pilots and crew don't get the tools.
-- [ ] web npm test and npm run build pass with the mirrored types.
-- [ ] The filtered SaturnCore suites pass under timeout.
+- [x] Unit tests: start two named instances, refuse a duplicate, stop one kills its process group, the logs are returned and the event fires on each change.
+- [x] Commander tool tests: a fresh card every call, Deny runs nothing, another project is refused, Pilots and crew don't get the tools.
+- [x] web npm test and npm run build pass with the mirrored types.
+- [x] The filtered SaturnCore suites pass under timeout.
 
 ## Verification

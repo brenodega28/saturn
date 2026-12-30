@@ -1,6 +1,6 @@
 ---
 title: Environment Variables page
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Page Dev, reason: Builds the page and menu item, model: sonnet, model_reason: UI on a merged store}
@@ -23,8 +23,8 @@ Add a project page in Saturn/Views listing EnvEntry rows: name, masked value wit
 
 ## Acceptance criteria
 
-- [ ] The menu item opens the page. Add, edit, delete and reveal work against the store.
-- [ ] Requested entries are highlighted.
-- [ ] Light and dark render-view screenshots, and the unsigned build succeeds.
+- [x] The menu item opens the page. Add, edit, delete and reveal work against the store.
+- [x] Requested entries are highlighted.
+- [x] Light and dark render-view screenshots, and the unsigned build succeeds.
 
 ## Verification

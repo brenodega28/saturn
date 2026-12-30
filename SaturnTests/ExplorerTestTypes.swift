@@ -9,3 +9,4 @@ typealias ExplorerItemWork = Saturn.ExplorerItemWork
 typealias ExplorerItemInfo = Saturn.ExplorerItemInfo
 typealias ExplorerSnapshotInfo = Saturn.ExplorerSnapshotInfo
 typealias LiveExplorerRun = Saturn.LiveExplorerRun
+typealias ExplorerActivity = Saturn.ExplorerActivity

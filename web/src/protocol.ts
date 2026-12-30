@@ -1008,4 +1008,11 @@ export interface LiveExplorerRun {
   total: number
   startedAt: ISODate
   error?: string
+  recent?: ExplorerActivity[]
+}
+
+export interface ExplorerActivity {
+  at: ISODate
+  tool: string
+  detail: string
 }

@@ -71,11 +71,13 @@ public final class ExplorerService {
     let launch: LaunchProvider
     var failureLinger: Duration
     var modelTimeout: Duration
+    var activityThrottle: Duration = .milliseconds(300)
     var now: @Sendable () -> Date = { Date() }
     var onChange: @MainActor () -> Void = {}
     public private(set) var runs: [Int64: LiveExplorerRun] = [:]
     private var tasks: [Int64: (token: UUID, task: Task<Void, Never>)] = [:]
     private var starting: Set<Int64> = []
+    private var activityBroadcast: Task<Void, Never>?
 
     public init(
         database: AppDatabase, scratch: URL, failureLinger: Duration = .seconds(60), modelTimeout: Duration = .seconds(1200),
@@ -131,8 +133,8 @@ public final class ExplorerService {
         let token = UUID()
         runs[projectId] = LiveExplorerRun(phase: .mapping, done: 0, total: 1, startedAt: now())
         onChange()
-        let report: ExplorerGenerator.Progress = { [weak self] phase, done, total in
-            await self?.progress(projectId: projectId, token: token, phase: phase, done: done, total: total)
+        let report: ExplorerGenerator.Progress = { [weak self] update in
+            await self?.progress(projectId: projectId, token: token, update)
         }
         let task = Task { [weak self] in
             do {
@@ -160,13 +162,31 @@ public final class ExplorerService {
         await tasks[projectId]?.task.value
     }
 
-    private func progress(projectId: Int64, token: UUID, phase: LiveExplorerRun.Phase, done: Int, total: Int) {
+    private func progress(projectId: Int64, token: UUID, _ update: ExplorerProgress) {
         guard tasks[projectId]?.token == token, var run = runs[projectId] else { return }
-        run.phase = phase
-        run.done = done
-        run.total = total
-        runs[projectId] = run
-        onChange()
+        switch update {
+        case .step(let phase, let done, let total):
+            run.phase = phase
+            run.done = done
+            run.total = total
+            runs[projectId] = run
+            onChange()
+        case .activity(let activity):
+            run.record(activity)
+            runs[projectId] = run
+            scheduleActivityBroadcast()
+        }
+    }
+
+    private func scheduleActivityBroadcast() {
+        guard activityBroadcast == nil else { return }
+        let delay = activityThrottle
+        activityBroadcast = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self else { return }
+            self.activityBroadcast = nil
+            self.onChange()
+        }
     }
 
     private func finish(projectId: Int64, token: UUID, error: String?) {

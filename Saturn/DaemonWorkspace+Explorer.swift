@@ -49,7 +49,8 @@ extension LiveExplorerRun {
     init(_ run: SaturnCore.LiveExplorerRun) {
         self.init(
             phase: ExplorerPhase(rawValue: run.phase.rawValue) ?? .mapping, done: run.done, total: run.total,
-            startedAt: run.startedAt, error: run.error
+            startedAt: run.startedAt, error: run.error,
+            recent: run.recent.map { ExplorerActivity(at: $0.at, tool: $0.tool, detail: $0.detail) }
         )
     }
 }

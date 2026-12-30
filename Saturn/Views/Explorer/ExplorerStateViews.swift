@@ -39,6 +39,8 @@ struct ExplorerGeneratingState: View {
                     .tint(Tokens.accent)
                     .frame(width: 220)
                 ExplorerSecondaryButton(title: "Cancel", symbol: nil, action: onCancel)
+                ExplorerActivityLog(activity: run.recent)
+                    .padding(.top, 10)
             }
         }
     }

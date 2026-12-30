@@ -265,4 +265,92 @@ import Testing
         let reopened = try AppDatabase.open(at: url)
         #expect(try reopened.openProjects().map(\.path) == ["/repo"])
     }
+
+    @Test func queryIndexesMigrationUpgradesPopulatedDatabaseAndPreservesAllData() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: FailureRepeat.migrationName)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        try queue.write { db in
+            try db.execute(sql: "INSERT INTO project (id, name, path, isOpen, createdAt, lastOpenedAt) VALUES (1, 'shop', '/tmp/shop', 1, ?, ?)", arguments: [now, now])
+            try db.execute(sql: """
+                INSERT INTO task (id, projectId, title, source, status, kind, dependsOnTaskIds, createdAt, updatedAt) VALUES
+                (10, 1, 'Commander', 'chat', 'incoming', 'chat', NULL, ?, ?),
+                (11, 1, 'Build API', 'chat', 'running', 'task', NULL, ?, ?),
+                (12, 1, 'Build UI', 'chat', 'incoming', 'task', '[11]', ?, ?)
+                """, arguments: [now, now, now, now, now, now])
+            try db.execute(sql: """
+                INSERT INTO run (id, projectId, taskId, workflow, status, costUSD, startedAt, title, workflowSnapshot, engineState)
+                VALUES (20, 1, 11, 'feature', 'running', 1.25, ?, 'API Run', '', '{}')
+                """, arguments: [now])
+            try db.execute(sql: """
+                INSERT INTO agent (id, projectId, runId, role, name, status, taskId, spawnedById, createdAt, updatedAt) VALUES
+                (30, 1, NULL, 'pilot', 'Pilot 1', 'idle', 11, NULL, ?, ?),
+                (31, 1, 20, 'builder', 'Builder 1', 'working', NULL, 30, ?, ?)
+                """, arguments: [now, now, now, now])
+            try db.execute(sql: """
+                INSERT INTO chatRequest (id, projectId, taskId, runId, agentId, kind, title, status, createdAt)
+                VALUES (40, 1, 11, 20, 31, 'permission', 'Run tests', 'open', ?)
+                """, arguments: [now])
+            try db.execute(sql: """
+                INSERT INTO permissionRequest (id, projectId, agentId, runId, taskId, capability, request, status, scope, requestId, rules, createdAt)
+                VALUES (50, 1, 31, 20, 11, 'run_shell', 'swift test', 'pending', 'chat', 40, '["swift test"]', ?)
+                """, arguments: [now])
+            try db.execute(sql: """
+                INSERT INTO chatMessage (id, projectId, taskId, kind, text, status, createdAt, permissionRequestId, permissionStatus, capability) VALUES
+                (60, 1, 11, 'permission', 'swift test', NULL, ?, 50, 'pending', 'run_shell'),
+                (61, 1, 10, 'proposal', 'Plan', 'open', ?, NULL, NULL, NULL),
+                (62, 1, 10, 'specDraft', '{"version":1,"criteria":1,"majorTaskId":11}', 'started', ?, NULL, NULL, NULL),
+                (63, 1, 11, 'agent', 'Hello', NULL, ?, NULL, NULL, NULL)
+                """, arguments: [now, now, now, now])
+            try db.execute(sql: """
+                INSERT INTO pin (id, runId, agentId, file, startLine, endLine, title, explanation, status, createdAt, updatedAt)
+                VALUES (70, 20, 31, 'App.swift', 1, 5, 'Fix', 'Details', 'open', ?, ?)
+                """, arguments: [now, now])
+            try db.execute(sql: """
+                INSERT INTO correction (id, projectId, runId, pinId, text, createdAt)
+                VALUES (80, 1, 20, 70, 'Use Decimal', ?)
+                """, arguments: [now])
+            try db.execute(sql: """
+                INSERT INTO usage (id, projectId, runId, agentId, model, inputTokens, outputTokens, costUSD, recordedAt)
+                VALUES (90, 1, 20, 31, 'claude-sonnet-4-6', 1000, 200, 0.75, ?)
+                """, arguments: [now])
+        }
+
+        let database = try AppDatabase(queue)
+
+        let indexes = try database.writer.read { db in
+            Set(try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'index'"))
+        }
+        let expected = [
+            "chatMessage_pending_permissions",
+            "chatMessage_on_permissionRequestId",
+            "chatMessage_on_kind_id",
+            "chatMessage_open_proposals",
+            "chatMessage_spec_drafts",
+            "agent_on_taskId",
+            "agent_active_projectId",
+            "agent_on_spawnedById",
+            "permissionRequest_on_taskId_scope",
+            "permissionRequest_on_requestId",
+            "correction_on_pinId",
+            "usage_on_recordedAt_costUSD",
+            "task_waiting",
+        ]
+        for index in expected {
+            #expect(indexes.contains(index), "Missing expected index \(index)")
+        }
+
+        #expect(try database.pendingPermissionCounts(projectId: 1) == [11: 1])
+        #expect(try database.permissionCard(requestId: 50)?.id == 60)
+        #expect(try database.openProposalChatIDs(projectId: 1) == [10])
+        #expect(try database.majorTaskSpecDrafts().map(\.id) == [62])
+        #expect(try database.chatOwner(taskId: 11)?.id == 30)
+        #expect(try database.requestAgents(taskId: 11).map(\.id) == [30, 31])
+        #expect(try database.spawnedAgents(taskId: 11).map(\.id) == [31])
+        #expect(try database.permissionRequest(requestId: 40)?.id == 50)
+        #expect(try database.permissionRequests(taskId: 11, agentId: 31).map(\.id) == [50])
+        #expect(try database.waitingTasks().map(\.id) == [12])
+        #expect(try database.spend(since: now) == 0.75)
+    }
 }

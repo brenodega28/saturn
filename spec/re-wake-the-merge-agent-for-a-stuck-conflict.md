@@ -1,6 +1,6 @@
 ---
 title: Re-wake the merge agent for a stuck conflict
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Merge Dev, reason: Fixes the merge agent retry and recovery in SaturnCore, model: opus, model_reason: Engine work on the merge queue}
@@ -24,11 +24,11 @@ Today MergeAgents.turnEnded gives up after two turns without a report and calls 
 
 ## Acceptance criteria
 
-- [ ] message_merge_agent with no merge agent but a conflict/resolving item starts or reuses a merge agent and hands it that item's conflict prompt plus the message
-- [ ] message_merge_agent still refuses when nothing is in conflict, resolving or failed
-- [ ] After recover() a conflict/resolving item is assigned to a merge agent again
-- [ ] The 'ended its turn twice' note says the Commander can retry with message_merge_agent
-- [ ] Unit tests cover all three paths; filtered SaturnCore merge-queue suites pass under timeout
+- [x] message_merge_agent with no merge agent but a conflict/resolving item starts or reuses a merge agent and hands it that item's conflict prompt plus the message
+- [x] message_merge_agent still refuses when nothing is in conflict, resolving or failed
+- [x] After recover() a conflict/resolving item is assigned to a merge agent again
+- [x] The 'ended its turn twice' note says the Commander can retry with message_merge_agent
+- [x] Unit tests cover all three paths; filtered SaturnCore merge-queue suites pass under timeout
 
 ## Verification
 

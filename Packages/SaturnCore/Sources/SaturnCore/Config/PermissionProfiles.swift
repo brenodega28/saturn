@@ -21,6 +21,11 @@ public enum PermissionCapability: String, Sendable, Hashable, Codable, CaseItera
     case installPackages = "install_packages"
     case gitPush = "git_push"
     case riskyCommands = "risky_commands"
+    case manageProjects = "manage_projects"
+
+    public static let configurable: [PermissionCapability] = allCases.filter { !$0.isAskedEveryTime }
+
+    public var isAskedEveryTime: Bool { self == .manageProjects }
 
     public var title: String {
         switch self {
@@ -30,11 +35,12 @@ public enum PermissionCapability: String, Sendable, Hashable, Codable, CaseItera
         case .installPackages: "Install packages"
         case .gitPush: "Git push"
         case .riskyCommands: "Risky commands"
+        case .manageProjects: "Manage projects"
         }
     }
 
     public var defaultLevel: PermissionLevel {
-        self == .riskyCommands ? .ask : .never
+        self == .riskyCommands || isAskedEveryTime ? .ask : .never
     }
 
     public func describe(_ request: String) -> String {
@@ -45,6 +51,7 @@ public enum PermissionCapability: String, Sendable, Hashable, Codable, CaseItera
         case .installPackages: "install packages: `\(request)`"
         case .gitPush: "push: `\(request)`"
         case .riskyCommands: "run `\(request)`"
+        case .manageProjects: "manage projects"
         }
     }
 }
@@ -63,10 +70,11 @@ public struct PermissionProfileDefinition: Sendable, Hashable, Codable, Identifi
     }
 
     public func level(_ capability: PermissionCapability) -> PermissionLevel {
-        levels[capability] ?? capability.defaultLevel
+        if capability.isAskedEveryTime { return .ask }
+        return levels[capability] ?? capability.defaultLevel
     }
 
-    public var hasAsk: Bool { levels.values.contains(.ask) }
+    public var hasAsk: Bool { levels.contains { !$0.key.isAskedEveryTime && $0.value == .ask } }
 
     enum CodingKeys: String, CodingKey {
         case id, name
@@ -87,7 +95,7 @@ public struct PermissionProfileDefinition: Sendable, Hashable, Codable, Identifi
         self.extraCommands = try container.decodeIfPresent([String].self, forKey: .extraCommands) ?? []
         let levels = try decoder.container(keyedBy: CapabilityKey.self)
         var parsed: [PermissionCapability: PermissionLevel] = [:]
-        for capability in PermissionCapability.allCases {
+        for capability in PermissionCapability.configurable {
             parsed[capability] = try levels.decodeIfPresent(PermissionLevel.self, forKey: CapabilityKey(stringValue: capability.rawValue)) ?? capability.defaultLevel
         }
         self.levels = parsed
@@ -98,7 +106,7 @@ public struct PermissionProfileDefinition: Sendable, Hashable, Codable, Identifi
         try container.encode(id, forKey: .id)
         try container.encode(name, forKey: .name)
         var levels = encoder.container(keyedBy: CapabilityKey.self)
-        for capability in PermissionCapability.allCases {
+        for capability in PermissionCapability.configurable {
             try levels.encode(level(capability), forKey: CapabilityKey(stringValue: capability.rawValue))
         }
         if !extraCommands.isEmpty { try container.encode(extraCommands, forKey: .extraCommands) }
@@ -220,7 +228,7 @@ public struct PermissionPolicy: Sendable, Hashable {
         return profile.level(capability)
     }
 
-    public var hasAsk: Bool { PermissionCapability.allCases.contains { level($0) == .ask } }
+    public var hasAsk: Bool { PermissionCapability.configurable.contains { level($0) == .ask } }
 
     public var commands: [String] {
         let base = readOnly ? AgentPermissions.readOnlyCommands : AgentPermissions.commands

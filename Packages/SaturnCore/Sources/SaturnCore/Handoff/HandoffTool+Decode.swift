@@ -148,6 +148,8 @@ extension HandoffTool {
             }
             let note = arguments["note"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             return .resolveRunHold(runID: Int64(runID), action: action, note: note)
+        case .openProject, .cloneProject, .createProject, .renameProject, .updateProjectSettings, .closeProject, .forgetProject:
+            return try decodeProjectAction(arguments)
         }
     }
 

@@ -6,7 +6,7 @@ public enum General {
 
     public static let tools: Set<HandoffTool> = Set<HandoffTool>([
         .askHuman, .draftSpec, .replySpec, .createTask, .listTasks, .readChat, .messageTask, .listProjects,
-    ]).union(HandoffTool.mergeQueueTools)
+    ]).union(HandoffTool.mergeQueueTools).union(HandoffTool.generalProjectTools)
 
     public static var builtInRole: RoleDefinition {
         RoleDefinition(

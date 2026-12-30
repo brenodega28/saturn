@@ -19,7 +19,7 @@ extension PermissionCapability {
         switch self {
         case .editFiles: Theme.link
         case .runShell: Theme.paused
-        case .network: Theme.info
+        case .network, .manageProjects: Theme.info
         case .installPackages: Theme.warning
         case .gitPush, .riskyCommands: Color(hex: 0xFF8A80)
         }
@@ -65,15 +65,15 @@ struct PermissionCard: View {
                 }
                 if status == .pending {
                     HStack(spacing: 8) {
-                        ActionButton("Allow in this chat", key: ActionKey.permission(card, .allow), blockedBy: [ActionKey.permissionGroup(card)]) { workspace.answerPermission(card, decision: .allow) }
+                        ActionButton(asksEveryTime ? "Allow once" : "Allow in this chat", key: ActionKey.permission(card, .allow), blockedBy: [ActionKey.permissionGroup(card)]) { workspace.answerPermission(card, decision: .allow) }
                             .buttonStyle(PrimaryPillStyle())
-                            .help("Let this chat’s agent and its crew run this and similar commands without asking again")
+                            .help(asksEveryTime ? "Run this one action; Saturn asks again next time" : "Let this chat’s agent and its crew run this and similar commands without asking again")
                         ActionButton("Deny", key: ActionKey.permission(card, .deny), blockedBy: [ActionKey.permissionGroup(card)]) { workspace.answerPermission(card, decision: .deny) }
                             .buttonStyle(.plain)
                             .foregroundStyle(Tokens.danger)
                             .font(.system(size: 13.5))
                             .padding(.horizontal, 8)
-                            .help("Tell the agent to find another way; similar commands stay denied in this chat")
+                            .help(asksEveryTime ? "Tell the agent no; nothing changes" : "Tell the agent to find another way; similar commands stay denied in this chat")
                     }
                 } else {
                     Text(status.title)
@@ -94,6 +94,8 @@ struct PermissionCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Permission request from \(name)")
     }
+
+    private var asksEveryTime: Bool { card.capability?.isAskedEveryTime == true }
 
     private var request: String {
         guard let capability = card.capability else { return "asks for permission" }

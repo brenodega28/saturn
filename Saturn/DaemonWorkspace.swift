@@ -254,7 +254,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
             appInstancesChanged(projectId: projectId, instances: instances)
         case .envChanged:
             envRevision += 1
-        case .agentReplied, .shuttingDown, .taskActivity, .machineDiagnostics, .planLimitChanged:
+        case .agentReplied, .shuttingDown, .taskActivity, .machineDiagnostics, .planLimitChanged, .agentCLIs:
             break
         }
     }

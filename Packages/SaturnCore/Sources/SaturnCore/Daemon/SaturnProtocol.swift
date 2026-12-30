@@ -270,13 +270,14 @@ public enum DaemonEvent: Codable, Sendable, Hashable {
     case machineDiagnostics(DiagnosticsReport)
     case planLimitChanged(guards: [PlanLimitGuard])
     case evalProgress(EvalProgress)
+    case agentCLIs(agents: [AgentCLI])
     case appInstances(projectId: Int64, instances: [AppInstance])
     case envChanged(projectId: Int64, variables: [EnvVariable])
     case shuttingDown
 
     enum CodingKeys: String, CodingKey {
         case chatTurnEnded, worktreeRemoving, agentReplied, specDrafted, specReviewEnded, specFeedbackSent, readChat
-        case taskActivity, machineDiagnostics, evalProgress, shuttingDown
+        case taskActivity, machineDiagnostics, evalProgress, agentCLIs, shuttingDown
         case planLimitChanged = "planLimit.changed"
         case appInstances = "app.instances"
         case envChanged = "env.changed"

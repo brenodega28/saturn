@@ -33,6 +33,11 @@ struct RootView: View {
                     AddMachineSheet(project: project).environment(workspace).actionTracker(workspace)
                 }
             }
+            .sheet(item: $model.environmentProject) { ref in
+                if let workspace = model.workspace(for: ref.daemon), let project = workspace.project(withID: ref.id) {
+                    EnvironmentVariablesSheet(project: project).environment(workspace).actionTracker(workspace)
+                }
+            }
             .overlay {
                 if model.isPalettePresented {
                     CommandPalette(entrance: model.paletteEntrance)

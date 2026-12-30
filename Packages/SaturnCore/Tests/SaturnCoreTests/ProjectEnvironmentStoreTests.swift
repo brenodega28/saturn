@@ -79,3 +79,46 @@ import Testing
         #expect(throws: ProjectEnvironmentError.invalidName("no")) { try store.set("v", name: "no", projectId: 1) }
     }
 }
+
+struct ProjectEnvironmentTouchTests {
+    private func makeEnvironment() throws -> (ProjectEnvironment, Int64) {
+        let database = try AppDatabase.inMemory()
+        let project = try database.openProject(at: FileManager.default.temporaryDirectory)
+        return (ProjectEnvironment(store: InMemoryProjectEnvironmentStore(), database: database), project.id!)
+    }
+
+    @Test func touchAfterRemoveDropsTheVariable() throws {
+        let (environment, projectId) = try makeEnvironment()
+        try environment.store.set("v", name: "TOKEN", projectId: projectId)
+        _ = try environment.touch(projectId: projectId, name: "TOKEN")
+        #expect(try environment.list(projectId: projectId).map(\.name) == ["TOKEN"])
+        try environment.store.remove(name: "TOKEN", projectId: projectId)
+        let touched = try environment.touch(projectId: projectId, name: "TOKEN")
+        #expect(!touched.hasValue)
+        #expect(try environment.list(projectId: projectId).isEmpty)
+    }
+
+    @Test func touchWithoutValueDropsARequestedVariable() throws {
+        let (environment, projectId) = try makeEnvironment()
+        _ = try environment.request(projectId: projectId, name: "TOKEN", reason: "needed", requestedBy: "Pilot")
+        _ = try environment.touch(projectId: projectId, name: "TOKEN")
+        #expect(try environment.list(projectId: projectId).isEmpty)
+    }
+
+    @Test func requestWithoutTouchStaysListed() throws {
+        let (environment, projectId) = try makeEnvironment()
+        _ = try environment.request(projectId: projectId, name: "TOKEN", reason: "needed", requestedBy: "Pilot")
+        let listed = try environment.list(projectId: projectId)
+        #expect(listed.map(\.name) == ["TOKEN"])
+        #expect(listed[0].requested && !listed[0].hasValue)
+    }
+
+    @Test func touchWithValueClearsTheRequest() throws {
+        let (environment, projectId) = try makeEnvironment()
+        _ = try environment.request(projectId: projectId, name: "TOKEN", reason: "needed", requestedBy: "Pilot")
+        try environment.store.set("v", name: "TOKEN", projectId: projectId)
+        _ = try environment.touch(projectId: projectId, name: "TOKEN")
+        let listed = try environment.list(projectId: projectId)
+        #expect(listed.count == 1 && listed[0].hasValue && !listed[0].requested)
+    }
+}

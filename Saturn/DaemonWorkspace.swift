@@ -23,6 +23,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     let draftStore: ChatDraftStore
     var deliveringSends: [DeliveringSend] = []
     private(set) var lastKnownSpend: SpendSummary?
+    private(set) var envRevision = 0
 
     private(set) var openProjects: [Project] = []
     private(set) var recentProjects: [Project] = []
@@ -251,7 +252,9 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
 #endif
         case .appInstances(let projectId, let instances):
             appInstancesChanged(projectId: projectId, instances: instances)
-        case .agentReplied, .shuttingDown, .taskActivity, .machineDiagnostics, .planLimitChanged, .agentCLIs, .envChanged:
+        case .envChanged:
+            envRevision += 1
+        case .agentReplied, .shuttingDown, .taskActivity, .machineDiagnostics, .planLimitChanged, .agentCLIs:
             break
         }
     }

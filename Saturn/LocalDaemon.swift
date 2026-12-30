@@ -5,7 +5,31 @@ import ServiceManagement
 
 struct LocalDaemonConnection {
     let connection: DaemonConnection
-    let outdatedBusyCount: Int
+    let report: OrbitReport
+
+    var outdatedBusyCount: Int { report.outdatedBusyCount }
+}
+
+struct OrbitLaunchFailure: LocalizedError {
+    let message: String
+    let report: OrbitReport
+
+    var errorDescription: String? { message }
+
+    static func crashLoop(_ report: OrbitReport) -> OrbitLaunchFailure {
+        OrbitLaunchFailure(message: "Orbit keeps exiting right after it starts, so Saturn stopped restarting it.", report: report)
+    }
+}
+
+enum LaunchPhase: Equatable {
+    case checking, connecting
+
+    var status: String {
+        switch self {
+        case .checking: "Checking Orbit…"
+        case .connecting: "Connecting to Orbit…"
+        }
+    }
 }
 
 enum LocalDaemonError: LocalizedError {
@@ -55,24 +79,50 @@ enum LocalDaemon {
         return true
     }
 
-    static func connect(clientPaths: AppPaths) async throws -> LocalDaemonConnection {
+    static let startAttempts = 2
+
+    static func connect(clientPaths: AppPaths, phase: (LaunchPhase) -> Void = { _ in }) async throws -> LocalDaemonConnection {
         let paths = paths
-        guard isListening(paths) else {
-            try await start(paths)
-            return LocalDaemonConnection(connection: try await open(paths, clientPaths: clientPaths), outdatedBusyCount: 0)
+        guard FileManager.default.isExecutableFile(atPath: helper.path) else { throw LocalDaemonError.helperMissing(helper) }
+        var report = OrbitReport.empty
+        for attempt in 0...startAttempts {
+            phase(.checking)
+            let diagnosis = await OrbitDoctor.diagnose(probes: probes(paths, clientPaths: clientPaths))
+            if diagnosis.isCrashLooping { throw OrbitLaunchFailure.crashLoop(diagnosis) }
+            guard attempt < startAttempts else { break }
+            report = await OrbitDoctor.repair(diagnosis, actions: LocalOrbitActions(paths: paths, clientPaths: clientPaths))
+            if report.findings.startError != nil { continue }
+            if !report.findings.startingPIDs.isEmpty {
+                throw OrbitLaunchFailure(message: report.check(.lockedDatabase)?.detail ?? "", report: report)
+            }
+            if let blocker = [OrbitCheck.Kind.staleSocket, .hung].first(where: { report.status(of: $0) == .failed }) {
+                throw OrbitLaunchFailure(message: report.check(blocker)?.detail ?? "", report: report)
+            }
+            phase(.connecting)
+            do {
+                return LocalDaemonConnection(connection: try await open(paths, clientPaths: clientPaths), report: report)
+            } catch {
+                throw OrbitLaunchFailure(message: error.localizedDescription, report: report)
+            }
         }
-        let connection = try await open(paths, clientPaths: clientPaths)
-        guard runsOutdatedBuild(paths) else { return LocalDaemonConnection(connection: connection, outdatedBusyCount: 0) }
-        try await connection.client.waitUntilConnected(timeout: .seconds(120))
-        let busy = connection.live.activeRunCount + connection.live.agents.values.filter(\.isRunning).count
-        guard busy == 0 else { return LocalDaemonConnection(connection: connection, outdatedBusyCount: busy) }
-        try await restart(connection, paths)
-        return LocalDaemonConnection(connection: try await open(paths, clientPaths: clientPaths), outdatedBusyCount: 0)
+        throw OrbitLaunchFailure(message: report.findings.startError ?? "Orbit didn’t start.", report: report)
     }
 
-    static func runsOutdatedBuild(_ paths: AppPaths) -> Bool {
-        guard usesLaunchAgent, let bundled = bundledBuild else { return false }
-        return DaemonBuild.running(paths: paths) != bundled
+    static func probes(_ paths: AppPaths, clientPaths: AppPaths) -> LocalOrbitProbes {
+        let checksLaunchAgent = usesLaunchAgent
+        return LocalOrbitProbes(
+            paths: paths,
+            bundled: checksLaunchAgent ? bundledBuild : nil,
+            agentState: { @MainActor in checksLaunchAgent ? launchAgentState : nil },
+            busy: { @MainActor in await busyCount(paths, clientPaths: clientPaths) }
+        )
+    }
+
+    static func busyCount(_ paths: AppPaths, clientPaths: AppPaths) async -> Int {
+        guard let connection = try? await open(paths, clientPaths: clientPaths) else { return 0 }
+        defer { connection.stop() }
+        try? await connection.client.waitUntilConnected(timeout: .seconds(120))
+        return connection.live.activeRunCount + connection.live.agents.values.filter(\.isRunning).count
     }
 
     static func restart(_ connection: DaemonConnection, _ paths: AppPaths) async throws {
@@ -113,7 +163,7 @@ enum LocalDaemon {
 
     static func start(_ paths: AppPaths) async throws {
         guard FileManager.default.isExecutableFile(atPath: helper.path) else { throw LocalDaemonError.helperMissing(helper) }
-        if usesLaunchAgent, registerLaunchAgent() {
+        if usesLaunchAgent, launchAgentState == .enabled {
             if try await waitUntilListening(paths, timeout: .seconds(5)) { return }
             kickstart()
             if try await waitUntilListening(paths, timeout: .seconds(10)) { return }
@@ -127,24 +177,18 @@ enum LocalDaemon {
 
     static var launchAgent: SMAppService { SMAppService.agent(plistName: plistName) }
 
-    static func registerLaunchAgent() -> Bool {
-        let service = launchAgent
-        switch service.status {
-        case .enabled:
-            return true
-        case .requiresApproval:
-            SMAppService.openSystemSettingsLoginItems()
-            return false
-        case .notRegistered, .notFound:
-            do {
-                try service.register()
-                return service.status == .enabled
-            } catch {
-                return false
-            }
-        @unknown default:
-            return false
+    static var launchAgentState: LaunchAgentState {
+        switch launchAgent.status {
+        case .enabled: .enabled
+        case .requiresApproval: .requiresApproval
+        case .notFound: .notFound
+        default: .notRegistered
         }
+    }
+
+    static func registerLaunchAgent() throws -> LaunchAgentState {
+        try launchAgent.register()
+        return launchAgentState
     }
 
     static func kickstart() {
@@ -194,5 +238,41 @@ enum LocalDaemon {
 
     static func verifyAntigravity(_ connection: DaemonConnection) async throws -> DaemonEnvironment {
         try await connection.send(SettingsCommands.CheckEnvironment())
+    }
+}
+
+struct LocalOrbitActions: OrbitActions {
+    let paths: AppPaths
+    let clientPaths: AppPaths
+
+    func removeSocket() async throws {
+        guard FileManager.default.fileExists(atPath: paths.daemonSocket.path) else { return }
+        try FileManager.default.removeItem(at: paths.daemonSocket)
+    }
+
+    func terminate(pid: Int32) async throws {
+        try await OrbitProcess.terminate(pid: pid)
+    }
+
+    func start() async throws {
+        try await LocalDaemon.start(paths)
+    }
+
+    func restart() async throws {
+        let connection = try await LocalDaemon.open(paths, clientPaths: clientPaths)
+        try await connection.client.waitUntilConnected(timeout: .seconds(120))
+        try await LocalDaemon.restart(connection, paths)
+    }
+
+    func registerLaunchAgent() async throws -> LaunchAgentState {
+        try await LocalDaemon.registerLaunchAgent()
+    }
+
+    func openLoginItemsSettings() async {
+        await MainActor.run { SMAppService.openSystemSettingsLoginItems() }
+    }
+
+    func recordExit() async {
+        OrbitExitLog(paths: paths).record()
     }
 }

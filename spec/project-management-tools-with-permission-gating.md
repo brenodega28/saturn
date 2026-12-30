@@ -1,6 +1,6 @@
 ---
 title: Project management tools with permission gating
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Projects Dev, reason: "Adds the tools, authorization, the once-only permission gate and the small card and settings changes", model: opus, model_reason: Engine and permission work}
@@ -38,15 +38,15 @@ Add Saturn MCP tools that let agents manage the projects in the sidebar by wrapp
 
 ## Acceptance criteria
 
-- [ ] The General's tool list includes all seven tools. A Commander's includes rename/update_project_settings/close/forget. Pilots and crew get none.
-- [ ] A Commander calling any tool on another project is refused without a permission card.
-- [ ] Every call creates a once-scoped manage_projects permission card. A second identical call after Allow raises a new card, and an earlier chat-scope allow doesn't skip it.
-- [ ] Allow runs the action and the agent receives a message with the result. Deny runs nothing and the agent receives the denial.
-- [ ] create_project makes the folder, a git repo with an initial commit, and opens it as a project. It refuses a non-empty existing path.
-- [ ] close_project keeps the project's chats in the database. forget_project removes them. Neither touches the folder on disk (tests check the folder still exists).
-- [ ] update_project_settings merges partial settings and keeps fields that weren't set.
-- [ ] Permissions settings can't set manage_projects to auto-allow.
-- [ ] Unit tests for each tool's authorization, gating and effect pass (filtered SaturnCore, under timeout). The unsigned app build succeeds. Light and dark render-view screenshots of a manage_projects permission card. The web client shows the card (phone-width screenshot), or the report shows it renders through the existing generic card.
+- [x] The General's tool list includes all seven tools. A Commander's includes rename/update_project_settings/close/forget. Pilots and crew get none.
+- [x] A Commander calling any tool on another project is refused without a permission card.
+- [x] Every call creates a once-scoped manage_projects permission card. A second identical call after Allow raises a new card, and an earlier chat-scope allow doesn't skip it.
+- [x] Allow runs the action and the agent receives a message with the result. Deny runs nothing and the agent receives the denial.
+- [x] create_project makes the folder, a git repo with an initial commit, and opens it as a project. It refuses a non-empty existing path.
+- [x] close_project keeps the project's chats in the database. forget_project removes them. Neither touches the folder on disk (tests check the folder still exists).
+- [x] update_project_settings merges partial settings and keeps fields that weren't set.
+- [x] Permissions settings can't set manage_projects to auto-allow.
+- [x] Unit tests for each tool's authorization, gating and effect pass (filtered SaturnCore, under timeout). The unsigned app build succeeds. Light and dark render-view screenshots of a manage_projects permission card. The web client shows the card (phone-width screenshot), or the report shows it renders through the existing generic card.
 
 ## Verification
 

@@ -1,6 +1,6 @@
 ---
 title: Planet icon and running-apps card
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: App Dev, reason: "Builds the planet, the card and the Run controls rewiring", model: sonnet, model_reason: UI work against a merged contract}
@@ -23,10 +23,10 @@ In the Mac app, switch the Run controls (DaemonWorkspace+AppRunner.swift, ChatSi
 
 ## Acceptance criteria
 
-- [ ] The project row shows a gray still planet when idle and a space-green animated planet while running.
-- [ ] The card shows in the Commander chat with the correct count and per-instance Stop, and is hidden when idle.
-- [ ] The Run controls start and stop Orbit instances.
-- [ ] Light and dark render-view screenshots of both planet states and the card.
-- [ ] The SaturnUI tests pass and the unsigned build succeeds.
+- [x] The project row shows a gray still planet when idle and a space-green animated planet while running.
+- [x] The card shows in the Commander chat with the correct count and per-instance Stop, and is hidden when idle.
+- [x] The Run controls start and stop Orbit instances.
+- [x] Light and dark render-view screenshots of both planet states and the card.
+- [x] The SaturnUI tests pass and the unsigned build succeeds.
 
 ## Verification

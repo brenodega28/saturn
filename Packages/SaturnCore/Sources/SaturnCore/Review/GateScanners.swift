@@ -148,37 +148,74 @@ enum DuplicationScanner {
     static func scan(_ diff: ScannedDiff, worktree: URL, trackedFiles: [String], limit: Int, agentName: String?, contents: [String: String]? = nil) -> [GateFinding] {
         let addedByFile = Dictionary(grouping: diff.added.filter { !GeneratedFiles.isGenerated($0.file) }, by: \.file)
         guard !addedByFile.isEmpty else { return [] }
-        var existing: Set<String> = []
-        for path in candidates(diff, trackedFiles: trackedFiles) {
-            let url = worktree.appending(path: path)
-            let text: String
-            if let contents {
-                guard let fetched = contents[path] else { continue }
-                text = fetched
-            } else {
-                guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path), (attributes[.size] as? Int ?? 0) < maximumFileBytes,
-                      let local = try? String(contentsOf: url, encoding: .utf8) else { continue }
-                text = local
-            }
-            let addedNumbers = Set(addedByFile[path]?.map(\.line) ?? [])
-            let lines = text.split(separator: "\n", omittingEmptySubsequences: false).enumerated().map { (number: $0.offset + 1, text: String($0.element)) }
-            for entry in windows(lines) where Set(entry.numbers).isDisjoint(with: addedNumbers) {
-                existing.insert(entry.key)
-            }
-        }
 
         var addedCounts: [String: Int] = [:]
         var addedWindows: [(file: String, key: String, numbers: [Int])] = []
+        var maxPossibleByFile: [String: Set<Int>] = [:]
         for (file, lines) in addedByFile {
             for block in contiguousBlocks(lines) {
                 for entry in windows(block.map { (number: $0.line, text: $0.text) }) {
                     addedWindows.append((file, entry.key, entry.numbers))
                     addedCounts[entry.key, default: 0] += 1
+                    maxPossibleByFile[file, default: []].formUnion(entry.numbers)
                 }
             }
         }
+        guard !addedWindows.isEmpty else { return [] }
+        let maxPossibleTotal = maxPossibleByFile.values.reduce(0) { $0 + $1.count }
+        guard maxPossibleTotal > limit else { return [] }
+
+        var remainingTargets: Set<String> = []
+        for (key, count) in addedCounts where count <= 1 {
+            remainingTargets.insert(key)
+        }
+
+        var matchedExisting: Set<String> = []
+        if !remainingTargets.isEmpty {
+            var neededLines: Set<String> = []
+            for key in remainingTargets {
+                for line in key.split(separator: "\n", omittingEmptySubsequences: false) {
+                    neededLines.insert(String(line))
+                }
+            }
+
+            let extensions = Set(addedByFile.keys.map { ($0 as NSString).pathExtension.lowercased() }.filter { !$0.isEmpty })
+            let filesToScan: [String]
+            if contents == nil, trackedFiles.count > 16, !extensions.isEmpty,
+               let prefiltered = prefilterCandidatesWithGitGrep(
+                remainingTargets: remainingTargets, extensions: extensions, trackedFiles: trackedFiles, worktree: worktree
+               ) {
+                filesToScan = prefiltered
+            } else {
+                filesToScan = candidates(diff, trackedFiles: trackedFiles)
+            }
+
+            for path in filesToScan {
+                if matchedExisting.count == remainingTargets.count { break }
+                let text: String
+                if let contents {
+                    guard let fetched = contents[path] else { continue }
+                    text = fetched
+                } else {
+                    let url = worktree.appending(path: path)
+                    guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                          (attributes[.size] as? Int ?? 0) < maximumFileBytes,
+                          let local = try? String(contentsOf: url, encoding: .utf8) else { continue }
+                    text = local
+                }
+                let addedNumbers = Set(addedByFile[path]?.map(\.line) ?? [])
+                matchWindows(
+                    in: text,
+                    addedNumbers: addedNumbers,
+                    neededLines: neededLines,
+                    targets: remainingTargets,
+                    matched: &matchedExisting
+                )
+            }
+        }
+
         var duplicated: [String: Set<Int>] = [:]
-        for entry in addedWindows where existing.contains(entry.key) || (addedCounts[entry.key] ?? 0) > 1 {
+        for entry in addedWindows where matchedExisting.contains(entry.key) || (addedCounts[entry.key] ?? 0) > 1 {
             duplicated[entry.file, default: []].formUnion(entry.numbers)
         }
         let total = duplicated.values.reduce(0) { $0 + $1.count }
@@ -189,6 +226,123 @@ enum DuplicationScanner {
                 detail: "Added code in \(file) repeats code that already exists (\(total) duplicated lines in this change, limit \(limit)). Reuse or extract the shared logic instead of copying it.",
                 file: file, line: numbers.min(), agentName: agentName, value: total, limit: limit, files: [located(file, line: numbers.min())]
             )
+        }
+    }
+
+    private static func matchWindows(
+        in text: String,
+        addedNumbers: Set<Int>,
+        neededLines: Set<String>,
+        targets: Set<String>,
+        matched: inout Set<String>
+    ) {
+        var run: [(number: Int, text: String)] = []
+        run.reserveCapacity(window * 2)
+        var lineNumber = 0
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            lineNumber += 1
+            guard let norm = normalize(String(raw)) else { continue }
+            guard neededLines.contains(norm) else {
+                if !run.isEmpty { run.removeAll(keepingCapacity: true) }
+                continue
+            }
+            run.append((lineNumber, norm))
+            if run.count >= window {
+                let start = run.count - window
+                let slice = run[start..<run.count]
+                if addedNumbers.isEmpty || slice.allSatisfy({ !addedNumbers.contains($0.number) }) {
+                    let key = slice.map(\.text).joined(separator: "\n")
+                    if targets.contains(key) {
+                        matched.insert(key)
+                        if matched.count == targets.count { return }
+                    }
+                }
+            }
+        }
+    }
+
+    private static func prefilterCandidatesWithGitGrep(
+        remainingTargets: Set<String>, extensions: Set<String>, trackedFiles: [String], worktree: URL
+    ) -> [String]? {
+        // Compute a compact hitting set of tokens: greedily cover remainingTargets by picking
+        // the longest token that appears in the most uncovered windows.
+        var windowTokens: [(key: String, tokens: [String])] = []
+        windowTokens.reserveCapacity(remainingTargets.count)
+        for key in remainingTargets {
+            var unique: Set<String> = []
+            for line in key.split(separator: "\n") {
+                var bestInLine: Substring = ""
+                for part in line.split(whereSeparator: \.isWhitespace) where part.count > bestInLine.count {
+                    bestInLine = part
+                }
+                if !bestInLine.isEmpty { unique.insert(String(bestInLine)) }
+            }
+            let list = Array(unique)
+            guard !list.isEmpty else { return nil }
+            windowTokens.append((key, list))
+        }
+
+        var uncovered = remainingTargets
+        var selectedTokens: [String] = []
+        while !uncovered.isEmpty {
+            var bestTok: String?
+            var bestScore = (count: 0, length: 0)
+            var counts: [String: Int] = [:]
+            for entry in windowTokens where uncovered.contains(entry.key) {
+                for tok in entry.tokens { counts[tok, default: 0] += 1 }
+            }
+            for (tok, count) in counts {
+                if tok.count >= 6 {
+                    let score = (count, tok.count)
+                    if score > bestScore { bestScore = score; bestTok = tok }
+                } else if bestTok == nil || (bestScore.length < 6 && (count, tok.count) > bestScore) {
+                    bestScore = (count, tok.count)
+                    bestTok = tok
+                }
+            }
+            guard let chosen = bestTok else { return nil }
+            selectedTokens.append(chosen)
+            if selectedTokens.count > 32 { return nil }
+            for entry in windowTokens where uncovered.contains(entry.key) && entry.tokens.contains(chosen) {
+                uncovered.remove(entry.key)
+            }
+        }
+        guard !selectedTokens.isEmpty else { return nil }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        var args = ["-C", worktree.path, "grep", "-F", "-l", "-z", "-I", "--no-color"]
+        for token in selectedTokens {
+            args.append("-e")
+            args.append(token)
+        }
+        if extensions.count <= 16 {
+            args.append("--")
+            for ext in extensions.sorted() {
+                args.append("*.\(ext)")
+            }
+        }
+        process.arguments = args
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = errPipe
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+        _ = errPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        if process.terminationStatus == 1 { return [] }
+        guard process.terminationStatus == 0 else { return nil }
+        guard let output = String(data: outData, encoding: .utf8) else { return nil }
+        let trackedSet = Set(trackedFiles)
+        return output.split(separator: "\0").map(String.init).filter { path in
+            trackedSet.contains(path)
+                && extensions.contains((path as NSString).pathExtension.lowercased())
+                && !GeneratedFiles.isGenerated(path)
         }
     }
 

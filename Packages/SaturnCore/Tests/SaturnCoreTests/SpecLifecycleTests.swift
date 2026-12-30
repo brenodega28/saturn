@@ -118,6 +118,37 @@ import Testing
         #expect(next.status == .draft && next.version == 2)
     }
 
+    @Test func draftsResolvesLatestCommittedPathPerTaskAcrossManyRuns() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "spec-drafts-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SpecStore(paths: AppPaths(root: root))
+
+        for taskId in Int64(1)...10 {
+            let url = store.draftURL(projectId: 1, taskId: taskId)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try "---\ntitle: Draft \(taskId)\nstatus: draft\nversion: 1\n---\n# Draft \(taskId)\n".write(to: url, atomically: true, encoding: .utf8)
+        }
+        // Draft with explicit draftId should not receive committedPath
+        let namedURL = store.draftURL(projectId: 1, taskId: 1, draftId: "variant")
+        try "---\ntitle: Variant\nstatus: draft\nversion: 1\n---\n# Variant\n".write(to: namedURL, atomically: true, encoding: .utf8)
+
+        // Multiple runs linking to task 3: highest runId (25) must win; other projectId must be ignored
+        try store.save(RunSpecLink(projectId: 1, taskId: 3, path: "spec/old.md", branch: "b1"), runId: 5)
+        try store.save(RunSpecLink(projectId: 1, taskId: 3, path: "spec/latest.md", branch: "b2"), runId: 25)
+        try store.save(RunSpecLink(projectId: 1, taskId: 3, path: "spec/mid.md", branch: "b3"), runId: 15)
+        try store.save(RunSpecLink(projectId: 2, taskId: 3, path: "spec/other-project.md", branch: "b4"), runId: 99)
+
+        let drafts = store.drafts(projectId: 1)
+        #expect(drafts.count == 11)
+        let task3 = try #require(drafts.first { $0.taskId == 3 && $0.draftId == nil })
+        #expect(task3.relativePath == "spec/latest.md")
+        let variant = try #require(drafts.first { $0.taskId == 1 && $0.draftId == "variant" })
+        #expect(variant.relativePath == nil)
+        let task7 = try #require(drafts.first { $0.taskId == 7 && $0.draftId == nil })
+        #expect(task7.relativePath == nil)
+    }
+
     @Test func startingTheProposalCommitsTheSpecOnTheRunBranchAndSeedsThePlan() async throws {
         let (setup, chat) = try await makeChat()
         defer { setup.harness.cleanUp() }

@@ -9,7 +9,7 @@ struct MarkdownText: View {
     var isStreaming = false
 
     var body: some View {
-        let blocks = MarkdownMemo.shared.blocks(text)
+        let blocks = MarkdownMemo.shared.blocks(text, isStreaming: isStreaming)
         VStack(alignment: .leading, spacing: 10) {
             MarkdownBlocksView(blocks: blocks, fontSize: fontSize, caret: isStreaming)
             if isStreaming, blocks.last.map(Self.hostsCaret) != true {
@@ -26,8 +26,15 @@ struct MarkdownText: View {
         }
     }
 
+    @MainActor
+    private static let inlineCache = MemoCache<String, AttributedString>(capacity: 2048)
+
+    @MainActor
     static func inline(_ text: String) -> AttributedString {
-        linkingChatLinks((try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text))
+        guard !text.isEmpty else { return AttributedString() }
+        return inlineCache.value(for: text) {
+            linkingChatLinks((try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text))
+        }
     }
 
     static func linkingChatLinks(_ text: AttributedString) -> AttributedString {
@@ -44,7 +51,7 @@ struct MarkdownText: View {
         return linked
     }
 
-    private static var chatLinkPattern: Regex<Substring> { /(?i)(?:saturn|ensemble):\/\/chat\/\d+(?:\?(?:daemon=[0-9a-f-]{36}|message=\d+)(?:&(?:daemon=[0-9a-f-]{36}|message=\d+))?)?/ }
+    private static let chatLinkPattern: Regex<Substring> = /(?i)(?:saturn|ensemble):\/\/chat\/\d+(?:\?(?:daemon=[0-9a-f-]{36}|message=\d+)(?:&(?:daemon=[0-9a-f-]{36}|message=\d+))?)?/
 
     static func caret(size: CGFloat) -> AttributedString {
         var caret = AttributedString(" ▍")
@@ -63,12 +70,13 @@ private struct MarkdownBlocksView: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { offset, block in
                 MarkdownBlockView(block: block, fontSize: fontSize, caret: caret && offset == blocks.count - 1)
+                    .equatable()
             }
         }
     }
 }
 
-struct MarkdownBlockView: View {
+struct MarkdownBlockView: View, Equatable {
     let block: MarkdownBlock
     let fontSize: CGFloat
     let caret: Bool
@@ -242,7 +250,7 @@ struct CodeBlockView: View {
             .frame(height: 28)
             .background(Tokens.hover)
             ScrollView(.horizontal) {
-                Text(Self.highlighted(code, language: codeLanguage))
+                Text(Self.highlighted(code, language: codeLanguage, isStreaming: isStreaming))
                     .font(CodeStyle.codeFont)
                     .lineSpacing(3)
                     .textSelection(.enabled)
@@ -275,23 +283,125 @@ struct CodeBlockView: View {
 
     private static let highlightMemo = MemoCache<HighlightKey, AttributedString>(capacity: 500)
 
-    static func highlighted(_ code: String, language: CodeLanguage) -> AttributedString {
-        highlightMemo.value(for: HighlightKey(code: code, language: language)) { buildHighlight(code, language: language) }
+    private struct StreamingHighlightState {
+        let language: CodeLanguage
+        var committedBytes: [UInt8]
+        var committedAttributed: AttributedString
+        var committedLines: Int
+
+        func matchesPrefix(of code: String) -> Bool {
+            guard !committedBytes.isEmpty else { return false }
+            let needed = committedBytes.count
+            let utf8 = code.utf8
+            guard utf8.count >= needed else { return false }
+            if let matched = utf8.withContiguousStorageIfAvailable({ buf -> Bool in
+                committedBytes.withUnsafeBufferPointer { prefix in
+                    memcmp(buf.baseAddress!, prefix.baseAddress!, needed) == 0
+                }
+            }) {
+                return matched
+            }
+            return utf8.prefix(needed).elementsEqual(committedBytes)
+        }
+    }
+
+    private static var streamingHighlights: [StreamingHighlightState] = []
+    private static let maxStreamingHighlights = 8
+
+    static func highlighted(_ code: String, language: CodeLanguage, isStreaming: Bool = false) -> AttributedString {
+        guard language != .plain else { return plainAttributed(code) }
+        if isStreaming {
+            return highlightedStreaming(code, language: language)
+        }
+        return highlightMemo.value(for: HighlightKey(code: code, language: language)) {
+            if let index = streamingHighlights.firstIndex(where: { $0.language == language && $0.matchesPrefix(of: code) }) {
+                var state = streamingHighlights.remove(at: index)
+                return finishHighlight(code, state: &state)
+            }
+            return buildHighlight(code, language: language)
+        }
+    }
+
+    private static func plainAttributed(_ code: String) -> AttributedString {
+        var plain = AttributedString(code)
+        plain.foregroundColor = CodeStyle.color(.plain)
+        return plain
+    }
+
+    private static func highlightedStreaming(_ code: String, language: CodeLanguage) -> AttributedString {
+        var state: StreamingHighlightState
+        if let index = streamingHighlights.firstIndex(where: { $0.language == language && $0.matchesPrefix(of: code) }) {
+            state = streamingHighlights.remove(at: index)
+        } else {
+            state = StreamingHighlightState(language: language, committedBytes: [], committedAttributed: AttributedString(), committedLines: 0)
+        }
+
+        let result = advanceHighlight(code, state: &state)
+        streamingHighlights.insert(state, at: 0)
+        if streamingHighlights.count > maxStreamingHighlights {
+            streamingHighlights.removeLast()
+        }
+        return result
+    }
+
+    private static func advanceHighlight(_ code: String, state: inout StreamingHighlightState) -> AttributedString {
+        let utf8 = code.utf8
+        let start = utf8.index(utf8.startIndex, offsetBy: state.committedBytes.count)
+        let end = utf8.endIndex
+        var lineStart = start
+        var cursor = start
+        var newlyCommittedEnd = start
+        let newlineAttr = AttributedString("\n")
+
+        while cursor < end {
+            if utf8[cursor] == 0x0A { // '\n'
+                state.committedLines += 1
+                if state.committedLines > highlightLineLimit {
+                    return plainAttributed(code)
+                }
+                let line = String(code[lineStart..<cursor])
+                state.committedAttributed.append(CodeStyle.highlighted(line, language: state.language))
+                state.committedAttributed.append(newlineAttr)
+                cursor = utf8.index(after: cursor)
+                lineStart = cursor
+                newlyCommittedEnd = cursor
+            } else {
+                cursor = utf8.index(after: cursor)
+            }
+        }
+
+        if newlyCommittedEnd > start {
+            state.committedBytes.append(contentsOf: utf8[start..<newlyCommittedEnd])
+        }
+
+        if lineStart == end {
+            return state.committedAttributed
+        }
+        if state.committedLines + 1 > highlightLineLimit {
+            return plainAttributed(code)
+        }
+        let tailLine = String(code[lineStart..<end])
+        let tailAttr = CodeStyle.highlighted(tailLine, language: state.language)
+        if state.committedBytes.isEmpty {
+            return tailAttr
+        }
+        var output = state.committedAttributed
+        output.append(tailAttr)
+        return output
+    }
+
+    private static func finishHighlight(_ code: String, state: inout StreamingHighlightState) -> AttributedString {
+        advanceHighlight(code, state: &state)
     }
 
     private static func buildHighlight(_ code: String, language: CodeLanguage) -> AttributedString {
-        let lines = code.components(separatedBy: "\n")
-        guard language != .plain, lines.count <= highlightLineLimit else {
-            var plain = AttributedString(code)
-            plain.foregroundColor = CodeStyle.color(.plain)
-            return plain
+        var lineCount = 1
+        for b in code.utf8 where b == 0x0A {
+            lineCount += 1
+            if lineCount > highlightLineLimit { return plainAttributed(code) }
         }
-        var result = AttributedString()
-        for (index, line) in lines.enumerated() {
-            if index > 0 { result += AttributedString("\n") }
-            result += CodeStyle.highlighted(line, language: language)
-        }
-        return result
+        var state = StreamingHighlightState(language: language, committedBytes: [], committedAttributed: AttributedString(), committedLines: 0)
+        return advanceHighlight(code, state: &state)
     }
 
     static func language(named name: String?) -> CodeLanguage {

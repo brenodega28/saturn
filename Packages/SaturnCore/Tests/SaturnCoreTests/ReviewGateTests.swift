@@ -47,6 +47,35 @@ import Testing
         #expect(tiers.tier(of: "shop/orders/views.py") == .standard)
         #expect(tiers.tier(of: "shop/orders/views.py", labels: ["Security"]) == .core)
         #expect([RiskTier.low, .core, .standard].sorted() == [.core, .standard, .low])
+
+        // Parity check across custom glob patterns against PathGlob
+        let custom = ReviewPolicy.RiskTiers(
+            core: ["**/migrations/**", ".github/workflows/**", "src/auth/*.swift", "secret?.key"],
+            low: ["docs/**", "*.md", "notes/"]
+        )
+        let samples = [
+            "app/db/migrations/0001.py",
+            "migrations/0001.py",
+            ".github/workflows/ci.yml",
+            "src/auth/login.swift",
+            "src/auth/deep/login.swift",
+            "secret1.key",
+            "secret12.key",
+            "docs/guide/intro.md",
+            "./README.md",
+            "notes/todo.txt",
+            "src/orders/views.py",
+        ]
+        for sample in samples {
+            let expected: RiskTier = if custom.core.contains(where: { PathGlob($0).matches(sample) }) {
+                .core
+            } else if custom.low.contains(where: { PathGlob($0).matches(sample) }) {
+                .low
+            } else {
+                .standard
+            }
+            #expect(custom.tier(of: sample) == expected, "tier mismatch for \(sample)")
+        }
     }
 
     @Test func reviewYAMLOverridesOnlyWhatItSets() throws {
@@ -99,6 +128,42 @@ import Testing
         #expect(findings.count == 1)
         #expect(findings.first?.title == "Complexity grew by 50 branches")
         #expect(ComplexityScanner.scan(diff, limit: 50, agentName: nil).isEmpty)
+    }
+
+    @Test func duplicationScannerHandlesSmallDiffNonGitAndSelfDuplication() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "dup-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let existingBody = (1...8).map { "    let step\($0) = computeOrderValue(index: \($0), weight: 10)" }.joined(separator: "\n")
+        try "func existing() {\n\(existingBody)\n}\n".write(to: dir.appending(path: "Existing.swift"), atomically: true, encoding: .utf8)
+
+        // Small diff (< 6 meaningful lines) returns empty immediately
+        var small = ScannedDiff()
+        small.added = (1...4).map { ScannedLine(file: "New.swift", line: $0, text: "    let step\($0) = computeOrderValue(index: \($0), weight: 10)") }
+        #expect(DuplicationScanner.scan(small, worktree: dir, trackedFiles: ["Existing.swift"], limit: 2, agentName: "Dev").isEmpty)
+
+        // Non-git fallback detects duplication against disk file
+        var copied = ScannedDiff()
+        copied.added = (1...8).map { ScannedLine(file: "New.swift", line: $0, text: "    let step\($0) = computeOrderValue(index: \($0), weight: 10)") }
+        let diskFindings = DuplicationScanner.scan(copied, worktree: dir, trackedFiles: ["Existing.swift"], limit: 5, agentName: "Dev")
+        #expect(diskFindings.count == 1)
+        #expect(diskFindings.first?.value == 8)
+
+        // Remote contents map detects duplication
+        let remoteFindings = DuplicationScanner.scan(
+            copied, worktree: dir, trackedFiles: ["Existing.swift"], limit: 5, agentName: "Dev",
+            contents: ["Existing.swift": "func existing() {\n// comment\n\(existingBody)\n}\n"]
+        )
+        #expect(remoteFindings.count == 1)
+
+        // Self-duplication within the same diff
+        var selfDup = ScannedDiff()
+        let blockA = (1...7).map { ScannedLine(file: "A.swift", line: $0, text: "    let uniqueSelfLine\($0) = calculateDiscount(\($0))") }
+        let blockB = (1...7).map { ScannedLine(file: "B.swift", line: $0, text: "    let uniqueSelfLine\($0) = calculateDiscount(\($0))") }
+        selfDup.added = blockA + blockB
+        let selfFindings = DuplicationScanner.scan(selfDup, worktree: dir, trackedFiles: [], limit: 5, agentName: "Dev")
+        #expect(selfFindings.count == 2)
     }
 }
 

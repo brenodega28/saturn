@@ -61,6 +61,84 @@ import Testing
         let scattered = try #require(FuzzyMatch.match("views", in: "very/important/emails/workers/settings.py"))
         #expect(name.score > scattered.score)
     }
+
+    @Test func tokenizerCoversAllLanguagesAndEdgeCases() {
+        let cases: [(CodeLanguage, String)] = [
+            (.swift, "@MainActor public final class Foo: Bar { let x = 3.14; /* c */ // end"),
+            (.typescript, "export const fn = async (x: number) => `hi ${x}` + 0.5 /* block */"),
+            (.javascript, "function run() { return 'it\\'s ok' + \"\\n\" } // comment"),
+            (.python, "@router.get\nasync def fetch(self, n=123.45): # note"),
+            (.rust, "pub(crate) async fn handle_req(req: Request) -> Result<(), Error> { /* open"),
+            (.go, "func (s *Server) Handle(w http.ResponseWriter) { return nil } // ok"),
+            (.ruby, "def self.run(arg) # ruby comment"),
+            (.shell, "export PATH=\"/usr/bin:$PATH\" # shell"),
+            (.json, #"{"enabled": true, "count": 42, "empty": null}"#),
+            (.yaml, "enabled: true # yaml comment"),
+            (.markdown, "  12. numbered item"),
+            (.toml, "version = 1.2"),
+            (.html, "<div class=\"hero\">Hello</div>"),
+            (.css, ".card { color: #fff; /* note */ }"),
+            (.plain, "plain text line 123"),
+        ]
+        for (lang, line) in cases {
+            let tokens = CodeTokenizer.tokens(line, language: lang)
+            #expect(tokens.map(\.text).joined() == line, "reconstruction failed for \(lang): \(line)")
+        }
+        // Specific token kind checks
+        #expect(kinds("public final class Foo:", .swift)["Foo"] == .type)
+        #expect(kinds("public func bar()", .swift)["bar"] == .function)
+        #expect(kinds("let x = 1.foo", .swift)["1"] == .number)
+        #expect(kinds("let x = 1.5", .swift)["1.5"] == .number)
+        #expect(kinds("@MainActor struct A {}", .swift)["@MainActor"] == .decorator)
+        #expect(kinds("@ alone", .swift)["@"] == .punctuation)
+        #expect(kinds("/* unterminated", .swift)["/* unterminated"] == .comment)
+        #expect(kinds("let s = \"café\"", .swift)["\"café\""] == .string)
+    }
+
+    @Test func outlineExtractsSymbolsAcrossAllLanguages() {
+        #expect(CodeOutline.symbols([
+            "@MainActor public final class AppState {",
+            "    nonisolated override func render() {}",
+            "    extension Foo.Bar {}",
+            "    let notASymbol = 1",
+        ], language: .swift) == [
+            CodeSymbol(name: "AppState", line: 1, kind: .type, depth: 0),
+            CodeSymbol(name: "render", line: 2, kind: .function, depth: 1),
+            CodeSymbol(name: "Foo.Bar", line: 3, kind: .type, depth: 1),
+        ])
+        #expect(CodeOutline.symbols([
+            "func (s *Server) Start() error {",
+            "type Config struct {",
+            "    func indentedNotTopLevel() {}",
+        ], language: .go) == [
+            CodeSymbol(name: "Start", line: 1, kind: .function, depth: 0),
+            CodeSymbol(name: "Config", line: 2, kind: .type, depth: 0),
+        ])
+        #expect(CodeOutline.symbols([
+            "pub(crate) async fn serve() {}",
+            "  pub struct State {}",
+            "impl Service {}",
+        ], language: .rust) == [
+            CodeSymbol(name: "serve", line: 1, kind: .function, depth: 0),
+            CodeSymbol(name: "State", line: 2, kind: .type, depth: 1),
+            CodeSymbol(name: "Service", line: 3, kind: .type, depth: 0),
+        ])
+        #expect(CodeOutline.symbols([
+            "module Billing",
+            "  def self.charge",
+        ], language: .ruby) == [
+            CodeSymbol(name: "Billing", line: 1, kind: .type, depth: 0),
+            CodeSymbol(name: "self.charge", line: 2, kind: .function, depth: 1),
+        ])
+        #expect(CodeOutline.symbols([
+            "[package]",
+            "[[bin]]",
+            "name = \"app\"",
+        ], language: .toml) == [
+            CodeSymbol(name: "package", line: 1, kind: .section, depth: 0),
+            CodeSymbol(name: "bin", line: 2, kind: .section, depth: 0),
+        ])
+    }
 }
 
 @Suite struct CodeWorkspaceTests {
@@ -123,6 +201,30 @@ import Testing
         try write("x = 1\n    gateway.refund(order)\n", "views.py", in: repo)
         let hits = await CodeWorkspace(root: repo.root, baseBranch: nil, git: repo.git).search("REFUND", in: ["README.md", "views.py"])
         #expect(hits == [CodeSearchHit(path: "views.py", line: 2, text: "gateway.refund(order)", matchStart: 8, matchLength: 6)])
+
+        // Respects file filter list even when git grep finds matches in other files
+        let filtered = await CodeWorkspace(root: repo.root, baseBranch: nil, git: repo.git).search("REFUND", in: ["README.md"])
+        #expect(filtered.isEmpty)
+        #expect(await CodeWorkspace(root: repo.root, baseBranch: nil, git: repo.git).search("REFUND", in: []).isEmpty)
+    }
+
+    @Test func textLineCountMatchesDocumentLineCount() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "line-count-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        for (index, content) in ["", "one", "one\n", "one\ntwo", "one\ntwo\n", "\n", "\n\n", "a\r\nb\r\n", "café\nnaïve\n"].enumerated() {
+            let url = dir.appending(path: "f\(index).txt")
+            try content.write(to: url, atomically: true, encoding: .utf8)
+            guard case .text(let lines) = CodeWorkspace.document(at: url) else {
+                Issue.record("expected text for case \(index)")
+                continue
+            }
+            #expect(CodeWorkspace.textLineCount(at: url) == lines.count, "mismatch for case \(index)")
+        }
+        let binURL = dir.appending(path: "bin.dat")
+        try Data([0x01, 0x00, 0x02]).write(to: binURL)
+        #expect(CodeWorkspace.textLineCount(at: binURL) == nil)
     }
 
     @Test func unifiedDiffHunksBecomeAddedLineRanges() {

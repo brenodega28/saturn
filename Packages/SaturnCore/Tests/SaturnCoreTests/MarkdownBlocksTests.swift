@@ -168,4 +168,81 @@ import Testing
         #expect(MarkdownParser.blocks("").isEmpty)
         #expect(MarkdownParser.blocks("\n  \n").isEmpty)
     }
+
+    @Test func incrementalParserMatchesFullParseAtEveryStreamingBoundary() {
+        let document = """
+        # Top Heading ###
+
+        First paragraph line one
+        line two before a table
+        | Col A | Col B | Col C |
+        |:------|------:|:-----:|
+        | a \\| b | 1 | x |
+        | c | 2 |
+
+        - [x] loose item one
+
+        - [ ] loose item two
+          continued line
+          - nested bullet
+
+        1. ordered one
+        2) ordered two
+
+        > # Quoted heading
+        > - quoted item
+        >
+        > quoted para
+
+        ---
+
+        ````swift
+        ```
+        let x = 1
+        ```
+        ````
+
+        ~~~python
+        def f():
+            return 42
+        ~~~
+
+        Final paragraph.
+        """
+
+        // Test 1-byte, 3-byte, 7-byte, and CRLF streaming chunks
+        for step in [1, 3, 7, 19] {
+            var parser = IncrementalMarkdownParser()
+            var offset = 0
+            let utf8 = document.utf8
+            let total = utf8.count
+            while offset < total {
+                offset = min(total, offset + step)
+                var idx = utf8.index(utf8.startIndex, offsetBy: offset)
+                while idx < document.endIndex && idx > document.startIndex && document.index(after: idx) == idx {
+                    idx = utf8.index(after: idx)
+                }
+                let prefix = String(document[..<idx])
+                let incremental = parser.parse(prefix)
+                let full = MarkdownParser.blocks(prefix)
+                #expect(incremental == full, "Mismatch at step=\(step), offset=\(offset)")
+            }
+        }
+
+        // CRLF parity
+        let crlf = document.replacingOccurrences(of: "\n", with: "\r\n")
+        var crlfParser = IncrementalMarkdownParser()
+        for cut in stride(from: 5, through: crlf.utf8.count, by: 11) {
+            let idx = crlf.utf8.index(crlf.utf8.startIndex, offsetBy: cut)
+            let prefix = String(crlf[..<idx])
+            #expect(crlfParser.parse(prefix) == MarkdownParser.blocks(prefix))
+        }
+        #expect(crlfParser.parse(crlf) == MarkdownParser.blocks(crlf))
+
+        // Divergent reset when text changes from an earlier prefix
+        var resetParser = IncrementalMarkdownParser()
+        _ = resetParser.parse("# Old\n\nParagraph\n\nMore")
+        let replaced = resetParser.parse("## Replaced\n\nNew content")
+        #expect(replaced == MarkdownParser.blocks("## Replaced\n\nNew content"))
+    }
 }

@@ -241,4 +241,43 @@ import Testing
         #expect(CodeFileLocator.displayPath("src/a", root: "/repo") == "src/a")
         #expect(CodeFileLocator.displayPath("/repo/a", root: nil) == "/repo/a")
     }
+
+    @Test func memoizedLayoutAndSplitItemsMatchAcrossStreamingAndAppends() {
+        var list = entries([
+            .user("start"),
+            tool("Read", ["file_path": .string("/a")]),
+            tool("Read", ["file_path": .string("/b")]),
+            .assistant("Midpoint"),
+            tool("Bash"),
+        ])
+
+        // Stream live deltas on unchanged entries
+        for step in 1...25 {
+            let live = TranscriptEntry(id: 100, content: .assistant("chunk \(step)"), isStreaming: true)
+            let combined = TranscriptLayout.items(list, live: live)
+            let split = TranscriptLayout.splitItems(list, live: live)
+            let flattened = split.prefix + (split.trailing.map { [$0] } ?? [])
+            #expect(flattened == combined)
+            #expect(shape(combined) == ["other", "group:Read 2 files", "assistant", "tool:Bash", "assistant"])
+            #expect(TranscriptLayout.activity(list, live: live) == .replying("chunk \(step)"))
+        }
+
+        // Live finished tool merges into trailing Bash group
+        let liveBash = TranscriptEntry(id: 101, content: tool("Bash"))
+        let merged = TranscriptLayout.items(list, live: liveBash)
+        let mergedSplit = TranscriptLayout.splitItems(list, live: liveBash)
+        #expect(mergedSplit.prefix + (mergedSplit.trailing.map { [$0] } ?? []) == merged)
+        #expect(shape(merged) == ["other", "group:Read 2 files", "assistant", "group:Ran 2 commands"])
+
+        // Appending entries (mutating CoW buffer) updates layout & todos accurately
+        let todoInput: JSONValue = .object(["todos": .array([.object(["content": .string("Ship"), "status": .string("in_progress")])])])
+        list.append(TranscriptEntry(id: 5, content: .tool(ToolActivity(id: "t-todo", name: "TodoWrite", input: todoInput, result: "ok", isError: false))))
+        list.append(TranscriptEntry(id: 6, content: .tool(ToolActivity(id: "sub-1", name: "Task", input: .null, result: nil, isError: false))))
+        let subChild = TranscriptEntry(id: 7, content: child("Read", of: "sub-1", path: "/x"))
+        let withSubChild = TranscriptLayout.items(list, live: subChild)
+        let splitSubChild = TranscriptLayout.splitItems(list, live: subChild)
+        #expect(splitSubChild.prefix + (splitSubChild.trailing.map { [$0] } ?? []) == withSubChild)
+        #expect(shape(withSubChild).last == "subagent:6[tool:Read]")
+        #expect(TranscriptLayout.latestTodos(in: list).map(\.content) == ["Ship"])
+    }
 }

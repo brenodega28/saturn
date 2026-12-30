@@ -67,6 +67,19 @@ public final class MergeAgents {
         pump(projectId: projectId)
     }
 
+    func isWorking(projectId: Int64) -> Bool {
+        guard current[projectId] != nil else { return false }
+        return starting.contains(projectId) || (try? runtime.mergeAgent(inProject: projectId)) != nil
+    }
+
+    func reassign(taskId: Int64, projectId: Int64, prompt: String) {
+        if !isWorking(projectId: projectId), let stale = current.removeValue(forKey: projectId) {
+            awaitingUser.remove(projectId)
+            nudged.remove(stale)
+        }
+        assign(taskId: taskId, projectId: projectId, prompt: prompt)
+    }
+
     func finish(projectId: Int64) {
         awaitingUser.remove(projectId)
         if let taskId = current.removeValue(forKey: projectId) { nudged.remove(taskId) }
@@ -147,9 +160,13 @@ public final class MergeAgents {
         } else if nudged.insert(taskId).inserted {
             deliver(session, Self.nudge(taskId: taskId))
         } else {
-            onStopped?(agent.projectId, taskId, "The merge agent ended its turn twice without reporting on task \(taskId).")
+            onStopped?(agent.projectId, taskId, Self.gaveUp(taskId: taskId))
             finish(projectId: agent.projectId)
         }
+    }
+
+    static func gaveUp(taskId: Int64) -> String {
+        "The merge agent ended its turn twice without reporting on task \(taskId). The Commander can retry with `\(HandoffTool.messageMergeAgent.qualifiedName)`."
     }
 
     static func nudge(taskId: Int64) -> String {

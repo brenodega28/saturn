@@ -20,8 +20,26 @@ extension MergeQueue {
         logged("posting a note") { try database.insert(ChatMessage(projectId: item.projectId, taskId: item.taskId, kind: .note, text: text, createdAt: clock())) }
     }
 
-    func wakeMergeAgent(_ item: MergeQueueItem, _ prompt: String) {
-        mergeAgents.assign(taskId: item.taskId, projectId: item.projectId, prompt: prompt)
+    @discardableResult
+    func rewakeMergeAgent(_ item: MergeQueueItem, extra: String? = nil) -> Bool {
+        guard let prompt = mergeAgentPrompt(for: item) else { return false }
+        let full = extra.map { "\(prompt)\n\n\($0)" } ?? prompt
+        mergeAgents.reassign(taskId: item.taskId, projectId: item.projectId, prompt: full)
+        return true
+    }
+
+    func mergeAgentPrompt(for item: MergeQueueItem) -> String? {
+        let title = title(of: item)
+        switch item.state {
+        case .conflict, .resolving:
+            return Self.conflictPrompt(item, title: title, base: (try? database.run(id: item.runId))??.baseBranch ?? "the base branch")
+        case .failed:
+            let error = item.error ?? "the merge failed."
+            guard error.hasPrefix(Self.blockedPrefix) else { return Self.failurePrompt(item, title: title, error: error) }
+            return Self.blockedPrompt(item, title: title, reason: String(error.dropFirst(Self.blockedPrefix.count)))
+        default:
+            return nil
+        }
     }
 
     func commanderChat(projectId: Int64) -> Chat? {
@@ -96,6 +114,6 @@ extension MergeQueue {
     }
 
     static func stoppedPrompt(taskId: Int64, reason: String) -> String {
-        "Saturn merge queue (not written by the user): \(reason) Task \(taskId) waits in the merge queue. Tell the user briefly; when they want it retried, ask the merge agent with `\(HandoffTool.messageMergeAgent.qualifiedName)`."
+        "Saturn merge queue (not written by the user): \(reason) Task \(taskId) waits in the merge queue. Tell the user briefly; when they want it retried, call `\(HandoffTool.messageMergeAgent.qualifiedName)` with what they said, and Saturn hands the task to a merge agent again."
     }
 }

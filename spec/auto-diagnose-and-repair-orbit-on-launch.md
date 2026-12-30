@@ -1,6 +1,6 @@
 ---
 title: Auto-diagnose and repair Orbit on launch
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Doctor Dev, reason: Builds OrbitDoctor and wires it into launch, model: opus, model_reason: "Process, socket and launch-lifecycle work"}
@@ -27,10 +27,10 @@ Add `OrbitDoctor` in SaturnCore with injected probes and actions. Checks: staleS
 
 ## Acceptance criteria
 
-- [ ] Unit tests for every check's detect and fix path with fake probes, including the crash loop stopping retries and needsUser for LaunchAgent approval.
-- [ ] Only saturnd processes identified by pid are terminated. saturn.sqlite is never deleted or written by the doctor.
-- [ ] Remote daemons are never diagnosed.
-- [ ] The repair note and the failure screen with check results render in light and dark (render-view).
-- [ ] SaturnCore (filtered, under timeout) passes and the unsigned build succeeds.
+- [x] Unit tests for every check's detect and fix path with fake probes, including the crash loop stopping retries and needsUser for LaunchAgent approval.
+- [x] Only saturnd processes identified by pid are terminated. saturn.sqlite is never deleted or written by the doctor.
+- [x] Remote daemons are never diagnosed.
+- [x] The repair note and the failure screen with check results render in light and dark (render-view).
+- [x] SaturnCore (filtered, under timeout) passes and the unsigned build succeeds.
 
 ## Verification

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appInstancesFromEvent, envChangedFromEvent, decodeJSONData, decodeLive, decodeMessage, encodeJSONData, encodeMessage, type DaemonEvent } from '../src/protocol'
+import { AGENT_CLIS_CHECK, AGENT_CLIS_LIST, AGENT_CLIS_UPDATE, agentCLIsFromEvent, appInstancesFromEvent, envChangedFromEvent, decodeJSONData, decodeLive, decodeMessage, encodeJSONData, encodeMessage, type DaemonEvent } from '../src/protocol'
 
 describe('protocol', () => {
   it('encodes enum cases the way Swift’s synthesized Codable does', () => {
@@ -19,6 +19,18 @@ describe('protocol', () => {
     const decoded = decodeMessage('{"event":{"_0":{"specFeedbackSent":{"taskId":42}}}}')
     expect(decoded.kind).toBe('event')
     expect(decoded.value).toEqual({ specFeedbackSent: { taskId: 42 } })
+  })
+
+  it('decodes the agentCLIs event and keeps the frozen command names', () => {
+    const wire = '{"event":{"_0":{"agentCLIs":{"agents":[{"provider":"claude","name":"Claude Code","installedVersion":"2.1.345","latestVersion":"2.1.358","updateAvailable":true,"state":"idle","checkedAt":"2027-01-15T08:00:00Z"},{"provider":"antigravity","name":"Antigravity","installedVersion":"1.6.6","updateAvailable":false,"state":"updating"}]}}}}'
+    const decoded = decodeMessage(wire)
+    expect(decoded.kind).toBe('event')
+    const agents = agentCLIsFromEvent(decoded.value as DaemonEvent)
+    expect(agents?.map((agent) => agent.provider)).toEqual(['claude', 'antigravity'])
+    expect(agents?.[0].updateAvailable).toBe(true)
+    expect(agents?.[1].latestVersion).toBeUndefined()
+    expect(agentCLIsFromEvent({ specFeedbackSent: { taskId: 1 } })).toBeNull()
+    expect([AGENT_CLIS_LIST, AGENT_CLIS_CHECK, AGENT_CLIS_UPDATE]).toEqual(['agentCLIs.list', 'agentCLIs.check', 'agentCLIs.update'])
   })
 
   it('reads live agents in both dictionary encodings', () => {

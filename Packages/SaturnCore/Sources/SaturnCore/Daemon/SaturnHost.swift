@@ -124,6 +124,7 @@ public final class SaturnHost {
     public private(set) lazy var machine = MachineService(
         probe: SystemMachineProbe(environment: options.processEnvironment ?? locator.environment()), reportURL: paths.machineDiagnostics
     )
+    public internal(set) lazy var agentCLIs = makeAgentCLIService()
     public internal(set) var hostHealth: HostHealth?
     private var stopped = false
     private var isAntigravityAuthRunning = false

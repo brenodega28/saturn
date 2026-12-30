@@ -251,7 +251,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
 #endif
         case .appInstances(let projectId, let instances):
             appInstancesChanged(projectId: projectId, instances: instances)
-        case .agentReplied, .shuttingDown, .taskActivity, .machineDiagnostics, .planLimitChanged, .envChanged:
+        case .agentReplied, .shuttingDown, .taskActivity, .machineDiagnostics, .planLimitChanged, .agentCLIs, .envChanged:
             break
         }
     }

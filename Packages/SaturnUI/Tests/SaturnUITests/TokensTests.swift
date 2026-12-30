@@ -74,6 +74,12 @@ struct TokensTests {
             ("live", Tokens.live, rgba(0x30D158), rgba(0x28A745)),
             ("scrim", Tokens.scrim, rgba(0x000000, 0.55), rgba(0x000000, 0.22)),
             ("shadow", Tokens.shadow, rgba(0x000000, 0.7), rgba(0x000000, 0.16)),
+            ("accentLine", Tokens.accentLine, rgba(0x8EC5FF, 0.34), rgba(0x0A84FF, 0.3)),
+            ("liveBadge", Tokens.liveBadge, rgba(0x000000, 0.6), rgba(0x000000, 0.6)),
+            ("liveBadgeText", Tokens.liveBadgeText, rgba(0x4FD1C5, 1), rgba(0x4FD1C5, 1)),
+            ("frameworkVite", Tokens.frameworkVite, rgba(0xA99BFF, 1), rgba(0xA99BFF, 1)),
+            ("frameworkDjango", Tokens.frameworkDjango, rgba(0x26A866, 1), rgba(0x26A866, 1)),
+            ("frameworkStorybook", Tokens.frameworkStorybook, rgba(0xFF7EB3, 1), rgba(0xFF7EB3, 1)),
         ]
         for (name, color, dark, light) in table {
             #expect(matches(color, dark: dark, light: light), "\(name)")

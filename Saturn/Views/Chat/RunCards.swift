@@ -2,7 +2,7 @@ import SaturnCore
 import SaturnUI
 import SwiftUI
 
-struct RunCard: View {
+struct PipelineRunCard: View {
     @Environment(AppModel.self) private var model
     @Environment(DaemonWorkspace.self) private var workspace
     let run: Run

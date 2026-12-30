@@ -351,6 +351,10 @@ public enum TaskActivity {
 }
 
 public struct ToolLog: Sendable, Hashable {
+    private static let filePathKeys = ["file_path", "notebook_path", "Path", "TargetFile", "AbsolutePath"]
+    private static let isoFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let isoWhole = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+
     public private(set) var tools: [ToolActivity] = []
     public private(set) var revision: UInt64 = 0
     private var index: [String: Int] = [:]
@@ -370,35 +374,333 @@ public struct ToolLog: Sendable, Hashable {
     }
 
     public mutating func append(_ line: String) {
-        let events = ClaudeEvent.parse(line: line)
-        guard !events.isEmpty else { return }
-        let date = Self.timestamp(of: line) ?? lastSeen
-        if let date { lastSeen = date }
-        for event in events {
+        guard Self.mayAffectToolLog(line) else { return }
+        append(lineData: Data(line.utf8))
+    }
+
+    mutating func append(lineData: Data) {
+        guard Self.mayAffectToolLog(lineData) else { return }
+        guard let wire = try? JSONDecoder().decode(WireLine.self, from: lineData) else { return }
+        let date = Self.timestamp(string: wire.timestamp, epoch: wire.at) ?? lastSeen
+
+        if wire.type == nil, let event = wire.event {
             switch event {
-            case .toolCall(let call):
-                index[call.id] = tools.count
-                tools.append(ToolActivity(id: call.id, name: call.name, input: call.input, isError: false, startedAt: date, parentToolUseID: call.parentToolUseID))
+            case "init", "result":
+                if let date { lastSeen = date }
+            case "step_update":
+                guard let update = wire.stepUpdate, let stepType = update.stepType else { return }
+                if let date { lastSeen = date }
+                guard stepType == "tool" else { return }
+                let stepIndex = update.stepIndex ?? 0
+                let state = update.state ?? ""
+                let name = update.toolInfo?.name ?? update.toolName ?? "tool"
+                let input = update.toolInfo?.parameters ?? .object([:])
+                let toolID = "agy-step-\(stepIndex)"
+                index[toolID] = tools.count
+                tools.append(ToolActivity(id: toolID, name: name, input: input, isError: false, startedAt: date, parentToolUseID: nil))
                 revision &+= 1
-            case .toolResult(let result):
-                guard let position = index[result.toolUseID] else { continue }
-                tools[position].result = result.content
-                tools[position].isError = result.isError
+                if state == "DONE" {
+                    let isError = update.toolInfo?.error?.message != nil
+                    tools[tools.count - 1].result = ""
+                    tools[tools.count - 1].isError = isError
+                    tools[tools.count - 1].finishedAt = date
+                    revision &+= 1
+                }
+            default:
+                break
+            }
+            return
+        }
+
+        guard let type = wire.type else { return }
+        switch type {
+        case "assistant":
+            if let date { lastSeen = date }
+            guard wire.isApiErrorMessage != true, let blocks = wire.message?.blocks else { return }
+            let parent = wire.parentToolUseID
+            for block in blocks where block.type == "tool_use" {
+                guard let id = block.id, let name = block.name else { continue }
+                index[id] = tools.count
+                tools.append(ToolActivity(id: id, name: name, input: block.input, isError: false, startedAt: date, parentToolUseID: parent))
+                revision &+= 1
+            }
+        case "user":
+            if let date { lastSeen = date }
+            guard let blocks = wire.message?.blocks else { return }
+            for block in blocks where block.type == "tool_result" {
+                guard let toolUseID = block.toolUseID, let position = index[toolUseID] else { continue }
+                tools[position].result = ""
+                tools[position].isError = block.isError
                 tools[position].finishedAt = date
                 revision &+= 1
-            default:
-                continue
+            }
+        case "system", "result", "saturn", "stream_event":
+            if let date { lastSeen = date }
+        default:
+            break
+        }
+    }
+
+    private static let markerToolUse = Data("\"tool_use\"".utf8)
+    private static let markerToolResult = Data("\"tool_result\"".utf8)
+    private static let markerStepUpdate = Data("\"step_update\"".utf8)
+    private static let markerTimestamp = Data("\"timestamp\"".utf8)
+    private static let markerAt = Data("\"at\"".utf8)
+
+    private static func mayAffectToolLog(_ line: String) -> Bool {
+        line.contains("\"tool_use\"") || line.contains("\"tool_result\"") || line.contains("\"step_update\"")
+            || line.contains("\"timestamp\"") || line.contains("\"at\"")
+    }
+
+    private static func mayAffectToolLog(_ data: Data) -> Bool {
+        data.range(of: markerToolUse) != nil
+            || data.range(of: markerToolResult) != nil
+            || data.range(of: markerStepUpdate) != nil
+            || data.range(of: markerTimestamp) != nil
+            || data.range(of: markerAt) != nil
+    }
+
+    static func timestamp(string: String?, epoch: Double?) -> Date? {
+        if let text = string {
+            if let fast = parseISO8601UTC(text) { return fast }
+            if text.contains(".") {
+                return (try? isoFractional.parse(text)) ?? (try? isoWhole.parse(text))
+            }
+            return (try? isoWhole.parse(text)) ?? (try? isoFractional.parse(text))
+        }
+        return epoch.map(Date.init(timeIntervalSince1970:))
+    }
+
+    static func timestamp(of line: String) -> Date? {
+        guard line.contains("\"timestamp\"") || line.contains("\"at\""),
+              let wire = try? JSONDecoder().decode(TimestampOnly.self, from: Data(line.utf8)) else { return nil }
+        return timestamp(string: wire.timestamp, epoch: wire.at)
+    }
+
+    // Fast path for standard UTC ISO-8601 strings ("YYYY-MM-DDTHH:MM:SSZ" or with fractional seconds)
+    private static func parseISO8601UTC(_ text: String) -> Date? {
+        let bytes = Array(text.utf8)
+        guard bytes.count >= 20, bytes[bytes.count - 1] == 0x5A, // 'Z'
+              bytes[4] == 0x2D, bytes[7] == 0x2D, // '-'
+              (bytes[10] == 0x54 || bytes[10] == 0x74), // 'T'/'t'
+              bytes[13] == 0x3A, bytes[16] == 0x3A else { return nil }
+        func digits(_ start: Int, _ len: Int) -> Int? {
+            var value = 0
+            for i in start..<(start + len) {
+                let b = bytes[i]
+                guard b >= 0x30 && b <= 0x39 else { return nil }
+                value = value * 10 + Int(b - 0x30)
+            }
+            return value
+        }
+        guard let year = digits(0, 4), let month = digits(5, 2), let day = digits(8, 2),
+              let hour = digits(11, 2), let minute = digits(14, 2), let second = digits(17, 2),
+              month >= 1, month <= 12, day >= 1, day <= 31, hour < 24, minute < 60, second <= 60 else { return nil }
+        var frac = 0.0
+        if bytes.count > 20 {
+            guard bytes[19] == 0x2E else { return nil } // '.'
+            var scale = 0.1
+            for i in 20..<(bytes.count - 1) {
+                let b = bytes[i]
+                guard b >= 0x30 && b <= 0x39 else { return nil }
+                frac += Double(b - 0x30) * scale
+                scale *= 0.1
+            }
+        }
+        // Civil date to days since 1970-01-01 (Howard Hinnant's algorithm)
+        let y = year - (month <= 2 ? 1 : 0)
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = y - era * 400
+        let doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        let days = era * 146097 + doe - 719468
+        let seconds = Double(days) * 86400.0 + Double(hour * 3600 + minute * 60 + second) + frac
+        return Date(timeIntervalSince1970: seconds)
+    }
+
+    private struct TimestampOnly: Decodable {
+        var timestamp: String?
+        var at: Double?
+    }
+
+    private struct DynamicKey: CodingKey {
+        var stringValue: String
+        var intValue: Int?
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { self.stringValue = String(intValue); self.intValue = intValue }
+        init(_ key: String) { self.stringValue = key }
+    }
+
+    private static func summaryKey(for toolName: String) -> String? {
+        switch toolName {
+        case "Bash", "Monitor", "BashOutput": "command"
+        case "TaskStop": "task_id"
+        case "run_command": "CommandLine"
+        case "Grep", "Glob": "pattern"
+        case "grep_search": "Query"
+        case "find_by_name": "Pattern"
+        case "WebFetch": "url"
+        case "read_url_content": "Url"
+        case "WebSearch", "search_web": "query"
+        case "Task", "Agent": "description"
+        default: nil
+        }
+    }
+
+    private static func decodeCompactInput(
+        from container: KeyedDecodingContainer<WireBlock.CodingKeys>,
+        forKey key: WireBlock.CodingKeys,
+        toolName: String
+    ) -> JSONValue {
+        guard container.contains(key) else { return .null }
+        guard let nested = try? container.nestedContainer(keyedBy: DynamicKey.self, forKey: key) else {
+            return .null
+        }
+        return decodeCompactInput(from: nested, toolName: toolName)
+    }
+
+    private static func decodeCompactInput(from nested: KeyedDecodingContainer<DynamicKey>, toolName: String) -> JSONValue {
+        for pathKey in filePathKeys {
+            let dk = DynamicKey(pathKey)
+            if nested.contains(dk), let path = try? nested.decode(String.self, forKey: dk) {
+                return .object([pathKey: .string(path)])
+            }
+        }
+        if let sKey = summaryKey(for: toolName) {
+            let dk = DynamicKey(sKey)
+            if nested.contains(dk), let value = try? nested.decode(String.self, forKey: dk) {
+                return .object([sKey: .string(value)])
+            }
+            return .object([:])
+        }
+        var object: [String: JSONValue] = [:]
+        for key in nested.allKeys {
+            if let value = try? nested.decode(CappedJSONValue.self, forKey: key) {
+                object[key.stringValue] = value.value
+            }
+        }
+        return .object(object)
+    }
+
+    private struct CappedJSONValue: Decodable {
+        let value: JSONValue
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if container.decodeNil() {
+                value = .null
+            } else if let bool = try? container.decode(Bool.self) {
+                value = .bool(bool)
+            } else if let num = try? container.decode(Double.self) {
+                value = .number(num)
+            } else if let str = try? container.decode(String.self) {
+                value = .string(str.count > ActivityToolCall.targetLimit ? String(str.prefix(ActivityToolCall.targetLimit)) + "…" : str)
+            } else if let arr = try? container.decode([CappedJSONValue].self) {
+                value = .array(arr.map(\.value))
+            } else if let obj = try? container.decode([String: CappedJSONValue].self) {
+                value = .object(obj.mapValues(\.value))
+            } else {
+                value = .null
             }
         }
     }
 
-    static func timestamp(of line: String) -> Date? {
-        guard line.contains("\"timestamp\"") || line.contains("\"at\""), let json = JSONValue.parse(line) else { return nil }
-        if let text = json["timestamp"]?.string {
-            return (try? Date(text, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)))
-                ?? (try? Date(text, strategy: .iso8601))
+    private struct WireLine: Decodable {
+        var type: String?
+        var event: String?
+        var timestamp: String?
+        var at: Double?
+        var isApiErrorMessage: Bool?
+        var parentToolUseID: String?
+        var message: WireMessage?
+        var stepUpdate: WireStepUpdate?
+
+        enum CodingKeys: String, CodingKey {
+            case type, event, timestamp, at, message
+            case isApiErrorMessage = "is_api_error_message"
+            case parentToolUseID = "parent_tool_use_id"
+            case stepUpdate = "step_update"
         }
-        return json["at"]?.double.map(Date.init(timeIntervalSince1970:))
+    }
+
+    private struct WireMessage: Decodable {
+        var blocks: [WireBlock]?
+
+        enum CodingKeys: String, CodingKey { case content }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            blocks = try? container.decode([WireBlock].self, forKey: .content)
+        }
+    }
+
+    private struct WireBlock: Decodable {
+        var type: String?
+        var id: String?
+        var name: String?
+        var input: JSONValue = .null
+        var toolUseID: String?
+        var isError = false
+
+        enum CodingKeys: String, CodingKey {
+            case type, id, name, input
+            case toolUseID = "tool_use_id"
+            case isError = "is_error"
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            type = try container.decodeIfPresent(String.self, forKey: .type)
+            switch type {
+            case "tool_use":
+                id = try container.decodeIfPresent(String.self, forKey: .id)
+                name = try container.decodeIfPresent(String.self, forKey: .name)
+                if let name {
+                    input = ToolLog.decodeCompactInput(from: container, forKey: .input, toolName: name)
+                }
+            case "tool_result":
+                toolUseID = try container.decodeIfPresent(String.self, forKey: .toolUseID)
+                isError = (try? container.decodeIfPresent(Bool.self, forKey: .isError)) ?? false
+            default:
+                break
+            }
+        }
+    }
+
+    private struct WireStepUpdate: Decodable {
+        var stepType: String?
+        var stepIndex: Int?
+        var state: String?
+        var toolName: String?
+        var toolInfo: WireToolInfo?
+
+        enum CodingKeys: String, CodingKey {
+            case state
+            case stepType = "step_type"
+            case stepIndex = "step_index"
+            case toolName = "tool_name"
+            case toolInfo = "tool_info"
+        }
+    }
+
+    private struct WireToolInfo: Decodable {
+        var name: String?
+        var parameters: JSONValue = .object([:])
+        var error: WireToolError?
+
+        enum CodingKeys: String, CodingKey { case name, parameters, error }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = try container.decodeIfPresent(String.self, forKey: .name)
+            error = try container.decodeIfPresent(WireToolError.self, forKey: .error)
+            if let nested = try? container.nestedContainer(keyedBy: DynamicKey.self, forKey: .parameters) {
+                parameters = ToolLog.decodeCompactInput(from: nested, toolName: name ?? "tool")
+            }
+        }
+    }
+
+    private struct WireToolError: Decodable {
+        var message: String?
     }
 }
 

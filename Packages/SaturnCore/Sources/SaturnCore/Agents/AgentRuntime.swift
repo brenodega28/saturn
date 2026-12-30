@@ -215,6 +215,30 @@ public final class AgentRuntime {
 
     var loadedSessions: [AgentSession] { Array(sessions.values) }
 
+    func loadedSession(id: Int64) -> AgentSession? { sessions[id] }
+
+    func evictSession(id: Int64) {
+        guard let session = sessions[id], !session.hasProcess, !session.isQueued, !session.isStopping,
+              session.queuedTurns.isEmpty, !settingUp.contains(id) else { return }
+        session.releaseResources()
+        sessions.removeValue(forKey: id)
+    }
+
+    public func evictIdleSessions() {
+        let archived = sessions.values.filter { session in
+            session.agent.archivedAt != nil
+                && !session.hasProcess
+                && !session.isQueued
+                && !session.isStopping
+                && session.queuedTurns.isEmpty
+                && !settingUp.contains(session.id)
+        }
+        for session in archived {
+            session.releaseResources()
+            sessions.removeValue(forKey: session.id)
+        }
+    }
+
     public func sessions(inProject projectId: Int64) throws -> [AgentSession] {
         try database.agents(inProject: projectId).compactMap { session(for: $0) }
     }

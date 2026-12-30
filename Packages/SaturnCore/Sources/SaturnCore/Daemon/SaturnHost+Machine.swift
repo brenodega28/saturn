@@ -79,8 +79,8 @@ extension SaturnHost {
             .filter { $0.isTask && !$0.isClosed }
             .map { driver.taskSummary($0).stage }
             .filter(MachineDetailBuilder.activeStages.contains)
-        let workers = ((try? runtime.sessions(inProject: id)) ?? [])
-            .filter { !$0.agent.ownsChat && $0.isRunning }
+        let workers = runtime.loadedSessions
+            .filter { $0.agent.projectId == id && !$0.agent.ownsChat && $0.isRunning }
             .map { MachineProject.WorkerRef(role: role(of: $0.agent)) }
         return MachineProject(
             id: id, name: project.name, path: project.path, branch: MachineDetailBuilder.branch(of: project.url),
@@ -89,16 +89,16 @@ extension SaturnHost {
     }
 
     func runningAgents() -> [RunningAgent] {
-        ((try? database.liveProjects()) ?? []).flatMap { project -> [RunningAgent] in
-            guard let id = project.id else { return [] }
-            return ((try? runtime.sessions(inProject: id)) ?? []).filter(\.isRunning).compactMap { session in
-                let agent = session.agent
-                guard let agentID = agent.id else { return nil }
-                return RunningAgent(
-                    id: agentID, name: agent.name, role: role(of: agent), project: project.name, activity: activity(of: agent, in: project),
-                    processID: agent.processID, fallbackStart: agent.updatedAt
-                )
-            }
+        let projectsByID = Dictionary(uniqueKeysWithValues: ((try? database.liveProjects()) ?? []).compactMap { project in
+            project.id.map { ($0, project) }
+        })
+        return runtime.loadedSessions.filter(\.isRunning).compactMap { session in
+            let agent = session.agent
+            guard let agentID = agent.id, let project = projectsByID[agent.projectId] else { return nil }
+            return RunningAgent(
+                id: agentID, name: agent.name, role: role(of: agent), project: project.name, activity: activity(of: agent, in: project),
+                processID: agent.processID, fallbackStart: agent.updatedAt
+            )
         }
     }
 

@@ -20,7 +20,57 @@ public enum ChannelError: Error, LocalizedError, Equatable {
     }
 }
 
+struct LineBuffer {
+    private static let retainedCapacityLimit = 256 * 1024
+    private var pending: [UInt8] = []
+
+    mutating func append(_ bytes: UnsafeRawBufferPointer, skipEmpty: Bool, emit: (UnsafeRawBufferPointer) -> Void) {
+        guard let base = bytes.baseAddress, !bytes.isEmpty else { return }
+        let count = bytes.count
+        var cursor = 0
+
+        if !pending.isEmpty {
+            guard let found = memchr(base, 0x0A, count) else {
+                pending.append(contentsOf: bytes)
+                return
+            }
+            let nl = UnsafeRawPointer(found) - base
+            if nl > 0 {
+                pending.append(contentsOf: UnsafeRawBufferPointer(start: base, count: nl))
+            }
+            if !skipEmpty || !pending.isEmpty {
+                pending.withUnsafeBytes(emit)
+            }
+            pending.removeAll(keepingCapacity: pending.capacity <= Self.retainedCapacityLimit)
+            cursor = nl + 1
+        }
+
+        while cursor < count {
+            let remaining = count - cursor
+            guard let found = memchr(base.advanced(by: cursor), 0x0A, remaining) else {
+                pending.append(contentsOf: UnsafeRawBufferPointer(start: base.advanced(by: cursor), count: remaining))
+                return
+            }
+            let nl = UnsafeRawPointer(found) - base
+            let lineLength = nl - cursor
+            if !skipEmpty || lineLength > 0 {
+                emit(UnsafeRawBufferPointer(start: base.advanced(by: cursor), count: lineLength))
+            }
+            cursor = nl + 1
+        }
+    }
+
+    mutating func takeRemainder() -> Data? {
+        guard !pending.isEmpty else { return nil }
+        let data = Data(pending)
+        pending.removeAll(keepingCapacity: false)
+        return data
+    }
+}
+
 public final class LineChannel: Sendable {
+    private static let socketBufferSize: Int32 = 256 * 1024
+
     public let lines: AsyncStream<Data>
     private let readDescriptor: Int32
     private let writeDescriptor: Int32
@@ -40,6 +90,9 @@ public final class LineChannel: Sendable {
         self.continuation = captured
         var on: Int32 = 1
         setsockopt(writeDescriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        var bufferSize = Self.socketBufferSize
+        setsockopt(readDescriptor, SOL_SOCKET, SO_RCVBUF, &bufferSize, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(writeDescriptor, SOL_SOCKET, SO_SNDBUF, &bufferSize, socklen_t(MemoryLayout<Int32>.size))
         let thread = Thread { [self] in readLoop() }
         thread.name = "saturn.line-channel"
         thread.start()
@@ -59,10 +112,14 @@ public final class LineChannel: Sendable {
         if alreadyClosed { action() }
     }
 
-    public func send(_ message: ProtocolMessage) throws {
+    public static func frame(_ message: ProtocolMessage) throws -> Data {
         var data = try ProtocolMessage.encode(message)
         data.append(0x0A)
-        try sendRaw(data)
+        return data
+    }
+
+    public func send(_ message: ProtocolMessage) throws {
+        try sendRaw(Self.frame(message))
     }
 
     public func sendRaw(_ data: Data) throws {
@@ -103,17 +160,19 @@ public final class LineChannel: Sendable {
     }
 
     private func readLoop() {
-        var pending = Data()
+        var splitter = LineBuffer()
         var buffer = [UInt8](repeating: 0, count: 64 * 1024)
         while true {
             let count = buffer.withUnsafeMutableBytes { Darwin.read(readDescriptor, $0.baseAddress, $0.count) }
             if count < 0, errno == EINTR { continue }
             guard count > 0 else { break }
-            pending.append(contentsOf: buffer[0..<count])
-            while let newline = pending.firstIndex(of: 0x0A) {
-                let line = pending[pending.startIndex..<newline]
-                if !line.isEmpty { continuation.yield(Data(line)) }
-                pending.removeSubrange(pending.startIndex...newline)
+            buffer.withUnsafeBytes { raw in
+                let slice = UnsafeRawBufferPointer(rebasing: raw.prefix(count))
+                splitter.append(slice, skipEmpty: true) { line in
+                    if let base = line.baseAddress {
+                        continuation.yield(Data(bytes: base, count: line.count))
+                    }
+                }
             }
         }
         close()

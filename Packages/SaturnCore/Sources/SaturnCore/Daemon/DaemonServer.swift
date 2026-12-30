@@ -16,6 +16,7 @@ public enum ClientOrigin: Sendable, Hashable {
 public final class DaemonServer {
     public let socketPath: URL
     public private(set) var remoteAccess: RemoteAccessServer!
+    var maxSessionQueuedBytes: Int = SessionWriter.defaultMaxQueuedBytes
     private weak var host: SaturnHost?
     private var listener: SocketListener?
     private var sessions: [UUID: ClientSession] = [:]
@@ -56,7 +57,7 @@ public final class DaemonServer {
             channel.close()
             return
         }
-        let session = ClientSession(host: host, channel: channel, origin: origin)
+        let session = ClientSession(host: host, channel: channel, origin: origin, maxQueuedBytes: maxSessionQueuedBytes)
         sessions[session.id] = session
         channel.whenClosed { [weak self] in
             Task { @MainActor in self?.sessions[session.id] = nil }
@@ -65,8 +66,23 @@ public final class DaemonServer {
     }
 
     func broadcast(_ message: ProtocolMessage) {
-        for session in sessions.values where session.isStreaming {
-            session.send(message)
+        let streaming = sessions.values.filter(\.isStreaming)
+        guard !streaming.isEmpty else { return }
+        guard let frame = try? LineChannel.frame(message) else { return }
+        let key = Self.coalescingKey(for: message)
+        for session in streaming {
+            session.enqueue(frame, coalescingKey: key)
+        }
+    }
+
+    private static func coalescingKey(for message: ProtocolMessage) -> CoalescingKey? {
+        switch message {
+        case .live:
+            return .live
+        case .event(.taskActivity(let taskId, _)):
+            return .taskActivity(taskId)
+        default:
+            return nil
         }
     }
 
@@ -95,10 +111,228 @@ public final class DaemonServer {
         listener?.stop()
         listener = nil
         if let changeListener { host?.changeLog.removeListener(changeListener) }
-        for session in sessions.values {
-            session.close()
-        }
+        let active = Array(sessions.values)
         sessions = [:]
+        let deadline = Date().addingTimeInterval(0.025)
+        for session in active {
+            session.close(drainUntil: deadline)
+        }
+    }
+}
+
+enum CoalescingKey: Hashable, Sendable {
+    case live
+    case taskActivity(Int64)
+}
+
+final class SessionWriter: @unchecked Sendable {
+    static let defaultMaxQueuedBytes = 8 * 1024 * 1024
+    static let defaultBackpressureBytes = 2 * 1024 * 1024
+
+    private struct Entry {
+        var data: Data
+        let key: CoalescingKey?
+    }
+
+    private let channel: LineChannel
+    private let maxQueuedBytes: Int
+    private let backpressureBytes: Int
+    private let queue = DispatchQueue(label: "saturn.session-writer", qos: .userInitiated)
+    private let condition = NSCondition()
+    private var entries: [Entry] = []
+    private var head = 0
+    private var baseOffset = 0
+    private var coalescableSlots: [CoalescingKey: Int] = [:]
+    private var nonCoalescableBytes = 0
+    private var draining = false
+    private var drainingToClose = false
+    private var closed = false
+
+    init(
+        channel: LineChannel,
+        maxQueuedBytes: Int = SessionWriter.defaultMaxQueuedBytes,
+        backpressureBytes: Int = SessionWriter.defaultBackpressureBytes
+    ) {
+        self.channel = channel
+        self.maxQueuedBytes = maxQueuedBytes
+        self.backpressureBytes = min(backpressureBytes, maxQueuedBytes)
+        channel.whenClosed { [weak self] in
+            self?.cancel()
+        }
+    }
+
+    @discardableResult
+    func enqueue(_ frame: Data, coalescingKey: CoalescingKey? = nil) -> Bool {
+        var shouldCloseChannel = false
+        var shouldStartDrain = false
+
+        condition.lock()
+        if closed || drainingToClose {
+            condition.unlock()
+            return false
+        }
+        if let key = coalescingKey, let slot = coalescableSlots[key] {
+            entries[slot - baseOffset].data = frame
+            condition.unlock()
+            return true
+        }
+        if coalescingKey == nil, nonCoalescableBytes + frame.count > maxQueuedBytes {
+            closed = true
+            clearQueueLocked()
+            condition.broadcast()
+            shouldCloseChannel = true
+            condition.unlock()
+            if shouldCloseChannel { channel.close() }
+            return false
+        }
+        let slot = baseOffset + entries.count
+        entries.append(Entry(data: frame, key: coalescingKey))
+        if let key = coalescingKey {
+            coalescableSlots[key] = slot
+        } else {
+            nonCoalescableBytes += frame.count
+        }
+        if !draining {
+            draining = true
+            shouldStartDrain = true
+        }
+        condition.unlock()
+
+        if shouldStartDrain {
+            queue.async { [self] in drainLoop() }
+        }
+        return true
+    }
+
+    @discardableResult
+    func enqueue(_ message: ProtocolMessage, coalescingKey: CoalescingKey? = nil) -> Bool {
+        guard let frame = try? LineChannel.frame(message) else { return false }
+        return enqueue(frame, coalescingKey: coalescingKey)
+    }
+
+    func enqueueBlocking(_ frame: Data) throws {
+        var shouldStartDrain = false
+
+        condition.lock()
+        while !closed, !drainingToClose, nonCoalescableBytes >= backpressureBytes {
+            condition.wait()
+        }
+        guard !closed, !drainingToClose else {
+            condition.unlock()
+            throw ChannelError.closed
+        }
+        entries.append(Entry(data: frame, key: nil))
+        nonCoalescableBytes += frame.count
+        if !draining {
+            draining = true
+            shouldStartDrain = true
+        }
+        condition.unlock()
+
+        if shouldStartDrain {
+            queue.async { [self] in drainLoop() }
+        }
+    }
+
+    func enqueueBlocking(_ message: ProtocolMessage) throws {
+        try enqueueBlocking(try LineChannel.frame(message))
+    }
+
+    func closeAfterDrain() {
+        var closeNow = false
+        condition.lock()
+        if !closed {
+            drainingToClose = true
+            if !draining, head == entries.count {
+                closed = true
+                closeNow = true
+            }
+            condition.broadcast()
+        }
+        condition.unlock()
+        if closeNow { channel.close() }
+    }
+
+    func close(drainUntil deadline: Date? = nil) {
+        condition.lock()
+        if !closed {
+            if let deadline {
+                drainingToClose = true
+                while !closed, draining || head < entries.count {
+                    if !condition.wait(until: deadline) { break }
+                }
+            }
+            closed = true
+            clearQueueLocked()
+            condition.broadcast()
+        }
+        condition.unlock()
+        channel.close()
+    }
+
+    func cancel() {
+        condition.lock()
+        if !closed {
+            closed = true
+            clearQueueLocked()
+            condition.broadcast()
+        }
+        condition.unlock()
+    }
+
+    private func clearQueueLocked() {
+        entries.removeAll(keepingCapacity: false)
+        head = 0
+        baseOffset = 0
+        coalescableSlots.removeAll(keepingCapacity: false)
+        nonCoalescableBytes = 0
+    }
+
+    private func drainLoop() {
+        while true {
+            condition.lock()
+            if closed {
+                draining = false
+                condition.broadcast()
+                condition.unlock()
+                return
+            }
+            if head >= entries.count {
+                draining = false
+                let shouldClose = drainingToClose
+                if shouldClose { closed = true }
+                condition.broadcast()
+                condition.unlock()
+                if shouldClose { channel.close() }
+                return
+            }
+            let entry = entries[head]
+            head += 1
+            if let key = entry.key {
+                coalescableSlots.removeValue(forKey: key)
+            } else {
+                nonCoalescableBytes -= entry.data.count
+                condition.broadcast()
+            }
+            if head == entries.count {
+                entries.removeAll(keepingCapacity: entries.capacity <= 256)
+                baseOffset += head
+                head = 0
+            } else if head > 64, head * 2 >= entries.count {
+                entries.removeFirst(head)
+                baseOffset += head
+                head = 0
+            }
+            condition.unlock()
+
+            do {
+                try channel.sendRaw(entry.data)
+            } catch {
+                cancel()
+                channel.close()
+                return
+            }
+        }
     }
 }
 
@@ -110,6 +344,7 @@ final class ClientSession {
     private weak var host: SaturnHost?
     private let identity: DaemonIdentity
     private let database: AppDatabase
+    private let writer: SessionWriter
     private let pumpState: PumpState
     private var files: [UUID: Task<Void, Never>] = [:]
     private(set) var isStreaming = false
@@ -118,13 +353,19 @@ final class ClientSession {
     private(set) var peer: DaemonIdentity?
     private var pending: [UUID: CheckedContinuation<ResultEnvelope, Error>] = [:]
 
-    init(host: SaturnHost, channel: LineChannel, origin: ClientOrigin = .local) {
+    init(
+        host: SaturnHost,
+        channel: LineChannel,
+        origin: ClientOrigin = .local,
+        maxQueuedBytes: Int = SessionWriter.defaultMaxQueuedBytes
+    ) {
         self.host = host
         self.origin = origin
         self.identity = host.identity
         self.database = host.database
         self.channel = channel
-        self.pumpState = PumpState(changeLog: host.changeLog, channel: channel)
+        self.writer = SessionWriter(channel: channel, maxQueuedBytes: maxQueuedBytes)
+        self.pumpState = PumpState(changeLog: host.changeLog, writer: writer, channel: channel)
     }
 
     func start() {
@@ -149,7 +390,8 @@ final class ClientSession {
         try await withCheckedThrowingContinuation { continuation in
             pending[envelope.id] = continuation
             do {
-                try channel.send(.command(envelope))
+                let frame = try LineChannel.frame(.command(envelope))
+                guard writer.enqueue(frame) else { throw ChannelError.closed }
             } catch {
                 pending[envelope.id] = nil
                 continuation.resume(throwing: error)
@@ -164,17 +406,20 @@ final class ClientSession {
     }
 
     func send(_ message: ProtocolMessage) {
-        do {
-            try channel.send(message)
-        } catch {
+        guard writer.enqueue(message) else {
             channel.close()
+            return
         }
     }
 
-    func close() {
+    func enqueue(_ frame: Data, coalescingKey: CoalescingKey? = nil) {
+        writer.enqueue(frame, coalescingKey: coalescingKey)
+    }
+
+    func close(drainUntil deadline: Date? = nil) {
         closeFiles()
         failPending()
-        channel.close()
+        writer.close(drainUntil: deadline)
     }
 
     private func closeFiles() {
@@ -224,7 +469,7 @@ final class ClientSession {
                 message: "\(identity.name) runs a newer Orbit (protocol \(SaturnProtocol.version)) than this Mac’s app (protocol \(hello.protocolVersion)). Update Saturn on this Mac to connect.",
                 daemonProtocolVersion: SaturnProtocol.version
             )))
-            channel.close()
+            writer.closeAfterDrain()
             return
         }
         if hello.protocolVersion > SaturnProtocol.version {
@@ -233,7 +478,7 @@ final class ClientSession {
                 message: "Orbit on \(identity.name) is older (protocol \(SaturnProtocol.version)) than this app (protocol \(hello.protocolVersion)). Upgrade Orbit to connect.",
                 daemonProtocolVersion: SaturnProtocol.version
             )))
-            channel.close()
+            writer.closeAfterDrain()
             return
         }
         clientID = hello.clientID
@@ -242,9 +487,10 @@ final class ClientSession {
             daemon: identity, protocolVersion: SaturnProtocol.version, buildVersion: SaturnProtocol.buildVersion,
             daemonVersion: SaturnProtocol.displayVersion(build: .own)
         )))
+        isHandshaken = true
+        if hello.clientID == OrbitProcess.probeClientID { return }
         let replicaMatchesSchema = hello.replicaSchema.map { $0 == AppDatabase.latestMigration } ?? true
         let resume = hello.daemonID == identity.id && replicaMatchesSchema ? hello.lastSeq : nil
-        isHandshaken = true
         pumpState.begin(resumeFrom: resume, hadSeq: hello.lastSeq != nil, database: database) { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -257,11 +503,11 @@ final class ClientSession {
 
     private func stream(_ request: FileRequest) -> Task<Void, Never> {
         let url = host?.fileURL(for: request)
-        let channel = channel
+        let writer = writer
         return Task.detached {
             func chunk(offset: Int64, data: Data = Data(), end: Bool, error: String? = nil, caughtUp: Bool = false) -> Bool {
                 let message = FileChunk(requestID: request.requestID, offset: offset, data: data, end: end, error: error, caughtUp: caughtUp)
-                return (try? channel.send(.fileChunk(message))) != nil
+                return (try? writer.enqueueBlocking(.fileChunk(message))) != nil
             }
             guard let url else {
                 _ = chunk(offset: request.offset, end: true, error: "Unknown file")
@@ -299,12 +545,14 @@ final class ClientSession {
 
 final class PumpState: Sendable {
     private let changeLog: ChangeLog
+    private let writer: SessionWriter
     private let channel: LineChannel
     private let queue = DispatchQueue(label: "saturn.client-pump")
     private let sentSeq = Mutex<Int64?>(nil)
 
-    init(changeLog: ChangeLog, channel: LineChannel) {
+    init(changeLog: ChangeLog, writer: SessionWriter, channel: LineChannel) {
         self.changeLog = changeLog
+        self.writer = writer
         self.channel = channel
     }
 
@@ -315,7 +563,7 @@ final class PumpState: Sendable {
                     sentSeq.withLock { $0 = seq }
                 } else {
                     if hadSeq {
-                        try channel.send(.resync(ResyncNotice(oldestSeq: (try changeLog.oldestSeq()) ?? 0)))
+                        try writer.enqueueBlocking(.resync(ResyncNotice(oldestSeq: (try changeLog.oldestSeq()) ?? 0)))
                     }
                     try sendSnapshot(database: database)
                 }
@@ -332,25 +580,26 @@ final class PumpState: Sendable {
         let seq = try changeLog.latestSeq()
         let file = FileManager.default.temporaryDirectory.appending(path: "saturnd-snapshot-\(UUID().uuidString).sqlite")
         defer {
-            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: file.path + suffix) }
+            for suffix in ["", "-wal", "-shm", "-journal"] { try? FileManager.default.removeItem(atPath: file.path + suffix) }
         }
         let destination = try DatabaseQueue(path: file.path)
         try database.writer.backup(to: destination)
         try destination.writeWithoutTransaction { db in
+            try db.execute(sql: "PRAGMA journal_mode = DELETE")
             try db.execute(sql: "DELETE FROM changeLog")
             try LegacyReplicaTables.add(db)
-            try db.execute(sql: "PRAGMA journal_mode = DELETE")
+            try db.execute(sql: "VACUUM")
         }
         try destination.close()
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         let size = Int64(try handle.seekToEnd())
         try handle.seek(toOffset: 0)
-        try channel.send(.snapshotBegin(SnapshotHeader(seq: seq, size: size)))
+        try writer.enqueueBlocking(.snapshotBegin(SnapshotHeader(seq: seq, size: size)))
         while let data = try handle.read(upToCount: 512 * 1024), !data.isEmpty {
-            try channel.send(.snapshotChunk(SnapshotChunk(data: data)))
+            try writer.enqueueBlocking(.snapshotChunk(SnapshotChunk(data: data)))
         }
-        try channel.send(.snapshotEnd(SnapshotHeader(seq: seq, size: size)))
+        try writer.enqueueBlocking(.snapshotEnd(SnapshotHeader(seq: seq, size: size)))
         sentSeq.withLock { $0 = seq }
     }
 
@@ -363,7 +612,7 @@ final class PumpState: Sendable {
             queue.async { [self] in
                 changeLog.waitUntilFlushed()
                 drain()
-                try? channel.send(message)
+                _ = writer.enqueue(message)
                 continuation.resume()
             }
         }
@@ -372,11 +621,9 @@ final class PumpState: Sendable {
     private func drain() {
         guard var seq = sentSeq.withLock({ $0 }) else { return }
         do {
-            while true {
-                let changes = try changeLog.changes(after: seq, limit: 500)
-                guard let last = changes.last else { return }
-                try channel.send(.changes(ChangeBatch(changes: changes, seq: last.seq)))
-                seq = last.seq
+            while let batch = try changeLog.encodedChangesFrame(after: seq, limit: 500) {
+                try writer.enqueueBlocking(batch.frame)
+                seq = batch.lastSeq
                 sentSeq.withLock { $0 = seq }
             }
         } catch {

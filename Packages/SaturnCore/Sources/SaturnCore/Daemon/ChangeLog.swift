@@ -64,15 +64,83 @@ public final class ChangeLog: Sendable {
 
     public func changes(after seq: Int64, limit: Int = 500) throws -> [RowChange] {
         try writer.read { db in
-            try Row.fetchAll(db, sql: "SELECT * FROM changeLog WHERE seq > ? ORDER BY seq LIMIT ?", arguments: [seq, limit]).map { row in
+            let decoder = JSONDecoder()
+            return try Row.fetchAll(db, sql: "SELECT * FROM changeLog WHERE seq > ? ORDER BY seq LIMIT ?", arguments: [seq, limit]).map { row in
                 let payload: String? = row["row"]
                 return RowChange(
                     seq: row["seq"],
                     table: row["tableName"],
                     op: ChangeOperation(rawValue: row["op"]) ?? .upsert,
                     rowID: row["rowID"],
-                    row: try payload.map { try JSONDecoder().decode([String: DBValue].self, from: Data($0.utf8)) }
+                    row: try payload.map { try decoder.decode([String: DBValue].self, from: Data($0.utf8)) }
                 )
+            }
+        }
+    }
+
+    func encodedChangesFrame(after seq: Int64, limit: Int = 500) throws -> (frame: Data, lastSeq: Int64)? {
+        try writer.read { db in
+            let rows = try Row.fetchAll(
+                db,
+                sql: "SELECT seq, tableName, op, rowID, row FROM changeLog WHERE seq > ? ORDER BY seq LIMIT ?",
+                arguments: [seq, limit]
+            )
+            guard let lastRow = rows.last else { return nil }
+            let lastSeq: Int64 = lastRow["seq"]
+
+            var capacity = 64 + rows.count * 64
+            for row in rows {
+                if let payload: String = row["row"] { capacity += payload.utf8.count }
+            }
+            var data = Data()
+            data.reserveCapacity(capacity)
+            data.append(contentsOf: #"{"changes":{"_0":{"changes":["#.utf8)
+
+            for (index, row) in rows.enumerated() {
+                if index > 0 { data.append(UInt8(ascii: ",")) }
+                let rowSeq: Int64 = row["seq"]
+                let table: String = row["tableName"]
+                let op = (ChangeOperation(rawValue: row["op"]) ?? .upsert).rawValue
+                let rowID: Int64 = row["rowID"]
+                let payload: String? = row["row"]
+
+                data.append(contentsOf: #"{"seq":"#.utf8)
+                data.append(contentsOf: String(rowSeq).utf8)
+                data.append(contentsOf: #","table":""#.utf8)
+                Self.appendJSONEscaped(table, to: &data)
+                data.append(contentsOf: #"","op":""#.utf8)
+                data.append(contentsOf: op.utf8)
+                data.append(contentsOf: #"","rowID":"#.utf8)
+                data.append(contentsOf: String(rowID).utf8)
+                if let payload {
+                    data.append(contentsOf: #","row":"#.utf8)
+                    data.append(contentsOf: payload.utf8)
+                }
+                data.append(UInt8(ascii: "}"))
+            }
+
+            data.append(contentsOf: #"],"seq":"#.utf8)
+            data.append(contentsOf: String(lastSeq).utf8)
+            data.append(contentsOf: "}}}\n".utf8)
+            return (data, lastSeq)
+        }
+    }
+
+    private static func appendJSONEscaped(_ string: String, to data: inout Data) {
+        for byte in string.utf8 {
+            switch byte {
+            case UInt8(ascii: "\""): data.append(contentsOf: [UInt8(ascii: "\\"), UInt8(ascii: "\"")])
+            case UInt8(ascii: "\\"): data.append(contentsOf: [UInt8(ascii: "\\"), UInt8(ascii: "\\")])
+            case 0x08: data.append(contentsOf: [UInt8(ascii: "\\"), UInt8(ascii: "b")])
+            case 0x0C: data.append(contentsOf: [UInt8(ascii: "\\"), UInt8(ascii: "f")])
+            case 0x0A: data.append(contentsOf: [UInt8(ascii: "\\"), UInt8(ascii: "n")])
+            case 0x0D: data.append(contentsOf: [UInt8(ascii: "\\"), UInt8(ascii: "r")])
+            case 0x09: data.append(contentsOf: [UInt8(ascii: "\\"), UInt8(ascii: "t")])
+            case 0x00..<0x20:
+                let hex = String(format: "\\u%04x", byte)
+                data.append(contentsOf: hex.utf8)
+            default:
+                data.append(byte)
             }
         }
     }

@@ -151,7 +151,7 @@ final class OutputCollector: @unchecked Sendable {
     private let lock = NSLock()
     private let onLine: (@Sendable (String) -> Void)?
     private let limit: Int?
-    private var buffer = Data()
+    private var lineBuffer = LineBuffer()
     private var collected = Data()
     private var finished = false
 
@@ -202,11 +202,11 @@ final class OutputCollector: @unchecked Sendable {
             return
         }
         let ready: [String] = lock.withLock {
-            buffer.append(data)
             var lines: [String] = []
-            while let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
-                lines.append(String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self))
-                buffer.removeSubrange(buffer.startIndex...newline)
+            data.withUnsafeBytes { raw in
+                lineBuffer.append(raw, skipEmpty: false) { slice in
+                    lines.append(String(decoding: slice, as: UTF8.self))
+                }
             }
             return lines
         }
@@ -217,9 +217,8 @@ final class OutputCollector: @unchecked Sendable {
         let remainder: String? = lock.withLock {
             guard !finished else { return nil }
             finished = true
-            guard onLine != nil, !buffer.isEmpty else { return nil }
-            defer { buffer.removeAll() }
-            return String(decoding: buffer, as: UTF8.self)
+            guard onLine != nil, let data = lineBuffer.takeRemainder() else { return nil }
+            return String(decoding: data, as: UTF8.self)
         }
         if let remainder, let onLine { onLine(remainder) }
     }

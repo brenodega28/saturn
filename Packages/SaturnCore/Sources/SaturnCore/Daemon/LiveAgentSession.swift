@@ -9,7 +9,7 @@ public final class LiveAgentSession: Identifiable {
     @ObservationIgnored private weak var connection: DaemonConnection?
     private var loadedTranscript = Transcript()
     @ObservationIgnored private var streamedBytes: Int64 = 0
-    @ObservationIgnored private var pendingBytes = Data()
+    @ObservationIgnored private var lineBuffer = LineBuffer()
     @ObservationIgnored private var bufferedLines: [String] = []
     @ObservationIgnored private var caughtUp = false
     @ObservationIgnored private var streaming: Task<Void, Never>?
@@ -97,12 +97,11 @@ public final class LiveAgentSession: Identifiable {
 
     private func receive(_ data: Data) {
         streamedBytes += Int64(data.count)
-        pendingBytes.append(data)
         var lines: [String] = []
-        while let newline = pendingBytes.firstIndex(of: 0x0A) {
-            let line = String(decoding: pendingBytes[pendingBytes.startIndex..<newline], as: UTF8.self)
-            pendingBytes.removeSubrange(pendingBytes.startIndex...newline)
-            if !line.isEmpty { lines.append(line) }
+        data.withUnsafeBytes { raw in
+            lineBuffer.append(raw, skipEmpty: true) { slice in
+                lines.append(String(decoding: slice, as: UTF8.self))
+            }
         }
         guard !lines.isEmpty else { return }
         if caughtUp {

@@ -22,7 +22,7 @@ struct EnvironmentVariablesModelTests {
         #expect(row.requestedLabel == "Requested by an agent")
     }
 
-    @Test func saveWritesStoreThenTouchesAndRefreshes() async {
+    @Test func saveWritesStoreThenTouchesAndRefreshes() async throws {
         let store = InMemoryProjectEnvironmentStore()
         var touched: [String] = []
         let model = EnvironmentVariablesModel(

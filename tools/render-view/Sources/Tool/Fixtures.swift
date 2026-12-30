@@ -228,7 +228,16 @@ enum FixtureCatalog {
             }
             .padding(12)
         },
-        ViewFixture(view: "ProjectRow", name: "counts", size: CGSize(width: Tokens.Size.sidebar, height: 250)) {
+        ViewFixture(view: "CommanderRowLabel", name: "states", size: CGSize(width: 300, height: 150)) {
+            VStack(alignment: .leading, spacing: 4) {
+                CommanderRowLabel(title: "saturn", subtitle: "Local", badge: .none, openTitle: {})
+                CommanderRowLabel(title: "monorepo", subtitle: "Local", badge: .none, openTitle: {}, appsRunning: true)
+                CommanderRowLabel(title: "perigee", subtitle: "Local", badge: .needsYou, openTitle: {}, needsYou: 3, appsRunning: true)
+                CommanderRowLabel(title: "docs", subtitle: "Local", badge: .none, openTitle: {}, running: 2)
+            }
+            .padding(12)
+        },
+        ViewFixture(view: "ProjectRow", name: "counts",size: CGSize(width: Tokens.Size.sidebar, height: 250)) {
             ProjectPaneFixtures.injected(VStack(alignment: .leading, spacing: 4) {
                 ProjectRow(project: ProjectRowFixtures.row("saturn", needsYou: 3, running: 2, badge: .needsYou, tasks: true), isOpen: true, open: {}, toggle: {})
                 ProjectRow(project: ProjectRowFixtures.row("monorepo", needsYou: 12, running: 1, badge: .needsYou, tasks: true), isOpen: true, open: {}, toggle: {})

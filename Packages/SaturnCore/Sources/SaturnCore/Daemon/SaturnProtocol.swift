@@ -5,7 +5,7 @@ public typealias DaemonID = UUID
 
 public enum SaturnProtocol {
     public static let version = 1
-    public static let buildVersion = "0.4.1"
+    public static let buildVersion = "0.5.0"
 
     public static func displayVersion(build: DaemonBuild?) -> String {
         guard let build, !build.binaryHash.isEmpty else { return buildVersion }

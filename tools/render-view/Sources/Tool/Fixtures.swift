@@ -360,6 +360,9 @@ enum FixtureCatalog {
         ViewFixture(view: "MirroredTaskCards", name: "commander", size: CGSize(width: 720, height: 860)) {
             MirroredTaskCardsFixtures.chat()
         },
+        ViewFixture(view: "PermissionCard", name: "manage-projects", size: CGSize(width: 680, height: 380)) {
+            MirroredTaskCardsFixtures.manageProjects()
+        },
         ViewFixture(view: "ApprovalCardContent", name: "preparing", size: CGSize(width: 640, height: 150)) {
             approvalCard(FinishProgress(runId: 7, phase: .preparingDelivery))
         },
@@ -1275,6 +1278,30 @@ enum MirroredTaskCardsFixtures {
         id: 12, projectId: 1, taskId: 6, kind: .permission, text: "npm install --save-dev vitest", title: "Builder 3", createdAt: .now,
         permissionStatus: .pending
     )
+
+    static let forgetProject = ChatMessage(
+        id: 13, projectId: 1, taskId: 1, kind: .permission,
+        text: ProjectAction.forget(project: nil).cardText(project: Project(name: "api", path: "/Users/me/code/api", isOpen: true, createdAt: .now, lastOpenedAt: .now)),
+        title: "General", createdAt: .now, permissionStatus: .pending, capability: .manageProjects
+    )
+
+    static let createProject = ChatMessage(
+        id: 14, projectId: 1, taskId: 1, kind: .permission,
+        text: ProjectAction.create(name: "notes", parentDirectory: "/Users/me/code").cardText(project: nil),
+        title: "General", createdAt: .now, permissionStatus: .allowedOnce, capability: .manageProjects
+    )
+
+    static func manageProjects() -> some View {
+        ProjectPaneFixtures.injected(
+            VStack(alignment: .leading, spacing: 18) {
+                PermissionCard(card: forgetProject, project: project)
+                PermissionCard(card: createProject, project: project)
+            }
+            .padding(24)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(Tokens.window)
+        )
+    }
 
     static func chat() -> some View {
         let timeline = RunTimeline(run: gateRun, pipeline: DeliveryPipeline(), steps: [], hold: gateHold, inbox: [gateRequest])

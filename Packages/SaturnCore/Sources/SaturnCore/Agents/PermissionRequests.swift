@@ -171,6 +171,22 @@ extension AgentRuntime {
         return .deny(try ask(request, agent: agent, asker: asker))
     }
 
+    func requestOnce(_ capability: PermissionCapability, text: String, agent: Agent) throws -> PermissionRequest {
+        guard let id = agent.id, let taskId = try owningTaskId(of: agent) else {
+            throw HandoffError.notAllowed("Saturn can only ask the user from a chat, and this agent has none.")
+        }
+        let record = try database.insert(PermissionRequest(
+            projectId: agent.projectId, agentId: id, runId: agent.runId, taskId: taskId, capability: capability,
+            request: text, status: .pending, scope: .once, createdAt: .now
+        ))
+        try database.insert(ChatMessage(
+            projectId: agent.projectId, taskId: taskId, kind: .permission, text: text, title: database.displayName(of: agent), runId: agent.runId,
+            createdAt: .now, permissionRequestId: record.id, permissionStatus: .pending, capability: capability
+        ))
+        permissionCardPosted(record, by: agent)
+        return record
+    }
+
     private func ask(_ pending: PermissionRequest, agent: Agent, asker: String) throws -> String {
         let name = database.displayName(of: agent)
         let action = pending.capability.describe(pending.request)
@@ -247,8 +263,9 @@ extension AgentRuntime {
 
     private func resolve(_ pending: PermissionRequest, decision: PermissionDecision, now: Date) throws {
         var request = pending
+        let once = request.capability.isAskedEveryTime
         request.status = decision == .deny ? .denied : .allowed
-        request.scope = .chat
+        request.scope = once ? .once : .chat
         request.answeredAt = now
         try database.save(request)
         if let requestId = request.requestId {
@@ -256,8 +273,12 @@ extension AgentRuntime {
         }
         let card = try request.id.flatMap { try database.permissionCard(requestId: $0) }
         if var card {
-            card.permissionStatus = PermissionCardStatus(decision)
+            card.permissionStatus = once && decision == .allow ? .allowedOnce : PermissionCardStatus(decision)
             try database.save(card)
+        }
+        if once {
+            onceAnswered?(request, decision)
+            return
         }
         if relayedPermissionAnswer?(request, decision) == true { return }
         guard let agent = try database.agent(id: request.agentId) else { return }

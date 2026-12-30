@@ -264,6 +264,7 @@ struct ChatHistoryItems: View {
         }
         if !project.isGlobal, let id = project.id {
             Divider()
+            Button("Environment Variables…") { model.environmentProject = workspace.ref(id) }
             Button("Add Machine…") { model.addMachineProject = workspace.ref(id) }
             if let list = workspace.machines(in: project) {
                 ForEach(list.active.filter { !$0.isHome }) { machine in

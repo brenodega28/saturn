@@ -133,6 +133,7 @@ final class AppModel {
     var isOpenPanelPresented = false
     var isRemoteFolderPresented = false
     var addMachineProject: ProjectRef?
+    var environmentProject: ProjectRef?
     var remoteHostInfos: [String: RemoteHostInfo] = [:]
     var alert: AppAlert?
     var chatHighlight: ChatLink?

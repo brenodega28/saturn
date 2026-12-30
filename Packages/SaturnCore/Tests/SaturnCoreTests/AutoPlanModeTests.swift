@@ -4,7 +4,7 @@ import Testing
 @testable import SaturnCore
 
 @Suite struct AutoPlanModeStorageTests {
-    static let autoGuide = "Auto mode: decide per piece of work. Draft a spec with draft_spec (the user approves it) when the work spans more than one area (engine/app/web), changes a daemon protocol, migration or permissions, or touches about 10+ files. Otherwise call create_task with the work inline (title, brief, summary, acceptance_criteria, workers); it runs and merges without the user's approval. Work that splits into several dependent tasks goes in one roadmap spec with `tasks`, so independent tasks run in parallel. Do quick work and simple commands yourself. Before either, say in one line which path you took, e.g. \"Small change, running it in Vibe.\" or \"Medium/large change, drafting a spec.\""
+    static let autoGuide = PlanGuide.draftOnlyWhenAsked + " Auto mode: once the user asked for work, decide per piece of it. Draft a spec with draft_spec (the user approves it) when the work spans more than one area (engine/app/web), changes a daemon protocol, migration or permissions, or touches about 10+ files. Otherwise call create_task with the work inline (title, brief, summary, acceptance_criteria, workers); it runs and merges without the user's approval. Work that splits into several dependent tasks goes in one roadmap spec with `tasks`, so independent tasks run in parallel. Do quick work and simple commands yourself. Before either, say in one line which path you took, e.g. \"Small change, running it in Vibe.\" or \"Medium/large change, drafting a spec.\""
 
     @Test func autoHasItsWireValueTitleAndPickerLabel() throws {
         #expect(PlanMode.allCases == [.spec, .vibe, .auto])
@@ -68,7 +68,27 @@ import Testing
 
     @Test func theTaskToolDescriptionsMentionAutoMode() {
         #expect(HandoffTool.createTask.description.contains("Auto mode: inline fields take the Vibe path"))
-        #expect(HandoffTool.draftSpec.description.contains("In Auto mode, draft a spec when"))
+        #expect(HandoffTool.draftSpec.description.contains("In Auto mode, once asked, draft a spec when"))
+    }
+
+    @Test func theRuleGatesEveryCommanderGeneralAndModeText() {
+        let rule = PlanGuide.draftOnlyWhenAsked
+        #expect(rule.contains("Do you want me to create a spec?") && PlanGuide.askToCreateSpec == "Do you want me to create a spec?")
+        for mode in PlanMode.allCases { #expect(PlanGuide.mode(mode).contains(rule)) }
+        for prompt in [AgentKind.commanderRolePrompt, AgentKind.commanderPrompt, General.prompt, ClaudeLaunch.delegateRule] {
+            #expect(prompt.contains(rule))
+        }
+        #expect(!HandoffTool.draftSpec.description.contains("for any non-trivial request"))
+        #expect(!HandoffTool.createTask.description.contains("for any non-trivial request"))
+        #expect(HandoffTool.draftSpec.description.contains("only when the user asked for work"))
+        #expect(HandoffTool.createTask.description.contains("only when the user asked for work"))
+    }
+
+    @Test func thePilotPromptKeepsItsOriginalSpecLead() {
+        let prompt = AgentKind.pilot.builtInRole.prompt
+        #expect(prompt == AgentKind.chatOwnerPrompt)
+        #expect(prompt.contains("For any request that takes more than one small change, draft a spec with draft_spec before you propose a run:"))
+        #expect(!prompt.contains(PlanGuide.draftOnlyWhenAsked))
     }
 }
 

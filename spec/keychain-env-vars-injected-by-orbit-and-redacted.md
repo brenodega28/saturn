@@ -1,6 +1,6 @@
 ---
 title: Keychain env vars injected by Orbit and redacted for agents
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Env Dev, reason: "Builds the store, injection, redaction and tools", model: opus, model_reason: Security-sensitive engine and protocol work}
@@ -23,8 +23,8 @@ Build the ProjectEnvironment store (a Keychain item per project, access list Sat
 
 ## Acceptance criteria
 
-- [ ] Injection, redaction and no-value-over-socket tests pass.
-- [ ] Agent processes never receive the variables (test).
-- [ ] web npm test and npm run build pass, and the filtered SaturnCore suites pass under timeout.
+- [x] Injection, redaction and no-value-over-socket tests pass.
+- [x] Agent processes never receive the variables (test).
+- [x] web npm test and npm run build pass, and the filtered SaturnCore suites pass under timeout.
 
 ## Verification

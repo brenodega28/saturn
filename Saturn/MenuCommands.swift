@@ -362,7 +362,7 @@ extension CommandRegistry {
             Task { await context.workspace.startApp(target, in: project) }
         })
         register(MenuCommand(id: "run.app-stop", title: "Stop the App", menu: "Run", section: 0, order: 1, shortcut: KeyboardShortcut("."),
-                             isEnabled: { context in context.model.currentProject.flatMap(context.workspace.appRunner(for:))?.isActive ?? false }) { context in
+                             isEnabled: { context in context.model.currentProject.map(context.workspace.hasActiveApp(in:)) ?? false }) { context in
             guard let project = context.model.currentProject else { return }
             Task { await context.workspace.stopApp(in: project) }
         })

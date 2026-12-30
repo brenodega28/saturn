@@ -13,6 +13,20 @@ struct RunTarget: Identifiable, Hashable {
     let agent: Agent?
 
     var isMain: Bool { agent == nil }
+    var instanceName: String { isMain ? Self.mainID : branch }
+}
+
+extension AppInstance {
+    var runState: AppRunState {
+        switch state {
+        case .starting: .starting
+        case .running: .running(ports: ports, since: startedAt ?? .now)
+        case .stopped: .stopped(exitCode: exitCode)
+        case .failed: .failed(error ?? "")
+        }
+    }
+
+    var standardizedDirectory: String { URL(fileURLWithPath: directory).standardizedFileURL.path }
 }
 
 extension DaemonWorkspace {
@@ -55,7 +69,7 @@ extension DaemonWorkspace {
         if let id = project.id, let chosen = runTargetSelections[id], let target = targets.first(where: { $0.id == chosen }) {
             return target
         }
-        if let runner = appRunner(for: project), let target = targets.first(where: { runner.isRunning(in: $0.folder) }) {
+        if let target = targets.first(where: { isRunning($0, in: project) }) {
             return target
         }
         return targets[0]
@@ -74,8 +88,51 @@ extension DaemonWorkspace {
         RunCommandDetector.resolve(override: project.settings.runCommand, in: project.isRemote ? project.filesRoot : folder ?? project.url)
     }
 
+    func usesOrbit(_ project: Project) -> Bool {
+        !project.isRemote && !connection.isRemote
+    }
+
+    func instances(in project: Project) -> [AppInstance] {
+        project.id.flatMap { appInstances[$0] } ?? []
+    }
+
+    func activeInstances(in project: Project) -> [AppInstance] {
+        instances(in: project).filter(\.isActive)
+    }
+
+    func instance(for target: RunTarget, in project: Project) -> AppInstance? {
+        instances(in: project).first { $0.name == target.instanceName }
+    }
+
+    func hasActiveApp(in project: Project) -> Bool {
+        usesOrbit(project) ? !activeInstances(in: project).isEmpty : appRunner(for: project)?.isActive ?? false
+    }
+
+    func isRunning(_ target: RunTarget, in project: Project) -> Bool {
+        usesOrbit(project) ? instance(for: target, in: project)?.isActive ?? false : appRunner(for: project)?.isRunning(in: target.folder) ?? false
+    }
+
+    func appState(for target: RunTarget, in project: Project) -> AppRunState {
+        usesOrbit(project) ? instance(for: target, in: project)?.runState ?? .idle : appRunner(for: project)?.state ?? .idle
+    }
+
+    func appPort(in project: Project) -> Int? {
+        usesOrbit(project) ? activeInstances(in: project).lazy.compactMap(\.ports.first).first : appRunner(for: project)?.state.ports.first
+    }
+
+    func appLabel(for target: RunTarget, in project: Project) -> String? {
+        if usesOrbit(project) { return instance(for: target, in: project).flatMap { $0.isActive ? $0.command : nil } }
+        let runner = appRunner(for: project)
+        return runner?.isActive == true ? runner?.label : nil
+    }
+
     func startApp(_ target: RunTarget, in project: Project) async {
         guard let id = project.id, let command = runCommand(for: project, in: target.folder) else { return }
+        if usesOrbit(project) {
+            let request = SaturnCore.AppCommands.Start(projectID: id, name: target.instanceName, command: command.command, directory: target.folder.path, port: target.port)
+            if let started = await self.command("Couldn’t run \(project.name)", request) { upsert(started, in: id) }
+            return
+        }
         let runner: AppRunner
         if let existing = appRunners[id] {
             runner = existing
@@ -98,18 +155,83 @@ extension DaemonWorkspace {
     }
 
     func stopApp(in project: Project) async {
-        await appRunner(for: project)?.stop()
+        if usesOrbit(project) {
+            await stopApps(in: project)
+        } else {
+            await appRunner(for: project)?.stop()
+        }
+    }
+
+    func stopApp(_ target: RunTarget, in project: Project) async {
+        guard usesOrbit(project) else { return await stopApp(in: project) }
+        await stopInstance(named: target.instanceName, in: project)
+    }
+
+    func stopApps(in project: Project) async {
+        for instance in activeInstances(in: project) {
+            await stopInstance(named: instance.name, in: project)
+        }
+    }
+
+    func stopInstance(named name: String, in project: Project) async {
+        guard let id = project.id else { return }
+        if let stopped = await command("Couldn’t stop \(name)", SaturnCore.AppCommands.Stop(projectID: id, name: name)) { upsert(stopped, in: id) }
     }
 
     func stopApp(runningIn worktree: URL) async {
         for runner in appRunners.values where runner.isRunning(in: worktree) {
             await runner.stop()
         }
+        let path = worktree.standardizedFileURL.path
+        for (projectId, list) in appInstances {
+            for instance in list where instance.isActive && instance.standardizedDirectory == path {
+                if let stopped = await command("Couldn’t stop \(instance.name)", SaturnCore.AppCommands.Stop(projectID: projectId, name: instance.name)) {
+                    upsert(stopped, in: projectId)
+                }
+            }
+        }
     }
 
     func stopAllAppsImmediately() {
         for runner in appRunners.values {
             runner.stopImmediately()
+        }
+    }
+
+    func upsert(_ instance: AppInstance, in projectId: Int64) {
+        var list = appInstances[projectId] ?? []
+        if let index = list.firstIndex(where: { $0.name == instance.name }) {
+            list[index] = instance
+        } else {
+            list.append(instance)
+        }
+        appInstances[projectId] = list
+    }
+
+    func appInstancesChanged(projectId: Int64, instances: [AppInstance]) {
+        appInstances[projectId] = instances
+        guard let project = project(withID: projectId) else { return }
+        Task { await refreshAppLogs(in: project) }
+    }
+
+    func loadAppInstances(force: Bool) async {
+        guard isConnected, !isRemote else { return }
+        let projects = openProjects + [globalProject].compactMap(\.self)
+        for project in projects where !project.isRemote {
+            guard let id = project.id, force || appInstances[id] == nil else { continue }
+            if let list = try? await send(SaturnCore.AppCommands.List(projectID: id)) { appInstances[id] = list }
+        }
+    }
+
+    func refreshAppLogs(in project: Project) async {
+        guard usesOrbit(project), let id = project.id else { return }
+        let target = selectedRunTarget(in: project)
+        guard let instance = instance(for: target, in: project),
+              let lines = try? await send(SaturnCore.AppCommands.Logs(projectID: id, name: instance.name, limit: AppRunner.logLimit)) else { return }
+        let floor = appLogClearedAt[id]
+        appLogs[id, default: [:]][instance.name] = lines.enumerated().compactMap { index, line in
+            guard floor.map({ line.date > $0 }) ?? true else { return nil }
+            return LogEntry(id: index, date: line.date, level: line.isError ? .error : .info, source: AppRunner.logSource, projectId: id, message: line.text)
         }
     }
 
@@ -120,10 +242,16 @@ extension DaemonWorkspace {
 
     func appOutput(in project: Project) -> [LogEntry] {
         guard let id = project.id else { return [] }
+        if usesOrbit(project) { return appLogs[id]?[selectedRunTarget(in: project).instanceName] ?? [] }
         return app.activityLog.entries.filter { $0.source == AppRunner.logSource && $0.projectId == id }
     }
 
     func clearAppOutput(in project: Project) {
+        if usesOrbit(project), let id = project.id {
+            appLogClearedAt[id] = .now
+            appLogs[id] = [:]
+            return
+        }
         app.activityLog.clear()
     }
 

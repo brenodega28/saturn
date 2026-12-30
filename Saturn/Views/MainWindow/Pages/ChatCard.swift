@@ -45,7 +45,7 @@ struct ChatCardPill: View {
     @State private var isOpen = false
 
     var body: some View {
-        let port = workspace.appRunner(for: project)?.state.ports.first
+        let port = workspace.appPort(in: project)
         Button { isOpen.toggle() } label: {
             HStack(spacing: 8) {
                 if let port { Text(verbatim: ":\(port)").font(Tokens.mono(12)) }
@@ -134,11 +134,11 @@ struct RunRow: View {
 
     var body: some View {
         let target = workspace.selectedRunTarget(in: project)
-        let runner = workspace.appRunner(for: project)
         let command = workspace.runCommand(for: project, in: target.folder)
-        let state = runner?.state ?? .idle
-        let isActive = runner?.isActive ?? false
-        let runsSelected = runner?.isRunning(in: target.folder) ?? false
+        let state = workspace.appState(for: target, in: project)
+        let isActive = workspace.usesOrbit(project) ? state.isActive : workspace.hasActiveApp(in: project)
+        let runsSelected = workspace.isRunning(target, in: project)
+        let activeLabel = workspace.appLabel(for: target, in: project)
         HStack(spacing: 8) {
             Circle().fill(Self.dot(state)).frame(width: 7, height: 7).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
@@ -149,7 +149,7 @@ struct RunRow: View {
                         .buttonStyle(.plain)
                         .foregroundStyle(Tokens.link)
                         .font(.system(size: 11.5))
-                } else if let label = runner?.isActive == true ? runner?.label : command?.label {
+                } else if let label = isActive ? activeLabel : command?.label {
                     Text(label).font(Tokens.mono(11)).foregroundStyle(Tokens.text2).lineLimit(1).truncationMode(.middle)
                 }
             }
@@ -167,7 +167,7 @@ struct RunRow: View {
                 .accessibilityLabel("Open in browser")
             }
             if isActive {
-                Button { Task { await workspace.stopApp(in: project) } } label: { Label("Stop", systemImage: "stop.fill") }
+                Button { Task { await workspace.stopApp(target, in: project) } } label: { Label("Stop", systemImage: "stop.fill") }
                     .buttonStyle(RunButtonStyle(fill: Tokens.stuckBackground, text: Tokens.stuck))
                     .help("Stop the app and every process it started")
                     .accessibilityLabel("Stop the app")
@@ -402,7 +402,7 @@ struct RunTargetList: View {
 
     var body: some View {
         let targets = workspace.runTargets(in: project)
-        let runner = workspace.appRunner(for: project)
+        let usesOrbit = workspace.usesOrbit(project)
         VStack(alignment: .leading, spacing: 1) {
             Text("Run the app from").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Tokens.text2).padding(8)
             ForEach(targets) { target in
@@ -410,7 +410,7 @@ struct RunTargetList: View {
                 Button {
                     workspace.selectRunTarget(target, in: project)
                     model.isRunMenuOpen = false
-                    if runner?.isActive == true, runner?.isRunning(in: target.folder) == false {
+                    if !usesOrbit, workspace.hasActiveApp(in: project), !workspace.isRunning(target, in: project) {
                         Task {
                             await workspace.stopApp(in: project)
                             await workspace.startApp(target, in: project)
@@ -428,9 +428,10 @@ struct RunTargetList: View {
                             Text(target.who).font(.system(size: 11)).foregroundStyle(Tokens.text2).lineLimit(1).truncationMode(.middle)
                         }
                         Spacer()
-                        Text(runner?.isRunning(in: target.folder) == true ? "Running" : target.agent.map(\.status.label) ?? "Up to date")
+                        let isRunning = workspace.isRunning(target, in: project)
+                        Text(isRunning ? "Running" : target.agent.map(\.status.label) ?? "Up to date")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(runner?.isRunning(in: target.folder) == true ? Tokens.done : Tokens.text2)
+                            .foregroundStyle(isRunning ? Tokens.done : Tokens.text2)
                     }
                     .padding(.horizontal, 8)
                     .frame(height: 42)
@@ -440,7 +441,7 @@ struct RunTargetList: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
-            Text("Only this chat’s worktrees are listed. Switching restarts the app.")
+            Text(usesOrbit ? "Only this chat’s worktrees are listed. Each one runs as its own app." : "Only this chat’s worktrees are listed. Switching restarts the app.")
                 .font(.system(size: 11))
                 .foregroundStyle(Tokens.text2)
                 .padding(8)
@@ -460,7 +461,7 @@ struct AppOutputPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Text("Output").font(.system(size: 12.5, weight: .semibold))
-                if let label = workspace.appRunner(for: project)?.label {
+                if let label = workspace.appLabel(for: workspace.selectedRunTarget(in: project), in: project) {
                     Text(label).font(Tokens.mono(11.5)).foregroundStyle(Tokens.text2).lineLimit(1)
                 }
                 Spacer()

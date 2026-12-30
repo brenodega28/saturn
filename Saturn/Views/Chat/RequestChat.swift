@@ -69,7 +69,12 @@ struct RequestChat: View {
             }
             .scrollIndicators(.never)
             .defaultScrollAnchor(.bottom)
-            .safeAreaInset(edge: .bottom, spacing: 0) { mergeQueue }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    runningApps
+                    mergeQueue
+                }
+            }
             .followsBottom(
                 of: FollowSignature(
                     items: ItemsKey(data?.thread.items),
@@ -93,6 +98,18 @@ struct RequestChat: View {
         .onChange(of: model.chatRevision) { reload() }
         .onChange(of: workspace.connection.revision) { reload() }
         .onChange(of: task.id.flatMap { workspace.connection.taskActivity[$0] }) { reload() }
+    }
+
+    @ViewBuilder private var runningApps: some View {
+        if task.isMainChat, !task.isClosed, workspace.usesOrbit(project) {
+            RunningAppsRow(instances: workspace.instances(in: project)) { instance in
+                Task { await workspace.stopInstance(named: instance.name, in: project) }
+            }
+            .frame(maxWidth: Tokens.Size.transcript)
+            .frame(maxWidth: .infinity)
+            .padding(EdgeInsets(top: 6, leading: 28, bottom: 8, trailing: 28))
+            .transition(.opacity)
+        }
     }
 
     @ViewBuilder private var mergeQueue: some View {

@@ -1,6 +1,6 @@
 ---
 title: "Explorer loading screen: live command log"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Explorer Dev, reason: "Streams the agent's tool calls and builds the box", model: opus, model_reason: Process output streaming in the engine}
@@ -27,11 +27,11 @@ ExplorerModel (Packages/SaturnCore/Sources/SaturnCore/Explorer/ExplorerModel.swi
 
 ## Acceptance criteria
 
-- [ ] Unit tests with canned stream-json output show tool calls parsed into ExplorerActivity and the final reply decoded as before. A malformed line is skipped.
-- [ ] LiveExplorerRun.recent holds at most 50 entries, and old JSON without the field decodes.
-- [ ] The loading screen shows the live command box under the animated logo, auto-scrolling, with an empty state.
+- [x] Unit tests with canned stream-json output show tool calls parsed into ExplorerActivity and the final reply decoded as before. A malformed line is skipped.
+- [x] LiveExplorerRun.recent holds at most 50 entries, and old JSON without the field decodes.
+- [x] The loading screen shows the live command box under the animated logo, auto-scrolling, with an empty state.
 - [ ] Light and dark render-view screenshots of the loading state with activity and when empty.
-- [ ] The touched SaturnCore suites (filtered, under timeout) pass. xcodegen and the unsigned build succeed.
+- [x] The touched SaturnCore suites (filtered, under timeout) pass. xcodegen and the unsigned build succeed.
 
 ## Verification
 

@@ -9,6 +9,7 @@ extension AgentRunDriver {
             throw HandoffError.notAllowed("Only the Commander chat drafts roadmaps with tasks. Draft this task’s spec without tasks.")
         }
         try checkCrewModels(request.workers + (request.tasks ?? []).flatMap(\.workers), agent: agent, taskId: taskId)
+        if mainChat(of: agent) != nil { try refuseStartedDraft(chatId: taskId, draftId: request.draftId) }
         let store = specStore
         let url = store.draftURL(projectId: agent.projectId, taskId: taskId, draftId: request.draftId)
         var document = SpecDocument(title: request.title, owner: request.owner ?? "")
@@ -39,6 +40,13 @@ extension AgentRunDriver {
         document.tasks = request.tasks ?? []
         try store.write(document, to: url)
         return document
+    }
+
+    private func refuseStartedDraft(chatId: Int64, draftId: String?) throws {
+        guard let message = try runtime.database.startedSpecDraft(chatId: chatId, draftId: draftId) else { return }
+        let taskId = message.specDraft?.startedTaskId
+        let task = try taskId.flatMap { try runtime.database.task(id: $0) }
+        throw HandoffError.notAllowed(SpecDraftNotes.alreadyStarted(title: message.title ?? "", draftId: draftId, task: taskId, taskTitle: task?.title))
     }
 
     private func checkCrewModels(_ workers: [SpecWorker], agent: Agent, taskId: Int64) throws {
@@ -269,5 +277,27 @@ extension ChatSession {
         guard FileManager.default.fileExists(atPath: store.draftURL(projectId: projectId, taskId: taskId).path) else { return nil }
         guard let document = try store.draft(projectId: projectId, taskId: taskId), document.status != .done else { return nil }
         return document
+    }
+}
+
+enum SpecDraftNotes {
+    static let approvedTitle = "spec-approved"
+
+    static func draftName(_ draftId: String?) -> String {
+        draftId.map { "“\($0)”" } ?? "without a draft_id"
+    }
+
+    static func approved(title: String, draftId: String?, task: Int64?, taskTitle: String?) -> String {
+        "The user approved the spec “\(title)” (draft \(draftName(draftId))); it is now \(taskName(task, title: taskTitle)). Don't re-draft it."
+    }
+
+    static func alreadyStarted(title: String, draftId: String?, task: Int64?, taskTitle: String?) -> String {
+        "The spec “\(title)” (draft \(draftName(draftId))) was approved and became \(taskName(task, title: taskTitle)). "
+            + "Don't re-draft it: change that work with `\(HandoffTool.messageTask.qualifiedName)`, or create a follow-up task with a new draft_id."
+    }
+
+    private static func taskName(_ id: Int64?, title: String?) -> String {
+        let quoted = title.map { " “\($0)”" } ?? ""
+        return id.map { "task \($0)\(quoted)" } ?? "a task\(quoted)"
     }
 }

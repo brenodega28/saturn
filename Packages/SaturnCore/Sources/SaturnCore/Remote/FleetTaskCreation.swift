@@ -53,7 +53,7 @@ extension ChatSession {
         try? FileManager.default.removeItem(at: source)
         try? FileManager.default.removeItem(at: SpecPageRenderer.pageURL(for: source))
         await driver.specReviews?.endSpecReview(key: SpecKey(taskId: chatId, draftId: draftId))
-        try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: nil)
+        try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: nil, createdTaskId: nil)
         return Chat(projectId: chat.projectId, title: ref.title, body: "", source: .chat, status: .incoming, kind: .task, createdAt: ref.createdAt, updatedAt: ref.createdAt)
     }
 }
@@ -76,7 +76,7 @@ extension ChatSession {
         try? FileManager.default.removeItem(at: source)
         try? FileManager.default.removeItem(at: SpecPageRenderer.pageURL(for: source))
         await driver.specReviews?.endSpecReview(key: SpecKey(taskId: chatId, draftId: draftId))
-        try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: nil)
+        try database.markSpecDraftStarted(chatId: chatId, draftId: draftId, runId: nil, createdTaskId: nil)
         return Chat(projectId: chat.projectId, title: task.title, body: "", source: .chat, status: .incoming, kind: .task, createdAt: task.createdAt, updatedAt: task.createdAt)
     }
 }

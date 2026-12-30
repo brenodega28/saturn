@@ -100,6 +100,53 @@ final class CapturingLauncher: AgentProcessLauncher {
         _ = try await h.host.perform(AppCommands.Stop(projectID: project.id!, name: "web"))
     }
 
+    @Test func theRunControlsStartOverTheSocketSeesTheVariableReadAtEachLaunch() async throws {
+        let (h, project, store) = try await makeHarness()
+        defer { Task { await h.cleanUp() } }
+        let client = try await h.connectedClient()
+        defer { client.stop() }
+        let scratch = DaemonTestPaths.shortDirectory("env")
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let appFile = scratch.appending(path: "run.txt")
+        let command = "printf '%s' \"$\(Self.name)\" > '\(appFile.path)'; echo \"run saw $\(Self.name)\"; sleep 30"
+        let start = AppCommands.Start(projectID: project.id!, name: "main", command: command, directory: h.repo.root.path, port: 4123)
+
+        let started = try await client.send(start)
+        #expect(started.directory == h.repo.root.path)
+        try await waitUntil(timeout: .seconds(20)) { seen(appFile) == value }
+        let logs = try await client.send(AppCommands.Logs(projectID: project.id!, name: "main"))
+        #expect(!logs.isEmpty)
+        #expect(!logs.contains { $0.text.contains(value) })
+        _ = try await client.send(AppCommands.Stop(projectID: project.id!, name: "main"))
+
+        let rotated = "r0tated-\(UUID().uuidString.prefix(12))"
+        try store.set(rotated, name: Self.name, projectId: project.id!)
+        try? FileManager.default.removeItem(at: appFile)
+        _ = try await client.send(start)
+        try await waitUntil(timeout: .seconds(20)) { seen(appFile) == rotated }
+        try await waitUntil(timeout: .seconds(20)) {
+            (try? h.host.apps.logs(projectId: project.id!, name: "main"))?.contains { $0.text.hasPrefix("run saw") } == true
+        }
+        let rotatedLogs = try await client.send(AppCommands.Logs(projectID: project.id!, name: "main")).map(\.text).joined(separator: "\n")
+        #expect(!rotatedLogs.contains(rotated))
+        _ = try await client.send(AppCommands.Stop(projectID: project.id!, name: "main"))
+    }
+
+    @Test func theCommandersStartAppToolSeesTheVariable() async throws {
+        let (h, project, _) = try await makeHarness()
+        defer { Task { await h.cleanUp() } }
+        let scratch = DaemonTestPaths.shortDirectory("env")
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let appFile = scratch.appending(path: "tool.txt")
+        let tools = AppToolsTests()
+        let (commander, _) = try await tools.commander(h, runCommand: "printf '%s' \"$\(Self.name)\" > '\(appFile.path)'; sleep 30")
+        let request = try await tools.ask(h, tools.start("web"), from: commander)
+        try await tools.answer(h, request, .allow, then: "The user allowed it. “web” is", to: commander.id!)
+        try await waitUntil(timeout: .seconds(20)) { seen(appFile) == value }
+        #expect(!tools.sent(h, to: commander.id!).contains { $0.contains(value) })
+        _ = try await h.host.stopApp(projectId: project.id!, name: "web")
+    }
+
     @Test func anAppThatFailsShowsARedactedError() async throws {
         let manager = AppInstanceManager(environment: ProcessInfo.processInfo.environment, killGracePeriod: .milliseconds(100))
         manager.projectEnvironment = InMemoryProjectEnvironmentStore([7: [Self.name: value]])

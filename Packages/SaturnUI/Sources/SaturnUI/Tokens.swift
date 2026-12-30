@@ -83,6 +83,8 @@ public enum Tokens {
     public static let need = Color.adaptive(dark: 0xE3F1FF, light: 0x2F6FB0)
     public static let caution = Color.adaptive(dark: 0xFFB547, light: 0x9A5200)
     public static let stuck = Color.adaptive(dark: 0xFF5C8A, light: 0xE80042)
+    public static let spaceGreen = Color.adaptive(dark: 0x3DDC97, light: 0x0E7A4D)
+    public static let spaceGreenBackground = Color.adaptive(dark: (0x3DDC97, 0.1), light: (0x0E7A4D, 0.08))
     public static let build = Color.adaptive(dark: 0xA99BFF, light: 0x7059FF)
     public static let review = Color.adaptive(dark: 0xC9A7FF, light: 0x8F49FF)
     public static let done = Color.adaptive(dark: 0x4FD1C5, light: 0x228178)

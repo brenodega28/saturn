@@ -359,7 +359,25 @@ public final class MergeQueue {
             try Int64.fetchAll(db, sql: "SELECT DISTINCT projectId FROM mergeQueue WHERE state IN (?, ?)", arguments: [MergeQueueState.queued.rawValue, MergeQueueState.merged.rawValue])
         }
         refresh()
+        try rewakeStuckConflicts()
         projects.forEach { kick(projectId: $0) }
+    }
+
+    private func rewakeStuckConflicts() throws {
+        let stuck = try database.writer.read { db in
+            try MergeQueueItem.filter([MergeQueueState.conflict.rawValue, MergeQueueState.resolving.rawValue].contains(MergeQueueItem.Columns.state))
+                .order(MergeQueueItem.Columns.projectId, MergeQueueItem.Columns.position, Column("id")).fetchAll(db)
+        }
+        for item in stuck where mergeAgents.current[item.projectId] != item.taskId {
+            rewakeMergeAgent(item)
+        }
+    }
+
+    func stuckItem(projectId: Int64) throws -> MergeQueueItem? {
+        let items = try items(projectId: projectId)
+        let latest = { (candidates: [MergeQueueItem]) in candidates.max { $0.updatedAt < $1.updatedAt } }
+        return latest(items.filter { $0.state == .conflict || $0.state == .resolving })
+            ?? latest(items.filter { $0.state == .failed && isWaiting($0) })
     }
 
     private func nextItem(projectId: Int64) throws -> MergeQueueItem? {
@@ -544,9 +562,8 @@ public final class MergeQueue {
         item.state = .conflict
         item.conflictFiles = files
         try save([item])
-        let title = title(of: item)
-        post("Conflict merging “\(title)” in \(files.joined(separator: ", ")). The merge agent is resolving it.", for: item)
-        wakeMergeAgent(item, Self.conflictPrompt(item, title: title, base: (try? database.run(id: item.runId))??.baseBranch ?? "the base branch"))
+        post("Conflict merging “\(title(of: item))” in \(files.joined(separator: ", ")). The merge agent is resolving it.", for: item)
+        rewakeMergeAgent(item)
         return item
     }
 
@@ -556,7 +573,7 @@ public final class MergeQueue {
         item.error = Self.blockedPrefix + reason
         try save([item])
         post("Merge queue blocked: \(reason)", for: item)
-        wakeMergeAgent(item, Self.blockedPrompt(item, title: title(of: item), reason: reason))
+        rewakeMergeAgent(item)
         return item
     }
 
@@ -565,9 +582,8 @@ public final class MergeQueue {
         item.state = .failed
         item.error = message
         try save([item])
-        let title = title(of: item)
-        post("Couldn’t merge “\(title)”: \(message)", for: item)
-        wakeMergeAgent(item, Self.failurePrompt(item, title: title, error: message))
+        post("Couldn’t merge “\(title(of: item))”: \(message)", for: item)
+        rewakeMergeAgent(item)
         return item
     }
 
@@ -701,7 +717,7 @@ public final class MergeQueue {
         try items(projectId: projectId).first { $0.state == .merged && isWaiting($0) }
     }
 
-    private func isWaiting(_ item: MergeQueueItem) -> Bool {
+    func isWaiting(_ item: MergeQueueItem) -> Bool {
         (try? database.run(id: item.runId))??.status == .queuedToMerge
     }
 

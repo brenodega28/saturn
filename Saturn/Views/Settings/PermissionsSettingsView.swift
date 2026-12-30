@@ -199,6 +199,7 @@ private extension PermissionCapability {
         case .editFiles: "Inside the worker’s own worktree"
         case .runShell: "Anything not on the list below"
         case .network: "Fetching from the internet"
+        case .runApps: "Starting and stopping the project’s apps"
         case .installPackages: "pip, pnpm and similar"
         case .gitPush: "Pushing branches to the remote"
         case .riskyCommands: "Deleting files, resetting git and similar"

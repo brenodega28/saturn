@@ -135,10 +135,12 @@ extension SaturnHost {
         }
         router.register(ProjectCommands.Close.self) { [unowned self] command in
             try database.closeProject(id: command.projectID)
+            apps.forgetInactive(projectId: command.projectID)
             return Done()
         }
         router.register(ProjectCommands.Forget.self) { [unowned self] command in
             try database.forgetProject(id: command.projectID)
+            apps.forgetInactive(projectId: command.projectID)
             return Done()
         }
         router.register(ProjectCommands.Rename.self) { [unowned self] command in

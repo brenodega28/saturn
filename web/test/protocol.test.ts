@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AGENT_CLIS_CHECK, AGENT_CLIS_LIST, AGENT_CLIS_UPDATE, agentCLIsFromEvent, appInstancesFromEvent, envChangedFromEvent, decodeJSONData, decodeLive, decodeMessage, encodeJSONData, encodeMessage, type DaemonEvent } from '../src/protocol'
+import { AGENT_CLIS_CHECK, AGENT_CLIS_LIST, AGENT_CLIS_UPDATE, APP_RESTART, agentCLIsFromEvent, appInstancesFromEvent, envChangedFromEvent, decodeJSONData, decodeLive, decodeMessage, encodeJSONData, encodeMessage, type AppCommandResponses, type DaemonEvent } from '../src/protocol'
 
 describe('protocol', () => {
   it('encodes enum cases the way Swift’s synthesized Codable does', () => {
@@ -48,6 +48,19 @@ describe('protocol', () => {
     expect(event?.projectId).toBe(4)
     expect(event?.instances[0]).toMatchObject({ name: 'web', state: 'running', ports: [5173], startedAt: '1970-01-01T00:00:00Z' })
     expect(appInstancesFromEvent({ shuttingDown: {} })).toBeNull()
+  })
+
+  it('decodes an app’s framework, memory and last log, and leaves them out for older daemons', () => {
+    const wire = '{"event":{"_0":{"app.instances":{"projectId":4,"instances":[{"projectId":4,"name":"web","command":"npm run dev","directory":"/tmp/x","state":"running","ports":[5173],"framework":"Vite","memoryBytes":73400320,"lastLog":{"date":"2027-01-15T08:00:00Z","text":"ready in 312 ms","isError":false}},{"projectId":4,"name":"old","command":"make","directory":"/tmp/x","state":"stopped","ports":[]}]}}}}'
+    const [web, old] = appInstancesFromEvent(decodeMessage(wire).value as DaemonEvent)?.instances ?? []
+    expect(web).toMatchObject({ framework: 'Vite', memoryBytes: 73400320, lastLog: { date: '2027-01-15T08:00:00Z', text: 'ready in 312 ms', isError: false } })
+    expect([old.framework, old.memoryBytes, old.lastLog]).toEqual([undefined, undefined, undefined])
+  })
+
+  it('keeps the frozen app.restart command and its response', () => {
+    const restarted: AppCommandResponses[typeof APP_RESTART] = { projectId: 4, name: 'web', command: 'npm run dev', directory: '/tmp/x', state: 'starting', ports: [] }
+    expect(APP_RESTART).toBe('app.restart')
+    expect(decodeJSONData(encodeJSONData(restarted))).toEqual(restarted)
   })
 
   it('decodes the env.changed event without any value', () => {

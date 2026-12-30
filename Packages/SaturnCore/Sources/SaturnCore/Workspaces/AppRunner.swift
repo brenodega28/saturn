@@ -37,10 +37,13 @@ public final class AppRunner {
     public private(set) var label: String?
     public private(set) var startedAt: Date?
     public private(set) var processGroup: pid_t?
+    public private(set) var memoryBytes: Int64?
+    public private(set) var lastOutput: LogEntry?
     public var environment: [String: String]
     public var killGracePeriod: Duration
     public var portWait: Duration
     public var portPollInterval: Duration
+    public var memorySampleInterval: Duration
     public var remote: RemoteAppHost?
     public private(set) var forwardedPorts: [Int: Int] = [:]
 
@@ -51,6 +54,7 @@ public final class AppRunner {
     @ObservationIgnored private var stopRequested = false
     @ObservationIgnored private var openStreams = 0
     @ObservationIgnored private var monitor: Task<Void, Never>?
+    @ObservationIgnored private var memoryMonitor: Task<Void, Never>?
     @ObservationIgnored private var exitTask: Task<Void, Never>?
     @ObservationIgnored private var forwards: [Int: SSHPortForward] = [:]
     @ObservationIgnored private var remotePidFile: String?
@@ -62,7 +66,8 @@ public final class AppRunner {
         environment: [String: String],
         killGracePeriod: Duration = .seconds(5),
         portWait: Duration = .seconds(30),
-        portPollInterval: Duration = .seconds(1)
+        portPollInterval: Duration = .seconds(1),
+        memorySampleInterval: Duration = .seconds(5)
     ) {
         self.projectId = projectId
         self.log = log
@@ -71,6 +76,7 @@ public final class AppRunner {
         self.killGracePeriod = killGracePeriod
         self.portWait = portWait
         self.portPollInterval = portPollInterval
+        self.memorySampleInterval = memorySampleInterval
     }
 
     public static func environment(from process: [String: String]) -> [String: String] {
@@ -93,6 +99,7 @@ public final class AppRunner {
         stopRequested = false
         urlPorts = []
         announcedReady = false
+        lastOutput = nil
         self.command = command
         self.label = label ?? command
         self.branch = branch
@@ -139,6 +146,7 @@ public final class AppRunner {
         consume(launched.error, isError: true, generation: current)
         watchExit(of: launched.pid, generation: current)
         watchPorts(of: launched.pid, generation: current)
+        if runningRemote == nil { watchMemory(of: launched.pid, generation: current) }
     }
 
     public func stop() async {
@@ -161,6 +169,7 @@ public final class AppRunner {
         guard let group = processGroup else { return }
         stopRequested = true
         monitor?.cancel()
+        stopWatchingMemory()
         if let remote = runningRemote, let pidFile = remotePidFile {
             Self.signalAndWait(remote, pidFile: pidFile, "KILL")
         }
@@ -200,6 +209,7 @@ public final class AppRunner {
             entries.append(entry(level, message))
         }
         log.append(entries)
+        if let newest = entries.last { lastOutput = newest }
         if !urlPorts.isEmpty, case .starting = state {
             Task { [weak self] in await self?.checkPorts(generation: current) }
         }
@@ -226,6 +236,7 @@ public final class AppRunner {
         guard current == generation else { return }
         monitor?.cancel()
         monitor = nil
+        stopWatchingMemory()
         closeForwards()
         processGroup = nil
         generation += 1
@@ -248,6 +259,30 @@ public final class AppRunner {
                 try? await Task.sleep(for: interval)
             }
         }
+    }
+
+    private func watchMemory(of group: pid_t, generation current: Int) {
+        memoryMonitor?.cancel()
+        let interval = memorySampleInterval
+        memoryMonitor = Task { [weak self] in
+            while !Task.isCancelled {
+                let sample = await Task.detached { ProcessGroup.residentBytes(group) }.value
+                guard let self, self.recordMemory(sample, generation: current) else { return }
+                try? await Task.sleep(for: interval)
+            }
+        }
+    }
+
+    private func recordMemory(_ sample: Int64?, generation current: Int) -> Bool {
+        guard current == generation, processGroup != nil else { return false }
+        if let sample, sample != memoryBytes { memoryBytes = sample }
+        return true
+    }
+
+    private func stopWatchingMemory() {
+        memoryMonitor?.cancel()
+        memoryMonitor = nil
+        memoryBytes = nil
     }
 
     private func checkPorts(generation current: Int) async {
@@ -426,6 +461,16 @@ enum ProcessGroup {
 
     static func isAlive(_ group: pid_t) -> Bool {
         kill(-group, 0) == 0 || errno == EPERM
+    }
+
+    static func residentBytes(_ group: pid_t) -> Int64? {
+        let size = Int32(MemoryLayout<proc_taskinfo>.size)
+        let total = ListeningPorts.pids(inGroup: group).reduce(Int64(0)) { sum, pid in
+            var info = proc_taskinfo()
+            guard proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, size) == size else { return sum }
+            return sum + Int64(clamping: info.pti_resident_size)
+        }
+        return total > 0 ? total : nil
     }
 
     static func terminate(_ group: pid_t, grace: Duration) {

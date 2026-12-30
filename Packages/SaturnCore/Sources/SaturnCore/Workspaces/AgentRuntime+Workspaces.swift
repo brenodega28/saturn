@@ -31,8 +31,9 @@ extension AgentRuntime {
         let script = settings.setupScript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !script.isEmpty else { return }
         let runner = SetupScriptRunner(
-            environment: setupEnvironment(),
-            timeout: .seconds(max(1, settings.setupTimeoutMinutes) * 60)
+            environment: setupEnvironment(projectId: preparation.projectId),
+            timeout: .seconds(max(1, settings.setupTimeoutMinutes) * 60),
+            redactor: projectRedactor(projectId: preparation.projectId)
         )
         try await runner.run(script: script, in: preparation.worktree, variables: preparation.variables, logDirectory: preparation.logDirectory)
     }
@@ -182,11 +183,30 @@ extension AgentRuntime {
         } else {
             environment = try launchEnvironment()
         }
+        for name in projectVariableNames(projectId: agent.projectId) {
+            environment[name] = nil
+        }
         if let port = agent.port {
             environment["PORT"] = String(port)
             environment["SATURN_PORT"] = String(port)
         }
         return environment
+    }
+
+    func setupEnvironment(projectId: Int64) -> [String: String] {
+        setupEnvironment().merging(projectVariables(projectId: projectId)) { _, project in project }
+    }
+
+    func projectVariables(projectId: Int64) -> [String: String] {
+        (try? projectEnvironmentStore?.variables(projectId: projectId)) ?? [:]
+    }
+
+    func projectVariableNames(projectId: Int64) -> [String] {
+        (try? projectEnvironmentStore?.names(projectId: projectId)) ?? []
+    }
+
+    func projectRedactor(projectId: Int64) -> OutputRedactor {
+        OutputRedactor(values: projectVariables(projectId: projectId))
     }
 
     func setupEnvironment() -> [String: String] {

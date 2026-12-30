@@ -234,6 +234,7 @@ final class DebugTrace: @unchecked Sendable {
         case .messageMergeAgent(let text): (HandoffTool.messageMergeAgent.rawValue, .object(["text": JSONValue(text)]))
         case .manageProject(let action): (action.tool.rawValue, .object(["card": JSONValue(action.cardText(project: nil))]))
         case .appTool(let action): (action.tool.rawValue, .object(["name": JSONValue(action.name), "project": JSONValue(action.projectReference)]))
+        case .envTool(let action): (action.tool.rawValue, .object(["name": JSONValue(action.name)]))
         case .replySpec(let text, let draftId): (HandoffTool.replySpec.rawValue, .object(["text": JSONValue(text), "draftId": JSONValue(draftId)]))
         case .setChatStatus(let status, let reason): (HandoffTool.setChatStatus.rawValue, .object(["status": JSONValue(status.rawValue), "reason": JSONValue(reason)]))
         case .resolveRunHold(let runID, let action, let note): (HandoffTool.resolveRunHold.rawValue, .object(["runId": JSONValue(runID), "action": JSONValue(action.rawValue), "note": JSONValue(note)]))

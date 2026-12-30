@@ -41,6 +41,13 @@ public struct OutputRedactor: Sendable {
         lines.map { redact($0) }
     }
 
+    public func redactFile(at url: URL) {
+        guard !isEmpty, let data = try? Data(contentsOf: url) else { return }
+        let redacted = redact(data)
+        guard redacted != data else { return }
+        try? redacted.write(to: url, options: .atomic)
+    }
+
     public func stream() -> StreamingOutputRedactor {
         StreamingOutputRedactor(redactor: self)
     }

@@ -48,7 +48,7 @@ extension AgentRuntime {
             }
         }
 
-        let results = await checkRunner.run(checks, in: path, variables: ["SATURN_WORKTREE": path.path, "SATURN_AGENT": Self.healthWorktreeName], logDirectory: logs.appending(path: "checks"))
+        let results = await checkRunner(projectId: projectId).run(checks, in: path, variables: ["SATURN_WORKTREE": path.path, "SATURN_AGENT": Self.healthWorktreeName], logDirectory: logs.appending(path: "checks"))
         _ = try? await git.run(["worktree", "remove", "--force", path.path], in: project.url)
         for result in results where !result.passed {
             problems.append("\(result.headline) on a clean checkout. Agents can’t get it green unless it passes here first: check its command, dependencies, network access or credentials.")

@@ -828,8 +828,53 @@ export function appInstancesFromEvent(event: DaemonEvent): AppInstancesEvent | n
   return 'app.instances' in event ? event['app.instances'] : null
 }
 
+export interface EnvVariable {
+  name: string
+  hasValue: boolean
+  requested: boolean
+  requestedBy?: string | null
+  reason?: string | null
+  requestedAt?: ISODate | null
+  touchedAt?: ISODate | null
+}
+
+export const ENV_LIST = 'env.list'
+export const ENV_REQUEST = 'env.request'
+export const ENV_TOUCH = 'env.touch'
+
+export interface EnvListArgs {
+  projectId: number
+}
+
+export interface EnvRequestArgs {
+  projectId: number
+  name: string
+  reason: string
+}
+
+export interface EnvTouchArgs {
+  projectId: number
+  name: string
+}
+
+export interface EnvCommandResponses {
+  'env.list': { variables: EnvVariable[] }
+  'env.request': { variable: EnvVariable }
+  'env.touch': { variable: EnvVariable }
+}
+
+export interface EnvChangedEvent {
+  projectId: number
+  variables: EnvVariable[]
+}
+
+export function envChangedFromEvent(event: DaemonEvent): EnvChangedEvent | null {
+  return 'env.changed' in event ? event['env.changed'] : null
+}
+
 export type DaemonEvent =
   | { 'planLimit.changed': { guards: PlanLimitGuard[] } }
+  | { 'env.changed': EnvChangedEvent }
   | { chatTurnEnded: { taskId: number } }
   | { worktreeRemoving: { path: string } }
   | { agentReplied: { agentId: number } }

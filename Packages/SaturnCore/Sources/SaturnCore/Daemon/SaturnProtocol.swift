@@ -271,6 +271,7 @@ public enum DaemonEvent: Codable, Sendable, Hashable {
     case planLimitChanged(guards: [PlanLimitGuard])
     case evalProgress(EvalProgress)
     case appInstances(projectId: Int64, instances: [AppInstance])
+    case envChanged(projectId: Int64, variables: [EnvVariable])
     case shuttingDown
 
     enum CodingKeys: String, CodingKey {
@@ -278,6 +279,7 @@ public enum DaemonEvent: Codable, Sendable, Hashable {
         case taskActivity, machineDiagnostics, evalProgress, shuttingDown
         case planLimitChanged = "planLimit.changed"
         case appInstances = "app.instances"
+        case envChanged = "env.changed"
     }
 }
 

@@ -139,6 +139,8 @@ extension HandoffTool {
             return .setChatStatus(status, reason: reason)
         case .listApps, .startApp, .stopApp, .appLogs:
             return .appTool(try AppToolAction.decode(self, arguments))
+        case .listEnvVars, .requestEnvVar:
+            return .envTool(try EnvToolAction.decode(self, arguments))
         case .resolveRunHold:
             guard let runID = arguments["run_id"]?.int ?? arguments["run_id"]?.string.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }) else {
                 throw HandoffError.missing("run_id")

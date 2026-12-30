@@ -123,9 +123,7 @@ struct CommanderGlyph: View {
 
     var body: some View {
         SaturnMark(style: .orbiting, tint: appsRunning ? Tokens.spaceGreen : Tokens.idle, animated: appsRunning)
-            .frame(width: 14, height: 14)
             .frame(width: 22, height: 22)
-            .background(Tokens.fill, in: .rect(cornerRadius: 7, style: .continuous))
             .overlay(alignment: .topTrailing) { corner }
             .accessibilityHidden(true)
     }

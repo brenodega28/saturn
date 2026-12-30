@@ -92,6 +92,9 @@ enum LocalDaemon {
             guard attempt < startAttempts else { break }
             report = await OrbitDoctor.repair(diagnosis, actions: LocalOrbitActions(paths: paths, clientPaths: clientPaths))
             if report.findings.startError != nil { continue }
+            if !report.findings.startingPIDs.isEmpty {
+                throw OrbitLaunchFailure(message: report.check(.lockedDatabase)?.detail ?? "", report: report)
+            }
             if let blocker = [OrbitCheck.Kind.staleSocket, .hung].first(where: { report.status(of: $0) == .failed }) {
                 throw OrbitLaunchFailure(message: report.check(blocker)?.detail ?? "", report: report)
             }

@@ -32,11 +32,16 @@ public enum OrbitDoctor {
         public var helloTimeout: Duration
         public var crashLimit: Int
         public var crashWindow: TimeInterval
+        public var startupGrace: Duration
+        public var startupPoll: Duration
 
-        public init(helloTimeout: Duration = .seconds(10), crashLimit: Int = 3, crashWindow: TimeInterval = 180) {
+        public init(helloTimeout: Duration = .seconds(10), crashLimit: Int = 3, crashWindow: TimeInterval = 180,
+                    startupGrace: Duration = .seconds(30), startupPoll: Duration = .milliseconds(250)) {
             self.helloTimeout = helloTimeout
             self.crashLimit = crashLimit
             self.crashWindow = crashWindow
+            self.startupGrace = startupGrace
+            self.startupPoll = startupPoll
         }
     }
 
@@ -46,16 +51,26 @@ public enum OrbitDoctor {
     public static func diagnose(probes: some OrbitProbes, policy: Policy = Policy()) async -> OrbitReport {
         var findings = OrbitFindings()
         var report = OrbitReport(checks: [], findings: findings)
+        var listening = await probes.isListening()
+        if !listening {
+            (listening, findings.startingPIDs) = await waitForStartingDaemon(probes: probes, policy: policy)
+        }
+        let starting = findings.startingPIDs
         let socketExists = await probes.socketFileExists()
-        let listening = await probes.isListening()
         let pid = listening ? await probes.daemonPID() : nil
         findings.daemonPID = pid
 
-        report.update(.staleSocket, socketExists && !listening ? .failed : .ok,
-                      socketExists && !listening ? "The socket was left behind by an Orbit that’s no longer running." : "No leftover socket.")
+        if !starting.isEmpty {
+            report.update(.staleSocket, .ok, "Left the socket alone while Orbit (pid \(pidList(starting))) starts.")
+        } else {
+            report.update(.staleSocket, socketExists && !listening ? .failed : .ok,
+                          socketExists && !listening ? "The socket was left behind by an Orbit that’s no longer running." : "No leftover socket.")
+        }
 
         var answers = false
-        if listening {
+        if !starting.isEmpty {
+            report.update(.hung, .ok, "Orbit (pid \(pidList(starting))) is still starting up.")
+        } else if listening {
             answers = await probes.answersHello(timeout: policy.helloTimeout)
             if answers {
                 report.update(.hung, .ok, "Orbit\(pid.map { " (pid \($0))" } ?? "") answered.")
@@ -68,7 +83,7 @@ public enum OrbitDoctor {
         } else {
             report.update(.hung, .ok, "Orbit isn’t running yet.")
         }
-        findings.needsStart = !listening || findings.hungPID != nil
+        findings.needsStart = starting.isEmpty && (!listening || findings.hungPID != nil)
 
         if listening, answers, let bundled = await probes.bundledBuild(), await probes.runningBuild() != bundled {
             let busy = await probes.busyCount()
@@ -85,7 +100,9 @@ public enum OrbitDoctor {
         let agentState = await probes.launchAgentState()
         report.update(.launchAgent, launchAgentStatus(agentState), launchAgentDetail(agentState))
 
-        if listening, pid == nil {
+        if !starting.isEmpty {
+            report.update(.lockedDatabase, .needsUser, "Orbit (pid \(pidList(starting))) holds saturn.sqlite but hasn’t opened its socket after \(policy.startupGrace.components.seconds) seconds, so Saturn left it alone. Try again once it finishes starting.")
+        } else if listening, pid == nil {
             report.update(.lockedDatabase, .needsUser, "Couldn’t identify the running Orbit’s pid, so Saturn left every process holding saturn.sqlite alone.")
         } else {
             findings.lockingPIDs = await lockingPIDs(probes: probes, daemonPID: pid)
@@ -206,6 +223,17 @@ public enum OrbitDoctor {
     static func isDaemon(_ pid: Int32, probes: some OrbitProbes) async -> Bool {
         guard pid > 1, pid != probes.ownPID else { return false }
         return await probes.executableName(of: pid) == daemonExecutableName
+    }
+
+    static func waitForStartingDaemon(probes: some OrbitProbes, policy: Policy) async -> (listening: Bool, starting: [Int32]) {
+        let deadline = ContinuousClock.now + policy.startupGrace
+        while true {
+            let starting = await lockingPIDs(probes: probes, daemonPID: nil)
+            if starting.isEmpty { return (false, []) }
+            if await probes.isListening() { return (true, []) }
+            guard ContinuousClock.now < deadline else { return (false, starting) }
+            try? await Task.sleep(for: policy.startupPoll)
+        }
     }
 
     static func lockingPIDs(probes: some OrbitProbes, daemonPID: Int32?) async -> [Int32] {

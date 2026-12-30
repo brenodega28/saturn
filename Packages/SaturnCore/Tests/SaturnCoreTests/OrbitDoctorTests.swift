@@ -3,6 +3,26 @@ import Foundation
 import Testing
 @testable import SaturnCore
 
+private actor Startup {
+    enum Outcome { case listens, exits, staysSilent }
+
+    let outcome: Outcome
+    let afterPolls: Int
+    private var polls = 0
+
+    init(_ outcome: Outcome, afterPolls: Int = 2) {
+        self.outcome = outcome
+        self.afterPolls = afterPolls
+    }
+
+    func poll() -> Bool {
+        polls += 1
+        return outcome == .listens && polls > afterPolls
+    }
+
+    var hasExited: Bool { outcome == .exits && polls >= afterPolls }
+}
+
 private struct FakeProbes: OrbitProbes {
     var ownPID: Int32 = 500
     var socketExists = true
@@ -18,16 +38,24 @@ private struct FakeProbes: OrbitProbes {
     var exits: [Date] = []
     var log = ""
     var clock = Date(timeIntervalSince1970: 1_000_000)
+    var startup: Startup?
 
     func socketFileExists() async -> Bool { socketExists }
-    func isListening() async -> Bool { listening }
+
+    func isListening() async -> Bool {
+        guard let startup else { return listening }
+        return await startup.poll()
+    }
     func daemonPID() async -> Int32? { pid }
     func answersHello(timeout: Duration) async -> Bool { answers }
     func runningBuild() async -> DaemonBuild? { running }
     func bundledBuild() async -> DaemonBuild? { bundled }
     func busyCount() async -> Int { busy }
     func launchAgentState() async -> LaunchAgentState? { agent }
-    func databaseHolderPIDs() async -> [Int32] { holders }
+    func databaseHolderPIDs() async -> [Int32] {
+        if let startup, await startup.hasExited { return [] }
+        return holders
+    }
     func executableName(of pid: Int32) async -> String? { names[pid] }
     func recentExits() async -> [Date] { exits }
     func logTail() async -> String { log }
@@ -208,16 +236,58 @@ private struct LaunchFailed: LocalizedError {
     }
 
     @Test func anotherSaturndHoldingTheDatabaseIsStopped() async {
-        var probes = FakeProbes(socketExists: false, listening: false, pid: nil)
-        probes.holders = [4242, 9001, 9002]
-        probes.names = [4242: "saturnd", 9001: "saturnd", 9002: "sqlite3"]
+        var probes = FakeProbes()
+        probes.holders = [4242, 9001, 9002, 9003]
+        probes.names = [4242: "saturnd", 9001: "saturnd", 9002: "sqlite3", 9003: "saturnd"]
         let report = await OrbitDoctor.diagnose(probes: probes)
         #expect(report.status(of: .lockedDatabase) == .failed)
-        #expect(report.findings.lockingPIDs == [4242, 9001])
+        #expect(report.findings.lockingPIDs == [9001, 9003])
         let actions = FakeActions()
         let repaired = await OrbitDoctor.repair(report, actions: actions)
-        #expect(await actions.calls == [.terminate(4242), .terminate(9001), .start])
+        #expect(await actions.calls == [.terminate(9001), .terminate(9003)])
         #expect(repaired.status(of: .lockedDatabase) == .fixed)
+    }
+
+    private static let quickStartup = OrbitDoctor.Policy(startupGrace: .milliseconds(200), startupPoll: .milliseconds(10))
+
+    private func startingProbes(_ startup: Startup?) -> FakeProbes {
+        var probes = FakeProbes(socketExists: true, listening: false, pid: 9001)
+        probes.holders = [9001]
+        probes.names = [9001: "saturnd"]
+        probes.startup = startup
+        return probes
+    }
+
+    @Test func aLoneSaturndThatIsStillStartingIsNeverTerminated() async {
+        let report = await OrbitDoctor.diagnose(probes: startingProbes(nil), policy: Self.quickStartup)
+        #expect(report.findings.lockingPIDs.isEmpty)
+        #expect(report.findings.startingPIDs == [9001])
+        #expect(!report.findings.needsStart)
+        #expect(report.status(of: .lockedDatabase) == .needsUser)
+        #expect(report.status(of: .staleSocket) == .ok)
+        let actions = FakeActions()
+        _ = await OrbitDoctor.repair(report, actions: actions)
+        #expect(await actions.calls.isEmpty)
+    }
+
+    @Test func aStartingSaturndThatStartsListeningIsUsed() async {
+        let report = await OrbitDoctor.diagnose(probes: startingProbes(Startup(.listens)), policy: Self.quickStartup)
+        #expect(report.findings.startingPIDs.isEmpty)
+        #expect(report.findings.daemonPID == 9001)
+        #expect(report.isHealthy)
+        let actions = FakeActions()
+        _ = await OrbitDoctor.repair(report, actions: actions)
+        #expect(await actions.calls.isEmpty)
+    }
+
+    @Test func aStartingSaturndThatExitsIsStartedAgain() async {
+        let report = await OrbitDoctor.diagnose(probes: startingProbes(Startup(.exits)), policy: Self.quickStartup)
+        #expect(report.findings.startingPIDs.isEmpty)
+        #expect(report.findings.lockingPIDs.isEmpty)
+        let actions = FakeActions()
+        _ = await OrbitDoctor.repair(report, actions: actions)
+        #expect(await actions.terminated.isEmpty)
+        #expect(await actions.calls.contains(.start))
     }
 
     @Test func theRunningOrbitHoldingTheDatabaseIsLeftAlone() async {

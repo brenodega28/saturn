@@ -48,14 +48,16 @@ public struct OrbitFindings: Sendable, Equatable, Codable {
     public var daemonPID: Int32?
     public var hungPID: Int32?
     public var lockingPIDs: [Int32] = []
+    public var startingPIDs: [Int32] = []
     public var needsStart = false
     public var outdatedBusyCount = 0
     public var startError: String?
 
-    public init(daemonPID: Int32? = nil, hungPID: Int32? = nil, lockingPIDs: [Int32] = [], needsStart: Bool = false, outdatedBusyCount: Int = 0, startError: String? = nil) {
+    public init(daemonPID: Int32? = nil, hungPID: Int32? = nil, lockingPIDs: [Int32] = [], startingPIDs: [Int32] = [], needsStart: Bool = false, outdatedBusyCount: Int = 0, startError: String? = nil) {
         self.daemonPID = daemonPID
         self.hungPID = hungPID
         self.lockingPIDs = lockingPIDs
+        self.startingPIDs = startingPIDs
         self.needsStart = needsStart
         self.outdatedBusyCount = outdatedBusyCount
         self.startError = startError

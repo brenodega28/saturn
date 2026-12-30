@@ -26,6 +26,7 @@ extension AgentRunDriver {
         var tools: Set<HandoffTool> = [.askHuman, .readChat, .listAgents, .draftSpec, .replySpec, .createTask, .listTasks, .messageTask, .postRepoRating]
         tools.formUnion(HandoffTool.mergeQueueTools)
         tools.formUnion(HandoffTool.commanderProjectTools)
+        tools.formUnion(HandoffTool.commanderAppTools)
         if agent.readOnly, agent.worktreePath == nil { tools.insert(.openWorktree) }
         if chat.isOnboarding, !isGlobal(chat) { tools.insert(.proposeSetup) }
         return tools

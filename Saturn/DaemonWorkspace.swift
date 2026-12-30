@@ -245,7 +245,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
         case .evalProgress:
             break
 #endif
-        case .agentReplied, .shuttingDown, .taskActivity, .machineDiagnostics, .planLimitChanged:
+        case .agentReplied, .shuttingDown, .taskActivity, .machineDiagnostics, .planLimitChanged, .appInstances:
             break
         }
     }

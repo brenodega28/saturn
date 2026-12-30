@@ -363,6 +363,9 @@ enum FixtureCatalog {
         ViewFixture(view: "PermissionCard", name: "manage-projects", size: CGSize(width: 680, height: 380)) {
             MirroredTaskCardsFixtures.manageProjects()
         },
+        ViewFixture(view: "PermissionCard", name: "run-apps", size: CGSize(width: 640, height: 150)) {
+            MirroredTaskCardsFixtures.runAppsCard()
+        },
         ViewFixture(view: "ApprovalCardContent", name: "preparing", size: CGSize(width: 640, height: 150)) {
             approvalCard(FinishProgress(runId: 7, phase: .preparingDelivery))
         },
@@ -1300,6 +1303,20 @@ enum MirroredTaskCardsFixtures {
             .padding(24)
             .frame(maxHeight: .infinity, alignment: .top)
             .background(Tokens.window)
+        )
+    }
+
+    static let runAppsPermission = ChatMessage(
+        id: 15, projectId: 1, taskId: 1, kind: .permission, text: "Start the app “web” for checkout: `npm run dev` on port 5173.",
+        title: "Commander", createdAt: .now, permissionStatus: .pending, capability: .runApps
+    )
+
+    static func runAppsCard() -> some View {
+        ProjectPaneFixtures.injected(
+            PermissionCard(card: runAppsPermission, project: project)
+                .padding(24)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(Tokens.window)
         )
     }
 

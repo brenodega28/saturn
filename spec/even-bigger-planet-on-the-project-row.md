@@ -1,6 +1,6 @@
 ---
 title: Even bigger planet on the project row
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Mac Dev, reason: One-line frame change in CommanderRow.swift plus screenshots, model: sonnet, model_reason: Tiny UI tweak in one file}
@@ -24,11 +24,11 @@ The user wants the Saturn planet in CommanderGlyph (Saturn/Views/MainWindow/Side
 
 ## Acceptance criteria
 
-- [ ] CommanderGlyph renders the planet at 32x32 points
-- [ ] Corner badges still sit at the top-trailing corner of the planet and are not clipped
-- [ ] The project row's name and location text stay aligned and the row does not grow taller than the larger glyph needs
-- [ ] render-view screenshots of CommanderGlyph idle and running fixtures, light and dark, are attached
-- [ ] Unsigned app build succeeds
+- [x] CommanderGlyph renders the planet at 32x32 points
+- [x] Corner badges still sit at the top-trailing corner of the planet and are not clipped
+- [x] The project row's name and location text stay aligned and the row does not grow taller than the larger glyph needs
+- [x] render-view screenshots of CommanderGlyph idle and running fixtures, light and dark, are attached
+- [x] Unsigned app build succeeds
 
 ## Verification
 

@@ -120,6 +120,25 @@ struct LiveExplorerRun: Codable, Sendable, Hashable {
     var total: Int
     var startedAt: Date
     var error: String?
+    var recent: [ExplorerActivity] = []
+}
+
+extension LiveExplorerRun {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        phase = try container.decode(ExplorerPhase.self, forKey: .phase)
+        done = try container.decode(Int.self, forKey: .done)
+        total = try container.decode(Int.self, forKey: .total)
+        startedAt = try container.decode(Date.self, forKey: .startedAt)
+        error = try container.decodeIfPresent(String.self, forKey: .error)
+        recent = try container.decodeIfPresent([ExplorerActivity].self, forKey: .recent) ?? []
+    }
+}
+
+struct ExplorerActivity: Codable, Sendable, Hashable {
+    var at: Date
+    var tool: String
+    var detail: String
 }
 
 struct ExplorerGenerateStarted: Codable, Sendable, Hashable {

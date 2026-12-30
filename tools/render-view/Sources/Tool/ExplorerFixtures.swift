@@ -120,6 +120,22 @@ enum ExplorerFixtures {
         LiveExplorerRun(phase: .mapping, done: 14, total: 38, startedAt: now.addingTimeInterval(-90))
     }
 
+    static var activityRun: LiveExplorerRun {
+        let steps: [(String, String)] = [
+            ("Bash", "git ls-files | head -200"),
+            ("Grep", "class \\w+\\(models.Model\\)"),
+            ("Read", "refunds/views.py"),
+            ("Read", "refunds/urls.py"),
+            ("Grep", "stripe\\."),
+            ("Read", "payments/stripe_client.py"),
+            ("Glob", "web/src/**/*.tsx"),
+        ]
+        let recent = steps.enumerated().map { index, step in
+            ExplorerActivity(at: now.addingTimeInterval(Double(index - steps.count) * 4), tool: step.0, detail: step.1)
+        }
+        return LiveExplorerRun(phase: .mapping, done: 0, total: 1, startedAt: now.addingTimeInterval(-90), recent: recent)
+    }
+
     static func view(_ snapshot: ExplorerSnapshotInfo?, run: LiveExplorerRun? = nil, _ ui: ExplorerUIState = ExplorerUIState()) -> some View {
         ExplorerView(snapshot: snapshot, run: run, initial: ui, animatesEntrance: false)
             .frame(width: size.width, height: size.height)
@@ -133,6 +149,7 @@ enum ExplorerFixtures {
         fixture("empty") { view(emptySnapshot) },
         fixture("generating") { view(nil, run: run()) },
         fixture("mapping") { view(nil, run: mappingRun) },
+        fixture("mapping-activity") { view(nil, run: activityRun) },
         fixture("out-of-date") { view(staleSnapshot) },
         fixture("failed") { view(snapshot, run: run(error: "The model ran out of context while writing refunds/models.py.")) },
         fixture("graph-api") { view(snapshot, ExplorerUIState(part: "api", selectedID: nil)) },

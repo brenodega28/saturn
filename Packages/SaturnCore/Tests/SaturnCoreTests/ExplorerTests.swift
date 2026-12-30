@@ -14,24 +14,38 @@ enum ExplorerFake {
       shift
     done
     mode=$(cat "$FAKE_DIR/explorer-mode" 2>/dev/null)
+    tool() {
+      printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"%s","input":{"%s":"%s"}}]}}\n' "$1" "$2" "$3"
+    }
+    emit() {
+      reply=$(cat | sed 's/\\/\\\\/g; s/"/\\"/g' | awk 'BEGIN{ORS=""} NR>1{print "\\n"} {print}')
+      printf '%s\n' '{"type":"system","subtype":"init","session_id":"s"}'
+      tool Glob pattern '**/*.swift'
+      printf '%s\n' 'not json at all'
+      printf '%s\n' '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}'
+      printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' "$reply"
+    }
     case "$prompt" in
       *"SATURN EXPLORER MAP"*)
         [ "$mode" = "fail" ] && { echo "boom" >&2; exit 3; }
-        [ "$mode" = "badjson" ] && { echo "Sorry, no JSON today"; exit 0; }
-        [ "$mode" = "slow" ] && { touch "$FAKE_DIR/explorer-started"; sleep 30; }
-        cat "$FAKE_DIR/map.json"
+        [ "$mode" = "badjson" ] && { echo "Sorry, no JSON today" | emit; exit 0; }
+        [ "$mode" = "errorresult" ] && { printf '%s\n' '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Prompt is too long"}'; exit 0; }
+        [ "$mode" = "slow" ] && { tool Read file_path 'api/Refund.swift'; tool Bash command 'ls -la'; touch "$FAKE_DIR/explorer-started"; sleep 30; }
+        emit < "$FAKE_DIR/map.json"
         ;;
       *"SATURN EXPLORER PAGES"*)
-        [ "$mode" = "badpages" ] && { echo '{"items":[]}'; exit 0; }
+        [ "$mode" = "badpages" ] && { echo '{"items":[]}' | emit; exit 0; }
         ids=$(printf '%s' "$prompt" | grep -o '"id":"[^"]*"' | sed 's/"id":"//; s/"$//')
         printf '%s\n' $ids >> "$FAKE_DIR/written.txt"
-        printf '{"items":['
-        sep=""
-        for id in $ids; do
-          printf '%s{"id":"%s","notes":"Notes for %s","page":{"about":"About %s","stats":[{"k":"Files","v":1}],"sections":[{"id":"main","title":"Main","kind":"list","items":["one"]}],"usedBy":[],"storedIn":{"name":"t","detail":"d"}}}' "$sep" "$id" "$id" "$id"
-          sep=","
-        done
-        printf ']}\n'
+        {
+          printf '{"items":['
+          sep=""
+          for id in $ids; do
+            printf '%s{"id":"%s","notes":"Notes for %s","page":{"about":"About %s","stats":[{"k":"Files","v":1}],"sections":[{"id":"main","title":"Main","kind":"list","items":["one"]}],"usedBy":[],"storedIn":{"name":"t","detail":"d"}}}' "$sep" "$id" "$id" "$id"
+            sep=","
+          done
+          printf ']}\n'
+        } | emit
         ;;
       *) echo "unexpected prompt" >&2; exit 9 ;;
     esac
@@ -180,6 +194,7 @@ struct ExplorerFixture {
 
         let arguments = try String(contentsOf: f.bin.appending(path: "explorer-args.txt"), encoding: .utf8)
         #expect(arguments.contains("--tools\nRead,Grep,Glob\n"))
+        #expect(arguments.contains("--output-format\nstream-json\n--verbose\n"))
         #expect(!arguments.contains("Bash"))
         #expect(!arguments.contains("Edit"))
     }
@@ -243,7 +258,7 @@ struct ExplorerFixture {
         #expect(after.filter { $0.id != "stripe" } == before.filter { $0.id != "stripe" })
     }
 
-    @Test(arguments: ["fail", "badjson", "badpages"])
+    @Test(arguments: ["fail", "badjson", "badpages", "errorresult"])
     func failedRunKeepsThePreviousSnapshot(mode: String) async throws {
         let f = try await ExplorerFixture.make()
         defer { f.cleanUp() }
@@ -297,6 +312,9 @@ struct ExplorerFixture {
         try await waitUntil(timeout: .seconds(10)) {
             FileManager.default.fileExists(atPath: f.bin.appending(path: "explorer-started").path)
         }
+        try await waitUntil(timeout: .seconds(5)) { f.service.runs[f.projectId]?.recent.count == 2 }
+        #expect(f.service.runs[f.projectId]?.recent.map(\.tool) == ["Read", "Bash"])
+        #expect(f.service.runs[f.projectId]?.recent.map(\.detail) == ["api/Refund.swift", "ls -la"])
         let started = ContinuousClock.now
         f.service.cancel(projectId: f.projectId)
         #expect(f.service.runs.isEmpty)
@@ -453,6 +471,55 @@ struct ExplorerFixture {
         let data = try encoder.encode(state)
         #expect(String(decoding: data, as: UTF8.self).contains(#""explorers":{"4":{"#))
         #expect(try decoder.decode(LiveState.self, from: data).explorers == state.explorers)
+    }
+
+    static let canned = #"""
+    {"type":"system","subtype":"init","session_id":"abc","tools":["Read","Grep","Glob"]}
+    {"type":"assistant","message":{"content":[{"type":"text","text":"Let me look."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"git ls-files\n  | head -50","description":"List"}}]}}
+    {"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/repo/api/Refund.swift"}},{"type":"tool_use","id":"t3","name":"Grep","input":{"pattern":"struct \\w+","path":"api"}}]}}
+    {"type":"assistant","message":{"content":[{"type":"tool_use",
+    {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"api/Refund.swift"}]}}
+    {"type":"assistant","message":{"content":[{"type":"tool_use","id":"t4","name":"WebSearch","input":{"query":"refunds"}}]}}
+    {"type":"result","subtype":"success","is_error":false,"duration_ms":10,"result":"Here:\n{\"items\":[]}"}
+    """#
+
+    @Test func streamLinesBecomeActivitiesAndTheResultIsTheReply() throws {
+        let at = Date(timeIntervalSince1970: 5)
+        let activities = Self.canned.split(separator: "\n").flatMap { ExplorerStream.activities(in: $0, at: at) }
+        #expect(activities == [
+            ExplorerActivity(at: at, tool: "Bash", detail: "git ls-files | head -50"),
+            ExplorerActivity(at: at, tool: "Read", detail: "/repo/api/Refund.swift"),
+            ExplorerActivity(at: at, tool: "Grep", detail: #"struct \w+"#),
+            ExplorerActivity(at: at, tool: "WebSearch", detail: "refunds"),
+        ])
+        let result = try #require(ExplorerStream.result(in: Self.canned))
+        #expect(result == ExplorerStream.Result(text: "Here:\n{\"items\":[]}", isError: false))
+        #expect(try ExplorerModel.decode(ExplorerMap.self, from: result.text).items.isEmpty)
+    }
+
+    @Test func streamWithoutAResultHasNoReplyAndLongDetailsAreCapped() {
+        #expect(ExplorerStream.result(in: "{\"type\":\"system\"}\nnot json\n") == nil)
+        let detail = ExplorerStream.detail(tool: "Bash", input: ["command": .string(String(repeating: "a", count: 500))])
+        #expect(detail.count == ExplorerStream.detailLimit)
+        #expect(detail.hasSuffix("…"))
+        #expect(ExplorerStream.detail(tool: "Task", input: ["count": .number(1)]) == "")
+    }
+
+    @Test func liveRunKeepsTheLastFiftyActivitiesAndOldJSONDecodes() throws {
+        var run = LiveExplorerRun(phase: .mapping, startedAt: Date(timeIntervalSince1970: 0))
+        for index in 0..<60 { run.record(ExplorerActivity(at: Date(timeIntervalSince1970: 0), tool: "Read", detail: "\(index)")) }
+        #expect(run.recent.count == 50)
+        #expect(run.recent.first?.detail == "10" && run.recent.last?.detail == "59")
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let json = String(decoding: try encoder.encode(run), as: UTF8.self)
+        #expect(json.contains(#""recent":[{"#) && json.contains(#""at":"1970-01-01T00:00:00Z""#))
+        #expect(try decoder.decode(LiveExplorerRun.self, from: Data(json.utf8)) == run)
+        let old = #"{"phase":"writing","done":2,"total":6,"startedAt":"1970-01-01T00:00:00Z"}"#
+        #expect(try decoder.decode(LiveExplorerRun.self, from: Data(old.utf8)).recent == [])
     }
 
     @Test func mapCleaningDropsUnknownParentsAndLinksAndRejectsDuplicates() throws {

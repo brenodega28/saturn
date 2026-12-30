@@ -61,5 +61,15 @@ struct ExplorerRealSnapshotTests {
         #expect(run.done == 3 && run.total == 9)
         #expect(run.startedAt == started)
         #expect(run.error == "boom")
+        #expect(run.recent.isEmpty)
+    }
+
+    @Test func liveRunMapsRecentActivityFromDaemonState() throws {
+        let json = #"{"phase":"mapping","done":0,"total":1,"startedAt":"1970-01-01T00:08:20Z","recent":[{"at":"1970-01-01T00:08:21Z","tool":"Bash","detail":"git ls-files"}]}"#
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let run = LiveExplorerRun(try decoder.decode(SaturnCore.LiveExplorerRun.self, from: Data(json.utf8)))
+        #expect(run.recent == [ExplorerActivity(at: Date(timeIntervalSince1970: 501), tool: "Bash", detail: "git ls-files")])
+        #expect(try decoder.decode(LiveExplorerRun.self, from: Data(json.utf8)).recent == run.recent)
     }
 }

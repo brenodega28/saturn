@@ -81,6 +81,38 @@ struct AgentCLIsModelTests {
         #expect(AgentCLI(provider: .claude, state: .failed, error: "boom").statusText == "boom")
     }
 
+    @Test func unknownLatestVersionIsNotUpToDate() {
+        let agy = AgentCLI(provider: .antigravity, installedVersion: "1.0.3")
+        #expect(agy.statusText == "Latest version unknown")
+        #expect(!agy.canUpdate)
+        #expect(agy.versionText == "1.0.3")
+    }
+
+    @Test func updateReturningFailedAgentIsAppliedToItsRow() async {
+        let failed = AgentCLI(provider: .claude, installedVersion: "2.1.2", latestVersion: "2.1.4", updateAvailable: true, state: .failed, error: "npm failed")
+        let model = model(listed: [outdated, AgentCLI(provider: .antigravity)], updated: failed)
+        await model.load()
+        await model.update(.claude)
+        #expect(model.agents[0] == failed)
+        #expect(model.agents[0].statusText == "npm failed")
+        #expect(model.agents.count == 2)
+        #expect(model.problem == nil)
+    }
+
+    @Test func updateThrowingKeepsRowsAndShowsProblem() async {
+        let calls = Calls()
+        let working = model(listed: [outdated], calls: calls)
+        await working.load()
+        let failing = AgentCLIsModel(client: AgentCLIClient(
+            list: { [] }, check: { [] },
+            update: { _ in throw NSError(domain: "x", code: 1, userInfo: [NSLocalizedDescriptionKey: "already updating"]) }
+        ))
+        failing.apply([outdated])
+        await failing.update(.claude)
+        #expect(failing.agents == [outdated])
+        #expect(failing.problem == "already updating")
+    }
+
     @Test func providersMapToCatalogIDs() {
         #expect(AgentCLI(provider: .claude).modelProviderID == ModelCatalog.claudeProviderID)
         #expect(AgentCLI(provider: .antigravity).modelProviderID == ModelCatalog.antigravityProviderID)

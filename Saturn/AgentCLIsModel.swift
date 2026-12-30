@@ -75,6 +75,8 @@ extension AgentCLI {
         case .idle:
             if updateAvailable, let installedVersion, let latestVersion {
                 "Update available: \(installedVersion) → \(latestVersion)"
+            } else if latestVersion == nil {
+                "Latest version unknown"
             } else {
                 "Up to date"
             }

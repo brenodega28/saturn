@@ -514,6 +514,9 @@ enum FixtureCatalog {
         ViewFixture(view: "MachinePageView", name: "agents-failed", size: MachinePageFixtures.size) {
             MachinePageView(state: MachinePageFixtures.agents(.failed))
         },
+        ViewFixture(view: "MachinePageView", name: "agents-latest-unknown", size: MachinePageFixtures.size) {
+            MachinePageView(state: MachinePageFixtures.agents(.latestUnknown))
+        },
         ViewFixture(view: "MachinePageView", name: "agents-empty", size: MachinePageFixtures.size) {
             MachinePageView(state: MachinePageFixtures.agents(.empty))
         },
@@ -1182,7 +1185,7 @@ enum MachinePageFixtures {
 
     static var upToDate: MachinePageState { idle }
 
-    enum AgentsCase { case upToDate, updateAvailable, updating, failed, empty }
+    enum AgentsCase { case upToDate, updateAvailable, updating, failed, latestUnknown, empty }
 
     static func agents(_ kind: AgentsCase) -> MachinePageState {
         var state = idle
@@ -1208,6 +1211,8 @@ enum MachinePageFixtures {
                 AgentCLI(provider: .antigravity),
             ]
             state.agentsProblem = "Couldn’t reach the daemon: the connection timed out."
+        case .latestUnknown:
+            state.agents = [claude, AgentCLI(provider: .antigravity, installedVersion: "1.0.3", checkedAt: checked)]
         case .empty:
             state.agents = []
         }

@@ -109,7 +109,8 @@ private struct AgentCLIRow: View {
     private var statusColor: Color {
         switch agent.state {
         case .failed: Tokens.stuck
-        case .idle: agent.updateAvailable ? Tokens.caution : Tokens.done
+        case .idle:
+            if agent.updateAvailable { Tokens.caution } else { agent.latestVersion == nil ? Tokens.text3 : Tokens.done }
         case .checking, .updating: Tokens.text2
         }
     }

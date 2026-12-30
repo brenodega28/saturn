@@ -102,7 +102,7 @@ struct RequestChat: View {
 
     @ViewBuilder private var runningApps: some View {
         if task.isMainChat, !task.isClosed, workspace.usesOrbit(project) {
-            RunningAppsRow(instances: workspace.instances(in: project)) { instance in
+            RunningAppsRow(instances: workspace.displayInstances(in: project)) { instance in
                 Task { await workspace.stopInstance(named: instance.name, in: project) }
             }
             .frame(maxWidth: Tokens.Size.transcript)

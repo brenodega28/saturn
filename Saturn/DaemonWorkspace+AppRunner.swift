@@ -101,7 +101,19 @@ extension DaemonWorkspace {
     }
 
     func instance(for target: RunTarget, in project: Project) -> AppInstance? {
-        instances(in: project).first { $0.name == target.instanceName }
+        let all = instances(in: project)
+        let directory = target.folder.standardizedFileURL.path
+        return all.first { $0.standardizedDirectory == directory } ?? all.first { $0.name == target.instanceName }
+    }
+
+    func displayInstances(in project: Project) -> [AppInstance] {
+        let targets = runTargets(in: project)
+        return instances(in: project).map { instance in
+            guard instance.branch == nil else { return instance }
+            var filled = instance
+            filled.branch = targets.first { $0.folder.standardizedFileURL.path == instance.standardizedDirectory }?.branch
+            return filled
+        }
     }
 
     func hasActiveApp(in project: Project) -> Bool {

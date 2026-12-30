@@ -1,6 +1,6 @@
 ---
 title: "Orbit reports app framework, memory, last log and restarts apps"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: "Engine fields, sampling, restart command and the protocol mirror", model: opus, model_reason: Daemon protocol and process work}
@@ -31,11 +31,11 @@ In AppInstanceManager and the app runner (Packages/SaturnCore), detect the frame
 
 ## Acceptance criteria
 
-- [ ] Unit tests cover framework detection for at least Vite, Next, Django, Rails, Storybook and an unknown command returning nil
-- [ ] A running fake app reports memoryBytes > 0 and a lastLog equal to its newest line
-- [ ] app.restart on a running app returns it starting again with the same command and port; on a stopped app it starts it
-- [ ] Stopped and failed instances remain in app.list
-- [ ] The SaturnCore app-instance suites pass, and web npm test and npm run build pass
+- [x] Unit tests cover framework detection for at least Vite, Next, Django, Rails, Storybook and an unknown command returning nil
+- [x] A running fake app reports memoryBytes > 0 and a lastLog equal to its newest line
+- [x] app.restart on a running app returns it starting again with the same command and port; on a stopped app it starts it
+- [x] Stopped and failed instances remain in app.list
+- [x] The SaturnCore app-instance suites pass, and web npm test and npm run build pass
 
 ## Verification
 

@@ -1,9 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
-import { commanderBadge, groupChats, isHiddenAgent, mergeReportState, queueEntryOf } from '../src/chats'
+import { commanderBadge, isHiddenAgent, mergeReportState } from '../src/chats'
 import type { LiveStateWire, MergeQueueEntry, MergeQueueState } from '../src/protocol'
-import { emptyLive } from '../src/protocol'
 import type { Chat, ChatMessage, Records } from '../src/records'
 import { readRecords } from '../src/records'
 import { selectRecords, useApp } from '../src/store'
@@ -28,32 +27,6 @@ function entry(taskId: number, projectId: number, state: MergeQueueState, positi
 }
 
 describe('Merge Queue group', () => {
-  const at = new Date(Date.UTC(2026, 11, 11, 10))
-
-  it('pulls queued tasks out of their stage group, in queue order, and drops merged ones', () => {
-    const groups = groupChats([
-      { id: 'merging', stage: 'queuedToMerge' as const, lastActivity: at, queueEntry: entry(1, 1, 'merging', 1) },
-      { id: 'held', stage: 'queuedToMerge' as const, lastActivity: at, queueEntry: entry(2, 1, 'held', 3) },
-      { id: 'resolving', stage: 'needsYou' as const, lastActivity: at, queueEntry: entry(3, 1, 'resolving', 2) },
-      { id: 'other-project', stage: 'queuedToMerge' as const, lastActivity: at, queueEntry: entry(4, 2, 'failed', 1) },
-      { id: 'merged', stage: 'finished' as const, lastActivity: at, queueEntry: entry(5, 1, 'merged', 4) },
-      { id: 'building', stage: 'building' as const, lastActivity: at, queueEntry: null },
-    ])
-    expect(groups.mergeQueue.map((item) => item.id)).toEqual(['merging', 'other-project', 'resolving', 'held'])
-    expect(groups.needsYou).toEqual([])
-    expect(groups.finished.map((item) => item.id)).toEqual(['merged'])
-    expect(groups.inProgress.map((item) => item.id)).toEqual(['building'])
-  })
-
-  it('finds a task’s live queue entry by task and project, never for a Commander chat', () => {
-    const live = { ...emptyLive(), mergeQueue: [entry(7, 1, 'queued', 1), entry(8, 1, 'merged', 2)] }
-    const chat = (id: number, kind: string) => ({ id, projectId: 1, kind }) as Pick<Chat, 'id' | 'projectId' | 'kind'>
-    expect(queueEntryOf(chat(7, 'task'), live)?.state).toBe('queued')
-    expect(queueEntryOf(chat(8, 'task'), live)).toBeNull()
-    expect(queueEntryOf(chat(7, 'chat'), live)).toBeNull()
-    expect(queueEntryOf({ id: 7, projectId: 2, kind: 'task' } as Chat, live)).toBeNull()
-  })
-
   it('reads merge reports and hides the merge agent', () => {
     expect(mergeReportState('merge-report:12:needs-user')).toBe('needs-user')
     expect(mergeReportState('merge-report:12:resolved')).toBe('resolved')

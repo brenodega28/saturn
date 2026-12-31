@@ -179,13 +179,8 @@ public final class TaskReport {
         var tasksById = knownTasks
         var factsById = knownFacts
         if !missingIds.isEmpty {
-            let fetched: [Chat] = (try? database.writer.read { db in
-                var result: [Chat] = []
-                for start in stride(from: 0, to: missingIds.count, by: 400) {
-                    let chunk = Array(missingIds[start..<min(start + 400, missingIds.count)])
-                    result += try Chat.fetchAll(db, ids: chunk)
-                }
-                return result
+            let fetched = (try? database.writer.read { db in
+                try missingIds.queryBatches.flatMap { try Chat.fetchAll(db, ids: $0) }
             }) ?? []
             for task in fetched {
                 if let id = task.id { tasksById[id] = task }
@@ -244,28 +239,20 @@ public final class TaskReport {
 
     private func lastReportedBatch(parentIds: [Int64], database: AppDatabase) -> [ParentTaskKey: Title] {
         guard !parentIds.isEmpty else { return [:] }
-        let sorted = parentIds.sorted()
         return (try? database.writer.read { db in
             var latest: [ParentTaskKey: Title] = [:]
-            for start in stride(from: 0, to: sorted.count, by: 400) {
-                let chunk = Array(sorted[start..<min(start + 400, sorted.count)])
-                let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
-                let rows = try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT taskId, title FROM chatMessage
-                        WHERE taskId IN (\(placeholders))
-                          AND clearedAt IS NULL
-                          AND kind = ?
-                          AND title LIKE ?
-                        ORDER BY createdAt DESC, id DESC
-                        """,
-                    arguments: StatementArguments(chunk) + [ChatMessageKind.note.rawValue, "\(TaskReport.marker):%"]
-                )
+            for ids in parentIds.sorted().queryBatches {
+                let rows = try Row.fetchAll(db, sql: """
+                    SELECT taskId, title FROM chatMessage
+                    WHERE taskId IN (\(ids.placeholders))
+                      AND clearedAt IS NULL
+                      AND kind = ?
+                      AND title LIKE ?
+                    ORDER BY createdAt DESC, id DESC
+                    """, arguments: StatementArguments(ids) + [ChatMessageKind.note.rawValue, "\(TaskReport.marker):%"])
                 for row in rows {
-                    let parentId: Int64 = row["taskId"]
-                    guard let rawTitle: String = row["title"], let parsed = Title.parse(rawTitle) else { continue }
-                    let key = ParentTaskKey(parentId: parentId, taskId: parsed.taskId)
+                    guard let parsed = Title.parse(row["title"]) else { continue }
+                    let key = ParentTaskKey(parentId: row["taskId"], taskId: parsed.taskId)
                     if latest[key] == nil {
                         latest[key] = parsed
                     }

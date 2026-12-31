@@ -59,9 +59,8 @@ extension SaturnHost {
             let uniqueIds = Array(Set(command.taskIds)).sorted()
             let tasksById: [Int64: Chat] = try database.writer.read { db in
                 var result: [Int64: Chat] = [:]
-                for start in stride(from: 0, to: uniqueIds.count, by: 400) {
-                    let chunk = Array(uniqueIds[start..<min(start + 400, uniqueIds.count)])
-                    for task in try Chat.fetchAll(db, ids: chunk) where task.isTask {
+                for ids in uniqueIds.queryBatches {
+                    for task in try Chat.fetchAll(db, ids: ids) where task.isTask {
                         if let id = task.id { result[id] = task }
                     }
                 }

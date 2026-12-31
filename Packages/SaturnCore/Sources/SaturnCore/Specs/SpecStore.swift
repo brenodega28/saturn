@@ -147,12 +147,22 @@ public struct SpecStore: Sendable {
     public func drafts(projectId: Int64) -> [SpecFile] {
         let directory = paths.specDraftsDirectory(projectId: projectId)
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        return files
-            .filter { $0.pathExtension == "md" }
-            .compactMap { url -> SpecFile? in
-                guard let key = SpecKey(stem: url.deletingPathExtension().lastPathComponent) else { return nil }
+        let keyed: [(url: URL, key: SpecKey)] = files.compactMap { url in
+            guard url.pathExtension == "md",
+                  let key = SpecKey(stem: url.deletingPathExtension().lastPathComponent) else { return nil }
+            return (url, key)
+        }
+        var latestCommittedByTask: [Int64: (runId: Int64, path: String)] = [:]
+        if keyed.contains(where: { $0.key.draftId == nil }) {
+            for (runId, link) in links() where link.projectId == projectId {
+                if let existing = latestCommittedByTask[link.taskId], existing.runId >= runId { continue }
+                latestCommittedByTask[link.taskId] = (runId, link.path)
+            }
+        }
+        return keyed
+            .map { url, key -> SpecFile in
                 let document = (try? String(contentsOf: url, encoding: .utf8)).flatMap { try? SpecDocument(markdown: $0) }
-                let committed = key.draftId == nil ? committedPath(projectId: projectId, taskId: key.taskId) : nil
+                let committed = key.draftId == nil ? latestCommittedByTask[key.taskId]?.path : nil
                 return SpecFile(url: url, relativePath: committed, document: document, taskId: key.taskId, draftId: key.draftId)
             }
             .sorted { ($0.taskId ?? 0, $0.draftId ?? "") > ($1.taskId ?? 0, $1.draftId ?? "") }
@@ -165,8 +175,11 @@ public struct SpecStore: Sendable {
     func links() -> [(runId: Int64, link: RunSpecLink)] {
         let runs = paths.root.appending(path: "runs", directoryHint: .isDirectory)
         let folders = (try? FileManager.default.contentsOfDirectory(at: runs, includingPropertiesForKeys: nil)) ?? []
+        let decoder = JSONDecoder()
         return folders.compactMap { folder in
-            guard let runId = Int64(folder.lastPathComponent), let link = link(runId: runId) else { return nil }
+            guard let runId = Int64(folder.lastPathComponent),
+                  let data = try? Data(contentsOf: paths.runSpecLink(runId: runId)),
+                  let link = try? decoder.decode(RunSpecLink.self, from: data) else { return nil }
             return (runId, link)
         }
     }

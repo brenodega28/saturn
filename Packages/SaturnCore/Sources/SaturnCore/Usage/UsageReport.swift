@@ -87,19 +87,23 @@ public struct UsageReport: Sendable, Hashable {
 }
 
 extension AppDatabase {
+    static func fetchUsageTotals(_ db: Database, at date: Date, calendar: Calendar, countingSince resetPoint: Date?) throws -> UsageTotals {
+        func total(since start: Date?) throws -> Double {
+            if let start {
+                return try Double.fetchOne(db, sql: "SELECT COALESCE(SUM(costUSD), 0) FROM usage WHERE recordedAt >= ?", arguments: [start]) ?? 0
+            }
+            return try Double.fetchOne(db, sql: "SELECT COALESCE(SUM(costUSD), 0) FROM usage") ?? 0
+        }
+        return UsageTotals(
+            weekUSD: try total(since: UsagePeriod.week.displayedStart(at: date, calendar: calendar, countingSince: resetPoint)),
+            monthUSD: try total(since: UsagePeriod.month.displayedStart(at: date, calendar: calendar, countingSince: resetPoint)),
+            allTimeUSD: try total(since: nil)
+        )
+    }
+
     public func usageTotals(at date: Date = .now, calendar: Calendar = .current, countingSince resetPoint: Date? = nil) throws -> UsageTotals {
         try writer.read { db in
-            func total(since start: Date?) throws -> Double {
-                if let start {
-                    return try Double.fetchOne(db, sql: "SELECT COALESCE(SUM(costUSD), 0) FROM usage WHERE recordedAt >= ?", arguments: [start]) ?? 0
-                }
-                return try Double.fetchOne(db, sql: "SELECT COALESCE(SUM(costUSD), 0) FROM usage") ?? 0
-            }
-            return UsageTotals(
-                weekUSD: try total(since: UsagePeriod.week.displayedStart(at: date, calendar: calendar, countingSince: resetPoint)),
-                monthUSD: try total(since: UsagePeriod.month.displayedStart(at: date, calendar: calendar, countingSince: resetPoint)),
-                allTimeUSD: try total(since: nil)
-            )
+            try Self.fetchUsageTotals(db, at: date, calendar: calendar, countingSince: resetPoint)
         }
     }
 
@@ -112,9 +116,9 @@ extension AppDatabase {
         runLimit: Int = 12,
         expensiveTurnLimit: Int = 10
     ) throws -> UsageReport {
-        let totals = try usageTotals(at: date, calendar: calendar, countingSince: resetPoint)
         let start = period.start(at: date, calendar: calendar)
         return try writer.read { db in
+            let totals = try Self.fetchUsageTotals(db, at: date, calendar: calendar, countingSince: resetPoint)
             var conditions: [String] = []
             var arguments: StatementArguments = []
             if let start {
@@ -128,9 +132,8 @@ extension AppDatabase {
             let filter = conditions.isEmpty ? "" : "WHERE " + conditions.joined(separator: " AND ")
             let measures = "SUM(usage.costUSD) AS cost, SUM(usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens) AS tokens, COUNT(*) AS turns"
 
-            func rows(_ sql: String, limit: Int? = nil, map: (Row) -> (key: String, title: String, detail: String?)) throws -> [UsageBreakdownRow] {
-                let limited = limit.map { sql + " LIMIT \($0)" } ?? sql
-                return try Row.fetchAll(db, sql: limited, arguments: arguments).map { row in
+            func rows(_ sql: String, map: (Row) -> (key: String, title: String, detail: String?)) throws -> [UsageBreakdownRow] {
+                try Row.fetchAll(db, sql: sql, arguments: arguments).map { row in
                     let label = map(row)
                     return UsageBreakdownRow(
                         key: label.key, title: label.title, detail: label.detail,
@@ -140,18 +143,36 @@ extension AppDatabase {
             }
 
             let byProject = try rows("""
-                SELECT usage.projectId AS projectId, project.name AS name, \(measures)
-                FROM usage JOIN project ON project.id = usage.projectId
-                \(filter) GROUP BY usage.projectId ORDER BY cost DESC, name
+                SELECT u.projectId AS projectId, project.name AS name, u.cost AS cost, u.tokens AS tokens, u.turns AS turns
+                FROM (
+                    SELECT +usage.projectId AS projectId, \(measures)
+                    FROM usage \(filter) GROUP BY +usage.projectId
+                ) u
+                JOIN project ON project.id = u.projectId
+                ORDER BY u.cost DESC, project.name
                 """) { row in
                 let id: Int64 = row["projectId"]
                 return ("project-\(id)", row["name"] ?? "Project", nil)
             }
 
             let byRun = try rows("""
-                SELECT usage.runId AS runId, run.title AS title, run.workflow AS workflow, run.status AS status, project.name AS projectName, \(measures)
-                FROM usage LEFT JOIN run ON run.id = usage.runId JOIN project ON project.id = usage.projectId
-                \(filter) GROUP BY usage.runId ORDER BY (usage.runId IS NULL), cost DESC
+                WITH grouped AS MATERIALIZED (
+                    SELECT +usage.runId AS runId, MIN(usage.projectId) AS projectId, \(measures)
+                    FROM usage \(filter) GROUP BY +usage.runId
+                ),
+                top_runs AS (
+                    SELECT * FROM (
+                        SELECT runId, projectId, cost, tokens, turns FROM grouped WHERE runId IS NOT NULL ORDER BY cost DESC, runId ASC LIMIT \(max(0, runLimit))
+                    )
+                    UNION ALL
+                    SELECT runId, projectId, cost, tokens, turns FROM grouped WHERE runId IS NULL
+                )
+                SELECT u.runId AS runId, run.title AS title, run.workflow AS workflow, run.status AS status, project.name AS projectName,
+                       u.cost AS cost, u.tokens AS tokens, u.turns AS turns
+                FROM top_runs u
+                LEFT JOIN run ON run.id = u.runId
+                JOIN project ON project.id = u.projectId
+                ORDER BY (u.runId IS NULL), u.cost DESC, u.runId ASC
                 """) { row in
                 guard let runId: Int64 = row["runId"] else {
                     return ("run-none", "Outside runs", "Agents you spawned yourself")
@@ -160,14 +181,16 @@ extension AppDatabase {
                 let detail = [row["projectName"] as String?, row["workflow"] as String?].compactMap(\.self).joined(separator: " · ")
                 return ("run-\(runId)", title.isEmpty ? "Run #\(runId)" : title, detail.isEmpty ? nil : detail)
             }
-            let ranRuns = byRun.filter { $0.key != "run-none" }
-            let outsideRuns = byRun.filter { $0.key == "run-none" }
-            let limitedRuns = Array(ranRuns.prefix(runLimit)) + outsideRuns
 
             let byRole = try rows("""
-                SELECT agent.role AS role, \(measures)
-                FROM usage LEFT JOIN agent ON agent.id = usage.agentId
-                \(filter) GROUP BY agent.role ORDER BY cost DESC
+                SELECT agent.role AS role, SUM(u.cost) AS cost, SUM(u.tokens) AS tokens, SUM(u.turns) AS turns
+                FROM (
+                    SELECT +usage.agentId AS agentId, \(measures)
+                    FROM usage \(filter) GROUP BY +usage.agentId
+                ) u
+                LEFT JOIN agent ON agent.id = u.agentId
+                GROUP BY agent.role
+                ORDER BY cost DESC
                 """) { row in
                 guard let role: String = row["role"] else { return ("role-none", "Deleted agents", "Role unknown") }
                 return ("role-\(role)", role, nil)
@@ -185,11 +208,16 @@ extension AppDatabase {
                 SELECT usage.id AS id, usage.model AS model, usage.costUSD AS cost, usage.recordedAt AS recordedAt,
                        usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens AS tokens,
                        project.name AS projectName, agent.name AS agentName, agent.role AS role, run.title AS runTitle
-                FROM usage
+                FROM (
+                    SELECT usage.id AS id FROM usage \(filter)
+                    ORDER BY usage.costUSD DESC, usage.recordedAt DESC
+                    LIMIT \(max(0, expensiveTurnLimit))
+                ) top
+                JOIN usage ON usage.id = top.id
                 JOIN project ON project.id = usage.projectId
                 LEFT JOIN agent ON agent.id = usage.agentId
                 LEFT JOIN run ON run.id = usage.runId
-                \(filter) ORDER BY usage.costUSD DESC, usage.recordedAt DESC LIMIT \(expensiveTurnLimit)
+                ORDER BY usage.costUSD DESC, usage.recordedAt DESC
                 """, arguments: arguments).map { row in
                 ExpensiveTurn(
                     id: row["id"], projectName: row["projectName"] ?? "Project", agentName: row["agentName"], role: row["role"],
@@ -199,7 +227,7 @@ extension AppDatabase {
             }
 
             return UsageReport(
-                totals: totals, byProject: byProject, byRun: limitedRuns, byRole: byRole, byModel: byModel, expensiveTurns: expensive
+                totals: totals, byProject: byProject, byRun: byRun, byRole: byRole, byModel: byModel, expensiveTurns: expensive
             )
         }
     }
@@ -253,6 +281,10 @@ extension AppDatabase {
     public func spendSummary(at date: Date = .now, calendar: Calendar = .current, countingSince resetPoint: Date? = nil) throws -> SpendSummary {
         let week = UsagePeriod.week.displayedStart(at: date, calendar: calendar, countingSince: resetPoint) ?? date
         let month = UsagePeriod.month.displayedStart(at: date, calendar: calendar, countingSince: resetPoint) ?? date
-        return SpendSummary(weekUSD: try spend(since: week), monthUSD: try spend(since: month))
+        return try writer.read { db in
+            let weekUSD = try Double.fetchOne(db, sql: "SELECT COALESCE(SUM(costUSD), 0) FROM usage WHERE recordedAt >= ?", arguments: [week]) ?? 0
+            let monthUSD = try Double.fetchOne(db, sql: "SELECT COALESCE(SUM(costUSD), 0) FROM usage WHERE recordedAt >= ?", arguments: [month]) ?? 0
+            return SpendSummary(weekUSD: weekUSD, monthUSD: monthUSD)
+        }
     }
 }

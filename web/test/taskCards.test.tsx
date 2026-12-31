@@ -61,6 +61,29 @@ describe('chatThread mirrors child task cards', () => {
     expect(chatThread(data, 5).filter((item) => item.type === 'taskCard').map((item) => item.id)).toEqual(['task-4-r-12'])
   })
 
+  const spend = (id: number, milestone: number, minute: number) => request(id, 2, 'notice', minute, { title: `This chat has passed $${milestone}` })
+
+  it.each([10, 25, 50, 75, 100])('leaves out the $%i spend notice and keeps it in the task’s own chat', (milestone) => {
+    const data = records([chat(2)], [spend(10, milestone, 1)])
+    expect(mirrored(data)).toEqual([])
+    expect(chatThread(data, 2)).toContainEqual(expect.objectContaining({ id: 'r-10', type: 'note', text: `This chat has passed $${milestone}` }))
+  })
+
+  it('orders groups without counting spend notices', () => {
+    const data = records([chat(2), chat(3)], [spend(10, 10, 1), request(11, 3, 'question', 2), request(12, 2, 'question', 3)])
+    expect(mirrored(data).map((item) => item.id)).toEqual(['task-3-r-11', 'task-2-r-12'])
+  })
+
+  it('still mirrors other notices', () => {
+    const data = records([chat(2)], [request(10, 2, 'notice', 1, { title: 'This chat has passed its review' })])
+    expect(mirrored(data).map((item) => item.id)).toEqual(['task-2-r-10'])
+  })
+
+  it('leaves spend notices out of the General chat', () => {
+    const data = records([chat(2, { projectId: 9, parentChatId: 8 }), chat(8, { projectId: 9, title: 'General', kind: 'chat', parentChatId: null })], [spend(10, 50, 1), request(11, 2, 'question', 2)])
+    expect(chatThread(data, 8).filter((item) => item.type === 'taskCard').map((item) => item.id)).toEqual(['task-2-r-11'])
+  })
+
   it('groups by task, oldest group first, below the chat’s own items', () => {
     const data = records([chat(2), chat(3)], [request(10, 3, 'question', 1), request(11, 2, 'question', 2), request(12, 3, 'notice', 3), request(13, 1, 'question', 9)])
     expect(chatThread(data, 1).map((item) => item.id)).toEqual(['r-13', 'task-3-r-10', 'task-3-r-12', 'task-2-r-11'])

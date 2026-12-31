@@ -92,6 +92,7 @@ extension AgentRuntime {
             logDirectory: owner?.id.map(paths.agentDirectory) ?? paths.pendingWorkspaceDirectory(path.lastPathComponent)
         )
         guard let hook = worktreePrepared else { return }
+        if let owner { _ = session(for: owner) }
         if let id = owner?.id { settingUp.insert(id) }
         defer { if let id = owner?.id { settingUp.remove(id) } }
         try await hook(preparation)

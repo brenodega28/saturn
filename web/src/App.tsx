@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { withoutGlobal } from './chats'
+import { useCallback, useEffect, useState } from 'react'
 import { PlanAlertToasts } from './components/PlanAlertToasts'
 import type { SnapshotReader } from './replica'
 import { ChatScreen } from './screens/Chat'
@@ -8,7 +7,7 @@ import { DetailsDrawer } from './screens/DetailsDrawer'
 import { MachineScreen } from './screens/MachineScreen'
 import { Pairing } from './screens/Pairing'
 import { ReviewChanges } from './screens/ReviewChanges'
-import { selectAllSummaries, useApp } from './store'
+import { selectIsEmpty, useApp } from './store'
 import { AvatarDefs } from './ui'
 
 export interface AppProps {
@@ -61,41 +60,49 @@ export function App({ socketURL, readSnapshot, socket, delays }: AppProps) {
 }
 
 function Workspace() {
-  const state = useApp()
-  const ready = state.session?.replica.isReady || state.version > 0
+  const ready = useApp((state) => Boolean(state.session?.replica.isReady) || state.version > 0)
+  const drawer = useApp((state) => state.drawer)
+  const composing = useApp((state) => state.composing)
+  const chatID = useApp((state) => state.chatID)
+  const reviewing = useApp((state) => state.reviewing)
+  const machineOpen = useApp((state) => state.machineOpen)
+  const empty = useApp(selectIsEmpty)
   const dockLeft = useMedia('(min-width: 900px)')
   const dockRight = useMedia('(min-width: 1280px)')
-  const summaries = selectAllSummaries(state)
-  const empty = withoutGlobal(summaries.open).length === 0 && withoutGlobal(summaries.closed).length === 0
+
+  const handleNewChat = useCallback(() => useApp.getState().setComposing(true), [])
+  const handleComposed = useCallback(() => useApp.getState().setComposing(false), [])
+  const closeDrawer = useCallback(() => useApp.getState().setDrawer('none'), [])
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      if (state.machineOpen) state.closeMachine()
-      else if (state.reviewing) state.setReviewing(false)
-      else state.setDrawer('none')
+      const current = useApp.getState()
+      if (current.machineOpen) current.closeMachine()
+      else if (current.reviewing) current.setReviewing(false)
+      else current.setDrawer('none')
     }
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
-  }, [state.reviewing, state.machineOpen])
+  }, [])
 
   if (!ready) {
     return (
       <div className="app"><AvatarDefs /><p className="loading" role="status">Connecting to Orbit…</p></div>
     )
   }
-  const showLeft = state.drawer === 'left' || dockLeft
-  const showRight = state.drawer === 'right' || dockRight
-  const scrim = (state.drawer === 'left' && !dockLeft) || (state.drawer === 'right' && !dockRight)
+  const showLeft = drawer === 'left' || dockLeft
+  const showRight = drawer === 'right' || dockRight
+  const scrim = (drawer === 'left' && !dockLeft) || (drawer === 'right' && !dockRight)
   return (
     <div className={`app ${dockLeft ? 'docked-left' : ''} ${dockRight ? 'docked-right' : ''}`}>
       <AvatarDefs />
-      {showLeft && <ChatsDrawer onNewChat={() => state.setComposing(true)} />}
-      <ChatScreen composing={state.composing || (empty && state.chatID === null)} onComposed={() => state.setComposing(false)} />
+      {showLeft && <ChatsDrawer onNewChat={handleNewChat} />}
+      <ChatScreen composing={composing || (empty && chatID === null)} onComposed={handleComposed} />
       {showRight && <DetailsDrawer />}
-      {scrim && <button type="button" className="scrim" aria-label="Close panel" tabIndex={-1} onClick={() => state.setDrawer('none')} />}
-      {state.reviewing && <ReviewChanges />}
-      {state.machineOpen && <MachineScreen />}
+      {scrim && <button type="button" className="scrim" aria-label="Close panel" tabIndex={-1} onClick={closeDrawer} />}
+      {reviewing && <ReviewChanges />}
+      {machineOpen && <MachineScreen />}
       <PlanAlertToasts />
     </div>
   )

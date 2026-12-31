@@ -303,6 +303,7 @@ import Testing
         relaunched.start()
         try await relaunched.waitUntilConnected()
         #expect(relaunched.snapshotsReceived == 1)
+        #expect(relaunched.snapshotProgress == nil)
         #expect(relaunched.replica?.schema == AppDatabase.latestMigration)
         #expect(relaunched.replica?.isBehindApp == false)
         #expect(!connection.needsDaemonUpgrade)

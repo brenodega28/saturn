@@ -163,4 +163,52 @@ import Testing
         #expect(ChangedPath(path: "a", diffs: [entry], isConflicted: false).fingerprint == ChangedPath(path: "a", diffs: [entry], isConflicted: false).fingerprint)
         #expect(ChangedPath(path: "a", diffs: [entry], isConflicted: false).fingerprint != ChangedPath(path: "a", diffs: [changed], isConflicted: false).fingerprint)
     }
+
+    @Test func untrackedFilePopulatesPatchAndHandlesLargeBinaryAndText() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "untracked-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // Normal text file populates patch (regression test for value-type defer bug)
+        try "alpha\nbeta\n".write(to: dir.appending(path: "hello.txt"), atomically: true, encoding: .utf8)
+        let textDiff = RunChanges.untrackedFile("hello.txt", in: dir)
+        #expect(!textDiff.isBinary)
+        #expect(textDiff.patch.contains("diff --git a/hello.txt b/hello.txt"))
+        #expect(textDiff.patch.contains("+alpha"))
+        #expect(textDiff.hunks.first?.lines.count == 2)
+
+        // Empty file still gets header patch
+        try Data().write(to: dir.appending(path: "empty.txt"))
+        let emptyDiff = RunChanges.untrackedFile("empty.txt", in: dir)
+        #expect(!emptyDiff.isBinary)
+        #expect(emptyDiff.hunks.isEmpty)
+        #expect(emptyDiff.patch.contains("new file mode 100644"))
+
+        // Large binary file marks isBinary without loading whole file and populates binary patch
+        var bigBin = Data(count: 2 * 1024 * 1024)
+        bigBin[0] = 0x89; bigBin[1] = 0x50; bigBin[2] = 0x00
+        try bigBin.write(to: dir.appending(path: "blob.bin"))
+        let binDiff = RunChanges.untrackedFile("blob.bin", in: dir)
+        #expect(binDiff.isBinary)
+        #expect(binDiff.hunks.isEmpty)
+        #expect(binDiff.patch.contains("Binary files /dev/null and b/blob.bin differ"))
+
+        // Oversized UTF-8 text file is capped cleanly at UTF-8 boundary without turning binary
+        let unit = "café line value 0123456789\n"
+        let repeated = String(repeating: unit, count: (RunChanges.maxUntrackedPreviewBytes / unit.utf8.count) + 500)
+        try repeated.write(to: dir.appending(path: "huge.log"), atomically: true, encoding: .utf8)
+        let hugeTextDiff = RunChanges.untrackedFile("huge.log", in: dir)
+        #expect(!hugeTextDiff.isBinary)
+        #expect(!hugeTextDiff.hunks.isEmpty)
+        #expect(hugeTextDiff.patch.utf8.count <= RunChanges.maxUntrackedPreviewBytes + 200_000)
+
+        // Symlink to a >8 KB text file reads full target content instead of stopping at symlink metadata size
+        let targetLines = (1...500).map { "line-\($0) payload text 0123456789" }.joined(separator: "\n") + "\n"
+        let targetURL = dir.appending(path: "target.txt")
+        try targetLines.write(to: targetURL, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: dir.appending(path: "link.txt"), withDestinationURL: targetURL)
+        let linkDiff = RunChanges.untrackedFile("link.txt", in: dir)
+        #expect(!linkDiff.isBinary)
+        #expect(linkDiff.hunks.first?.lines.count == 500)
+    }
 }

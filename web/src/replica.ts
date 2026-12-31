@@ -8,7 +8,18 @@ export type Tables = Map<string, Table>
 
 export type SnapshotReader = (bytes: Uint8Array) => Promise<Tables>
 
-export const UNREPLICATED_TABLES = new Set(['changeLog', 'grdb_migrations', 'sqlite_sequence'])
+export const UNREPLICATED_TABLES = new Set(['changeLog', 'grdb_migrations', 'sqlite_sequence', 'leadMessage'])
+
+const MAX_DELTA_LOG = 1024
+
+export interface TableDelta {
+  table: string
+  rowID: number
+}
+
+interface LoggedDelta extends TableDelta {
+  version: number
+}
 
 function decodeValue(value: DBValue | undefined): Value {
   if (value === null || value === undefined) return null
@@ -29,6 +40,10 @@ export class Replica {
   tables: Tables = new Map()
   seq: number | null = null
   version = 0
+  snapshotVersion = 0
+  private lastTrackedVersion = 0
+  private deltaBaseVersion = 0
+  private deltaLog: LoggedDelta[] = []
   private chunks: Uint8Array[] = []
   private receiving = false
 
@@ -49,6 +64,18 @@ export class Replica {
   row(name: string, rowID: number | null | undefined): Row | undefined {
     if (rowID === null || rowID === undefined) return undefined
     return this.tables.get(name)?.get(rowID)
+  }
+
+  deltasSince(fromVersion: number, fromSnapshotVersion: number): TableDelta[] | null {
+    if (fromSnapshotVersion !== this.snapshotVersion) return null
+    if (this.version !== this.lastTrackedVersion) return null
+    if (fromVersion < this.deltaBaseVersion || fromVersion > this.version) return null
+    if (fromVersion === this.version) return []
+    const result: TableDelta[] = []
+    for (const entry of this.deltaLog) {
+      if (entry.version > fromVersion) result.push({ table: entry.table, rowID: entry.rowID })
+    }
+    return result
   }
 
   beginSnapshot(): void {
@@ -77,7 +104,11 @@ export class Replica {
     this.tables = tables
     this.seq = seq
     this.receiving = false
+    this.snapshotVersion++
     this.version++
+    this.lastTrackedVersion = this.version
+    this.deltaLog = []
+    this.deltaBaseVersion = this.version
   }
 
   resync(): void {
@@ -85,23 +116,43 @@ export class Replica {
   }
 
   apply(batch: ChangeBatch): void {
-    for (const change of batch.changes) this.applyChange(change)
+    const tracked = this.version === this.lastTrackedVersion
+    const nextVersion = this.version + 1
+    if (!tracked) {
+      this.deltaLog = []
+      this.deltaBaseVersion = nextVersion
+    }
+    for (const change of batch.changes) {
+      if (this.applyChange(change)) {
+        this.deltaLog.push({ version: nextVersion, table: change.table, rowID: change.rowID })
+      }
+    }
     this.seq = batch.seq
-    this.version++
+    this.version = nextVersion
+    this.lastTrackedVersion = nextVersion
+    if (this.deltaLog.length > MAX_DELTA_LOG) {
+      const drop = this.deltaLog.length - MAX_DELTA_LOG
+      const droppedVersion = this.deltaLog[drop - 1].version
+      let cut = drop
+      while (cut < this.deltaLog.length && this.deltaLog[cut].version === droppedVersion) cut++
+      this.deltaLog = this.deltaLog.slice(cut)
+      this.deltaBaseVersion = droppedVersion
+    }
   }
 
-  private applyChange(change: RowChange): void {
-    if (UNREPLICATED_TABLES.has(change.table)) return
+  private applyChange(change: RowChange): boolean {
+    if (UNREPLICATED_TABLES.has(change.table)) return false
     let table = this.tables.get(change.table)
     if (change.op === 'delete') {
       table?.delete(change.rowID)
-      return
+      return true
     }
-    if (!change.row) return
+    if (!change.row) return false
     if (!table) {
       table = new Map()
       this.tables.set(change.table, table)
     }
     table.set(change.rowID, decodeRow(change.rowID, change.row))
+    return true
   }
 }

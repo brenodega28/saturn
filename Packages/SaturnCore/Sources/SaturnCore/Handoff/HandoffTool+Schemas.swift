@@ -262,10 +262,10 @@ extension HandoffTool {
             return object([
                 "summary": string("One or two lines: what you resolved and the checks you ran, or why you're blocked"),
                 "needs_user": .object(["type": .string("boolean"), "description": .string("True when the user must decide or fix something before you can finish")]),
-                "question": string("With needs_user: the one question the Commander should ask the user"),
+                "question": string("With needs_user: the one question the Commander should settle, or ask the user if it can't"),
             ], required: ["summary"])
         case .messageMergeAgent:
-            return object(["text": string("The message for the merge agent, such as the user's answer")], required: ["text"])
+            return object(["text": string("The message for the merge agent, such as the answer to its question or an instruction to try again")], required: ["text"])
         case .listApps:
             return object([:], required: [])
         case .startApp:

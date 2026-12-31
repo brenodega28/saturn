@@ -1,5 +1,7 @@
 import Darwin
 import Foundation
+import IOKit
+import SystemConfiguration
 
 public final class SystemMachineProbe: MachineProbe {
     private let environment: [String: String]
@@ -13,11 +15,11 @@ public final class SystemMachineProbe: MachineProbe {
 
     public func facts() async -> MachineFacts {
         if let facts = await cachedFacts.value { return facts }
-        let hardware = await output("/usr/sbin/system_profiler", ["SPHardwareDataType", "-json"], timeout: 15).flatMap(Self.hardware)
-        let ports = await output("/usr/sbin/networksetup", ["-listallhardwareports"], timeout: 5).map(Self.interfaceNames) ?? [:]
-        let machine = hardware?.machine ?? "Mac"
+        let hardware = Self.nativeHardware()
+        let ports = Self.systemInterfaceNames()
+        let machine = hardware.machine
         let memory = Int64(ProcessInfo.processInfo.physicalMemory)
-        let model = [machine, hardware?.chip, MachineFormat.memory(memory)].compactMap { $0 }.joined(separator: " · ")
+        let model = [machine, hardware.chip, MachineFormat.memory(memory)].compactMap { $0 }.joined(separator: " · ")
         let facts = MachineFacts(
             kind: machine.contains("MacBook") ? .laptop : .desktop, model: model, memoryBytes: memory,
             os: Self.osVersion(), bootedAt: Self.bootTime(), interfaceNames: ports
@@ -101,6 +103,71 @@ public final class SystemMachineProbe: MachineProbe {
     private func run(_ executable: URL, _ arguments: [String], timeout: TimeInterval) async -> CommandResult? {
         guard FileManager.default.isExecutableFile(atPath: executable.path) else { return nil }
         return try? await TimedCommand.run(executable, arguments, environment: environment, timeout: .seconds(timeout))
+    }
+
+    static func nativeHardware() -> (machine: String, chip: String?) {
+        let machine = productName()
+            ?? sysctlString("hw.model").flatMap(Self.machineName(fromModelIdentifier:))
+            ?? "Mac"
+        let chip = sysctlString("machdep.cpu.brand_string")?
+            .replacingOccurrences(of: "Apple ", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (machine, chip?.isEmpty == false ? chip : nil)
+    }
+
+    static func productName() -> String? {
+        let entry = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/product")
+        guard entry != 0 else { return nil }
+        defer { IOObjectRelease(entry) }
+        guard let data = IORegistryEntryCreateCFProperty(entry, "product-name" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Data else {
+            return nil
+        }
+        let raw = String(decoding: data.prefix(while: { $0 != 0 }), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return nil }
+        if let paren = raw.range(of: " (") {
+            let base = String(raw[..<paren.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            return base.isEmpty ? raw : base
+        }
+        return raw
+    }
+
+    static func sysctlString(_ name: String) -> String? {
+        var size = 0
+        guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var buffer = [CChar](repeating: 0, count: size)
+        guard sysctlbyname(name, &buffer, &size, nil, 0) == 0 else { return nil }
+        let bytes = buffer.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }
+        let value = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+
+    static func machineName(fromModelIdentifier identifier: String) -> String? {
+        let prefixes: [(String, String)] = [
+            ("MacBookPro", "MacBook Pro"),
+            ("MacBookAir", "MacBook Air"),
+            ("MacBook", "MacBook"),
+            ("Macmini", "Mac mini"),
+            ("MacPro", "Mac Pro"),
+            ("iMacPro", "iMac Pro"),
+            ("iMac", "iMac"),
+        ]
+        for (prefix, name) in prefixes where identifier.hasPrefix(prefix) {
+            return name
+        }
+        return identifier.isEmpty ? nil : identifier
+    }
+
+    static func systemInterfaceNames() -> [String: String] {
+        guard let interfaces = SCNetworkInterfaceCopyAll() as? [SCNetworkInterface] else { return [:] }
+        var names: [String: String] = [:]
+        for interface in interfaces {
+            guard let bsd = SCNetworkInterfaceGetBSDName(interface) as String?,
+                  let display = SCNetworkInterfaceGetLocalizedDisplayName(interface) as String?,
+                  !bsd.isEmpty, !display.isEmpty else { continue }
+            names[bsd] = display
+        }
+        return names
     }
 
     static func hardware(_ json: String) -> (machine: String, chip: String?)? {

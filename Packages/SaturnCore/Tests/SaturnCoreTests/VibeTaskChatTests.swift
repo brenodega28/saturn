@@ -106,14 +106,16 @@ import Testing
         #expect(!launch.contains(PlanGuide.mode(.vibe)))
     }
 
-    @Test func theTaskSectionAppliesOnlyToVibeTaskChats() {
+    @Test func everyTaskChatGetsItsGrillLevelButOnlyVibeTasksTheVibeSection() {
         func chat(kind: RequestKind, mode: PlanMode?) -> Chat {
             Chat(projectId: 1, title: "t", body: "", source: .chat, status: .incoming, planMode: mode, grillLevel: .low, kind: kind, createdAt: .now, updatedAt: .now)
         }
         let section = PlanGuide.taskSection(for: chat(kind: .task, mode: .vibe))
         #expect(section?.contains(PlanGuide.vibeTask) == true && section?.contains(PlanGuide.grill(.low)) == true)
         #expect(section?.contains("create_task") == false)
-        #expect(PlanGuide.taskSection(for: chat(kind: .task, mode: nil)) == nil)
-        #expect(PlanGuide.taskSection(for: chat(kind: .task, mode: .spec)) == nil)
+        for mode in [nil, PlanMode.spec] {
+            let planned = PlanGuide.taskSection(for: chat(kind: .task, mode: mode))
+            #expect(planned?.contains(PlanGuide.grill(.low)) == true && planned?.contains(PlanGuide.vibeTask) == false)
+        }
     }
 }

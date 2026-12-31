@@ -107,6 +107,12 @@ public final class RemoteTaskReports {
         guard state != .finished else {
             return update + "\n" + TaskReport.finishedFollowUp(readChat: "`\(HandoffTool.readChat.qualifiedName)` (pass daemon \(ref.daemonId.lowercased()))")
         }
+        if state == .failed {
+            return update + "\nIt runs on \(ref.hostName)’s daemon (daemon \(ref.daemonId.lowercased())). " + TaskReport.failedFollowUp(
+                readChat: "`\(HandoffTool.readChat.qualifiedName)` (pass daemon \(ref.daemonId.lowercased()))",
+                messageTask: "`\(HandoffTool.messageTask.qualifiedName)` (pass daemon \(ref.daemonId.lowercased()))"
+            )
+        }
         return """
         \(update)
         It runs on \(ref.hostName)’s daemon (daemon \(ref.daemonId.lowercased())) and its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)` (pass that daemon), pass instructions with `\(HandoffTool.messageTask.qualifiedName)` (pass that daemon), and tell the user briefly when it matters to them.

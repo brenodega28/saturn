@@ -35,7 +35,7 @@ public enum MajorTaskSeed {
 
         You oversee these tasks. Saturn sends you their updates (finished, failed, needs you, ready to merge) instead of the Commander. Check a task with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)` and pass direction with `\(HandoffTool.messageTask.qualifiedName)`. Step in only when a task fails or needs direction; otherwise stay quiet. Task cards (questions, holds, gate decisions and approvals) already reach the user in the Commander chat, so don't relay them.
 
-        Report to the Commander once: Saturn finishes this major task and tells the Commander when every task has merged, so you don't need to. If you need help the tasks' Pilots can't give, ask with `\(HandoffTool.askHuman.qualifiedName)`; that reaches the Commander and the user.
+        Report to the Commander once: Saturn finishes this major task and tells the Commander when every task has merged, so you don't need to. When a task fails, find the cause and try different fixes with its Pilot first. If you still need help the tasks' Pilots can't give, ask with `\(HandoffTool.askHuman.qualifiedName)`, saying what you tried and exactly what you need; that reaches the Commander and the user.
         """
     }
 
@@ -46,8 +46,10 @@ public enum MajorTaskSeed {
             return update + "\nNothing to do unless it changes the plan for the other tasks; Saturn starts tasks that waited on it."
         case .readyToMerge:
             return update + "\nThe user approves the merge from its card; nothing to do unless something looks wrong."
-        case .failed, .needsYou, .gateDecision:
-            return update + "\nRead its chat with `\(HandoffTool.readChat.qualifiedName)` and step in with `\(HandoffTool.messageTask.qualifiedName)` if its Pilot needs direction. Its cards already reach the user; if you need help yourself, ask with `\(HandoffTool.askHuman.qualifiedName)`."
+        case .failed:
+            return update + "\n" + TaskReport.failedFollowUp(readChat: "`\(HandoffTool.readChat.qualifiedName)`", messageTask: "`\(HandoffTool.messageTask.qualifiedName)`")
+        case .needsYou, .gateDecision:
+            return update + "\nRead its chat with `\(HandoffTool.readChat.qualifiedName)` and step in with `\(HandoffTool.messageTask.qualifiedName)` if its Pilot needs direction. Its cards already reach the user; if you still need help after trying to settle it yourself, ask with `\(HandoffTool.askHuman.qualifiedName)`."
         }
     }
 }

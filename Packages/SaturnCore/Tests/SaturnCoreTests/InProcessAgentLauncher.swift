@@ -348,6 +348,19 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
             return
         }
 
+        if line.contains("RETRY-NOW") {
+            while fileExists("pilot-waits") { try? await Task.sleep(for: .milliseconds(20)) }
+            say("Trying another way.")
+            return
+        }
+
+        if line.contains("Get it going again before you tell the user"), fileExists("commander-recovers"),
+           let task = firstMatch(in: line, pattern: #"task ([0-9]+) “"#) {
+            await callTool("message_task", arguments: #"{"task_id":\#(task),"message":"RETRY-NOW with a different fix."}"#, mcpFile: mcpFile)
+            say("Told the Pilot to try again.")
+            return
+        }
+
         if line.contains("you are the Pilot of the task") && fileExists("plan-on-seed") {
             await callTool("submit_plan", arguments: #"{"summary":"Two parallel tasks","tasks":[{"title":"Add alpha","agent":"builder","files":["alpha.txt"]},{"title":"Add beta","agent":"builder","files":["beta.txt"]}]}"#, mcpFile: mcpFile)
             return
@@ -487,12 +500,12 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
             await mergeResolve(cwd: cwd, mcpFile: mcpFile)
             return true
         }
-        if line.contains("Message from the Commander, passing on the user") {
+        if line.contains("Message from the Commander:") {
             writeFile("merge-answer.txt", line + "\n")
             await mergeResolve(cwd: cwd, mcpFile: mcpFile)
             return true
         }
-        if line.contains("It needs the user:") {
+        if line.contains("It asks:") {
             await callTool("ask_human", arguments: #"{"question":"The merge agent asks: keep the Gold tier name or the Premium one?"}"#, mcpFile: mcpFile)
             say("Asked you.")
             return true

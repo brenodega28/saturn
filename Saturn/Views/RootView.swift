@@ -52,7 +52,9 @@ struct RootView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let environment = model.environment {
+        if let sync = model.launchSync {
+            LaunchSplash(status: sync.status)
+        } else if let environment = model.environment {
             if !environment.isReady {
                 FirstRunView(report: environment)
             } else if !model.hasOpenProjects {

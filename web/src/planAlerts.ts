@@ -41,8 +41,12 @@ export function readSeen(daemonID: string): SeenAlerts {
 }
 
 export function takeUnseenStored(alerts: PlanLimitAlert[], daemonID: string, now = Date.now()): PlanLimitAlert[] {
-  const result = takeUnseen(alerts, readSeen(daemonID), now)
-  writeStored(seenKey(daemonID), JSON.stringify(result.seen))
+  if (alerts.length === 0) return []
+  const existing = readSeen(daemonID)
+  const result = takeUnseen(alerts, existing, now)
+  if (result.unseen.length > 0 || Object.keys(result.seen).length !== Object.keys(existing).length) {
+    writeStored(seenKey(daemonID), JSON.stringify(result.seen))
+  }
   return result.unseen
 }
 

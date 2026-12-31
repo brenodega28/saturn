@@ -733,11 +733,14 @@ public final class MergeQueue {
         refresh()
     }
 
-    public func refresh() {
-        let fresh = (try? liveEntries()) ?? entries
-        guard fresh != entries else { return }
-        entries = fresh
-        onChange?()
+    @discardableResult
+    public func refresh() -> Bool {
+        guard let fresh = try? liveEntries() else { return false }
+        if fresh != entries {
+            entries = fresh
+            onChange?()
+        }
+        return true
     }
 
     private func liveEntries() throws -> [MergeQueueEntry] {
@@ -781,9 +784,11 @@ public enum MergeReportState: String, Sendable, Hashable, CaseIterable {
         switch self {
         case .resolved: "resolved"
         case .blocked: "is blocked on"
-        case .needsUser: "needs the user for"
+        case .needsUser: "needs a decision on"
         }
     }
+
+    var wakesCommander: Bool { self != .resolved }
 
     static func of(_ report: MergeReport, item: MergeQueueItem?) -> MergeReportState {
         if report.needsUser { return .needsUser }

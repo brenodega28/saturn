@@ -11,20 +11,16 @@ struct TranscriptView: View {
         let transcript = session.transcript
         let entries = transcript.entries
         let live = transcript.liveEntry
-        let split = TranscriptLayout.splitItems(entries, live: live)
+        let items = TranscriptLayout.items(entries, live: live)
         let root = transcript.session?.cwd ?? session.agent.worktreePath
         let activity = TranscriptLayout.activity(entries, live: live)
         let todos = TranscriptLayout.latestTodos(in: entries)
         VStack(spacing: 10) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(split.prefix) { item in
+                    ForEach(items) { item in
                         TranscriptItemView(item: item, root: root)
                             .id(item.id)
-                    }
-                    if let trailing = split.trailing {
-                        TranscriptItemView(item: trailing, root: root)
-                            .id(trailing.id)
                     }
                     if session.isRunning, session.isStopping || activity == .working {
                         WorkingIndicator(isStopping: session.isStopping)

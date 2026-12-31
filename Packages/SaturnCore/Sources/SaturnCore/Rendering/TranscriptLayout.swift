@@ -527,7 +527,7 @@ public enum TranscriptLayout {
 
     @inline(__always)
     private static func isBlank(_ text: String) -> Bool {
-        text.allSatisfy(\.isWhitespace)
+        text.unicodeScalars.allSatisfy(CharacterSet.whitespacesAndNewlines.contains)
     }
 
     public static func activity(_ entries: [TranscriptEntry], live: TranscriptEntry? = nil) -> SessionActivity {

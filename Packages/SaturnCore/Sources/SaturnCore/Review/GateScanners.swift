@@ -310,11 +310,11 @@ enum DuplicationScanner {
                 uncovered.remove(entry.key)
             }
         }
-        guard !selectedTokens.isEmpty else { return nil }
+        guard !selectedTokens.isEmpty, selectedTokens.allSatisfy({ $0.utf8.allSatisfy { $0 < 0x80 } }) else { return nil }
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        var args = ["-C", worktree.path, "grep", "-F", "-l", "-z", "-I", "--no-color"]
+        var args = ["-C", worktree.path, "grep", "-F", "-l", "-z", "--text", "--no-color"]
         for token in selectedTokens {
             args.append("-e")
             args.append(token)

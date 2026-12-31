@@ -245,11 +245,7 @@ final class ChangesStore {
     func load(_ run: Run, in project: Project, workspace: DaemonWorkspace) async {
         isLoading = true
         defer { isLoading = false }
-        let initialAgents = workspace.agents(inRun: run)
-        let initialReviews = workspace.reviews(for: run)
-        runAgents = initialAgents
-        runAgentsByID = Dictionary(initialAgents.compactMap { agent in agent.id.map { ($0, agent) } }, uniquingKeysWith: { first, _ in first })
-        runReviews = initialReviews
+        updateRunState(agents: workspace.agents(inRun: run), reviews: workspace.reviews(for: run))
 
         let loaded = await workspace.loadChanges(for: run, in: project)
         guard selectedRunID == run.id || selectedRunID == nil else { return }
@@ -278,9 +274,7 @@ final class ChangesStore {
         labels = loadedLabels
         evidence = loadedEvidence
         gates = loadedGates
-        runAgents = freshAgents
-        runAgentsByID = Dictionary(freshAgents.compactMap { agent in agent.id.map { ($0, agent) } }, uniquingKeysWith: { first, _ in first })
-        runReviews = freshReviews
+        updateRunState(agents: freshAgents, reviews: freshReviews)
         diffRowsCache.removeAll(keepingCapacity: true)
         isBatchUpdating = false
 
@@ -290,6 +284,14 @@ final class ChangesStore {
         for path in allPaths where tier(of: path.path) == .low && !viewed.contains(path.path) {
             collapsed.insert(path.path)
         }
+    }
+
+    func updateRunState(agents: [Agent], reviews: RunReviews) {
+        if agents != runAgents {
+            runAgents = agents
+            runAgentsByID = Dictionary(agents.compactMap { agent in agent.id.map { ($0, agent) } }, uniquingKeysWith: { first, _ in first })
+        }
+        if reviews != runReviews { runReviews = reviews }
     }
 
     func apply(changeSet: RunChangeSet?, policy: ReviewPolicy? = nil, labels: [String]? = nil, pins: [Pin]? = nil) {

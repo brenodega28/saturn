@@ -312,6 +312,15 @@ import Testing
         #expect(await CodeWorkspace(root: repo.root, baseBranch: nil, git: repo.git).search("REFUND", in: []).isEmpty)
     }
 
+    @Test func textSearchFindsEveryLineOfAFileWithWindowsLineEndings() async throws {
+        let repo = try await TestRepository.make()
+        defer { repo.delete() }
+        try write("refund one\r\nother\r\nrefund two\r\n", "windows.py", in: repo)
+        try write("refund three\n", "zebra.py", in: repo)
+        let hits = await CodeWorkspace(root: repo.root, baseBranch: nil, git: repo.git).search("refund", in: ["windows.py", "zebra.py"])
+        #expect(hits.map { "\($0.path):\($0.line):\($0.text)" } == ["windows.py:1:refund one", "windows.py:3:refund two", "zebra.py:1:refund three"])
+    }
+
     @Test func searchHandlesLeadingDashMetacharactersUnicodeFilenamesAndNonGitFallback() async throws {
         let repo = try await TestRepository.make()
         defer { repo.delete() }

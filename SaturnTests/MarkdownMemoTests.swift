@@ -149,6 +149,19 @@ struct MarkdownMemoTests {
         #expect(box0.selection == nil)
     }
 
+    @Test func changesStoreShowsAgentAndReviewChangesWithoutReloadingTheDiff() {
+        let store = ChangesStore()
+        var agent = Agent(id: 1, projectId: 1, runId: 1, role: "builder", name: "Dev 1", status: .working, createdAt: .now, updatedAt: .now)
+        store.updateRunState(agents: [agent], reviews: .empty)
+        #expect(store.runAgentsByID[1]?.status == .working)
+
+        agent.status = .failed
+        let reviewer = Agent(id: 2, projectId: 1, runId: 1, role: "reviewer", name: "Checker 1", status: .working, createdAt: .now, updatedAt: .now)
+        store.updateRunState(agents: [agent, reviewer], reviews: .empty)
+        #expect(store.runAgentsByID[1]?.status == .failed)
+        #expect(store.runAgentsByID[2]?.name == "Checker 1")
+    }
+
     @Test func memoCacheReleasesNodesWithoutRetainCycles() {
         final class Box {}
         weak var weakA: Box?

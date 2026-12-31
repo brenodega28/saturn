@@ -205,8 +205,8 @@ public struct CodeWorkspace: Sendable {
 
     static func parseGrep(_ output: String, query: String, limit: Int, allowedFiles: Set<String>? = nil) -> [CodeSearchHit] {
         var hits: [CodeSearchHit] = []
-        for record in output.split(separator: "\n") where hits.count < limit {
-            let fields = record.split(separator: "\0", maxSplits: 2, omittingEmptySubsequences: false)
+        for record in output.unicodeScalars.split(separator: "\n") where hits.count < limit {
+            let fields = Substring(record).split(separator: "\0", maxSplits: 2, omittingEmptySubsequences: false)
             guard fields.count == 3, let line = Int(fields[1]) else { continue }
             let path = String(fields[0])
             if let allowedFiles, !allowedFiles.contains(path) { continue }

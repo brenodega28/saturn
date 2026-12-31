@@ -242,6 +242,18 @@ import Testing
         #expect(CodeFileLocator.displayPath("/repo/a", root: nil) == "/repo/a")
     }
 
+    @Test func messagesOfOnlyInvisibleBlanksAreHidden() {
+        let blanks = (UInt32(0)...0x10FFFF).compactMap(Unicode.Scalar.init).filter(CharacterSet.whitespacesAndNewlines.contains)
+        #expect(blanks.contains("\u{200B}"))
+        for blank in blanks {
+            let entries = [
+                TranscriptEntry(id: 0, content: .user("hi")),
+                TranscriptEntry(id: 1, content: .assistant(String(Character(blank))), isStreaming: false),
+            ]
+            #expect(TranscriptLayout.items(entries).count == 1, "U+\(String(blank.value, radix: 16)) should be hidden")
+        }
+    }
+
     @Test func memoizedLayoutAndSplitItemsMatchAcrossStreamingAndAppends() {
         var list = entries([
             .user("start"),

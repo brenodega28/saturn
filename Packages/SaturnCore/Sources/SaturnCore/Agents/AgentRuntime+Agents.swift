@@ -117,9 +117,25 @@ extension AgentRuntime {
         return session
     }
 
+    func loadedSession(for agent: Agent) -> AgentSession? {
+        guard let id = agent.id else { return nil }
+        return loadedSessions.first { $0.id == id }
+    }
+
+    func activeLoadedSessionsByID() -> [Int64: AgentSession] {
+        Dictionary(
+            uniqueKeysWithValues: loadedSessions.lazy
+                .filter { $0.isRunning || $0.isQueued }
+                .map { ($0.id, $0) }
+        )
+    }
+
     public func pauseAll(inProject projectId: Int64) throws -> Int {
         var paused = 0
-        for session in try sessions(inProject: projectId) where session.isRunning || session.isQueued {
+        let active = loadedSessions
+            .filter { $0.agent.projectId == projectId && ($0.isRunning || $0.isQueued) }
+            .sorted { ($0.agent.createdAt, $0.id) < ($1.agent.createdAt, $1.id) }
+        for session in active {
             session.pause()
             paused += 1
         }

@@ -101,24 +101,53 @@ enum ShellRisk {
     static let aliases: [String: String] = ["i": "install", "un": "uninstall", "rm": "uninstall", "r": "uninstall", "remove": "uninstall", "up": "update", "upgrade": "update"]
 
     static func needs(ofLine line: String, guard writeGuard: WriteGuard, directory: String?, git: GitRunner = .live) -> [PermissionNeed] {
+        needs(ofCommands: ShellCommandLine(line).commands, guard: writeGuard, directory: directory, git: git)
+    }
+
+    static func needs(ofCommands commands: [ShellCommandLine.Command], guard writeGuard: WriteGuard, directory: String?, git: GitRunner = .live) -> [PermissionNeed] {
         let start = ShellContext(shellDirectory: directory)
         switch writeGuard {
         case .allFiles:
-            return needs(ofLine: line, writes: .allFiles, directory: directory, context: start)
+            return needs(ofCommands: commands, writes: .allFiles, directory: directory, context: start)
         case .worktree:
-            return needs(ofLine: line, writes: .worktree, directory: directory, context: start)
+            return needs(ofCommands: commands, writes: .worktree, directory: directory, context: start)
         case .sourceFiles(let repo):
             let targets = SourceTargets(repo: repo)
-            _ = needs(ofLine: line, writes: .sourceFiles(targets), directory: directory, context: start)
-            targets.ignored = targets.asked.isEmpty ? [] : git.ignored(targets.asked.sorted(), in: targets.repo)
-            return needs(ofLine: line, writes: .sourceFiles(targets), directory: directory, context: start)
+            let firstPass = needs(ofCommands: commands, writes: .sourceFiles(targets), directory: directory, context: start)
+            guard !targets.asked.isEmpty else { return firstPass }
+            targets.ignored = git.ignored(targets.asked.sorted(), in: targets.repo)
+            return needs(ofCommands: commands, writes: .sourceFiles(targets), directory: directory, context: start)
+        }
+    }
+
+    static func needsAsync(ofLine line: String, guard writeGuard: WriteGuard, directory: String?, git: GitRunner = .live) async -> [PermissionNeed] {
+        await needsAsync(ofCommands: ShellCommandLine(line).commands, guard: writeGuard, directory: directory, git: git)
+    }
+
+    static func needsAsync(ofCommands commands: [ShellCommandLine.Command], guard writeGuard: WriteGuard, directory: String?, git: GitRunner = .live) async -> [PermissionNeed] {
+        let start = ShellContext(shellDirectory: directory)
+        switch writeGuard {
+        case .allFiles:
+            return needs(ofCommands: commands, writes: .allFiles, directory: directory, context: start)
+        case .worktree:
+            return needs(ofCommands: commands, writes: .worktree, directory: directory, context: start)
+        case .sourceFiles(let repo):
+            let targets = SourceTargets(repo: repo)
+            let firstPass = needs(ofCommands: commands, writes: .sourceFiles(targets), directory: directory, context: start)
+            guard !targets.asked.isEmpty else { return firstPass }
+            targets.ignored = await git.ignoredAsync(targets.asked.sorted(), in: targets.repo)
+            return needs(ofCommands: commands, writes: .sourceFiles(targets), directory: directory, context: start)
         }
     }
 
     static func needs(ofLine line: String, writes: WriteCheck, directory: String?, context: ShellContext) -> [PermissionNeed] {
+        needs(ofCommands: ShellCommandLine(line).commands, writes: writes, directory: directory, context: context)
+    }
+
+    static func needs(ofCommands commands: [ShellCommandLine.Command], writes: WriteCheck, directory: String?, context: ShellContext) -> [PermissionNeed] {
         var context = context
         context.workspace = writes.repo ?? directory
-        return ShellCommandLine(line).commands.flatMap { needs(of: $0, writes: writes, directory: directory, context: &context) }
+        return commands.flatMap { needs(of: $0, writes: writes, directory: directory, context: &context) }
     }
 
     static func needs(of command: ShellCommandLine.Command, writes: WriteCheck, directory: String?, context: inout ShellContext) -> [PermissionNeed] {
@@ -439,7 +468,11 @@ enum ShellRisk {
 
 extension ShellRisk {
     static func pushesToGit(_ line: String) -> Bool {
-        ShellCommandLine(line).commands.contains { pushesToGit(words: $0.words) }
+        pushesToGit(commands: ShellCommandLine(line).commands)
+    }
+
+    static func pushesToGit(commands: [ShellCommandLine.Command]) -> Bool {
+        commands.contains { pushesToGit(words: $0.words) }
     }
 
     static func pushesToGit(words original: [String]) -> Bool {
@@ -453,5 +486,47 @@ extension ShellRisk {
             return findNeeds(arguments, text: "", writes: .worktree, directory: nil, context: ShellContext()).contains { $0.capability == .gitPush }
         }
         return program == "git" && git(arguments, writes: .worktree, context: ShellContext()).0 == .gitPush
+    }
+}
+
+extension PermissionPolicy {
+    func assessAsync(
+        tool: String,
+        input: JSONValue?,
+        directory: String? = nil,
+        parsedCommands: [ShellCommandLine.Command]? = nil,
+        git: GitRunner = .live
+    ) async -> PermissionAssessment? {
+        switch tool {
+        case "Bash", "Monitor":
+            guard let command = input?["command"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !command.isEmpty else { return nil }
+            let commands = parsedCommands ?? ShellCommandLine(command).commands
+            let needs = await shellNeedsAsync(commands: commands, directory: directory, git: git)
+            return PermissionAssessment(request: command, needs: needs)
+        default:
+            return assess(tool: tool, input: input, directory: directory)
+        }
+    }
+
+    func shellNeedsAsync(commands: [ShellCommandLine.Command], directory: String? = nil, git: GitRunner = .live) async -> [PermissionNeed] {
+        let rawNeeds: [PermissionNeed]
+        if case .sourceFiles(let repo) = writeGuard {
+            let start = ShellContext(shellDirectory: directory)
+            let targets = SourceTargets(repo: repo)
+            let firstPass = ShellRisk.needs(ofCommands: commands, writes: .sourceFiles(targets), directory: directory, context: start)
+            if targets.asked.isEmpty {
+                rawNeeds = firstPass
+            } else {
+                targets.ignored = await git.ignoredAsync(targets.asked.sorted(), in: targets.repo)
+                rawNeeds = ShellRisk.needs(ofCommands: commands, writes: .sourceFiles(targets), directory: directory, context: start)
+            }
+        } else {
+            rawNeeds = ShellRisk.needs(ofCommands: commands, guard: writeGuard, directory: directory, git: git)
+        }
+        let allowedCommands = self.commands
+        return rawNeeds.filter { need in
+            !profile.extraCommands.contains { Self.matches(need.command, $0) }
+                && !(need.capability == .runShell && allowedCommands.contains { Self.matches(need.command, $0) })
+        }
     }
 }

@@ -18,32 +18,67 @@ enum CodeStyle {
     static let pin = Tokens.review
     static let match = Tokens.accent
 
+    private static let keywordColor = Color.adaptive(dark: 0xFF7AB2, light: 0xAD3DA4)
+    private static let stringColor = Color.adaptive(dark: 0xFF8170, light: 0xC41A16)
+    private static let commentColor = Color.adaptive(dark: 0x7F8C98, light: 0x5D6C79)
+    private static let numberColor = Color.adaptive(dark: 0xD9C97C, light: 0x1C00CF)
+    private static let functionColor = Color.adaptive(dark: 0x4EB0CC, light: 0x326D74)
+    private static let typeColor = Color.adaptive(dark: 0xDABAFF, light: 0x703DAA)
+    private static let decoratorColor = Color.adaptive(dark: 0xB281EB, light: 0x643820)
+    private static let semiboldCodeFont = Font.system(size: 12.5, weight: .semibold, design: .monospaced)
+    private static let italicCodeFont = Font.system(size: 12.5, design: .monospaced).italic()
+
     static func color(_ kind: CodeToken.Kind) -> Color {
         switch kind {
         case .plain: Tokens.text
-        case .keyword: Color.adaptive(dark: 0xFF7AB2, light: 0xAD3DA4)
-        case .string: Color.adaptive(dark: 0xFF8170, light: 0xC41A16)
-        case .comment: Color.adaptive(dark: 0x7F8C98, light: 0x5D6C79)
-        case .number: Color.adaptive(dark: 0xD9C97C, light: 0x1C00CF)
-        case .function: Color.adaptive(dark: 0x4EB0CC, light: 0x326D74)
-        case .type: Color.adaptive(dark: 0xDABAFF, light: 0x703DAA)
-        case .decorator: Color.adaptive(dark: 0xB281EB, light: 0x643820)
+        case .keyword: keywordColor
+        case .string: stringColor
+        case .comment: commentColor
+        case .number: numberColor
+        case .function: functionColor
+        case .type: typeColor
+        case .decorator: decoratorColor
         case .heading: Tokens.text
         case .punctuation: Tokens.text2
         }
     }
 
+    private struct LineHighlightKey: Hashable {
+        let line: String
+        let language: CodeLanguage
+    }
+
+    @MainActor
+    private static let lineCache = MemoCache<LineHighlightKey, AttributedString>(capacity: 4096)
+
+    @MainActor
     static func highlighted(_ line: String, language: CodeLanguage) -> AttributedString {
-        var result = AttributedString()
+        guard !line.isEmpty else { return AttributedString() }
+        if language == .plain {
+            var plain = AttributedString(line)
+            plain.foregroundColor = Tokens.text
+            return plain
+        }
+        return lineCache.value(for: LineHighlightKey(line: line, language: language)) {
+            buildHighlighted(line, language: language)
+        }
+    }
+
+    private static func buildHighlighted(_ line: String, language: CodeLanguage) -> AttributedString {
+        var result = AttributedString(line)
+        result.foregroundColor = Tokens.text
+        var cursor = result.startIndex
         for token in CodeTokenizer.tokens(line, language: language) {
-            var part = AttributedString(token.text)
-            part.foregroundColor = color(token.kind)
-            switch token.kind {
-            case .keyword, .function, .heading: part.font = .system(size: 12.5, weight: .semibold, design: .monospaced)
-            case .comment: part.font = .system(size: 12.5, design: .monospaced).italic()
-            default: break
+            let next = result.utf8.index(cursor, offsetBy: token.text.utf8.count)
+            if next > cursor, token.kind != .plain {
+                result[cursor..<next].foregroundColor = color(token.kind)
+                switch token.kind {
+                case .keyword, .function, .heading: result[cursor..<next].font = semiboldCodeFont
+                case .comment: result[cursor..<next].font = italicCodeFont
+                default: break
+                }
             }
-            result += part
+            cursor = next
         }
         return result
     }

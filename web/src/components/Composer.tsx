@@ -16,7 +16,16 @@ const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 
 export function Composer({ summary, onComposed }: { summary: ChatSummary | null; onComposed: () => void }) {
   const owner = summary ? ownerTitle(summary) : KIND_NAMES.commander
-  const state = useApp()
+  const composingProjectID = useApp((state) => state.composingProjectID)
+  const projectFilter = useApp((state) => state.projectFilter)
+  const firstProjectID = useApp((state) => visibleProjects(selectRecords(state))[0]?.id ?? null)
+  const focusOffline = useApp(selectFocusOffline)
+  const agyModels = useApp((state) => selectLive(state).agyModels)
+  const claudeModelVersions = useApp((state) => selectLive(state).claudeModelVersions)
+  const runAction = useApp((state) => state.run)
+  const openChat = useApp((state) => state.openChat)
+  const showNotice = useApp((state) => state.showNotice)
+
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState<ChatAttachment[]>([])
   const [busy, setBusy] = useState(false)
@@ -24,16 +33,15 @@ export function Composer({ summary, onComposed }: { summary: ChatSummary | null;
   const fileInput = useRef<HTMLInputElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const suggestions = slashSuggestions(text, summary ? canClear(summary.chat) : false)
-  const records = selectRecords(state)
-  const projectID = summary?.project.id ?? state.composingProjectID ?? state.projectFilter ?? visibleProjects(records)[0]?.id ?? null
-  const canSend = (text.trim().length > 0 || attachments.length > 0) && !busy && projectID !== null && !selectFocusOffline(state)
+  const projectID = summary?.project.id ?? composingProjectID ?? projectFilter ?? firstProjectID
+  const canSend = (text.trim().length > 0 || attachments.length > 0) && !busy && projectID !== null && !focusOffline
 
   const send = async () => {
     if (!canSend) return
     setBusy(true)
     const message = text.trim()
     const command = attachments.length === 0 ? slashCommand(message) : undefined
-    const ok = await state.run(async (commands) => {
+    const ok = await runAction(async (commands) => {
       if (command === CLEAR_COMMAND) {
         await clearChat(commands)
       } else if (command) {
@@ -41,8 +49,8 @@ export function Composer({ summary, onComposed }: { summary: ChatSummary | null;
       } else if (summary) {
         await commands.sendChat(summary.chat.id, message, attachments)
       } else {
-        const chat = await selectFocus(state)!.connection.send<{ id: number }>('chat.create', { projectID, text: message, attachments })
-        if (chat?.id) state.openChat(chat.id)
+        const chat = await selectFocus(useApp.getState())!.connection.send<{ id: number }>('chat.create', { projectID, text: message, attachments })
+        if (chat?.id) openChat(chat.id)
         onComposed()
       }
       return true
@@ -66,7 +74,7 @@ export function Composer({ summary, onComposed }: { summary: ChatSummary | null;
       await commands.rerunOnboarding(summary.chat.id)
       return
     }
-    const project = records.projects.find((item) => item.id === projectID)
+    const project = selectRecords(useApp.getState()).projects.find((item) => item.id === projectID)
     if (!project || project.host) throw new Error('Remote projects can’t be onboarded with the Commander.')
     const chat = await commands.createEmptyChat(project.id, `Set up ${project.name}`)
     try {
@@ -75,7 +83,7 @@ export function Composer({ summary, onComposed }: { summary: ChatSummary | null;
       await commands.deleteChat(chat.id).catch(() => undefined)
       throw error
     }
-    state.openChat(chat.id)
+    openChat(chat.id)
     onComposed()
   }
 
@@ -100,7 +108,7 @@ export function Composer({ summary, onComposed }: { summary: ChatSummary | null;
   const attach = async (files: FileList | null) => {
     for (const file of Array.from(files ?? [])) {
       if (!IMAGE_TYPES.includes(file.type) || file.size > 5 * 1024 * 1024) {
-        state.showNotice(`Couldn’t attach ${file.name}: use a PNG, JPEG, GIF or WebP image under 5 MB.`)
+        showNotice(`Couldn’t attach ${file.name}: use a PNG, JPEG, GIF or WebP image under 5 MB.`)
         continue
       }
       const data = toBase64(new Uint8Array(await file.arrayBuffer()))
@@ -154,7 +162,7 @@ export function Composer({ summary, onComposed }: { summary: ChatSummary | null;
           {chat && chat.kind === 'chat' && <PlanPickers chat={chat} />}
           {chat && chat.kind === 'chat' ? <ModelPickers chat={chat} /> : (
             <span>
-              {modelTitle(chat?.chatModel, selectLive(state).agyModels, selectLive(state).claudeModelVersions)}
+              {modelTitle(chat?.chatModel, agyModels, claudeModelVersions)}
               {modelSupportsEffort(chat?.chatModel) && <> · {effortTitle(chat?.chatEffort)}</>}
             </span>
           )}

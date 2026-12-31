@@ -6,16 +6,18 @@ enum PushPermissionMigration {
         .editFiles: .allow, .runShell: .allow, .network: .allow, .installPackages: .ask, .gitPush: .never, .riskyCommands: .ask,
     ]
 
+    static let notice = MigrationNotice(
+        file: "\(ProjectConfig.directoryName)/\(PermissionsConfig.fileName)",
+        message: "The Commander now asks before git push instead of never pushing, the new built-in default"
+    )
+
     static func migrate(repository: URL) throws -> [MigrationNotice] {
         let file = PermissionsConfig.file(in: repository)
         guard let text = try? String(contentsOf: file, encoding: .utf8),
               let config = try? YAMLDecoder().decode(PermissionsConfig.self, from: text),
               let migrated = migrated(config) else { return [] }
         try ProjectConfigLoader.write(migrated, repository: repository)
-        return [MigrationNotice(
-            file: "\(ProjectConfig.directoryName)/\(PermissionsConfig.fileName)",
-            message: "The Commander now asks before git push instead of never pushing, the new built-in default"
-        )]
+        return [notice]
     }
 
     static func migrated(_ config: PermissionsConfig) -> PermissionsConfig? {

@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 
 public enum IdleCleanupPolicy {
     public static let finishedRunStatuses: Set<RunStatus> = [.succeeded, .failed, .cancelled]
@@ -68,18 +69,40 @@ public final class IdleCleanupScheduler {
                 }
             }
         }
+        runtime.evictIdleSessions()
         return archived
     }
 
     func dueSessions(in projectId: Int64, minutes: Int, now: Date) -> [AgentSession] {
-        guard let sessions = try? runtime.sessions(inProject: projectId) else { return [] }
-        let runIDs = Array(Set(sessions.compactMap(\.agent.runId)))
+        guard minutes > 0 else { return [] }
+        let cutoff = now.addingTimeInterval(-TimeInterval(minutes * 60))
+        let candidates: [Agent] = (try? runtime.database.writer.read { db in
+            try Agent
+                .filter(Agent.Columns.projectId == projectId)
+                .filter(Agent.Columns.status == AgentStatus.idle.rawValue)
+                .filter(Column("isPinned") == false)
+                .filter(Column("archivedAt") == nil)
+                .filter(Column("taskId") == nil)
+                .filter(Column("updatedAt") <= cutoff)
+                .order(Agent.Columns.createdAt)
+                .fetchAll(db)
+        }) ?? []
+        guard !candidates.isEmpty else { return [] }
+        let runIDs = Array(Set(candidates.compactMap(\.runId)))
         let activeRunIDs = Set(((try? runtime.database.runs(withIDs: runIDs)) ?? [])
             .filter { !IdleCleanupPolicy.finishedRunStatuses.contains($0.status) }
             .compactMap(\.id))
-        let busy = Set(sessions.filter { $0.isRunning || $0.isQueued || $0.isStopping }.map(\.id)).union(runtime.settingUp)
-        return sessions.filter {
-            IdleCleanupPolicy.isDue($0.agent, minutes: minutes, activeRunIDs: activeRunIDs, busyAgentIDs: busy, now: now)
+        let busy = Set(
+            runtime.loadedSessions
+                .filter { $0.agent.projectId == projectId && ($0.isRunning || $0.isQueued || $0.isStopping) }
+                .map(\.id)
+        ).union(runtime.settingUp)
+        return candidates.compactMap { candidate in
+            let current = candidate.id.flatMap { runtime.loadedSession(id: $0)?.agent } ?? candidate
+            guard IdleCleanupPolicy.isDue(current, minutes: minutes, activeRunIDs: activeRunIDs, busyAgentIDs: busy, now: now) else {
+                return nil
+            }
+            return runtime.session(for: current)
         }
     }
 }

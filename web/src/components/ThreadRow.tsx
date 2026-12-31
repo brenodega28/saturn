@@ -1,13 +1,13 @@
-import { useEffect, useId, useState } from 'react'
+import { memo, useEffect, useId, useState } from 'react'
 import type { ChatSummary } from '../chats'
 import { clockTime, plural } from '../format'
 import type { ActivityAction, FinishProgress, TaskActivityLine } from '../protocol'
 import type { AgentKind, Chat, ChatRequest, ChatMessage } from '../records'
 import { guardPercent, guardResetLabel, guardWindowTitle, PROVIDER_TITLES } from '../providers'
-import { KIND_NAMES, runHold } from '../records'
-import { selectDiff, selectLive, selectRecords, useApp } from '../store'
+import { KIND_NAMES, recordIndexes, runHold } from '../records'
+import { selectCurrentReview, selectDiff, selectLive, selectRecords, selectRunById, useApp } from '../store'
 import type { RunEvent, ThreadItem } from '../thread'
-import { chatChecks, checksLabel, finishProgressLabel, reviewReady, shownFinishProgress } from '../thread'
+import { chatChecks, checksLabel, finishProgressLabel, shownFinishProgress } from '../thread'
 import { GateCard } from './GateCard'
 import { SPEC_STATUS, SpecCard } from './SpecCard'
 import { RepoRatingMessage } from '../screens/RepoRatingCard'
@@ -57,9 +57,9 @@ function UserBubble({ message, queued }: { message: ChatMessage; queued: boolean
   )
 }
 
-export function ThreadRow({ item, queued, owner }: { item: ThreadItem; queued: Set<number>; owner: AgentKind }) {
+function ThreadRowView({ item, isQueued, owner }: { item: ThreadItem; isQueued: boolean; owner: AgentKind }) {
   switch (item.type) {
-    case 'user': return <UserBubble message={item.message} queued={queued.has(item.message.id)} />
+    case 'user': return <UserBubble message={item.message} queued={isQueued} />
     case 'agent': return <AgentText message={item.message} kind={owner} />
     case 'note': return <NoteLine text={item.text} />
     case 'spec': return <SpecCard message={item.message} info={item.info} />
@@ -72,16 +72,18 @@ export function ThreadRow({ item, queued, owner }: { item: ThreadItem; queued: S
     case 'planLimit': return <PlanLimitCard request={item.request} />
     case 'events': return <EventRows events={item.events} />
     case 'activity': return <ActivityLine line={item.line} />
-    case 'taskCard': return <TaskCard task={item.task} item={item.item} queued={queued} owner={owner} />
+    case 'taskCard': return <TaskCard task={item.task} item={item.item} isQueued={isQueued} owner={owner} />
   }
 }
 
-function TaskCard({ task, item, queued, owner }: { task: Chat; item: ThreadItem; queued: Set<number>; owner: AgentKind }) {
+export const ThreadRow = memo(ThreadRowView)
+
+function TaskCard({ task, item, isQueued, owner }: { task: Chat; item: ThreadItem; isQueued: boolean; owner: AgentKind }) {
   const openChat = useApp((state) => state.openChat)
   return (
     <div className="task-card">
       <a className="task-card-header" href={`#chat-${task.id}`} onClick={(event) => { event.preventDefault(); openChat(task.id) }}>{task.title}</a>
-      <ThreadRow item={item} queued={queued} owner={owner} />
+      <ThreadRow item={item} isQueued={isQueued} owner={owner} />
     </div>
   )
 }
@@ -242,18 +244,22 @@ function QuestionCard({ request }: { request: ChatRequest }) {
 }
 
 function ApprovalCard({ request }: { request: ChatRequest }) {
-  const state = useApp()
+  const runAction = useApp((state) => state.run)
+  const target = useApp((state) => selectRunById(state, request.runId))
+  const finishProgress = useApp((state) => selectLive(state).finishProgress)
+  const mergeQueue = useApp((state) => selectLive(state).mergeQueue)
   const [runPending, busy] = usePendingAction()
-  const target = selectRecords(state).runs.find((candidate) => candidate.id === request.runId)
   const [approvedState, setApprovedState] = useState<string | null>(null)
   const approving = approvedState !== null && approvedState === (target?.engineState ?? '')
-  const finishing = approving ? preparing(request.runId!) : request.status !== 'open' && target ? shownFinishProgress(target, runHold(target), selectLive(state)) : null
+  const finishing = approving
+    ? preparing(request.runId!)
+    : request.status !== 'open' && target ? shownFinishProgress(target, runHold(target), { finishProgress, mergeQueue }) : null
   const failed = finishing?.phase === 'failed'
   const open = (request.status === 'open' && request.runId !== null && !approving) || failed
   const resolve = async (approved: boolean) => {
     const before = target?.engineState ?? ''
     const done = await runPending(
-      () => state.run(async (commands) => {
+      () => runAction(async (commands) => {
         await commands.resolveApproval(request.runId!, approved, undefined, request.id)
         return true
       }, 'Couldn’t answer the approval'),
@@ -299,14 +305,14 @@ function ProblemCard({ request }: { request: ChatRequest }) {
 }
 
 function PlanLimitCard({ request }: { request: ChatRequest }) {
-  const state = useApp()
+  const runAction = useApp((state) => state.run)
+  const target = useApp((state) => selectRunById(state, request.runId))
   const [runPending, busy] = usePendingAction()
-  const target = selectRecords(state).runs.find((candidate) => candidate.id === request.runId)
   const hold = target ? runHold(target) : null
   const guard = hold?.reason === 'plan_limit' ? hold.planLimit : undefined
   const open = request.status === 'open' && request.runId !== null
   const resolve = (action: 'continue' | 'fail') => runPending(
-    () => state.run(async (commands) => { await commands.resolveHold(request.runId!, action); return true }, 'Couldn’t answer the plan limit'),
+    () => runAction(async (commands) => { await commands.resolveHold(request.runId!, action); return true }, 'Couldn’t answer the plan limit'),
     Boolean,
   )
   const reset = guard ? guardResetLabel(guard) : null
@@ -333,11 +339,12 @@ function PlanLimitCard({ request }: { request: ChatRequest }) {
 }
 
 function EventRows({ events }: { events: RunEvent[] }) {
-  const state = useApp()
+  const setDetailsTab = useApp((state) => state.setDetailsTab)
+  const setDrawer = useApp((state) => state.setDrawer)
   return (
     <div className="events">
       {events.map((event) => (
-        <button key={event.id} type="button" className="event-row hover" onClick={() => { state.setDetailsTab('log'); state.setDrawer('right') }}>
+        <button key={event.id} type="button" className="event-row hover" onClick={() => { setDetailsTab('log'); setDrawer('right') }}>
           <Avatar kind={event.kind} name={event.agent?.name} size={26} busy={event.tone === 'build'} />
           <span className="body">
             <span className="title">{event.title}</span>
@@ -358,13 +365,16 @@ export function DiffCounts({ added, deleted }: { added: number; deleted: number 
   )
 }
 
+const EMPTY_STEPS: never[] = []
+
 export function ReviewCard({ summary }: { summary: ChatSummary }) {
-  const state = useApp()
-  const records = selectRecords(state)
-  const review = reviewReady(records, summary)!
-  const diff = selectDiff(state, review.run.id)
-  useEffect(() => state.loadDiff(review.run.id), [review.run.id])
-  const checks = chatChecks(review.run, records.steps, summary.hold, summary.workers.length > 0)
+  const review = useApp((state) => selectCurrentReview(state, summary))!
+  const steps = useApp((state) => recordIndexes(selectRecords(state)).stepsByRun.get(review.run.id) ?? EMPTY_STEPS)
+  const diff = useApp((state) => selectDiff(state, review.run.id))
+  const loadDiff = useApp((state) => state.loadDiff)
+  const setReviewing = useApp((state) => state.setReviewing)
+  useEffect(() => loadDiff(review.run.id), [review.run.id, loadDiff])
+  const checks = chatChecks(review.run, steps, summary.hold, summary.workers.length > 0)
   const files = diff?.status === 'ready' ? diff.diff.paths.length : review.run.filesChanged ?? 0
   const passed = checks.state.kind === 'passed'
   return (
@@ -379,7 +389,7 @@ export function ReviewCard({ summary }: { summary: ChatSummary }) {
         {checks.rows.length === 0 && checks.state.kind !== 'waitingForWorkers' && <>· <span>{checksLabel(checks)}</span></>}
       </span>
       <div className="actions">
-        <button type="button" className="button primary grow" onClick={() => state.setReviewing(true)}>Review changes</button>
+        <button type="button" className="button primary grow" onClick={() => setReviewing(true)}>Review changes</button>
       </div>
     </section>
   )

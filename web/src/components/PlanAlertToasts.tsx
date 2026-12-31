@@ -3,7 +3,7 @@ import {
   alertBody, alertTitle, askForNotifications, declineNotifications, notifyInBrowser, shouldOfferNotifications, takeUnseenStored,
 } from '../planAlerts'
 import type { PlanLimitAlert } from '../protocol'
-import { selectMachines, useApp, viewName } from '../store'
+import { selectMachinePlanAlerts, useApp } from '../store'
 import { IconButton } from '../ui'
 
 export const TOAST_LIFETIME_MS = 12000
@@ -15,7 +15,7 @@ interface Toast {
 }
 
 export function PlanAlertToasts() {
-  const machines = useApp(selectMachines)
+  const machines = useApp(selectMachinePlanAlerts)
   const [toasts, setToasts] = useState<Toast[]>([])
   const [offering, setOffering] = useState(false)
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
@@ -27,12 +27,11 @@ export function PlanAlertToasts() {
   }
 
   useEffect(() => {
-    const fallback = machines.filter((view) => view.daemonID && view.live.planAlerts.length > 0).flatMap((view) => {
-      const machine = viewName(view)
-      return takeUnseenStored(view.live.planAlerts, view.daemonID)
-        .filter((alert) => !notifyInBrowser(alert, machine, view.daemonID))
-        .map((alert): Toast => ({ key: `${view.daemonID}:${alert.id}`, alert, machine }))
-    })
+    const fallback = machines.filter((view) => view.daemonID && view.planAlerts.length > 0).flatMap((view) => (
+      takeUnseenStored(view.planAlerts, view.daemonID)
+        .filter((alert) => !notifyInBrowser(alert, view.machine, view.daemonID))
+        .map((alert): Toast => ({ key: `${view.daemonID}:${alert.id}`, alert, machine: view.machine }))
+    ))
     if (fallback.length === 0) return
     setToasts((current) => [...current, ...fallback.filter((toast) => !current.some((shown) => shown.key === toast.key))])
     for (const toast of fallback) timers.current.set(toast.key, setTimeout(() => dismiss(toast.key), TOAST_LIFETIME_MS))

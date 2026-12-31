@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { clockTime } from '../format'
+import { recordIndexes } from '../records'
 import type { ChatRequest } from '../records'
 import { selectRecords, useApp } from '../store'
 import type { GateFindingView } from '../thread'
@@ -62,18 +63,19 @@ function FindingRow({ finding }: { finding: GateFindingView }) {
   )
 }
 
+const EMPTY_STEPS: never[] = []
+
 export function GateCard({ request }: { request: ChatRequest }) {
-  const state = useApp()
+  const runAction = useApp((state) => state.run)
+  const stoppedAt = useApp((state) => (request.taskId !== null ? recordIndexes(selectRecords(state)).chatById.get(request.taskId)?.stoppedAt ?? null : null))
+  const runSteps = useApp((state) => (request.runId !== null ? recordIndexes(selectRecords(state)).stepsByRun.get(request.runId) ?? EMPTY_STEPS : EMPTY_STEPS))
   const [runPending, busy] = usePendingAction()
   const [expanded, setExpanded] = useState(false)
   const detailsID = useId()
-  const records = selectRecords(state)
   const [stop, stopBusy] = useStopTask(request.taskId)
-  const stoppedAt = records.chats.find((chat) => chat.id === request.taskId)?.stoppedAt ?? null
   const open = request.status === 'open' && request.runId !== null
   const current = gateState(open, stoppedAt !== null, expanded)
-  const reported = records.steps
-    .filter((step) => step.runId === request.runId)
+  const reported = [...runSteps]
     .sort((a, b) => b.id - a.id)
     .map((step) => gateFindings(step.output))
     .find((findings) => findings.length > 0)
@@ -82,7 +84,7 @@ export function GateCard({ request }: { request: ChatRequest }) {
   const warnings = findings.length - decisions
   const resolve = async (approved: boolean) => {
     await runPending(
-      () => state.run(async (commands) => {
+      () => runAction(async (commands) => {
         await commands.resolveGates(request.runId!, approved, request.id)
         return true
       }, 'Couldn’t answer the approval'),

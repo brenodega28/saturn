@@ -733,11 +733,14 @@ public final class MergeQueue {
         refresh()
     }
 
-    public func refresh() {
-        let fresh = (try? liveEntries()) ?? entries
-        guard fresh != entries else { return }
-        entries = fresh
-        onChange?()
+    @discardableResult
+    public func refresh() -> Bool {
+        guard let fresh = try? liveEntries() else { return false }
+        if fresh != entries {
+            entries = fresh
+            onChange?()
+        }
+        return true
     }
 
     private func liveEntries() throws -> [MergeQueueEntry] {

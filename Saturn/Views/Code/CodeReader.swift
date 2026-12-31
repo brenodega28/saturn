@@ -17,8 +17,8 @@ struct CodeReader: View {
                 let lines = browser.lines(path)
                 let language = CodeLanguage(path: path)
                 let markdownMode = markdownMode(for: path, language: language)
-                let symbols = CodeOutline.symbols(lines, language: language)
-                let current = symbols.last { $0.line <= browser.focusLine }
+                let symbols = browser.symbols(for: path)
+                let current = Self.activeSymbol(in: symbols, at: browser.focusLine)
                 FileBar(browser: browser, path: path, symbol: markdownMode == .rendered ? nil : current, markdownMode: markdownModeBinding(for: path, mode: markdownMode)) {
                     workspace.setTab(.changes, for: project)
                 }
@@ -62,6 +62,23 @@ struct CodeReader: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private static func activeSymbol(in symbols: [CodeSymbol], at line: Int) -> CodeSymbol? {
+        guard !symbols.isEmpty else { return nil }
+        var low = 0
+        var high = symbols.count - 1
+        var best: Int?
+        while low <= high {
+            let mid = low + (high - low) / 2
+            if symbols[mid].line <= line {
+                best = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return best.map { symbols[$0] }
     }
 
     private func markdownMode(for path: String, language: CodeLanguage) -> MarkdownReaderMode? {

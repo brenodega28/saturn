@@ -99,6 +99,7 @@ public final class AgentRuntime {
     @ObservationIgnored public var onClaudeModelVersionsChange: (@MainActor ([String: String]) -> Void)?
     public var isClaudeAccountReady = true
     public var isAntigravityAccountReady = true
+    @ObservationIgnored var isProviderCheckPending = false
     public var providerLimitCooldown: Duration = .seconds(900)
     public var chatOwnerContextLimit = ContextRollover.defaultChatOwnerLimit
     public var builderReworkContextLimit = ContextRollover.defaultBuilderReworkLimit
@@ -215,6 +216,30 @@ public final class AgentRuntime {
     }
 
     var loadedSessions: [AgentSession] { Array(sessions.values) }
+
+    func loadedSession(id: Int64) -> AgentSession? { sessions[id] }
+
+    func evictSession(id: Int64) {
+        guard let session = sessions[id], !session.hasProcess, !session.isQueued, !session.isStopping,
+              session.queuedTurns.isEmpty, !settingUp.contains(id) else { return }
+        session.releaseResources()
+        sessions.removeValue(forKey: id)
+    }
+
+    public func evictIdleSessions() {
+        let archived = sessions.values.filter { session in
+            session.agent.archivedAt != nil
+                && !session.hasProcess
+                && !session.isQueued
+                && !session.isStopping
+                && session.queuedTurns.isEmpty
+                && !settingUp.contains(session.id)
+        }
+        for session in archived {
+            session.releaseResources()
+            sessions.removeValue(forKey: session.id)
+        }
+    }
 
     public func sessions(inProject projectId: Int64) throws -> [AgentSession] {
         try database.agents(inProject: projectId).compactMap { session(for: $0) }
@@ -591,7 +616,7 @@ public final class AgentRuntime {
     }
 
     public func isProviderAvailable(_ provider: AgentProvider, at now: Date = .now) -> Bool {
-        guard !isProviderLimited(provider, at: now) else { return false }
+        guard !isProviderCheckPending, !isProviderLimited(provider, at: now) else { return false }
         switch provider {
         case .claude:
             return claudeExecutable != nil && providerMode != nil && isClaudeAccountReady

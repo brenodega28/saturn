@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import type { ChatSummary } from '../chats'
 import { STAGE_TONE, waitingLabel } from '../chats'
 import { TASK_GROUP_TITLES, projectSpend, stepText, taskGroups } from '../commanderPanel'
@@ -11,16 +12,20 @@ import { StageGlyph } from './StageGlyph'
 import { Icon } from '../ui'
 
 export function CommanderPane({ summary }: { summary: ChatSummary }) {
-  const state = useApp()
-  const live = selectLive(state)
-  const records = selectRecords(state)
+  const summaries = useApp(selectSummaries)
+  const records = useApp(selectRecords)
+  const mergeQueue = useApp((state) => selectLive(state).mergeQueue)
+  const planLimits = useApp((state) => selectLive(state).planLimits)
   const isGeneral = summary.project.kind === 'global'
   const projectID = isGeneral ? null : summary.project.id
-  const groups = taskGroups(selectSummaries(state).open, projectID)
-  const queue = live.mergeQueue
-    .filter((entry) => entry.state !== 'merged' && entry.state !== 'removed' && (projectID === null || entry.projectId === projectID))
-    .sort((left, right) => left.projectId - right.projectId || left.position - right.position)
-  const spend = projectSpend(records, projectID)
+  const groups = useMemo(() => taskGroups(summaries.open, projectID), [summaries.open, projectID])
+  const queue = useMemo(
+    () => mergeQueue
+      .filter((entry) => entry.state !== 'merged' && entry.state !== 'removed' && (projectID === null || entry.projectId === projectID))
+      .sort((left, right) => left.projectId - right.projectId || left.position - right.position),
+    [mergeQueue, projectID],
+  )
+  const spend = useMemo(() => projectSpend(records, projectID), [records, projectID])
   return (
     <div className="pane">
       <section className="section" aria-label="Tasks">
@@ -37,7 +42,7 @@ export function CommanderPane({ summary }: { summary: ChatSummary }) {
       </section>
       <QueueSection entries={queue} />
       {!isGeneral && <OriginCard projectId={summary.project.id} />}
-      <SpendSection today={spend.today} week={spend.week} limits={live.planLimits} />
+      <SpendSection today={spend.today} week={spend.week} limits={planLimits} />
       <RunAppCard command={summary.project.runCommand} />
     </div>
   )
@@ -45,8 +50,8 @@ export function CommanderPane({ summary }: { summary: ChatSummary }) {
 
 function TaskRow({ task, group, showProject }: { task: ChatSummary; group: string; showProject: boolean }) {
   const openChat = useApp((state) => state.openChat)
-  const live = useApp(selectLive)
-  const sub = group === 'running' ? stepText(task, live) : group === 'waiting' ? waitingLabel(task.waitingOn) : null
+  const liveAgents = useApp((state) => selectLive(state).agents)
+  const sub = group === 'running' ? stepText(task, { agents: liveAgents } as Parameters<typeof stepText>[1]) : group === 'waiting' ? waitingLabel(task.waitingOn) : null
   const detail = [showProject ? task.project.name : null, task.taskMachine?.name ?? null, sub].filter(Boolean).join(' · ')
   return (
     <button type="button" className="task-row" onClick={() => openChat(task.chat.id, task.daemonID)}>

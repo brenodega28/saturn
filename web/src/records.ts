@@ -1,6 +1,6 @@
 import { parse as parseYAML } from 'yaml'
 import type { GrillLevel, PlanLimitGuard, PlanMode, ProjectKind } from './protocol'
-import type { Replica, Row, Value } from './replica'
+import type { Replica, Row, TableDelta, Value } from './replica'
 
 export interface Project {
   id: number
@@ -306,6 +306,12 @@ function toRunStep(row: Row): RunStep {
   }
 }
 
+function toUsage(row: Row): UsageEntry {
+  return {
+    runId: optionalNum(row.runId), agentId: optionalNum(row.agentId), costUSD: num(row.costUSD), recordedAt: date(row.recordedAt),
+  }
+}
+
 export function agentKind(agent: Pick<Agent, 'role'>): AgentKind {
   return kindOf(agent.role) ?? guessKind(agent.role)
 }
@@ -320,15 +326,49 @@ export function guessKind(role: string): AgentKind {
 
 export const PIPELINE_MAX_ROUNDS = 3
 
+const MAX_LEGACY_CACHE = 512
+const MAX_ENGINE_STATE_CACHE = 4096
 const legacyCache = new Map<string, Pipeline | null>()
+const engineStateCache = new Map<string, { hold: RunHold | null; pipeline: Pipeline }>()
+const DEFAULT_PIPELINE = deliveryPipeline([])
+const EMPTY_ENGINE_STATE = { hold: null, pipeline: DEFAULT_PIPELINE }
+
+function parseEngineState(raw: string): { hold: RunHold | null; pipeline: Pipeline } {
+  if (!raw || raw === '{}') return EMPTY_ENGINE_STATE
+  const cached = engineStateCache.get(raw)
+  if (cached) return cached
+  let hold: RunHold | null = null
+  let pipeline = DEFAULT_PIPELINE
+  try {
+    const state = JSON.parse(raw) as { hold?: RunHold; crew?: { checkers?: PipelineChecker[] } }
+    hold = state.hold ?? null
+    const checkers = (state.crew?.checkers ?? []).filter((checker) => typeof checker?.name === 'string')
+    if (checkers.length > 0) pipeline = deliveryPipeline(checkers)
+  } catch {
+    // malformed engine state falls back to empty hold + default pipeline
+  }
+  const entry = { hold, pipeline }
+  if (engineStateCache.size >= MAX_ENGINE_STATE_CACHE) {
+    const oldest = engineStateCache.keys().next().value
+    if (oldest !== undefined) engineStateCache.delete(oldest)
+  }
+  engineStateCache.set(raw, entry)
+  return entry
+}
 
 export function runPipeline(run: Pick<Run, 'workflowSnapshot' | 'engineState'>): Pipeline {
-  return (run.workflowSnapshot ? cachedLegacyPipeline(run.workflowSnapshot) : null) ?? deliveryPipeline(runCrew(run.engineState))
+  return (run.workflowSnapshot ? cachedLegacyPipeline(run.workflowSnapshot) : null) ?? parseEngineState(run.engineState).pipeline
 }
 
 function cachedLegacyPipeline(snapshot: string): Pipeline | null {
-  if (!legacyCache.has(snapshot)) legacyCache.set(snapshot, legacyPipeline(snapshot))
-  return legacyCache.get(snapshot) ?? null
+  if (legacyCache.has(snapshot)) return legacyCache.get(snapshot) ?? null
+  const parsed = legacyPipeline(snapshot)
+  if (legacyCache.size >= MAX_LEGACY_CACHE) {
+    const oldest = legacyCache.keys().next().value
+    if (oldest !== undefined) legacyCache.delete(oldest)
+  }
+  legacyCache.set(snapshot, parsed)
+  return parsed
 }
 
 function deliveryPipeline(checkers: PipelineChecker[]): Pipeline {
@@ -342,15 +382,6 @@ function deliveryPipeline(checkers: PipelineChecker[]): Pipeline {
       { id: 'approve', kind: 'approve', title: 'You approve' },
       { id: 'merge', kind: 'merge', title: 'Merge' },
     ],
-  }
-}
-
-function runCrew(engineState: string): PipelineChecker[] {
-  try {
-    const state = JSON.parse(engineState) as { crew?: { checkers?: PipelineChecker[] } }
-    return (state.crew?.checkers ?? []).filter((checker) => typeof checker?.name === 'string')
-  } catch {
-    return []
   }
 }
 
@@ -387,14 +418,11 @@ function legacyKind(type: string, agent: AgentKind | undefined): StepKind | null
   return 'check'
 }
 
+const HOLD_STATUSES = new Set<string>(['waitingOnYou', 'running', 'paused', 'pending', 'interrupted'])
+
 export function runHold(run: Pick<Run, 'engineState' | 'status'>): RunHold | null {
-  if (!['waitingOnYou', 'running', 'paused', 'pending', 'interrupted'].includes(run.status)) return null
-  try {
-    const state = JSON.parse(run.engineState) as { hold?: RunHold }
-    return state.hold ?? null
-  } catch {
-    return null
-  }
+  if (!HOLD_STATUSES.has(run.status)) return null
+  return parseEngineState(run.engineState).hold
 }
 
 export function isActiveRun(run: Pick<Run, 'status'>): boolean {
@@ -418,6 +446,13 @@ export interface Evidence {
   title: string
 }
 
+export interface UsageEntry {
+  runId: number | null
+  agentId: number | null
+  costUSD: number
+  recordedAt: Date | null
+}
+
 function toPin(row: Row): ReviewPin {
   return {
     id: row.rowid, runId: num(row.runId), file: text(row.file), startLine: num(row.startLine), title: text(row.title), status: text(row.status),
@@ -439,22 +474,434 @@ export interface Records {
   messages: ChatMessage[]
   requests: ChatRequest[]
   steps: RunStep[]
-  usage: Array<{ runId: number | null; agentId: number | null; costUSD: number; recordedAt: Date | null }>
+  usage: UsageEntry[]
+}
+
+export interface ChatMessageStats {
+  count: number
+  lastNonUserAt: Date | null
+  openProposals: number
+  pendingPermissions: number
+  unansweredPermissions: number
+}
+
+export interface RecordIndexes {
+  chatById: Map<number, Chat>
+  runById: Map<number, Run>
+  agentById: Map<number, Agent>
+  messagesByTask: Map<number, ChatMessage[]>
+  messageStatsByTask: Map<number, ChatMessageStats>
+  requestsByTask: Map<number, ChatRequest[]>
+  runsByTask: Map<number, Run[]>
+  stepsByRun: Map<number, RunStep[]>
+  agentsByRun: Map<number, Agent[]>
+  childTasksByParent: Map<number, Chat[]>
+  ownerByTask: Map<number, Agent>
+}
+
+interface TableCache<T> {
+  byId: Map<number, T>
+  indexById: Map<number, number>
+  list: T[]
+}
+
+interface ReplicaRecordsCache {
+  version: number
+  snapshotVersion: number
+  pins: TableCache<ReviewPin>
+  evidence: TableCache<Evidence>
+  projects: TableCache<Project>
+  chats: TableCache<Chat>
+  runs: TableCache<Run>
+  agents: TableCache<Agent>
+  messages: TableCache<ChatMessage>
+  requests: TableCache<ChatRequest>
+  steps: TableCache<RunStep>
+  usage: TableCache<UsageEntry>
+  indexes: RecordIndexes
+  records: Records
+}
+
+const replicaCache = new WeakMap<Replica, ReplicaRecordsCache>()
+const indexesCache = new WeakMap<Records, RecordIndexes>()
+
+function buildTableCache<T>(replica: Replica, tableName: string, decode: (row: Row) => T, include?: (value: T) => boolean): TableCache<T> {
+  const byId = new Map<number, T>()
+  const indexById = new Map<number, number>()
+  const list: T[] = []
+  const table = replica.tables.get(tableName)
+  if (table) {
+    for (const [rowid, row] of table) {
+      const value = decode(row)
+      if (include && !include(value)) continue
+      byId.set(rowid, value)
+      indexById.set(rowid, list.length)
+      list.push(value)
+    }
+  }
+  return { byId, indexById, list }
+}
+
+function updateTableCache<T>(
+  cache: TableCache<T>,
+  replica: Replica,
+  tableName: string,
+  rowIDs: Set<number>,
+  decode: (row: Row) => T,
+  include?: (value: T) => boolean,
+): { next: TableCache<T>; removed: T[]; added: T[] } {
+  const table = replica.tables.get(tableName)
+  const byId = cache.byId
+  const indexById = cache.indexById
+  const removed: T[] = []
+  const added: T[] = []
+  let list: T[] | null = null
+  let needsRebuild = false
+
+  for (const rowID of rowIDs) {
+    const prev = byId.get(rowID)
+    const raw = table?.get(rowID)
+    const nextValue = raw ? decode(raw) : undefined
+    const keep = nextValue !== undefined && (!include || include(nextValue))
+
+    if (!keep) {
+      if (prev !== undefined) {
+        removed.push(prev)
+        byId.delete(rowID)
+        needsRebuild = true
+      }
+      continue
+    }
+
+    if (prev !== undefined) {
+      removed.push(prev)
+      added.push(nextValue)
+      byId.set(rowID, nextValue)
+      if (!needsRebuild) {
+        list ??= cache.list.slice()
+        const idx = indexById.get(rowID)
+        if (idx !== undefined) list[idx] = nextValue
+        else needsRebuild = true
+      }
+    } else {
+      added.push(nextValue)
+      byId.set(rowID, nextValue)
+      if (!needsRebuild) {
+        list ??= cache.list.slice()
+        indexById.set(rowID, list.length)
+        list.push(nextValue)
+      }
+    }
+  }
+
+  if (needsRebuild) {
+    const rebuilt: T[] = []
+    indexById.clear()
+    for (const [id, item] of byId) {
+      indexById.set(id, rebuilt.length)
+      rebuilt.push(item)
+    }
+    return { next: { byId, indexById, list: rebuilt }, removed, added }
+  }
+
+  return { next: { byId, indexById, list: list ?? cache.list }, removed, added }
+}
+
+function pushGrouped<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const existing = map.get(key)
+  if (existing) existing.push(value)
+  else map.set(key, [value])
+}
+
+export function isUnansweredPermission(message: ChatMessage): boolean {
+  return message.kind === 'permission' && (message.permissionStatus ?? 'pending') === 'pending'
+}
+
+function computeMessageStats(messages: ChatMessage[]): ChatMessageStats {
+  let lastNonUserAt: Date | null = null
+  let openProposals = 0
+  let pendingPermissions = 0
+  let unansweredPermissions = 0
+  for (const message of messages) {
+    if (message.kind !== 'user' && (!lastNonUserAt || message.createdAt > lastNonUserAt)) lastNonUserAt = message.createdAt
+    if (message.kind === 'proposal' && message.status === 'open') openProposals++
+    if (message.kind === 'permission' && message.permissionStatus === 'pending') pendingPermissions++
+    if (isUnansweredPermission(message)) unansweredPermissions++
+  }
+  return { count: messages.length, lastNonUserAt, openProposals, pendingPermissions, unansweredPermissions }
+}
+
+function buildChatIndexes(chats: Chat[]) {
+  const chatById = new Map<number, Chat>()
+  const childTasksByParent = new Map<number, Chat[]>()
+  for (const chat of chats) {
+    chatById.set(chat.id, chat)
+    if (chat.kind === 'task' && chat.parentChatId !== null && !chat.closedAt && !chat.closeReason) {
+      pushGrouped(childTasksByParent, chat.parentChatId, chat)
+    }
+  }
+  return { chatById, childTasksByParent }
+}
+
+function buildRunIndexes(runs: Run[]) {
+  const runById = new Map<number, Run>()
+  const runsByTask = new Map<number, Run[]>()
+  for (const run of runs) {
+    runById.set(run.id, run)
+    pushGrouped(runsByTask, run.taskId, run)
+  }
+  return { runById, runsByTask }
+}
+
+function buildAgentIndexes(agents: Agent[]) {
+  const agentById = new Map<number, Agent>()
+  const agentsByRun = new Map<number, Agent[]>()
+  const ownerByTask = new Map<number, Agent>()
+  for (const agent of agents) {
+    agentById.set(agent.id, agent)
+    if (agent.runId !== null) pushGrouped(agentsByRun, agent.runId, agent)
+    if (agent.taskId !== null) {
+      const current = ownerByTask.get(agent.taskId)
+      if (!current || agent.id < current.id) ownerByTask.set(agent.taskId, agent)
+    }
+  }
+  return { agentById, agentsByRun, ownerByTask }
+}
+
+function buildMessageIndexes(messages: ChatMessage[]) {
+  const messagesByTask = new Map<number, ChatMessage[]>()
+  const messageStatsByTask = new Map<number, ChatMessageStats>()
+  for (const message of messages) {
+    pushGrouped(messagesByTask, message.taskId, message)
+    let stats = messageStatsByTask.get(message.taskId)
+    if (!stats) {
+      stats = { count: 0, lastNonUserAt: null, openProposals: 0, pendingPermissions: 0, unansweredPermissions: 0 }
+      messageStatsByTask.set(message.taskId, stats)
+    }
+    stats.count++
+    if (message.kind !== 'user' && (!stats.lastNonUserAt || message.createdAt > stats.lastNonUserAt)) {
+      stats.lastNonUserAt = message.createdAt
+    }
+    if (message.kind === 'proposal' && message.status === 'open') stats.openProposals++
+    if (message.kind === 'permission' && message.permissionStatus === 'pending') stats.pendingPermissions++
+    if (isUnansweredPermission(message)) stats.unansweredPermissions++
+  }
+  return { messagesByTask, messageStatsByTask }
+}
+
+function buildRequestIndexes(requests: ChatRequest[]) {
+  const requestsByTask = new Map<number, ChatRequest[]>()
+  for (const request of requests) {
+    if (request.taskId !== null) pushGrouped(requestsByTask, request.taskId, request)
+  }
+  return requestsByTask
+}
+
+function buildStepIndexes(steps: RunStep[]) {
+  const stepsByRun = new Map<number, RunStep[]>()
+  for (const step of steps) pushGrouped(stepsByRun, step.runId, step)
+  return stepsByRun
+}
+
+function buildIndexes(records: Records): RecordIndexes {
+  const { chatById, childTasksByParent } = buildChatIndexes(records.chats ?? [])
+  const { runById, runsByTask } = buildRunIndexes(records.runs ?? [])
+  const { agentById, agentsByRun, ownerByTask } = buildAgentIndexes(records.agents ?? [])
+  const { messagesByTask, messageStatsByTask } = buildMessageIndexes(records.messages ?? [])
+  const requestsByTask = buildRequestIndexes(records.requests ?? [])
+  const stepsByRun = buildStepIndexes(records.steps ?? [])
+  return {
+    chatById, runById, agentById, messagesByTask, messageStatsByTask,
+    requestsByTask, runsByTask, stepsByRun, agentsByRun, childTasksByParent, ownerByTask,
+  }
+}
+
+export function recordIndexes(records: Records): RecordIndexes {
+  let indexes = indexesCache.get(records)
+  if (!indexes) {
+    indexes = buildIndexes(records)
+    indexesCache.set(records, indexes)
+  }
+  return indexes
+}
+
+export function withFilteredAgents(records: Records, filter: (agent: Agent) => boolean): Records {
+  const prevIndexes = recordIndexes(records)
+  const filtered = records.agents.filter(filter)
+  if (filtered.length === records.agents.length) return records
+  const next: Records = { ...records, agents: filtered }
+  const { agentById, agentsByRun, ownerByTask } = buildAgentIndexes(filtered)
+  indexesCache.set(next, { ...prevIndexes, agentById, agentsByRun, ownerByTask })
+  return next
+}
+
+function updateMessagesByTask(
+  prevMap: Map<number, ChatMessage[]>,
+  prevStats: Map<number, ChatMessageStats>,
+  removed: ChatMessage[],
+  added: ChatMessage[],
+): { messagesByTask: Map<number, ChatMessage[]>; messageStatsByTask: Map<number, ChatMessageStats> } {
+  const touchedTasks = new Set<number>()
+  for (const msg of removed) touchedTasks.add(msg.taskId)
+  for (const msg of added) touchedTasks.add(msg.taskId)
+  if (touchedTasks.size === 0) return { messagesByTask: prevMap, messageStatsByTask: prevStats }
+
+  const messagesByTask = new Map(prevMap)
+  const messageStatsByTask = new Map(prevStats)
+
+  if (removed.length === 0) {
+    for (const msg of added) {
+      const existing = messagesByTask.get(msg.taskId)
+      const nextList = existing ? [...existing, msg] : [msg]
+      messagesByTask.set(msg.taskId, nextList)
+      const prev = messageStatsByTask.get(msg.taskId)
+      const lastNonUserAt = msg.kind !== 'user' && (!prev?.lastNonUserAt || msg.createdAt > prev.lastNonUserAt)
+        ? msg.createdAt
+        : prev?.lastNonUserAt ?? null
+      messageStatsByTask.set(msg.taskId, {
+        count: (prev?.count ?? 0) + 1,
+        lastNonUserAt,
+        openProposals: (prev?.openProposals ?? 0) + (msg.kind === 'proposal' && msg.status === 'open' ? 1 : 0),
+        pendingPermissions: (prev?.pendingPermissions ?? 0) + (msg.kind === 'permission' && msg.permissionStatus === 'pending' ? 1 : 0),
+        unansweredPermissions: (prev?.unansweredPermissions ?? 0) + (isUnansweredPermission(msg) ? 1 : 0),
+      })
+    }
+    return { messagesByTask, messageStatsByTask }
+  }
+
+  const removedIds = new Set(removed.map((msg) => msg.id))
+  const addedByTask = new Map<number, ChatMessage[]>()
+  for (const msg of added) pushGrouped(addedByTask, msg.taskId, msg)
+
+  for (const taskId of touchedTasks) {
+    const base = (messagesByTask.get(taskId) ?? []).filter((msg) => !removedIds.has(msg.id))
+    const incoming = addedByTask.get(taskId)
+    if (incoming) base.push(...incoming)
+    if (base.length === 0) {
+      messagesByTask.delete(taskId)
+      messageStatsByTask.delete(taskId)
+    } else {
+      messagesByTask.set(taskId, base)
+      messageStatsByTask.set(taskId, computeMessageStats(base))
+    }
+  }
+  return { messagesByTask, messageStatsByTask }
+}
+
+function groupDeltas(deltas: TableDelta[]): Map<string, Set<number>> {
+  const byTable = new Map<string, Set<number>>()
+  for (const delta of deltas) {
+    let ids = byTable.get(delta.table)
+    if (!ids) {
+      ids = new Set()
+      byTable.set(delta.table, ids)
+    }
+    ids.add(delta.rowID)
+  }
+  return byTable
 }
 
 export function readRecords(replica: Replica): Records {
-  return {
-    pins: replica.rows('pin').map(toPin),
-    evidence: replica.rows('evidence').map(toEvidence),
-    projects: replica.rows('project').map(toProject),
-    chats: replica.rows('task').map(toChat),
-    runs: replica.rows('run').map(toRun),
-    agents: replica.rows('agent').map(toAgent),
-    messages: replica.rows('chatMessage').map(toChatMessage).filter((message) => !message.clearedAt),
-    requests: replica.rows('chatRequest').map(toChatRequest),
-    steps: replica.rows('runStep').map(toRunStep),
-    usage: replica.rows('usage').map((row) => ({
-      runId: optionalNum(row.runId), agentId: optionalNum(row.agentId), costUSD: num(row.costUSD), recordedAt: date(row.recordedAt),
-    })),
+  const cached = replicaCache.get(replica)
+  if (cached && cached.version === replica.version && cached.snapshotVersion === replica.snapshotVersion) {
+    return cached.records
   }
+
+  const deltas = cached ? replica.deltasSince(cached.version, cached.snapshotVersion) : null
+  if (cached && deltas !== null) {
+    if (deltas.length === 0) {
+      cached.version = replica.version
+      return cached.records
+    }
+    const byTable = groupDeltas(deltas)
+    let { pins, evidence, projects, chats, runs, agents, messages, requests, steps, usage, indexes } = cached
+    let nextIndexes = indexes
+
+    const pinIds = byTable.get('pin')
+    if (pinIds) pins = updateTableCache(pins, replica, 'pin', pinIds, toPin).next
+
+    const evidenceIds = byTable.get('evidence')
+    if (evidenceIds) evidence = updateTableCache(evidence, replica, 'evidence', evidenceIds, toEvidence).next
+
+    const projectIds = byTable.get('project')
+    if (projectIds) projects = updateTableCache(projects, replica, 'project', projectIds, toProject).next
+
+    const chatIds = byTable.get('task')
+    if (chatIds) {
+      chats = updateTableCache(chats, replica, 'task', chatIds, toChat).next
+      const { chatById, childTasksByParent } = buildChatIndexes(chats.list)
+      nextIndexes = { ...nextIndexes, chatById, childTasksByParent }
+    }
+
+    const runIds = byTable.get('run')
+    if (runIds) {
+      runs = updateTableCache(runs, replica, 'run', runIds, toRun).next
+      const { runById, runsByTask } = buildRunIndexes(runs.list)
+      nextIndexes = { ...nextIndexes, runById, runsByTask }
+    }
+
+    const agentIds = byTable.get('agent')
+    if (agentIds) {
+      agents = updateTableCache(agents, replica, 'agent', agentIds, toAgent).next
+      const { agentById, agentsByRun, ownerByTask } = buildAgentIndexes(agents.list)
+      nextIndexes = { ...nextIndexes, agentById, agentsByRun, ownerByTask }
+    }
+
+    const messageIds = byTable.get('chatMessage')
+    if (messageIds) {
+      const updated = updateTableCache(messages, replica, 'chatMessage', messageIds, toChatMessage, (message) => !message.clearedAt)
+      messages = updated.next
+      const msgIdx = updateMessagesByTask(nextIndexes.messagesByTask, nextIndexes.messageStatsByTask, updated.removed, updated.added)
+      nextIndexes = { ...nextIndexes, ...msgIdx }
+    }
+
+    const requestIds = byTable.get('chatRequest')
+    if (requestIds) {
+      requests = updateTableCache(requests, replica, 'chatRequest', requestIds, toChatRequest).next
+      nextIndexes = { ...nextIndexes, requestsByTask: buildRequestIndexes(requests.list) }
+    }
+
+    const stepIds = byTable.get('runStep')
+    if (stepIds) {
+      steps = updateTableCache(steps, replica, 'runStep', stepIds, toRunStep).next
+      nextIndexes = { ...nextIndexes, stepsByRun: buildStepIndexes(steps.list) }
+    }
+
+    const usageIds = byTable.get('usage')
+    if (usageIds) usage = updateTableCache(usage, replica, 'usage', usageIds, toUsage).next
+
+    const records: Records = {
+      pins: pins.list, evidence: evidence.list, projects: projects.list, chats: chats.list, runs: runs.list,
+      agents: agents.list, messages: messages.list, requests: requests.list, steps: steps.list, usage: usage.list,
+    }
+    indexesCache.set(records, nextIndexes)
+    replicaCache.set(replica, {
+      version: replica.version, snapshotVersion: replica.snapshotVersion,
+      pins, evidence, projects, chats, runs, agents, messages, requests, steps, usage, indexes: nextIndexes, records,
+    })
+    return records
+  }
+
+  const pins = buildTableCache(replica, 'pin', toPin)
+  const evidence = buildTableCache(replica, 'evidence', toEvidence)
+  const projects = buildTableCache(replica, 'project', toProject)
+  const chats = buildTableCache(replica, 'task', toChat)
+  const runs = buildTableCache(replica, 'run', toRun)
+  const agents = buildTableCache(replica, 'agent', toAgent)
+  const messages = buildTableCache(replica, 'chatMessage', toChatMessage, (message) => !message.clearedAt)
+  const requests = buildTableCache(replica, 'chatRequest', toChatRequest)
+  const steps = buildTableCache(replica, 'runStep', toRunStep)
+  const usage = buildTableCache(replica, 'usage', toUsage)
+
+  const records: Records = {
+    pins: pins.list, evidence: evidence.list, projects: projects.list, chats: chats.list, runs: runs.list,
+    agents: agents.list, messages: messages.list, requests: requests.list, steps: steps.list, usage: usage.list,
+  }
+  const indexes = buildIndexes(records)
+  indexesCache.set(records, indexes)
+  replicaCache.set(replica, {
+    version: replica.version, snapshotVersion: replica.snapshotVersion,
+    pins, evidence, projects, chats, runs, agents, messages, requests, steps, usage, indexes, records,
+  })
+  return records
 }

@@ -1,6 +1,6 @@
 ---
 title: Skip the repo rating when onboarding an empty repo
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: "Changes the setup note and onboarding step, and adds tests", model: sonnet, model_reason: "Small, well-scoped change in about four files"}
@@ -26,13 +26,13 @@ Onboarding always ends by rating the repo, which is pointless when there is no c
 
 ## Acceptance criteria
 
-- [ ] Applying the setup in an effectively empty repo sends a note that does not ask for a rating and says onboarding is finished, and no rating timer is started
-- [ ] Emptiness is judged before the setup files are written, proven by a test that applies a real proposal to an empty repo
-- [ ] Applying the setup in a repo with source code still asks for the rating and starts its timer, as today
-- [ ] Step 8 of onboarding.yaml says to skip the rating when the repo is effectively empty
-- [ ] The version in onboarding.yaml is still 2
-- [ ] Typing /rate-repo and the re-rate button work as before in any repo
-- [ ] The Onboarding, SetupProposal, RepoRating and ProjectSetup test suites pass
+- [x] Applying the setup in an effectively empty repo sends a note that does not ask for a rating and says onboarding is finished, and no rating timer is started
+- [x] Emptiness is judged before the setup files are written, proven by a test that applies a real proposal to an empty repo
+- [x] Applying the setup in a repo with source code still asks for the rating and starts its timer, as today
+- [x] Step 8 of onboarding.yaml says to skip the rating when the repo is effectively empty
+- [x] The version in onboarding.yaml is still 2
+- [x] Typing /rate-repo and the re-rate button work as before in any repo
+- [x] The Onboarding, SetupProposal, RepoRating and ProjectSetup test suites pass
 
 ## Verification
 

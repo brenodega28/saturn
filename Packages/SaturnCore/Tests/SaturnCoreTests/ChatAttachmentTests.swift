@@ -41,19 +41,8 @@ enum TestImages {
 }
 
 enum StdinRecorder {
-    static func install(in harness: AgentHarness) throws {
-        let loop = "while IFS= read -r line; do\n"
-        #expect(FakeClaude.script.contains(loop))
-        let script = FakeClaude.script.replacingOccurrences(
-            of: loop, with: loop + "  printf '%s\\n' \"$line\" >> \"$FAKE_DIR/stdin.log\"\n"
-        )
-        let url = harness.bin.appending(path: "claude")
-        try "#!/bin/sh\n\(script)\n".write(to: url, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-    }
-
     static func lines(in harness: AgentHarness) -> [JSONValue] {
-        ((try? String(contentsOf: harness.bin.appending(path: "stdin.log"), encoding: .utf8)) ?? "")
+        ((try? String(contentsOf: harness.bin.appending(path: "turns.log"), encoding: .utf8)) ?? "")
             .split(separator: "\n").compactMap { JSONValue.parse(String($0)) }
     }
 
@@ -232,9 +221,8 @@ enum StdinRecorder {
     }
 
     @Test func imagesGoToTheProcessButTheTranscriptLogKeepsOnlyAPlaceholder() async throws {
-        let harness = try await AgentHarness.make()
+        let harness = try await AgentHarness.make(launcher: ClaudeProcessLauncher(drainGrace: .milliseconds(80)))
         defer { harness.cleanUp() }
-        try StdinRecorder.install(in: harness)
         let session = try await harness.spawn()
         try await waitUntil { session.agent.status == .idle }
 
@@ -257,9 +245,8 @@ enum StdinRecorder {
     }
 
     @Test func queuedMessagesKeepTheirImagesWhenJoined() async throws {
-        let harness = try await AgentHarness.make(mode: "slow")
+        let harness = try await AgentHarness.make(mode: "slow", launcher: ClaudeProcessLauncher(drainGrace: .milliseconds(80)))
         defer { harness.cleanUp() }
-        try StdinRecorder.install(in: harness)
         let session = try await harness.spawn()
         try await waitUntil { session.transcript.activeTool?.name == "Bash" }
 

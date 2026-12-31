@@ -72,65 +72,90 @@ public enum TranscriptItem: Sendable, Hashable, Identifiable {
 }
 
 public enum TranscriptLayout {
-    private final class MemoSlot: @unchecked Sendable {
+    private struct ToolRun: Sendable {
+        var calls: [(entry: TranscriptEntry, tool: ToolActivity)] = []
+
+        var kind: ToolKind? { calls.first.map { ToolKind(name: $0.tool.name) } }
+
+        func write(to items: inout [TranscriptItem]) {
+            if calls.count >= 2, let kind {
+                items.append(.group(ToolGroup(kind: kind, tools: calls.map(\.tool), id: calls[0].entry.id)))
+            } else {
+                for call in calls { items.append(.entry(call.entry)) }
+            }
+        }
+    }
+
+    private struct LayoutState: Sendable {
+        var entryCount = 0
+        var items: [TranscriptItem] = []
+        var trailingRun = ToolRun()
+        var itemsBeforeTrailingRun = 0
+        var subagentIDs: Set<String> = []
+        var orphanParents: Set<String> = []
+        var entryIDs: Set<Int> = []
+        var maxID = Int.min
+
+        func contains(_ entry: TranscriptEntry) -> Bool {
+            entry.id <= maxID && entryIDs.contains(entry.id)
+        }
+
+        func isRearranged(by entry: TranscriptEntry) -> Bool {
+            guard case .tool(let tool) = entry.content else { return false }
+            if let parent = tool.parentToolUseID, parent != tool.id, subagentIDs.contains(parent) { return true }
+            return ToolKind(name: tool.name) == .subagent && orphanParents.contains(tool.id)
+        }
+
+        func extended(by tail: [TranscriptEntry]) -> LayoutState {
+            var next = self
+            next.entryCount += tail.count
+            next.entryIDs.reserveCapacity(next.entryCount)
+            for entry in tail {
+                next.entryIDs.insert(entry.id)
+                next.maxID = max(next.maxID, entry.id)
+                if case .tool(let tool) = entry.content, ToolKind(name: tool.name) == .subagent {
+                    next.subagentIDs.insert(tool.id)
+                }
+            }
+            var children: [String: [TranscriptEntry]] = [:]
+            var topLevel: [TranscriptEntry] = []
+            topLevel.reserveCapacity(tail.count)
+            for entry in tail {
+                if case .tool(let tool) = entry.content,
+                   let parent = tool.parentToolUseID,
+                   parent != tool.id {
+                    if next.subagentIDs.contains(parent) {
+                        children[parent, default: []].append(entry)
+                        continue
+                    }
+                    next.orphanParents.insert(parent)
+                }
+                topLevel.append(entry)
+            }
+            var visited: Set<String> = []
+            next.trailingRun = layout(topLevel, children: children, visited: &visited, into: &next.items)
+            next.itemsBeforeTrailingRun = next.items.count
+            next.trailingRun.write(to: &next.items)
+            return next
+        }
+    }
+
+    private final class MemoSlot: Sendable {
         let entries: [TranscriptEntry]
         let baseAddress: UInt
-        let count: Int
-        let baseItems: [TranscriptItem]
         let latestTodos: [TodoItem]
-        let baseSubagentIDs: Set<String>
-        let baseOrphanParents: Set<String>
-        let baseEntryIDs: Set<Int>
-        let baseMaxID: Int
-        let trailingGroupKind: ToolKind?
-        let trailingGroupEntries: [(entry: TranscriptEntry, tool: ToolActivity)]
-        let itemsBeforeTrailingGroup: Int
+        let settled: LayoutState
+        let current: LayoutState
 
-        let settledCount: Int
-        let settledItems: [TranscriptItem]
-        let settledSubagentIDs: Set<String>
-        let settledOrphanParents: Set<String>
-        let settledEntryIDs: Set<Int>
-        let settledMaxID: Int
+        var count: Int { entries.count }
 
-        init(
-            entries: [TranscriptEntry],
-            baseAddress: UInt,
-            count: Int,
-            baseItems: [TranscriptItem],
-            latestTodos: [TodoItem],
-            baseSubagentIDs: Set<String>,
-            baseOrphanParents: Set<String>,
-            baseEntryIDs: Set<Int>,
-            baseMaxID: Int,
-            trailingGroupKind: ToolKind?,
-            trailingGroupEntries: [(entry: TranscriptEntry, tool: ToolActivity)],
-            itemsBeforeTrailingGroup: Int,
-            settledCount: Int,
-            settledItems: [TranscriptItem],
-            settledSubagentIDs: Set<String>,
-            settledOrphanParents: Set<String>,
-            settledEntryIDs: Set<Int>,
-            settledMaxID: Int
-        ) {
+        init(entries: [TranscriptEntry], extending settled: LayoutState) {
             self.entries = entries
-            self.baseAddress = baseAddress
-            self.count = count
-            self.baseItems = baseItems
-            self.latestTodos = latestTodos
-            self.baseSubagentIDs = baseSubagentIDs
-            self.baseOrphanParents = baseOrphanParents
-            self.baseEntryIDs = baseEntryIDs
-            self.baseMaxID = baseMaxID
-            self.trailingGroupKind = trailingGroupKind
-            self.trailingGroupEntries = trailingGroupEntries
-            self.itemsBeforeTrailingGroup = itemsBeforeTrailingGroup
-            self.settledCount = settledCount
-            self.settledItems = settledItems
-            self.settledSubagentIDs = settledSubagentIDs
-            self.settledOrphanParents = settledOrphanParents
-            self.settledEntryIDs = settledEntryIDs
-            self.settledMaxID = settledMaxID
+            baseAddress = bufferAddress(entries)
+            latestTodos = computeLatestTodos(in: entries)
+            current = settled.extended(by: Array(entries[settled.entryCount...]))
+            let isSettled = current.trailingRun.calls.isEmpty && entries.last.map(canSettle) == true
+            self.settled = isSettled ? current : settled
         }
     }
 
@@ -151,34 +176,19 @@ public enum TranscriptLayout {
     /// plus an optional trailing live item when `live` appends cleanly at the end.
     public static func splitItems(_ entries: [TranscriptEntry], live: TranscriptEntry? = nil) -> SplitItems {
         guard !entries.isEmpty || live != nil else { return SplitItems(prefix: [], trailing: nil) }
-        let slot = cachedSlot(for: entries)
-        guard let live else { return SplitItems(prefix: slot.baseItems, trailing: nil) }
-        if live.id <= slot.baseMaxID && slot.baseEntryIDs.contains(live.id) {
-            return SplitItems(prefix: slot.baseItems, trailing: nil)
+        let current = cachedSlot(for: entries).current
+        guard let live, !current.contains(live), !isHidden(live) else { return SplitItems(prefix: current.items, trailing: nil) }
+        if current.isRearranged(by: live) {
+            return SplitItems(prefix: LayoutState().extended(by: entries + [live]).items, trailing: nil)
         }
-        if case .tool(let tool) = live.content {
-            if let parent = tool.parentToolUseID,
-               slot.baseSubagentIDs.contains(parent),
-               parent != tool.id {
-                return SplitItems(prefix: computeFull(entries, live: live), trailing: nil)
-            }
-            if ToolKind(name: tool.name) == .subagent, slot.baseOrphanParents.contains(tool.id) {
-                return SplitItems(prefix: computeFull(entries, live: live), trailing: nil)
-            }
+        if case .tool(let tool) = live.content, tool.isFinished, current.trailingRun.kind == ToolKind(name: tool.name) {
+            var items = Array(current.items.prefix(current.itemsBeforeTrailingRun))
+            var run = current.trailingRun
+            run.calls.append((live, tool))
+            run.write(to: &items)
+            return SplitItems(prefix: items, trailing: nil)
         }
-        switch live.content {
-        case .thinking(let block) where block.isFinished && isBlank(block.text):
-            return SplitItems(prefix: slot.baseItems, trailing: nil)
-        case .assistant(let text) where !live.isStreaming && isBlank(text):
-            return SplitItems(prefix: slot.baseItems, trailing: nil)
-        case .tool(let tool) where tool.isFinished && ToolKind(name: tool.name).isGroupable:
-            if slot.trailingGroupKind == ToolKind(name: tool.name), let combined = applyLive(live, to: slot) {
-                return SplitItems(prefix: combined, trailing: nil)
-            }
-            return SplitItems(prefix: slot.baseItems, trailing: .entry(live))
-        default:
-            return SplitItems(prefix: slot.baseItems, trailing: .entry(live))
-        }
+        return SplitItems(prefix: current.items, trailing: .entry(live))
     }
 
     private static func existingSlot(for entries: [TranscriptEntry]) -> MemoSlot? {
@@ -200,32 +210,30 @@ public enum TranscriptLayout {
     private static func cachedSlot(for entries: [TranscriptEntry]) -> MemoSlot {
         if let hit = existingSlot(for: entries) { return hit }
 
-        let addr = bufferAddress(entries)
-        let count = entries.count
-        let prefixSlot: MemoSlot? = memoCache.withLock { slots in
-            slots.first { slot in
-                slot.settledCount > 0 && count >= slot.settledCount
-            }
-        }
-        if let slot = prefixSlot,
-           entries.prefix(slot.settledCount).elementsEqual(slot.entries.prefix(slot.settledCount)),
-           let built = buildFromSettledPrefix(entries, slot: slot) {
-            store(built)
-            return built
-        }
-
-        let built = buildSlot(for: entries, addr: addr)
+        let built = MemoSlot(entries: entries, extending: settledPrefix(of: entries))
         store(built)
         return built
     }
 
-    public static func items(_ entries: [TranscriptEntry], live: TranscriptEntry? = nil) -> [TranscriptItem] {
-        guard !entries.isEmpty || live != nil else { return [] }
-        let slot = cachedSlot(for: entries)
-        if let result = applyLive(live, to: slot) {
-            return result
+    private static func settledPrefix(of entries: [TranscriptEntry]) -> LayoutState {
+        let candidate = memoCache.withLock { slots in
+            slots.first { $0.settled.entryCount > 0 && entries.count >= $0.settled.entryCount }
         }
-        return computeFull(entries, live: live)
+        guard let candidate else { return LayoutState() }
+        let settled = candidate.settled
+        guard entries.prefix(settled.entryCount).elementsEqual(candidate.entries.prefix(settled.entryCount)),
+              !entries[settled.entryCount...].contains(where: settled.isRearranged) else { return LayoutState() }
+        return settled
+    }
+
+    public static func items(_ entries: [TranscriptEntry], live: TranscriptEntry? = nil) -> [TranscriptItem] {
+        let split = splitItems(entries, live: live)
+        guard let trailing = split.trailing else { return split.prefix }
+        var items: [TranscriptItem] = []
+        items.reserveCapacity(split.prefix.count + 1)
+        items.append(contentsOf: split.prefix)
+        items.append(trailing)
+        return items
     }
 
     private static func bufferAddress(_ entries: [TranscriptEntry]) -> UInt {
@@ -242,287 +250,53 @@ public enum TranscriptLayout {
         }
     }
 
-    private static func applyLive(_ live: TranscriptEntry?, to slot: MemoSlot) -> [TranscriptItem]? {
-        guard let live else { return slot.baseItems }
-        if live.id <= slot.baseMaxID && slot.baseEntryIDs.contains(live.id) {
-            return slot.baseItems
-        }
-        if case .tool(let tool) = live.content {
-            if let parent = tool.parentToolUseID,
-               slot.baseSubagentIDs.contains(parent),
-               parent != tool.id {
-                return nil
-            }
-            if ToolKind(name: tool.name) == .subagent, slot.baseOrphanParents.contains(tool.id) {
-                return nil
-            }
-        }
-        switch live.content {
-        case .thinking(let block) where block.isFinished && isBlank(block.text):
-            return slot.baseItems
-        case .assistant(let text) where !live.isStreaming && isBlank(text):
-            return slot.baseItems
-        case .tool(let tool) where tool.isFinished && ToolKind(name: tool.name).isGroupable:
+    private static func canSettle(_ last: TranscriptEntry) -> Bool {
+        guard !last.isStreaming else { return false }
+        switch last.content {
+        case .tool(let tool):
             let kind = ToolKind(name: tool.name)
-            if let trailingKind = slot.trailingGroupKind, trailingKind == kind {
-                var result = Array(slot.baseItems.prefix(slot.itemsBeforeTrailingGroup))
-                var tools = slot.trailingGroupEntries.map(\.tool)
-                tools.append(tool)
-                result.append(.group(ToolGroup(kind: kind, tools: tools, id: slot.trailingGroupEntries[0].entry.id)))
-                return result
-            }
-            var result: [TranscriptItem] = []
-            result.reserveCapacity(slot.baseItems.count + 1)
-            result.append(contentsOf: slot.baseItems)
-            result.append(.entry(live))
-            return result
-        default:
-            var result: [TranscriptItem] = []
-            result.reserveCapacity(slot.baseItems.count + 1)
-            result.append(contentsOf: slot.baseItems)
-            result.append(.entry(live))
-            return result
+            return tool.isFinished && kind != .subagent && !kind.isGroupable
+        case .thinking(let block): return block.isFinished
+        default: return true
         }
     }
 
-    private static func buildFromSettledPrefix(_ entries: [TranscriptEntry], slot: MemoSlot) -> MemoSlot? {
-        let tail = entries[slot.settledCount...]
-        for entry in tail {
-            if case .tool(let tool) = entry.content {
-                if let parent = tool.parentToolUseID,
-                   slot.settledSubagentIDs.contains(parent),
-                   parent != tool.id {
-                    return nil
-                }
-                if ToolKind(name: tool.name) == .subagent, slot.settledOrphanParents.contains(tool.id) {
-                    return nil
-                }
-            }
-        }
-        var subagentIDs = slot.settledSubagentIDs
-        for entry in tail {
-            if case .tool(let tool) = entry.content, ToolKind(name: tool.name) == .subagent {
-                subagentIDs.insert(tool.id)
-            }
-        }
-        var orphanParents = slot.settledOrphanParents
-        var children: [String: [TranscriptEntry]] = [:]
-        var topLevel: [TranscriptEntry] = []
-        topLevel.reserveCapacity(tail.count)
-        for entry in tail {
-            if case .tool(let tool) = entry.content,
-               let parent = tool.parentToolUseID,
-               parent != tool.id {
-                if subagentIDs.contains(parent) {
-                    children[parent, default: []].append(entry)
-                } else {
-                    orphanParents.insert(parent)
-                    topLevel.append(entry)
-                }
-            } else {
-                topLevel.append(entry)
-            }
-        }
-        var visited = slot.settledSubagentIDs
-        let (tailItems, trailingKind, trailingEntries, tailBeforeTrailing) = layoutWithTrailing(topLevel, children: children, visited: &visited)
-        var baseItems = slot.settledItems
-        baseItems.reserveCapacity(slot.settledItems.count + tailItems.count)
-        baseItems.append(contentsOf: tailItems)
-
-        var entryIDs = slot.settledEntryIDs
-        var maxID = slot.settledMaxID
-        for entry in tail {
-            entryIDs.insert(entry.id)
-            if entry.id > maxID { maxID = entry.id }
-        }
-
-        let (settledCount, settledItems, settledSubs, settledOrphans, settledIDs, settledMax) = computeSettled(
-            entries: entries, baseItems: baseItems, existingSlot: slot,
-            baseSubagentIDs: subagentIDs, baseOrphanParents: orphanParents, baseEntryIDs: entryIDs, baseMaxID: maxID,
-            trailingEntriesEmpty: trailingEntries.isEmpty
-        )
-        return MemoSlot(
-            entries: entries,
-            baseAddress: bufferAddress(entries),
-            count: entries.count,
-            baseItems: baseItems,
-            latestTodos: computeLatestTodos(in: entries),
-            baseSubagentIDs: subagentIDs,
-            baseOrphanParents: orphanParents,
-            baseEntryIDs: entryIDs,
-            baseMaxID: maxID,
-            trailingGroupKind: trailingKind,
-            trailingGroupEntries: trailingEntries,
-            itemsBeforeTrailingGroup: slot.settledItems.count + tailBeforeTrailing,
-            settledCount: settledCount,
-            settledItems: settledItems,
-            settledSubagentIDs: settledSubs,
-            settledOrphanParents: settledOrphans,
-            settledEntryIDs: settledIDs,
-            settledMaxID: settledMax
-        )
-    }
-
-    private static func buildSlot(for entries: [TranscriptEntry], addr: UInt) -> MemoSlot {
-        var subagentIDs: Set<String> = []
-        var entryIDs: Set<Int> = []
-        entryIDs.reserveCapacity(entries.count)
-        var maxID = Int.min
-        for entry in entries {
-            entryIDs.insert(entry.id)
-            if entry.id > maxID { maxID = entry.id }
-            if case .tool(let tool) = entry.content, ToolKind(name: tool.name) == .subagent {
-                subagentIDs.insert(tool.id)
-            }
-        }
-        var orphanParents: Set<String> = []
-        var children: [String: [TranscriptEntry]] = [:]
-        var topLevel: [TranscriptEntry] = []
-        topLevel.reserveCapacity(entries.count)
-        for entry in entries {
-            if case .tool(let tool) = entry.content,
-               let parent = tool.parentToolUseID,
-               parent != tool.id {
-                if subagentIDs.contains(parent) {
-                    children[parent, default: []].append(entry)
-                } else {
-                    orphanParents.insert(parent)
-                    topLevel.append(entry)
-                }
-            } else {
-                topLevel.append(entry)
-            }
-        }
-        var visited: Set<String> = []
-        let (baseItems, trailingKind, trailingEntries, itemsBeforeTrailing) = layoutWithTrailing(topLevel, children: children, visited: &visited)
-        let (settledCount, settledItems, settledSubs, settledOrphans, settledIDs, settledMax) = computeSettled(
-            entries: entries, baseItems: baseItems, existingSlot: nil,
-            baseSubagentIDs: subagentIDs, baseOrphanParents: orphanParents, baseEntryIDs: entryIDs, baseMaxID: maxID,
-            trailingEntriesEmpty: trailingEntries.isEmpty
-        )
-        return MemoSlot(
-            entries: entries,
-            baseAddress: addr,
-            count: entries.count,
-            baseItems: baseItems,
-            latestTodos: computeLatestTodos(in: entries),
-            baseSubagentIDs: subagentIDs,
-            baseOrphanParents: orphanParents,
-            baseEntryIDs: entryIDs,
-            baseMaxID: maxID,
-            trailingGroupKind: trailingKind,
-            trailingGroupEntries: trailingEntries,
-            itemsBeforeTrailingGroup: itemsBeforeTrailing,
-            settledCount: settledCount,
-            settledItems: settledItems,
-            settledSubagentIDs: settledSubs,
-            settledOrphanParents: settledOrphans,
-            settledEntryIDs: settledIDs,
-            settledMaxID: settledMax
-        )
-    }
-
-    private static func computeSettled(
-        entries: [TranscriptEntry],
-        baseItems: [TranscriptItem],
-        existingSlot: MemoSlot?,
-        baseSubagentIDs: Set<String>,
-        baseOrphanParents: Set<String>,
-        baseEntryIDs: Set<Int>,
-        baseMaxID: Int,
-        trailingEntriesEmpty: Bool
-    ) -> (Int, [TranscriptItem], Set<String>, Set<String>, Set<Int>, Int) {
-        if trailingEntriesEmpty, let last = entries.last, !last.isStreaming {
-            var lastIsSafe = true
-            switch last.content {
-            case .tool(let tool) where !tool.isFinished || ToolKind(name: tool.name) == .subagent || ToolKind(name: tool.name).isGroupable:
-                lastIsSafe = false
-            case .thinking(let block) where !block.isFinished:
-                lastIsSafe = false
-            default:
-                break
-            }
-            if lastIsSafe {
-                return (entries.count, baseItems, baseSubagentIDs, baseOrphanParents, baseEntryIDs, baseMaxID)
-            }
-        }
-        if let existingSlot {
-            return (
-                existingSlot.settledCount,
-                existingSlot.settledItems,
-                existingSlot.settledSubagentIDs,
-                existingSlot.settledOrphanParents,
-                existingSlot.settledEntryIDs,
-                existingSlot.settledMaxID
-            )
-        }
-        return (0, [], [], [], [], Int.min)
-    }
-
-    private static func computeFull(_ entries: [TranscriptEntry], live: TranscriptEntry?) -> [TranscriptItem] {
-        var all = entries
-        if let live, !entries.contains(where: { $0.id == live.id }) { all.append(live) }
-        let subagentIDs = Set(all.compactMap { entry -> String? in
-            guard case .tool(let tool) = entry.content, ToolKind(name: tool.name) == .subagent else { return nil }
-            return tool.id
-        })
-        var children: [String: [TranscriptEntry]] = [:]
-        var topLevel: [TranscriptEntry] = []
-        topLevel.reserveCapacity(all.count)
-        for entry in all {
-            if case .tool(let tool) = entry.content, let parent = tool.parentToolUseID, subagentIDs.contains(parent), parent != tool.id {
-                children[parent, default: []].append(entry)
-            } else {
-                topLevel.append(entry)
-            }
-        }
-        var visited: Set<String> = []
-        return layout(topLevel, children: children, visited: &visited)
-    }
-
-    private static func layout(_ entries: [TranscriptEntry], children: [String: [TranscriptEntry]], visited: inout Set<String>) -> [TranscriptItem] {
-        layoutWithTrailing(entries, children: children, visited: &visited).items
-    }
-
-    private static func layoutWithTrailing(
-        _ entries: [TranscriptEntry], children: [String: [TranscriptEntry]], visited: inout Set<String>
-    ) -> (items: [TranscriptItem], trailingKind: ToolKind?, trailingEntries: [(entry: TranscriptEntry, tool: ToolActivity)], itemsBeforeTrailing: Int) {
-        var items: [TranscriptItem] = []
-        items.reserveCapacity(entries.count)
-        var pending: [(entry: TranscriptEntry, tool: ToolActivity)] = []
+    private static func layout(
+        _ entries: [TranscriptEntry], children: [String: [TranscriptEntry]], visited: inout Set<String>, into items: inout [TranscriptItem]
+    ) -> ToolRun {
+        items.reserveCapacity(items.count + entries.count)
+        var run = ToolRun()
 
         func flush() {
-            if pending.count >= 2, let first = pending.first {
-                items.append(.group(ToolGroup(kind: ToolKind(name: first.tool.name), tools: pending.map(\.tool), id: first.entry.id)))
-            } else {
-                for pair in pending { items.append(.entry(pair.entry)) }
-            }
-            pending.removeAll(keepingCapacity: true)
+            run.write(to: &items)
+            run.calls.removeAll(keepingCapacity: true)
         }
 
         for entry in entries {
             switch entry.content {
             case .tool(let tool) where ToolKind(name: tool.name) == .subagent && visited.insert(tool.id).inserted:
                 flush()
-                let nested = layout(children[tool.id] ?? [], children: children, visited: &visited)
+                var nested: [TranscriptItem] = []
+                layout(children[tool.id] ?? [], children: children, visited: &visited, into: &nested).write(to: &nested)
                 items.append(nested.isEmpty ? .entry(entry) : .subagent(entry, children: nested))
             case .tool(let tool) where tool.isFinished && ToolKind(name: tool.name).isGroupable:
-                if let first = pending.first, ToolKind(name: first.tool.name) != ToolKind(name: tool.name) { flush() }
-                pending.append((entry, tool))
-            case .thinking(let block) where block.isFinished && isBlank(block.text):
-                continue
-            case .assistant(let text) where !entry.isStreaming && isBlank(text):
-                continue
+                if run.kind != ToolKind(name: tool.name) { flush() }
+                run.calls.append((entry, tool))
             default:
+                guard !isHidden(entry) else { continue }
                 flush()
                 items.append(.entry(entry))
             }
         }
-        let beforeTrailing = items.count
-        let trailingKind = pending.first.map { ToolKind(name: $0.tool.name) }
-        let trailingEntries = pending
-        flush()
-        return (items, trailingKind, trailingEntries, beforeTrailing)
+        return run
+    }
+
+    private static func isHidden(_ entry: TranscriptEntry) -> Bool {
+        switch entry.content {
+        case .thinking(let block): block.isFinished && isBlank(block.text)
+        case .assistant(let text): !entry.isStreaming && isBlank(text)
+        default: false
+        }
     }
 
     @inline(__always)
@@ -537,7 +311,7 @@ public enum TranscriptLayout {
             if entries.isEmpty {
                 isDuplicate = false
             } else if let slot = existingSlot(for: entries) {
-                isDuplicate = live.id <= slot.baseMaxID && slot.baseEntryIDs.contains(live.id)
+                isDuplicate = slot.current.contains(live)
             } else {
                 isDuplicate = entries.contains { $0.id == live.id }
             }

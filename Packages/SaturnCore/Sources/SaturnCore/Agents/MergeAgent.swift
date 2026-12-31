@@ -36,7 +36,10 @@ public final class MergeAgents {
         var prompt: String
     }
 
+    static let retryLimit = 2
+
     private let runtime: AgentRuntime
+    private var spentRetries: [Int64: Int] = [:]
     var prepare: @MainActor () async throws -> Void = {}
     var deliver: @MainActor (AgentSession, String) -> Void = { session, prompt in session.send(prompt) }
     var onStopped: Stopped?
@@ -92,12 +95,25 @@ public final class MergeAgents {
         nudged.remove(taskId)
     }
 
+    func grantRetry(taskId: Int64) -> Int? {
+        let next = spentRetries[taskId, default: 0] + 1
+        guard next <= Self.retryLimit else { return nil }
+        spentRetries[taskId] = next
+        return next
+    }
+
+    func resetRetries(taskId: Int64) {
+        spentRetries[taskId] = nil
+    }
+
     func landed(taskId: Int64, projectId: Int64) {
+        resetRetries(taskId: taskId)
         guard current[projectId] == taskId, awaitingUser.contains(projectId) else { return }
         finish(projectId: projectId)
     }
 
     func cancel(taskId: Int64, projectId: Int64, runId: Int64, stopSession: Bool) {
+        resetRetries(taskId: taskId)
         jobs[projectId]?.removeAll { $0.taskId == taskId }
         if jobs[projectId]?.isEmpty == true { jobs[projectId] = nil }
         if lastTask[projectId] == taskId { lastTask[projectId] = nil }
@@ -166,7 +182,7 @@ public final class MergeAgents {
     }
 
     static func gaveUp(taskId: Int64) -> String {
-        "The merge agent ended its turn twice without reporting on task \(taskId). The Commander can retry with `\(HandoffTool.messageMergeAgent.qualifiedName)`."
+        "The merge agent ended its turn twice without reporting on task \(taskId)."
     }
 
     static func nudge(taskId: Int64) -> String {

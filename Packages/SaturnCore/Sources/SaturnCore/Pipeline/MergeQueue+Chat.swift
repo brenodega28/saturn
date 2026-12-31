@@ -46,26 +46,47 @@ extension MergeQueue {
         logged("opening the main chat") { try database.ensureMainChat(projectId: projectId) }
     }
 
+    enum RetryPlan: Equatable {
+        case retry(Int)
+        case spent
+        case userMustFixCheckout
+        case nothingToRetry
+    }
+
+    func planRetry(of taskId: Int64) -> RetryPlan {
+        guard let item = try? item(taskId: taskId), [.conflict, .resolving, .failed].contains(item.state) else { return .nothingToRetry }
+        if item.error?.hasPrefix(Self.blockedPrefix) == true { return .userMustFixCheckout }
+        return mergeAgents.grantRetry(taskId: taskId).map(RetryPlan.retry) ?? .spent
+    }
+
     func mergeAgentStopped(projectId: Int64, taskId: Int64, reason: String) {
         guard let chat = commanderChat(projectId: projectId), let chatId = chat.id else { return }
         logged("posting a note") { try database.insert(ChatMessage(
             projectId: projectId, taskId: chatId, kind: .note, text: "\(reason) Task \(taskId) waits in the merge queue.",
             title: MergeReportTitle(taskId: taskId, state: .blocked).text, createdAt: clock()
         )) }
-        wakeCommander?(chat, Self.stoppedPrompt(taskId: taskId, reason: reason))
+        wakeCommander?(chat, Self.stoppedPrompt(taskId: taskId, reason: reason, plan: planRetry(of: taskId)))
     }
 
     func report(_ report: MergeReport, taskId: Int64, projectId: Int64) -> MergeReportState {
         let item = try? item(taskId: taskId)
         let state = MergeReportState.of(report, item: item)
         let title = item.map { self.title(of: $0) } ?? "task \(taskId)"
+        if state == .resolved { mergeAgents.resetRetries(taskId: taskId) }
         if let chat = commanderChat(projectId: projectId), let chatId = chat.id {
             var text = "Merge agent · “\(title)”: \(report.summary)"
-            if let question = report.question, report.needsUser { text += "\nNeeds you: \(question)" }
+            if let question = report.question, report.needsUser { text += "\nQuestion: \(question)" }
             logged("posting a note") { try database.insert(ChatMessage(
                 projectId: projectId, taskId: chatId, kind: .note, text: text, title: MergeReportTitle(taskId: taskId, state: state).text, createdAt: clock()
             )) }
-            wakeCommander?(chat, Self.reportPrompt(report, taskId: taskId, title: title, state: state))
+            switch state {
+            case .resolved: break
+            case .needsUser:
+                let blocksCheckout = item?.error?.hasPrefix(Self.blockedPrefix) == true
+                wakeCommander?(chat, Self.questionPrompt(report, taskId: taskId, title: title, checkoutIsBlocked: blocksCheckout))
+            case .blocked:
+                wakeCommander?(chat, Self.blockedReportPrompt(report, taskId: taskId, title: title, plan: planRetry(of: taskId)))
+            }
         }
         if state == .needsUser {
             mergeAgents.awaitUser(projectId: projectId)
@@ -101,19 +122,42 @@ extension MergeQueue {
         """
     }
 
-    static func reportPrompt(_ report: MergeReport, taskId: Int64, title: String, state: MergeReportState) -> String {
-        let head = "Saturn merge report (not written by the user): the project’s merge agent \(state.phrase) task \(taskId) “\(title)”: \(report.summary)"
-        guard report.needsUser, let question = report.question else {
-            return "\(head)\nTell the user what matters in a line or two. The merge agent handles conflicts; don’t resolve them yourself."
-        }
+    static func questionPrompt(_ report: MergeReport, taskId: Int64, title: String, checkoutIsBlocked: Bool) -> String {
+        let answer = "`\(HandoffTool.messageMergeAgent.qualifiedName)`"
+        let ask = "`\(HandoffTool.askHuman.qualifiedName)`"
+        let next = checkoutIsBlocked
+            ? "The project’s main checkout is blocked and agents must not change it, so this needs the user. Ask them with \(ask), saying exactly what to fix there, then tell the merge agent with \(answer) once it’s fixed."
+            : "Settle it yourself first, from the code, both tasks’ specs and their chats, and answer the merge agent with \(answer). Only if you can’t, because it’s a product decision with materially different outcomes, ask the user with \(ask), saying what you checked, then pass their answer on with \(answer)."
         return """
-            \(head)
-            It needs the user: \(question)
-            Ask the user with `\(HandoffTool.askHuman.qualifiedName)`, then pass their answer to the merge agent with `\(HandoffTool.messageMergeAgent.qualifiedName)`.
+            \(reportHead(report, taskId: taskId, title: title, state: .needsUser))
+            It asks: \(report.question ?? report.summary)
+            \(next)
             """
     }
 
-    static func stoppedPrompt(taskId: Int64, reason: String) -> String {
-        "Saturn merge queue (not written by the user): \(reason) Task \(taskId) waits in the merge queue. Tell the user briefly; when they want it retried, call `\(HandoffTool.messageMergeAgent.qualifiedName)` with what they said, and Saturn hands the task to a merge agent again."
+    static func blockedReportPrompt(_ report: MergeReport, taskId: Int64, title: String, plan: RetryPlan) -> String {
+        "\(reportHead(report, taskId: taskId, title: title, state: .blocked))\n\(nextStep(taskId: taskId, plan: plan))"
+    }
+
+    static func stoppedPrompt(taskId: Int64, reason: String, plan: RetryPlan) -> String {
+        "Saturn merge queue (not written by the user): \(reason) \(nextStep(taskId: taskId, plan: plan))"
+    }
+
+    private static func reportHead(_ report: MergeReport, taskId: Int64, title: String, state: MergeReportState) -> String {
+        "Saturn merge report (not written by the user): the project’s merge agent \(state.phrase) task \(taskId) “\(title)”: \(report.summary)"
+    }
+
+    private static func nextStep(taskId: Int64, plan: RetryPlan) -> String {
+        let message = "`\(HandoffTool.messageMergeAgent.qualifiedName)`"
+        switch plan {
+        case .retry(let number):
+            return "Task \(taskId) waits in the merge queue. Look into it yourself with `\(HandoffTool.mergeQueue.qualifiedName)` and `\(HandoffTool.readChat.qualifiedName)`, then call \(message), naming task \(taskId) and what to do differently; Saturn hands the task to a merge agent again. This is retry \(number) of \(MergeAgents.retryLimit). Don’t resolve the conflict yourself, and don’t tell the user while retries are left."
+        case .spent:
+            return "Task \(taskId) waits in the merge queue, and its \(MergeAgents.retryLimit) retries are used up, so don’t retry it on your own. Tell the user what was tried and exactly what you need from them; when they answer, pass it on with \(message) and Saturn hands the task to a merge agent again."
+        case .userMustFixCheckout:
+            return "Task \(taskId) can’t merge because the project’s main checkout is blocked, and agents must not change it. Ask the user with `\(HandoffTool.askHuman.qualifiedName)` to fix it, saying exactly what to do; once it’s fixed, call \(message) and Saturn hands the task to a merge agent again."
+        case .nothingToRetry:
+            return "Task \(taskId) isn’t in conflict or failed in the merge queue any more, so there is nothing to retry. Check `\(HandoffTool.mergeQueue.qualifiedName)` and end your turn unless something needs you."
+        }
     }
 }

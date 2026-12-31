@@ -50,9 +50,11 @@ import Testing
     }
 
     @Test func theGuideHasAParagraphPerGrillLevelAndMode() {
-        #expect(PlanGuide.grill(.low).contains("if you're confident you understood, go ahead without asking."))
-        #expect(PlanGuide.grill(.standard).contains("ask when something important is unclear, and assume the answers to small questions."))
+        #expect(PlanGuide.grill(.low).contains("go ahead without asking, and state the assumptions you made."))
+        #expect(PlanGuide.grill(.standard).contains("ask only when a wrong guess would build the wrong thing; otherwise go ahead with a sensible default and state the assumption."))
         #expect(PlanGuide.grill(.high).contains("assume nothing, and ask about every doubt before drafting or creating work."))
+        #expect(PlanGuide.grill(.high).contains("This takes precedence over every instruction to settle doubts yourself"))
+        for level in [GrillLevel.low, .standard] { #expect(!PlanGuide.grill(level).contains("takes precedence")) }
         #expect(PlanGuide.mode(.spec).contains("draft_spec") && PlanGuide.mode(.spec).contains("approves"))
         #expect(PlanGuide.mode(.vibe) == PlanGuide.draftOnlyWhenAsked + " Vibe mode: don't call draft_spec. Once the user asked for work and it is clear enough for your grill level, call create_task with title, brief, summary, acceptance_criteria and workers; the task runs and merges without the user's approval. \(HandoffTool.dependsOnRule)")
         let chat = Chat(projectId: 1, title: "t", body: "", source: .chat, status: .incoming, planMode: .vibe, grillLevel: .low, createdAt: .now, updatedAt: .now)

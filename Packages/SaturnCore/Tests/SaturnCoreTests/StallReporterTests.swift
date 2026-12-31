@@ -15,11 +15,11 @@ import Testing
         let agent = try database.insert(Agent(projectId: projectID, runId: run.id, role: "builder", name: "django-dev-1", status: .working, createdAt: now, updatedAt: now))
         let reporter = StallReporter(database: database)
         let silentSince = now.addingTimeInterval(-14 * 60)
-        let stalled = StalledWorker(agent: agent, lastOutputAt: silentSince, stallMinutes: 10)
+        let stalled = StalledWorker(agent: agent, lastOutputAt: silentSince, workerOutputAt: silentSince, stallMinutes: 10)
 
         let first = try reporter.report([stalled], now: now)
         let again = try reporter.report([stalled], now: now.addingTimeInterval(60))
-        let tooSoon = try reporter.report([StalledWorker(agent: agent, lastOutputAt: now, stallMinutes: 10)], now: now.addingTimeInterval(120))
+        let tooSoon = try reporter.report([StalledWorker(agent: agent, lastOutputAt: now, workerOutputAt: now, stallMinutes: 10)], now: now.addingTimeInterval(120))
 
         #expect(first.count == 1)
         #expect(first.first?.kind == .failure)
@@ -41,7 +41,7 @@ import Testing
         var posted: [ChatRequest] = []
         for (hour, silence) in [11.0, 12, 17, 14, 17].enumerated() {
             let lastOutput = now.addingTimeInterval(Double(hour) * 3600)
-            posted += try reporter.report([StalledWorker(agent: agent, lastOutputAt: lastOutput, stallMinutes: 10)], now: lastOutput.addingTimeInterval(silence * 60))
+            posted += try reporter.report([StalledWorker(agent: agent, lastOutputAt: lastOutput, workerOutputAt: lastOutput, stallMinutes: 10)], now: lastOutput.addingTimeInterval(silence * 60))
         }
 
         let rows = try database.chatRequests(runId: try #require(run.id))

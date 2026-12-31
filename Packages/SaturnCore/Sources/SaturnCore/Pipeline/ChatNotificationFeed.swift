@@ -473,8 +473,9 @@ public final class ChatNotificationFeed {
         guard let reply = conversation.last, reply.kind == .agent,
               let replyIndex = messages.lastIndex(where: { $0.id == reply.id }) else { return nil }
         let turnStart = messages[..<replyIndex].lastIndex { $0.kind == .agent || $0.kind == .user }.map { $0 + 1 } ?? messages.startIndex
-        let turnRaisedCard = messages[turnStart..<replyIndex].contains { $0.kind == .proposal || $0.kind == .permission }
-        return turnRaisedCard ? nil : reply
+        let turn = messages[turnStart..<replyIndex]
+        let turnRaisedCard = turn.contains { $0.kind == .proposal || $0.kind == .permission }
+        return turnRaisedCard || RecoveryNote.isHandledQuietly(turn: turn) ? nil : reply
     }
 
     public func chatTurnEnded(taskId: Int64, liveRun: @escaping (Run) -> Run = { $0 }) {

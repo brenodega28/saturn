@@ -166,17 +166,21 @@ extension AgentRunDriver {
         let text = "Message from the \(AgentNaming.displayName(of: agent)) of “\(chat.title)”:\n\n\(message)"
         if let daemon, daemon != daemonID {
             guard let chatId = chat.id, let remoteTasks else { throw HandoffError.notAllowed("Saturn can’t reach tasks on other machines here.") }
-            return try await remoteTasks.messageRemoteTask(taskID, daemon: daemon, originChatId: chatId, message: text)
+            let sent = try await remoteTasks.messageRemoteTask(taskID, daemon: daemon, originChatId: chatId, message: text)
+            try runtime.database.noteRecovery(ofTask: taskID, daemon: daemon, isMerge: false, in: chat)
+            return sent
         }
         guard let task = try runtime.database.task(id: taskID), task.isTask, task.parentChatId == chat.id, task.projectId == chat.projectId || isGlobal(chat) else {
             if let chatId = chat.id, let guest = (taskHost as? ChatSession)?.guest,
                let sent = try await guest.messageTask(taskID, daemon: nil, originChatId: chatId, message: text) {
+                try runtime.database.noteRecovery(ofTask: taskID, isMerge: false, in: chat)
                 return sent
             }
             throw HandoffError.notAllowed("Task \(taskID) isn’t a task of this Commander chat. Use list_tasks to see yours.")
         }
         guard let taskHost else { throw HandoffError.notAllowed("Saturn can’t message tasks here.") }
         try await taskHost.deliverToTask(task, message: text)
+        try runtime.database.noteRecovery(ofTask: taskID, isMerge: false, in: chat, alsoIn: task)
         return "Sent to the Pilot of task \(taskID) “\(task.title)”."
     }
 
@@ -186,6 +190,7 @@ extension AgentRunDriver {
         }
         guard let taskHost else { throw HandoffError.notAllowed("Saturn can’t message tasks here.") }
         try await taskHost.deliverToTask(task, message: "Message from the \(AgentNaming.displayName(of: agent)) of the major task “\(major.title)”:\n\n\(message)")
+        try runtime.database.noteRecovery(ofTask: taskID, isMerge: false, in: major, alsoIn: task)
         return "Sent to the Pilot of task \(taskID) “\(task.title)”."
     }
 

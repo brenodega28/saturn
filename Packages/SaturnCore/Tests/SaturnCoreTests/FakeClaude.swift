@@ -123,12 +123,12 @@ enum FakeClaude {
         merge_resolve
         return 0
       fi
-      if printf '%s' "$1" | grep -q 'Message from the Commander, passing on the user'; then
+      if printf '%s' "$1" | grep -q 'Message from the Commander:'; then
         printf '%s\n' "$1" > "$FAKE_DIR/merge-answer.txt"
         merge_resolve
         return 0
       fi
-      if printf '%s' "$1" | grep -q 'It needs the user:'; then
+      if printf '%s' "$1" | grep -q 'It asks:'; then
         call_tool ask_human '{"question":"The merge agent asks: keep the Gold tier name or the Premium one?"}'
         say "Asked you."
         return 0
@@ -209,6 +209,16 @@ enum FakeClaude {
         printf '%s' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_agents","arguments":{}}}' > "$FAKE_DIR/request-$$.json"
         curl -s -X POST -H 'Content-Type: application/json' --data-binary @"$FAKE_DIR/request-$$.json" "$url" > "$FAKE_DIR/listed-agents.txt"
         say "Checked agents."
+        return
+      fi
+      if printf '%s' "$1" | grep -q 'RETRY-NOW'; then
+        say "Trying another way."
+        return
+      fi
+      if printf '%s' "$1" | grep -q 'Get it going again before you tell the user' && [ -f "$FAKE_DIR/commander-recovers" ]; then
+        task=$(printf '%s' "$1" | sed -E 's/.*: task ([0-9]+) .*/\1/' | head -n 1)
+        call_tool message_task "{\"task_id\":$task,\"message\":\"RETRY-NOW with a different fix.\"}"
+        say "Told the Pilot to try again."
         return
       fi
       if printf '%s' "$1" | grep -q 'you are the Pilot of the task' && [ -f "$FAKE_DIR/plan-on-seed" ]; then

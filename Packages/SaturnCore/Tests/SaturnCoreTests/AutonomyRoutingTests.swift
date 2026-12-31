@@ -322,8 +322,7 @@ import Testing
             projectId: desk.projectId, runId: run.id, role: "builder", name: "Dev 1", status: .idle, readOnly: true, createdAt: .now, updatedAt: .now
         ))))
         builder.send("Build it")
-        try await waitUntil { builder.isRunning && builder.lastWorkerOutputAt != nil }
-        try await Task.sleep(for: .milliseconds(200))
+        try await waitUntil { builder.isRunning && String(describing: builder.transcript).contains("pytest -q") }
         try "normal".write(to: desk.harness.bin.appending(path: "mode"), atomically: true, encoding: .utf8)
         let silentSince = try #require(builder.lastOutputAt)
         func nudges() -> Int { desk.turns().components(separatedBy: "Saturn (not the user): ").count - 1 }
@@ -346,7 +345,7 @@ import Testing
         let task = try desk.addTask("Add refunds", parent: desk.main.id)
         let pilot = try desk.runtime.createChatOwner(in: desk.project, taskId: task.id!)
         pilot.send("Plan it")
-        try await waitUntil { pilot.isRunning && pilot.lastWorkerOutputAt != nil }
+        try await waitUntil { pilot.isRunning && String(describing: pilot.transcript).contains("pytest -q") }
         let silentSince = try #require(pilot.lastOutputAt)
 
         desk.harness.host.reportStalledWorkers(now: silentSince.addingTimeInterval(605))

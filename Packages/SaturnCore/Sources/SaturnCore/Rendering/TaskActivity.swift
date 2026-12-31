@@ -533,7 +533,7 @@ public struct ToolLog: Sendable, Hashable {
 
     private static func summaryKey(for toolName: String) -> String? {
         switch toolName {
-        case "Bash", "Monitor", "BashOutput": "command"
+        case "Bash", "Monitor": "command"
         case "TaskStop": "task_id"
         case "run_command": "CommandLine"
         case "Grep", "Glob": "pattern"
@@ -547,32 +547,22 @@ public struct ToolLog: Sendable, Hashable {
         }
     }
 
-    private static func decodeCompactInput(
-        from container: KeyedDecodingContainer<WireBlock.CodingKeys>,
-        forKey key: WireBlock.CodingKeys,
-        toolName: String
+    private static func decodeCompactInput<Key: CodingKey>(
+        from container: KeyedDecodingContainer<Key>, forKey key: Key, toolName: String
     ) -> JSONValue {
-        guard container.contains(key) else { return .null }
         guard let nested = try? container.nestedContainer(keyedBy: DynamicKey.self, forKey: key) else {
-            return .null
+            return container.lenient(CappedJSONValue.self, forKey: key)?.value ?? .null
         }
         return decodeCompactInput(from: nested, toolName: toolName)
     }
 
     private static func decodeCompactInput(from nested: KeyedDecodingContainer<DynamicKey>, toolName: String) -> JSONValue {
-        for pathKey in filePathKeys {
-            let dk = DynamicKey(pathKey)
-            if nested.contains(dk), let path = try? nested.decode(String.self, forKey: dk) {
-                return .object([pathKey: .string(path)])
-            }
+        let summaryKey = summaryKey(for: toolName)
+        var shown: [String: JSONValue] = [:]
+        for key in filePathKeys + [summaryKey].compactMap(\.self) {
+            shown[key] = nested.lenient(String.self, forKey: DynamicKey(key)).map(JSONValue.string)
         }
-        if let sKey = summaryKey(for: toolName) {
-            let dk = DynamicKey(sKey)
-            if nested.contains(dk), let value = try? nested.decode(String.self, forKey: dk) {
-                return .object([sKey: .string(value)])
-            }
-            return .object([:])
-        }
+        guard shown.isEmpty, summaryKey == nil else { return .object(shown) }
         var object: [String: JSONValue] = [:]
         for key in nested.allKeys {
             if let value = try? nested.decode(CappedJSONValue.self, forKey: key) {
@@ -620,6 +610,18 @@ public struct ToolLog: Sendable, Hashable {
             case parentToolUseID = "parent_tool_use_id"
             case stepUpdate = "step_update"
         }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            type = container.lenient(String.self, forKey: .type)
+            event = container.lenient(String.self, forKey: .event)
+            timestamp = container.lenient(String.self, forKey: .timestamp)
+            at = container.lenient(Double.self, forKey: .at)
+            isApiErrorMessage = container.lenient(Bool.self, forKey: .isApiErrorMessage)
+            parentToolUseID = container.lenient(String.self, forKey: .parentToolUseID)
+            message = container.lenient(WireMessage.self, forKey: .message)
+            stepUpdate = container.lenient(WireStepUpdate.self, forKey: .stepUpdate)
+        }
     }
 
     private struct WireMessage: Decodable {
@@ -648,18 +650,18 @@ public struct ToolLog: Sendable, Hashable {
         }
 
         init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            type = try container.decodeIfPresent(String.self, forKey: .type)
+            guard let container = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+            type = container.lenient(String.self, forKey: .type)
             switch type {
             case "tool_use":
-                id = try container.decodeIfPresent(String.self, forKey: .id)
-                name = try container.decodeIfPresent(String.self, forKey: .name)
+                id = container.lenient(String.self, forKey: .id)
+                name = container.lenient(String.self, forKey: .name)
                 if let name {
                     input = ToolLog.decodeCompactInput(from: container, forKey: .input, toolName: name)
                 }
             case "tool_result":
-                toolUseID = try container.decodeIfPresent(String.self, forKey: .toolUseID)
-                isError = (try? container.decodeIfPresent(Bool.self, forKey: .isError)) ?? false
+                toolUseID = container.lenient(String.self, forKey: .toolUseID)
+                isError = container.lenient(Bool.self, forKey: .isError) ?? false
             default:
                 break
             }
@@ -680,6 +682,15 @@ public struct ToolLog: Sendable, Hashable {
             case toolName = "tool_name"
             case toolInfo = "tool_info"
         }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            stepType = container.lenient(String.self, forKey: .stepType)
+            stepIndex = container.lenient(JSONValue.self, forKey: .stepIndex)?.int
+            state = container.lenient(String.self, forKey: .state)
+            toolName = container.lenient(String.self, forKey: .toolName)
+            toolInfo = container.lenient(WireToolInfo.self, forKey: .toolInfo)
+        }
     }
 
     private struct WireToolInfo: Decodable {
@@ -691,16 +702,22 @@ public struct ToolLog: Sendable, Hashable {
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            name = try container.decodeIfPresent(String.self, forKey: .name)
-            error = try container.decodeIfPresent(WireToolError.self, forKey: .error)
-            if let nested = try? container.nestedContainer(keyedBy: DynamicKey.self, forKey: .parameters) {
-                parameters = ToolLog.decodeCompactInput(from: nested, toolName: name ?? "tool")
+            name = container.lenient(String.self, forKey: .name)
+            error = container.lenient(WireToolError.self, forKey: .error)
+            if container.contains(.parameters) {
+                parameters = ToolLog.decodeCompactInput(from: container, forKey: .parameters, toolName: name ?? "tool")
             }
         }
     }
 
     private struct WireToolError: Decodable {
         var message: String?
+    }
+}
+
+private extension KeyedDecodingContainer {
+    func lenient<Value: Decodable>(_ type: Value.Type, forKey key: Key) -> Value? {
+        try? decode(type, forKey: key)
     }
 }
 

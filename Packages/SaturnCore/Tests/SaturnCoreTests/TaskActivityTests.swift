@@ -366,6 +366,29 @@ struct ToolLogTests {
         mutable.append(#"{"type":"assistant","message":{"content":[{"type":"text","text":"thinking out loud"}]}}"#)
         #expect(mutable.revision == 3)
     }
+
+    @Test func anOddlyTypedFieldDoesNotDropTheToolCall() throws {
+        let log = ToolLog(lines: [
+            #"{"type":"assistant","isApiErrorMessage":"no","at":"soon","message":{"content":[7,{"type":"tool_use","id":"a","name":"Bash","input":{"command":"swift test"}}]}}"#,
+            #"{"type":"user","parent_tool_use_id":4,"message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":"maybe"}]}}"#,
+        ])
+        let tool = try #require(log.tools.first)
+        #expect(log.tools.count == 1)
+        #expect(tool.input == .object(["command": .string("swift test")]))
+        #expect(tool.isFinished)
+        #expect(!tool.isError)
+    }
+
+    @Test(arguments: [
+        (#"{"bash_id":"shell-3"}"#, JSONValue.object(["bash_id": .string("shell-3")])),
+        (#""shell-3""#, JSONValue.string("shell-3")),
+    ])
+    func toolsWithoutASummaryKeepTheirInput(input: String, expected: JSONValue) throws {
+        let log = ToolLog(lines: [
+            #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"BashOutput","input":\#(input)}]}}"#,
+        ])
+        #expect(try #require(log.tools.first).input == expected)
+    }
 }
 
 @MainActor

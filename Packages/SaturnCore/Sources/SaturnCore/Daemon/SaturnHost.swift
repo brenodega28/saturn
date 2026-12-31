@@ -243,6 +243,7 @@ public final class SaturnHost {
     private func launch() async throws {
         wire()
         applyFastEnvironment(locateExecutables: !options.skipsInitialEnvironmentCheck)
+        runtime.isProviderCheckPending = !options.skipsInitialEnvironmentCheck
         do {
             try runtime.recoverAfterLaunch()
         } catch {
@@ -260,7 +261,7 @@ public final class SaturnHost {
         }
         do {
             try mergeQueue.recover()
-            _ = liveInvalidation.takeMergeQueueDirty()
+            refreshMergeQueueIfNeeded()
         } catch {
             launchProblems.append("Couldn’t recover the merge queue: \(error.localizedDescription)")
         }
@@ -505,8 +506,15 @@ public final class SaturnHost {
         environment.dataDirectory = paths.root.path
         environment.processEnvironment = ["PATH": baseEnvironment["PATH"] ?? "", "HOME": baseEnvironment["HOME"] ?? NSHomeDirectory()]
         self.environment = environment
+        finishProviderCheck()
         publishLive()
         return environment
+    }
+
+    private func finishProviderCheck() {
+        guard runtime.isProviderCheckPending else { return }
+        runtime.isProviderCheckPending = false
+        engine.updatePlanLimitGuards(engine.planLimitGuards)
     }
 
     static func fileVaultStatus() async -> Bool? {
@@ -538,10 +546,13 @@ public final class SaturnHost {
     }
 
     func tickLive() {
-        if liveInvalidation.takeMergeQueueDirty() {
-            mergeQueue.refresh()
-        }
+        refreshMergeQueueIfNeeded()
         publishLive()
+    }
+
+    private func refreshMergeQueueIfNeeded() {
+        guard liveInvalidation.takeMergeQueueDirty() else { return }
+        if !mergeQueue.refresh() { liveInvalidation.markMergeQueueDirty() }
     }
 
     private func refreshResumableCacheIfNeeded() {
@@ -572,7 +583,10 @@ public final class SaturnHost {
             }
             return (Set(liveIDs), resumable)
         }
-        guard let (liveIDs, resumable) = snapshot else { return }
+        guard let (liveIDs, resumable) = snapshot else {
+            liveInvalidation.markAgentsDirty()
+            return
+        }
         var map: [Int64: Bool] = [:]
         map.reserveCapacity(resumable.count)
         for (id, isFailed) in resumable {
@@ -925,6 +939,14 @@ private final class LiveInvalidationObserver: TransactionObserver, @unchecked Se
             $0.agentsDirty = false
             return value
         }
+    }
+
+    func markAgentsDirty() {
+        flags.withLock { $0.agentsDirty = true }
+    }
+
+    func markMergeQueueDirty() {
+        flags.withLock { $0.mergeQueueDirty = true }
     }
 
     func takeMergeQueueDirty() -> Bool {

@@ -99,6 +99,7 @@ public final class AgentRuntime {
     @ObservationIgnored public var onClaudeModelVersionsChange: (@MainActor ([String: String]) -> Void)?
     public var isClaudeAccountReady = true
     public var isAntigravityAccountReady = true
+    @ObservationIgnored var isProviderCheckPending = false
     public var providerLimitCooldown: Duration = .seconds(900)
     public var chatOwnerContextLimit = ContextRollover.defaultChatOwnerLimit
     public var builderReworkContextLimit = ContextRollover.defaultBuilderReworkLimit
@@ -615,7 +616,7 @@ public final class AgentRuntime {
     }
 
     public func isProviderAvailable(_ provider: AgentProvider, at now: Date = .now) -> Bool {
-        guard !isProviderLimited(provider, at: now) else { return false }
+        guard !isProviderCheckPending, !isProviderLimited(provider, at: now) else { return false }
         switch provider {
         case .claude:
             return claudeExecutable != nil && providerMode != nil && isClaudeAccountReady

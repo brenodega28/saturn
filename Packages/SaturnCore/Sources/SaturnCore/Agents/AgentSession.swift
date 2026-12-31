@@ -673,6 +673,7 @@ public final class AgentSession: Identifiable {
                 lastOutputAt = now
             }
             if !events.allSatisfy(\.isPartial) {
+                _ = ensureTranscriptLoaded()
                 log.append(line)
             }
             for event in events {

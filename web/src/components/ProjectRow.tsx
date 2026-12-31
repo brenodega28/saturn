@@ -6,6 +6,7 @@ import { WaitingBadge } from './WaitingBadge'
 import type { MachineProjectEntry } from '../fleet'
 import { chatKey, projectSubtitle } from '../fleet'
 import { formatCost, plural, shortTime } from '../format'
+import { sameItems } from '../memo'
 import { MERGE_QUEUE_STATE_TITLES, MERGE_QUEUE_STATE_TONE } from '../protocol'
 import { agentKind } from '../records'
 import type { Agent } from '../records'
@@ -67,15 +68,6 @@ function ProjectRowView({ entry, open, current, onToggle, onOpenCommander, onOpe
   )
 }
 
-function sameSummaryList(left: ChatSummary[], right: ChatSummary[]): boolean {
-  if (left === right) return true
-  if (left.length !== right.length) return false
-  for (let index = 0; index < left.length; index++) {
-    if (left[index] !== right[index]) return false
-  }
-  return true
-}
-
 function sameProjectEntry(left: MachineProjectEntry, right: MachineProjectEntry): boolean {
   if (left === right) return true
   return (
@@ -90,9 +82,9 @@ function sameProjectEntry(left: MachineProjectEntry, right: MachineProjectEntry)
     left.queuedCount === right.queuedCount &&
     left.rank === right.rank &&
     left.lastActivity.getTime() === right.lastActivity.getTime() &&
-    sameSummaryList(left.queued, right.queued) &&
-    sameSummaryList(left.ready, right.ready) &&
-    sameSummaryList(left.chats, right.chats)
+    sameItems(left.queued, right.queued) &&
+    sameItems(left.ready, right.ready) &&
+    sameItems(left.chats, right.chats)
   )
 }
 

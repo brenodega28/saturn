@@ -176,18 +176,23 @@ public final class ChatSession {
     public func applySetup(_ message: ChatMessage, in project: Project, now: Date = .now) throws -> [SetupFile] {
         var current = try openSetup(message)
         guard let proposal = current.setupProposal else { throw ChatSessionError.setupClosed }
+        let wasEmpty = ProjectScanner.scanFiles(repository: project.filesRoot).isEffectivelyEmpty
         let files = try proposal.apply(to: project.filesRoot, now: now)
         current.status = .applied
         try database.save(current)
         if let task = try database.task(id: current.taskId), let session = ownerSession(for: task) {
-            driver.ratingStarted(taskId: current.taskId, at: now)
-            session.send(Self.setupAppliedNote(files))
+            if !wasEmpty { driver.ratingStarted(taskId: current.taskId, at: now) }
+            session.send(Self.setupAppliedNote(files, emptyRepo: wasEmpty))
         }
         return files
     }
 
-    static func setupAppliedNote(_ files: [SetupFile]) -> String {
-        "Saturn note (not written by the user): the user applied your setup. Saturn wrote \(files.map(\.path).joined(separator: ", ")) and reloaded the project config. Confirm briefly what changed, then finish onboarding by rating the repo: invoke the `\(SaturnSkills.qualifiedRateRepo)` skill with the Skill tool and end with `\(HandoffTool.postRepoRating.qualifiedName)`."
+    static func setupAppliedNote(_ files: [SetupFile], emptyRepo: Bool) -> String {
+        let applied = "Saturn note (not written by the user): the user applied your setup. Saturn wrote \(files.map(\.path).joined(separator: ", ")) and reloaded the project config. Confirm briefly what changed"
+        guard !emptyRepo else {
+            return "\(applied). Don't rate the repo, because it has no source code yet: onboarding is finished. You can mention that the user can type `/rate-repo` once there is code."
+        }
+        return "\(applied), then finish onboarding by rating the repo: invoke the `\(SaturnSkills.qualifiedRateRepo)` skill with the Skill tool and end with `\(HandoffTool.postRepoRating.qualifiedName)`."
     }
 
     public func dismissSetup(_ message: ChatMessage) throws {

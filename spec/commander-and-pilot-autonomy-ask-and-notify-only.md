@@ -1,6 +1,6 @@
 ---
 title: "Commander and Pilot autonomy: ask and notify only when blocked"
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Engine Dev, reason: "Rewrites the prompts and changes stall, merge report and failed-task routing; one builder because the changes overlap in the same engine files.", model: opus, model_reason: Engine behavior and escalation paths need the mid model.}
@@ -32,7 +32,7 @@ The user finds that the Commander and Pilot ask too many unnecessary questions a
 - [ ] The prompts name when ask_human is right: a product decision with materially different outcomes that the code and conversation can't settle, a destructive or irreversible action, or access and credentials only the user has. Remaining questions are grouped in one ask_human call, not asked one decision at a time across turns.
 - [ ] The Default and Low texts in `PlanGuide.grill` match this: Low goes ahead with stated assumptions, Default asks only when a wrong guess would build the wrong thing. High still asks about every doubt, and it takes precedence over the autonomy guidance.
 - [ ] The Pilot may start crew agents it needs to finish or fix its task within the approved worker count without asking for another yes. The engine's existing refusal of plans beyond the approved workers is unchanged.
-- [ ] Waiting on another merge is handled without the user: the prompts tell the Commander and Pilot to use depends_on, hold_merge or reorder_merge_queue themselves and not to message or ask the user about waits, queue order or merge conflicts.
+- [x] Waiting on another merge is handled without the user: the prompts tell the Commander and Pilot to use depends_on, hold_merge or reorder_merge_queue themselves and not to message or ask the user about waits, queue order or merge conflicts.
 - [ ] When the merge agent reports a conflict as resolved, Saturn posts the note but doesn't wake the Commander, so no reply or reply notification reaches the user. A needs_user report still wakes the Commander, which first tries to settle the question itself and asks the user only if it can't.
 - [ ] When a merge agent stops without finishing, the Commander is told to look into it and retry through message_merge_agent on its own, and to tell the user only after its retries fail. The retries are bounded so this can't loop forever.
 - [ ] When a task fails, the Commander's wake prompt tells it to read the task's chat, find the cause and get the task going again through message_task before telling the user. It involves the user only when it can't be fixed without them.

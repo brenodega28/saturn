@@ -119,6 +119,69 @@ public struct DaemonEnvironment: Codable, Sendable, Hashable {
         self.homeDirectory = homeDirectory
         self.fileVaultOn = fileVaultOn
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case gitPath, claudePath, claudeProblem, agyPath, agyProblem, agyModels, agyAccount, agyReady
+        case gitProblem, providerMode, providerReady, providerProblem, autoFailover, planLimitThreshold
+        case hostName, homeDirectory, fileVaultOn, report, dataDirectory, processEnvironment
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        gitPath = try container.decodeIfPresent(String.self, forKey: .gitPath)
+        claudePath = try container.decodeIfPresent(String.self, forKey: .claudePath)
+        claudeProblem = try container.decodeIfPresent(String.self, forKey: .claudeProblem)
+        agyPath = try container.decodeIfPresent(String.self, forKey: .agyPath)
+        agyProblem = try container.decodeIfPresent(String.self, forKey: .agyProblem)
+        agyModels = try container.decodeIfPresent([ModelOption].self, forKey: .agyModels)
+        agyAccount = try container.decodeIfPresent(String.self, forKey: .agyAccount)
+        agyReady = try container.decodeIfPresent(Bool.self, forKey: .agyReady)
+        gitProblem = try container.decodeIfPresent(String.self, forKey: .gitProblem)
+        providerMode = try container.decodeIfPresent(ProviderMode.self, forKey: .providerMode)
+        providerReady = try container.decode(.providerReady, or: false)
+        providerProblem = try container.decodeIfPresent(String.self, forKey: .providerProblem)
+        autoFailover = try container.decodeIfPresent(Bool.self, forKey: .autoFailover)
+        planLimitThreshold = try container.decodeIfPresent(Double.self, forKey: .planLimitThreshold)
+        hostName = try container.decode(.hostName, or: ProcessInfo.processInfo.hostName)
+        homeDirectory = try container.decode(.homeDirectory, or: NSHomeDirectory())
+        fileVaultOn = try container.decodeIfPresent(Bool.self, forKey: .fileVaultOn)
+        var decodedReport = try container.decodeIfPresent(EnvironmentReport.self, forKey: .report)
+        if decodedReport?.agyModels == nil, let agyModels {
+            decodedReport?.agyModels = agyModels
+        }
+        report = decodedReport
+        dataDirectory = try container.decodeIfPresent(String.self, forKey: .dataDirectory)
+        processEnvironment = try container.decode(.processEnvironment, or: [:])
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(gitPath, forKey: .gitPath)
+        try container.encodeIfPresent(claudePath, forKey: .claudePath)
+        try container.encodeIfPresent(claudeProblem, forKey: .claudeProblem)
+        try container.encodeIfPresent(agyPath, forKey: .agyPath)
+        try container.encodeIfPresent(agyProblem, forKey: .agyProblem)
+        try container.encodeIfPresent(agyModels, forKey: .agyModels)
+        try container.encodeIfPresent(agyAccount, forKey: .agyAccount)
+        try container.encodeIfPresent(agyReady, forKey: .agyReady)
+        try container.encodeIfPresent(gitProblem, forKey: .gitProblem)
+        try container.encodeIfPresent(providerMode, forKey: .providerMode)
+        try container.encode(providerReady, forKey: .providerReady)
+        try container.encodeIfPresent(providerProblem, forKey: .providerProblem)
+        try container.encodeIfPresent(autoFailover, forKey: .autoFailover)
+        try container.encodeIfPresent(planLimitThreshold, forKey: .planLimitThreshold)
+        try container.encode(hostName, forKey: .hostName)
+        try container.encode(homeDirectory, forKey: .homeDirectory)
+        try container.encodeIfPresent(fileVaultOn, forKey: .fileVaultOn)
+        if var wireReport = report {
+            if wireReport.agyModels == agyModels {
+                wireReport.agyModels = nil
+            }
+            try container.encode(wireReport, forKey: .report)
+        }
+        try container.encodeIfPresent(dataDirectory, forKey: .dataDirectory)
+        try container.encode(processEnvironment, forKey: .processEnvironment)
+    }
 }
 
 public struct LiveState: Codable, Sendable, Hashable {

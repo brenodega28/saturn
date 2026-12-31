@@ -12,12 +12,13 @@ public final class AgentSession: Identifiable {
 
     public nonisolated let id: Int64
     public private(set) var agent: Agent
-    public private(set) var transcript: Transcript
+    @ObservationIgnored private var _transcript: Transcript?
+    @ObservationIgnored private var _lastContextTokens: Int?
+    private var transcriptVersion = 0
     public private(set) var queuedTurns: [AgentTurn] = []
     public private(set) var waitingTurn: AgentTurn?
     public private(set) var apiRetry: APIRetry?
     public private(set) var lastOutputAt: Date?
-    public private(set) var lastContextTokens = 0
     public private(set) var completedTurns = 0
     @ObservationIgnored var holdsQueuedTurns = false
     @ObservationIgnored private var deferredTurn: AgentTurn?
@@ -57,9 +58,53 @@ public final class AgentSession: Identifiable {
         self.agent = agent
         self.runtime = runtime
         self.log = TranscriptLog(url: runtime.paths.transcript(agent.id ?? -1))
+    }
+
+    public var transcript: Transcript {
+        _ = transcriptVersion
+        return ensureTranscriptLoaded()
+    }
+
+    public var lastContextTokens: Int {
+        _ = transcriptVersion
+        if let tokens = _lastContextTokens { return tokens }
+        let loaded = ensureTranscriptLoaded()
+        _lastContextTokens = loaded.lastContextTokens
+        return loaded.lastContextTokens
+    }
+
+    var isTranscriptLoaded: Bool { _transcript != nil }
+
+    var canEvictWhenIdle: Bool {
+        handle == nil && !isQueued && !isStopping && queuedTurns.isEmpty && deferredTurn == nil
+            && !holdsQueuedTurns && !isWaitingOnBackgroundWork && !isRestoringWorktree && apiFailures == 0
+    }
+
+    func releaseResources() {
+        log.close()
+        _transcript = nil
+    }
+
+    private func ensureTranscriptLoaded() -> Transcript {
+        if let loaded = _transcript { return loaded }
         let loaded = Transcript(lines: log.readLines())
-        self.transcript = loaded
-        self.lastContextTokens = loaded.lastContextTokens
+        _transcript = loaded
+        if _lastContextTokens == nil {
+            _lastContextTokens = loaded.lastContextTokens
+        }
+        return loaded
+    }
+
+    private func applyTranscript(_ event: ClaudeEvent) {
+        var current = ensureTranscriptLoaded()
+        current.apply(event)
+        _transcript = current
+        transcriptVersion &+= 1
+    }
+
+    private func setLastContextTokens(_ tokens: Int) {
+        _lastContextTokens = tokens
+        transcriptVersion &+= 1
     }
 
     public var queuedMessages: [String] { queuedTurns.map(\.text) }
@@ -114,7 +159,7 @@ public final class AgentSession: Identifiable {
     }
 
     public var canResume: Bool {
-        handle == nil && !isQueued && [.paused, .interrupted, .stopped, .failed].contains(agent.status)
+        handle == nil && !isQueued && agent.archivedAt == nil && [.paused, .interrupted, .stopped, .failed].contains(agent.status)
     }
 
     public func setPinned(_ pinned: Bool) {
@@ -170,7 +215,7 @@ public final class AgentSession: Identifiable {
         endLiveProcess()
         guard handle == nil, !isQueued, agent.sessionId != nil else { return }
         agent.sessionId = nil
-        lastContextTokens = 0
+        setLastContextTokens(0)
         persist()
     }
 
@@ -184,10 +229,11 @@ public final class AgentSession: Identifiable {
         currentTurn = nil
         agent.sessionId = nil
         agent.status = .idle
-        lastContextTokens = 0
+        setLastContextTokens(0)
         apiFailures = 0
         crashRestarts = 0
         record(notice: .cleared)
+        log.close()
         persist()
     }
 
@@ -291,6 +337,7 @@ public final class AgentSession: Identifiable {
         agent.status = .interrupted
         agent.processID = nil
         record(notice: .interrupted, detail: detail)
+        log.close()
         persist()
         return interrupted
     }
@@ -300,6 +347,7 @@ public final class AgentSession: Identifiable {
         stopTarget = .stopped
         handle?.terminate()
         handle = nil
+        log.close()
     }
 
     func failSetup(_ message: String) {
@@ -320,7 +368,9 @@ public final class AgentSession: Identifiable {
         agent.status = .stopped
         agent.archivedAt = date
         record(notice: .stopped, detail: detail)
+        releaseResources()
         persist()
+        runtime.evictSession(id: id)
     }
 
     @discardableResult
@@ -329,6 +379,7 @@ public final class AgentSession: Identifiable {
         handle = nil
         agent.processID = nil
         live.terminate()
+        log.close()
         persist()
         return live
     }
@@ -390,6 +441,7 @@ public final class AgentSession: Identifiable {
         completedTurns += 1
         runtime.noteProviderSucceeded(launchedProvider)
         agent.status = .idle
+        log.close()
         persist()
     }
 
@@ -417,7 +469,7 @@ public final class AgentSession: Identifiable {
     private func performRestart() {
         restartAfterStop = false
         agent.sessionId = nil
-        lastContextTokens = 0
+        setLastContextTokens(0)
         deferredTurn = nil
         apiFailures = 0
         failedProvidersInTurn.removeAll()
@@ -616,7 +668,10 @@ public final class AgentSession: Identifiable {
             let events = ClaudeEvent.parse(line: line)
             guard !events.isEmpty else { return }
             if isLiveIdle, events.contains(where: Self.startsTurn) { beginSelfStartedTurn() }
-            lastOutputAt = .now
+            let now = Date.now
+            if lastOutputAt == nil || now.timeIntervalSince(lastOutputAt!) >= 1.0 {
+                lastOutputAt = now
+            }
             if !events.allSatisfy(\.isPartial) {
                 log.append(line)
             }
@@ -640,7 +695,7 @@ public final class AgentSession: Identifiable {
                         return
                     }
                 }
-                transcript.apply(event)
+                applyTranscript(event)
                 jobTracker.observe(event)
                 specCardRule.observe(event)
                 switch event {
@@ -654,7 +709,7 @@ public final class AgentSession: Identifiable {
                     apiErrorInProcess = error
                     latestReply = nil
                 case .contextUsage(let tokens):
-                    lastContextTokens = tokens
+                    setLastContextTokens(tokens)
                 case .turnCompleted(let result):
                     apiRetry = nil
                     if result.isAPIError {
@@ -786,6 +841,7 @@ public final class AgentSession: Identifiable {
         retiring = false
         agent.processID = nil
         apiRetry = nil
+        log.close()
         defer { runtime.startQueuedTurns(inProject: agent.projectId) }
 
         if let failure = pendingFailure {
@@ -880,7 +936,7 @@ public final class AgentSession: Identifiable {
     private func rollOverContext(for turn: AgentTurn, previousTokens: Int) -> AgentTurn {
         let handoff = ContextRollover.handoffTurn(transcript: transcript, currentTurn: turn, previousTokens: previousTokens)
         agent.sessionId = nil
-        lastContextTokens = 0
+        setLastContextTokens(0)
         record(notice: .restarted, detail: ContextRollover.summary(previousTokens: previousTokens))
         persist()
         return handoff
@@ -935,7 +991,7 @@ public final class AgentSession: Identifiable {
             currentTurn: turn
         )
         agent.sessionId = nil
-        lastContextTokens = 0
+        setLastContextTokens(0)
         agent.model = model
         agent.lastError = nil
         record(notice: .providerSwitched, detail: ProviderFailover.switchSummary(from: source, to: target, newModelTitle: title))
@@ -972,6 +1028,7 @@ public final class AgentSession: Identifiable {
         agent.lastError = message
         queuedTurns.removeAll()
         record(notice: .failed, detail: message)
+        log.close()
         persist()
         runtime.turnEnded(self)
     }
@@ -985,8 +1042,15 @@ public final class AgentSession: Identifiable {
 
     private func record(line: String) {
         log.append(line)
-        for event in ClaudeEvent.parse(line: line) {
-            transcript.apply(event)
+        if handle == nil {
+            log.close()
+        }
+        if var loaded = _transcript {
+            for event in ClaudeEvent.parse(line: line) {
+                loaded.apply(event)
+            }
+            _transcript = loaded
+            transcriptVersion &+= 1
         }
     }
 

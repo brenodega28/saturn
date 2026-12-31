@@ -129,6 +129,8 @@ public final class SaturnHost {
     private var stopped = false
     private var isAntigravityAuthRunning = false
     private var spendCache: (key: SpendKey, summary: SpendSummary)?
+    private let liveInvalidation = LiveInvalidationObserver()
+    private var resumableCache = ResumableCache()
     public var onStop: (@MainActor () -> Void)?
 
     public var git: GitClient? {
@@ -194,6 +196,7 @@ public final class SaturnHost {
             transport: options.fleetTransport
         )
         fleet.backoff = options.fleetBackoff
+        database.writer.add(transactionObserver: liveInvalidation, extent: .observerLifetime)
     }
 
     private func wire() {
@@ -239,11 +242,7 @@ public final class SaturnHost {
 
     private func launch() async throws {
         wire()
-        if options.skipsInitialEnvironmentCheck {
-            applyFastEnvironment()
-        } else {
-            await checkEnvironment()
-        }
+        applyFastEnvironment(locateExecutables: !options.skipsInitialEnvironmentCheck)
         do {
             try runtime.recoverAfterLaunch()
         } catch {
@@ -261,14 +260,23 @@ public final class SaturnHost {
         }
         do {
             try mergeQueue.recover()
+            _ = liveInvalidation.takeMergeQueueDirty()
         } catch {
             launchProblems.append("Couldn’t recover the merge queue: \(error.localizedDescription)")
         }
         engine.startOrphanWatchdog()
-        loops.append(Task { [weak self] in
-            await self?.chatSession.startReadyTasks()
-        })
         publishLive()
+        if options.listens {
+            server = try DaemonServer(host: self, socket: options.socketPath ?? paths.daemonSocket)
+            server?.remoteAccess.relayFleet { [weak self] daemonID in self?.fleet.relayTarget(daemonID: daemonID) }
+        }
+        loops.append(Task { [weak self] in
+            guard let self else { return }
+            if !self.options.skipsInitialEnvironmentCheck {
+                _ = await self.checkEnvironment()
+            }
+            await self.chatSession.startReadyTasks()
+        })
         if options.runsBackgroundLoops {
             startLoops()
         }
@@ -276,14 +284,9 @@ public final class SaturnHost {
             while !Task.isCancelled {
                 guard let interval = self?.options.livePublishInterval else { return }
                 try? await Task.sleep(for: interval)
-                self?.mergeQueue.refresh()
-                self?.publishLive()
+                self?.tickLive()
             }
         })
-        if options.listens {
-            server = try DaemonServer(host: self, socket: options.socketPath ?? paths.daemonSocket)
-            server?.remoteAccess.relayFleet { [weak self] daemonID in self?.fleet.relayTarget(daemonID: daemonID) }
-        }
         fleet.start()
     }
 
@@ -400,11 +403,12 @@ public final class SaturnHost {
     }
 
     func reportStalledWorkers(now: Date = .now) {
+        let activeWorkers = runtime.loadedSessions.filter { !$0.agent.ownsChat && $0.isRunning && $0.lastOutputAt != nil }
         var stalled: [StalledWorker] = []
-        for project in (try? database.openProjects()) ?? [] {
-            guard let id = project.id else { continue }
-            for session in (try? runtime.sessions(inProject: id)) ?? [] where !session.agent.ownsChat {
-                guard let last = session.lastOutputAt, session.isRunning else { continue }
+        if !activeWorkers.isEmpty {
+            let openProjectIDs = Set(((try? database.openProjects()) ?? []).compactMap(\.id))
+            for session in activeWorkers where openProjectIDs.contains(session.agent.projectId) {
+                guard let last = session.lastOutputAt else { continue }
                 stalled.append(StalledWorker(agent: session.agent, lastOutputAt: last, stallMinutes: WorkerState.defaultStallMinutes))
             }
         }
@@ -433,17 +437,23 @@ public final class SaturnHost {
         publishLive()
     }
 
-    private func applyFastEnvironment() {
+    private func applyFastEnvironment(locateExecutables: Bool = false) {
         let baseEnvironment = options.processEnvironment ?? locator.environment()
         let checkLocator = options.processEnvironment.map { ToolLocator(environment: $0) } ?? locator
         gitExecutable = checkLocator.locate("git")
-        runtime.isClaudeAccountReady = options.claudeExecutable != nil || settings.providerMode != nil
-        runtime.isAntigravityAccountReady = options.agyExecutable != nil
+        let claudePath = options.claudeExecutable ?? (locateExecutables ? checkLocator.locate("claude") : nil)
+        let agyPath = options.agyExecutable ?? (locateExecutables ? checkLocator.locate("agy") : nil)
+        if locateExecutables {
+            if options.claudeExecutable == nil { runtime.claudeExecutable = claudePath }
+            if options.agyExecutable == nil { runtime.agyExecutable = agyPath }
+        }
+        runtime.isClaudeAccountReady = claudePath != nil || settings.providerMode != nil
+        runtime.isAntigravityAccountReady = agyPath != nil
         runtime.processEnvironment = baseEnvironment
         var environment = DaemonEnvironment(
             gitPath: gitExecutable?.path,
-            claudePath: options.claudeExecutable?.path,
-            agyPath: options.agyExecutable?.path,
+            claudePath: claudePath?.path,
+            agyPath: agyPath?.path,
             providerMode: settings.providerMode,
             providerReady: runtime.isClaudeAccountReady,
             autoFailover: settings.isAutoFailoverEnabled
@@ -527,7 +537,62 @@ public final class SaturnHost {
         publishLive()
     }
 
+    func tickLive() {
+        if liveInvalidation.takeMergeQueueDirty() {
+            mergeQueue.refresh()
+        }
+        publishLive()
+    }
+
+    private func refreshResumableCacheIfNeeded() {
+        guard liveInvalidation.takeAgentsDirty() else { return }
+        let snapshot: (Set<Int64>, [(id: Int64, isFailed: Bool)])? = try? database.writer.read { db in
+            let liveIDs = try Int64.fetchAll(db, sql: """
+                SELECT id FROM project
+                WHERE (isOpen = 1 AND kind != ?) OR kind = ?
+                """, arguments: [ProjectKind.eval.rawValue, ProjectKind.global.rawValue])
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT agent.id, agent.status
+                FROM agent
+                JOIN project ON project.id = agent.projectId
+                WHERE agent.archivedAt IS NULL
+                  AND ((project.isOpen = 1 AND project.kind != ?) OR project.kind = ?)
+                  AND agent.status IN (?, ?, ?, ?)
+                """, arguments: [
+                    ProjectKind.eval.rawValue,
+                    ProjectKind.global.rawValue,
+                    AgentStatus.paused.rawValue,
+                    AgentStatus.interrupted.rawValue,
+                    AgentStatus.stopped.rawValue,
+                    AgentStatus.failed.rawValue,
+                ])
+            let resumable = rows.compactMap { row -> (Int64, Bool)? in
+                guard let id: Int64 = row["id"], let status: String = row["status"] else { return nil }
+                return (id, status == AgentStatus.failed.rawValue)
+            }
+            return (Set(liveIDs), resumable)
+        }
+        guard let (liveIDs, resumable) = snapshot else { return }
+        var map: [Int64: Bool] = [:]
+        map.reserveCapacity(resumable.count)
+        for (id, isFailed) in resumable {
+            var setupFailed = false
+            if isFailed, let record = SetupRecord.load(from: paths.agentDirectory(id)) {
+                setupFailed = record.status != .succeeded && record.status != .running
+            }
+            map[id] = setupFailed
+        }
+        resumableCache = ResumableCache(liveProjectIDs: liveIDs, unloadedResumable: map)
+    }
+
+    static func quantizedOutputDate(_ date: Date?) -> Date? {
+        guard let date else { return nil }
+        let bucket = floor(date.timeIntervalSinceReferenceDate / 2.0) * 2.0
+        return Date(timeIntervalSinceReferenceDate: bucket)
+    }
+
     func publishLive() {
+        refreshResumableCacheIfNeeded()
         var state = LiveState()
         state.hostHealth = hostHealth
         state.startedAt = live.startedAt
@@ -548,27 +613,38 @@ public final class SaturnHost {
         state.planLimitGuards = engine.planLimitGuards
         state.explorers = explorer.liveRuns
         let updating = driver.memoryUpdater?.updatingAgentIDs ?? []
-        for project in (try? database.liveProjects()) ?? [] {
-            guard let id = project.id else { continue }
-            for session in (try? runtime.sessions(inProject: id)) ?? [] {
-                var agent = LiveAgent()
-                agent.isRunning = session.isRunning
-                agent.isStopping = session.isStopping
-                agent.isQueued = session.isQueued
-                agent.canResume = session.canResume
-                agent.isSettingUp = runtime.isSettingUp(session)
-                agent.setupFailed = runtime.setupFailed(session)
-                agent.isUpdatingMemory = updating.contains(session.id)
-                agent.queuedMessages = session.queuedMessages
-                agent.queuedMessageIds = session.queuedMessageIds
-                agent.lastOutputAt = session.lastOutputAt
-                agent.retryingAt = session.retryingAt
-                agent.apiRetry = session.apiRetry.map(LiveRetry.init)
-                agent.backgroundJobs = session.backgroundJobs
-                guard agent != LiveAgent() else { continue }
-                state.agents[session.id] = agent
-            }
+        let liveProjectIDs = resumableCache.liveProjectIDs
+
+        var loadedIDs: Set<Int64> = []
+        for session in runtime.loadedSessions where liveProjectIDs.contains(session.agent.projectId) {
+            loadedIDs.insert(session.id)
+            var agent = LiveAgent()
+            agent.isRunning = session.isRunning
+            agent.isStopping = session.isStopping
+            agent.isQueued = session.isQueued
+            agent.canResume = session.canResume
+            agent.isSettingUp = runtime.isSettingUp(session)
+            agent.setupFailed = runtime.setupFailed(session)
+            agent.isUpdatingMemory = updating.contains(session.id)
+            agent.queuedMessages = session.queuedMessages
+            agent.queuedMessageIds = session.queuedMessageIds
+            agent.lastOutputAt = Self.quantizedOutputDate(session.lastOutputAt)
+            agent.retryingAt = session.retryingAt
+            agent.apiRetry = session.apiRetry.map(LiveRetry.init)
+            agent.backgroundJobs = session.backgroundJobs
+            guard agent != LiveAgent() else { continue }
+            state.agents[session.id] = agent
         }
+
+        for (agentID, setupFailed) in resumableCache.unloadedResumable where !loadedIDs.contains(agentID) {
+            var agent = LiveAgent()
+            agent.canResume = true
+            agent.setupFailed = setupFailed
+            agent.isSettingUp = runtime.settingUp.contains(agentID)
+            agent.isUpdatingMemory = updating.contains(agentID)
+            state.agents[agentID] = agent
+        }
+
         guard state != live else { return }
         live = state
         server?.broadcast(.live(state))
@@ -802,4 +878,60 @@ struct SpendKey: Equatable {
     var revision: Int
     var week: Date?
     var month: Date?
+}
+
+private struct ResumableCache {
+    var liveProjectIDs: Set<Int64> = []
+    var unloadedResumable: [Int64: Bool] = [:]
+}
+
+private final class LiveInvalidationObserver: TransactionObserver, @unchecked Sendable {
+    private static let liveAgentTables: Set<String> = ["agent", "project"]
+    private static let mergeQueueTables: Set<String> = ["mergeQueue", "run", "task", "project"]
+
+    private let flags = Mutex<(agentsDirty: Bool, mergeQueueDirty: Bool)>((true, true))
+    private var pendingAgents = false
+    private var pendingMergeQueue = false
+
+    func observes(eventsOfKind eventKind: DatabaseEventKind) -> Bool {
+        Self.liveAgentTables.contains(eventKind.tableName) || Self.mergeQueueTables.contains(eventKind.tableName)
+    }
+
+    func databaseDidChange(with event: DatabaseEvent) {
+        if Self.liveAgentTables.contains(event.tableName) { pendingAgents = true }
+        if Self.mergeQueueTables.contains(event.tableName) { pendingMergeQueue = true }
+    }
+
+    func databaseDidCommit(_ db: Database) {
+        let agents = pendingAgents
+        let mergeQueue = pendingMergeQueue
+        pendingAgents = false
+        pendingMergeQueue = false
+        guard agents || mergeQueue else { return }
+        flags.withLock {
+            if agents { $0.agentsDirty = true }
+            if mergeQueue { $0.mergeQueueDirty = true }
+        }
+    }
+
+    func databaseDidRollback(_ db: Database) {
+        pendingAgents = false
+        pendingMergeQueue = false
+    }
+
+    func takeAgentsDirty() -> Bool {
+        flags.withLock {
+            let value = $0.agentsDirty
+            $0.agentsDirty = false
+            return value
+        }
+    }
+
+    func takeMergeQueueDirty() -> Bool {
+        flags.withLock {
+            let value = $0.mergeQueueDirty
+            $0.mergeQueueDirty = false
+            return value
+        }
+    }
 }

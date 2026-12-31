@@ -409,8 +409,9 @@ export const useApp = create<AppState>((set, get) => ({
     if (!session || loadingActivity.has(key)) return
     loadingActivity.add(key)
     const { connection } = session
+    const requested = session.activity[chatID]
     session.commands.activity(chatID).then(
-      (lines) => patchSession(connection, (entry) => ({ activity: { ...entry.activity, [chatID]: (Array.isArray(lines) ? lines : []).map(decodeActivityLine) } })),
+      (lines) => patchSession(connection, (entry) => entry.activity[chatID] !== requested ? {} : { activity: { ...entry.activity, [chatID]: (Array.isArray(lines) ? lines : []).map(decodeActivityLine) } }),
       () => undefined,
     ).finally(() => loadingActivity.delete(key))
   },

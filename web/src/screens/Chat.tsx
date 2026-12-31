@@ -95,7 +95,7 @@ function ChatHeading({ summary }: { summary: ChatSummary }) {
         <span className="owner-tier">{ownerTitle(summary)}</span> ·
         <ProjectTile name={projectLabel(summary)} size={12} />
         {projectLabel(summary)} · {summary.machine ?? hostTitle(summary.project.host)}
-        {summary.costUSD > 0 && <> · <span className="mono">{formatCost(summary.costUSD)}</span></>}
+        {summary.chat.kind === 'task' && summary.costUSD > 0 && <> · <span className="mono">{formatCost(summary.costUSD)}</span></>}
       </span>
     </div>
   )

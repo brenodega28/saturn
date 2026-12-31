@@ -195,47 +195,17 @@ function sameNumberSet(left: Set<number>, right: Set<number>): boolean {
   return true
 }
 
+function sameLiveValue(left: LiveState[keyof LiveState], right: LiveState[keyof LiveState]): boolean {
+  if (left instanceof Map && right instanceof Map) return sameLiveAgents(left, right)
+  if (left instanceof Set && right instanceof Set) return sameNumberSet(left, right)
+  return sameJSON(left, right)
+}
+
 function mergeLive(prev: LiveState, incoming: LiveState): LiveState {
-  const agents = sameLiveAgents(prev.agents, incoming.agents) ? prev.agents : incoming.agents
-  const drivingRunIDs = sameNumberSet(prev.drivingRunIDs, incoming.drivingRunIDs) ? prev.drivingRunIDs : incoming.drivingRunIDs
-  const waitingForCapacity = sameNumberSet(prev.waitingForCapacity, incoming.waitingForCapacity) ? prev.waitingForCapacity : incoming.waitingForCapacity
-  const agyModels = sameJSON(prev.agyModels, incoming.agyModels) ? prev.agyModels : incoming.agyModels
-  const providerLimits = sameJSON(prev.providerLimits, incoming.providerLimits) ? prev.providerLimits : incoming.providerLimits
-  const claudeModelVersions = sameJSON(prev.claudeModelVersions, incoming.claudeModelVersions) ? prev.claudeModelVersions : incoming.claudeModelVersions
-  const mergeQueue = sameJSON(prev.mergeQueue, incoming.mergeQueue) ? prev.mergeQueue : incoming.mergeQueue
-  const hostHealth = sameJSON(prev.hostHealth, incoming.hostHealth) ? prev.hostHealth : incoming.hostHealth
-  const finishProgress = sameJSON(prev.finishProgress, incoming.finishProgress) ? prev.finishProgress : incoming.finishProgress
-  const spend = sameJSON(prev.spend, incoming.spend) ? prev.spend : incoming.spend
-  const planLimits = sameJSON(prev.planLimits, incoming.planLimits) ? prev.planLimits : incoming.planLimits
-  const planAlerts = sameJSON(prev.planAlerts, incoming.planAlerts) ? prev.planAlerts : incoming.planAlerts
-  const planLimitGuards = sameJSON(prev.planLimitGuards, incoming.planLimitGuards) ? prev.planLimitGuards : incoming.planLimitGuards
-
-  if (
-    agents === prev.agents &&
-    drivingRunIDs === prev.drivingRunIDs &&
-    waitingForCapacity === prev.waitingForCapacity &&
-    incoming.usageRevision === prev.usageRevision &&
-    incoming.hostName === prev.hostName &&
-    agyModels === prev.agyModels &&
-    incoming.autoFailover === prev.autoFailover &&
-    providerLimits === prev.providerLimits &&
-    claudeModelVersions === prev.claudeModelVersions &&
-    mergeQueue === prev.mergeQueue &&
-    hostHealth === prev.hostHealth &&
-    finishProgress === prev.finishProgress &&
-    spend === prev.spend &&
-    planLimits === prev.planLimits &&
-    planAlerts === prev.planAlerts &&
-    planLimitGuards === prev.planLimitGuards
-  ) {
-    return prev
-  }
-
-  return {
-    agents, drivingRunIDs, waitingForCapacity, usageRevision: incoming.usageRevision, hostName: incoming.hostName,
-    agyModels, autoFailover: incoming.autoFailover, providerLimits, claudeModelVersions, mergeQueue, hostHealth,
-    finishProgress, spend, planLimits, planAlerts, planLimitGuards,
-  }
+  const fields = Object.keys(incoming) as (keyof LiveState)[]
+  const unchanged = fields.filter((field) => sameLiveValue(prev[field], incoming[field]))
+  if (unchanged.length === fields.length) return prev
+  return { ...incoming, ...Object.fromEntries(unchanged.map((field) => [field, prev[field]])) }
 }
 
 export const useApp = create<AppState>((set, get) => ({

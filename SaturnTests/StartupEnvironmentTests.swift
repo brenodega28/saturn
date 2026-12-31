@@ -89,13 +89,13 @@ struct StartupEnvironmentTests {
         #expect(model.environment == report)
     }
 
-    private enum FakeReply {
+    enum FakeReply {
         case ok(Data)
         case failure(CommandFailure)
     }
 
     @MainActor
-    private final class FakeDaemonServer {
+    final class FakeDaemonServer {
         private let channel: LineChannel
         private let snapshotData: Data
         private var task: Task<Void, Never>?
@@ -106,7 +106,7 @@ struct StartupEnvironmentTests {
             self.snapshotData = snapshotData
         }
 
-        func start(identity: DaemonIdentity, daemonEnv: DaemonEnvironment, handle: @escaping @MainActor (CommandEnvelope) throws -> FakeReply) {
+        func start(identity: DaemonIdentity, daemonEnv: DaemonEnvironment, handle: @escaping @MainActor (CommandEnvelope) async throws -> FakeReply) {
             let channel = channel
             let snapshotData = snapshotData
             task = Task { [weak self] in
@@ -124,7 +124,7 @@ struct StartupEnvironmentTests {
                         try? channel.send(.live(live))
                     case .command(let envelope):
                         self?.receivedCommands.append(envelope.name)
-                        let reply = (try? handle(envelope)) ?? .failure(CommandFailure(code: .failed, message: "Handler failed"))
+                        let reply = (try? await handle(envelope)) ?? .failure(CommandFailure(code: .failed, message: "Handler failed"))
                         let result = try! Self.makeResult(id: envelope.id, reply: reply)
                         try? channel.send(.result(result))
                     default:
@@ -168,7 +168,7 @@ struct StartupEnvironmentTests {
         }
     }
 
-    private static func makeFakeDaemonApp() throws -> (AppModel, DaemonConnection, DaemonIdentity, FakeDaemonServer) {
+    static func makeFakeDaemonApp() throws -> (AppModel, DaemonConnection, DaemonIdentity, FakeDaemonServer) {
         let root = FileManager.default.temporaryDirectory.appending(path: "startup-env-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let daemonID = UUID()

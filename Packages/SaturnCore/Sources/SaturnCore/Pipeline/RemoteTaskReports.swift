@@ -13,7 +13,6 @@ public protocol RemoteTaskRouting: AnyObject {
 
 @MainActor
 public final class RemoteTaskReports {
-    static let marker = "\(TaskReport.marker):remote"
     let fleet: FleetBridge
     let database: AppDatabase
     let origin: DaemonIdentity
@@ -47,7 +46,7 @@ public final class RemoteTaskReports {
             destination: destination, daemonId: daemon.uuidString, remoteTaskId: created.taskId, remoteProjectId: projectId,
             projectName: projectName, title: title, originChatId: chatId
         ))
-        try database.insert(ChatMessage(projectId: originChat.projectId, taskId: chatId, kind: .note, text: Self.createdNote(ref), createdAt: .now))
+        try database.insert(ChatMessage(projectId: originChat.projectId, taskId: chatId, kind: .note, text: ref.crossDaemonTask.createdNote, createdAt: .now))
         return ref
     }
 
@@ -72,45 +71,13 @@ public final class RemoteTaskReports {
             guard let refId = ref.id, let summary = byTask[ref.remoteTaskId],
                   let current = try? database.remoteTask(daemonId: DaemonID(uuidString: ref.daemonId) ?? origin.id, taskId: ref.remoteTaskId),
                   current.lastState != summary.report else { continue }
-            if let state = summary.report.flatMap(TaskReportState.init(rawValue:)) { post(state, for: current, title: summary.title) }
+            if let state = summary.report.flatMap(TaskReportState.init(rawValue:)) {
+                var retitled = current
+                retitled.title = summary.title
+                retitled.crossDaemonTask.report(state, database: database, chatSession: chatSession)
+            }
             try? database.setRemoteTaskState(id: refId, state: summary.report)
         }
-    }
-
-    private func post(_ state: TaskReportState, for ref: RemoteTaskRef, title: String) {
-        guard let chat = try? database.task(id: ref.originChatId) else { return }
-        var ref = ref
-        ref.title = title
-        _ = try? database.insert(ChatMessage(
-            projectId: chat.projectId, taskId: ref.originChatId, kind: .note, text: Self.note(ref, state: state),
-            title: "\(Self.marker):\(ref.daemonId.lowercased()):\(ref.remoteTaskId):\(state.rawValue)", createdAt: .now
-        ))
-        if state.wakesCommanderForRemoteTask {
-            chatSession?.wakeCommander(chat, with: Self.commanderPrompt(ref, state: state))
-        }
-    }
-
-    static func label(_ ref: RemoteTaskRef) -> String {
-        "in \(ref.projectName) · SSH · \(ref.hostName)"
-    }
-
-    static func note(_ ref: RemoteTaskRef, state: TaskReportState) -> String {
-        "Task “\(ref.title)” \(label(ref)) \(state.phrase) — \(ref.link)"
-    }
-
-    static func createdNote(_ ref: RemoteTaskRef) -> String {
-        "Created task “\(ref.title)” \(label(ref)) — \(ref.link)"
-    }
-
-    static func commanderPrompt(_ ref: RemoteTaskRef, state: TaskReportState) -> String {
-        let update = "Saturn task update (not written by the user): task \(ref.remoteTaskId) “\(ref.title)” \(label(ref)) \(state.phrase). Link: \(ref.link)"
-        guard state != .finished else {
-            return update + "\n" + TaskReport.finishedFollowUp(readChat: "`\(HandoffTool.readChat.qualifiedName)` (pass daemon \(ref.daemonId.lowercased()))")
-        }
-        return """
-        \(update)
-        It runs on \(ref.hostName)’s daemon (daemon \(ref.daemonId.lowercased())) and its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)` (pass that daemon), pass instructions with `\(HandoffTool.messageTask.qualifiedName)` (pass that daemon), and tell the user briefly when it matters to them.
-        """
     }
 }
 
@@ -121,21 +88,7 @@ extension RemoteTaskReports: RemoteTaskRouting {
         for destination in refs.map(\.destination).uniqued() {
             let hosted = refs.filter { $0.destination == destination }
             let summaries = try? await fleet.send(ChatCommands.TaskSummaries(taskIds: hosted.map(\.remoteTaskId)), to: destination)
-            for ref in hosted {
-                let head = "- task \(ref.remoteTaskId) “\(ref.title)” \(Self.label(ref)), daemon \(ref.daemonId.lowercased()): "
-                guard let summaries else {
-                    lines.append(head + "\(ref.hostName) is unreachable; last report \(ref.lastState ?? "none")")
-                    continue
-                }
-                guard let summary = summaries.first(where: { $0.taskId == ref.remoteTaskId }) else {
-                    lines.append(head + "gone from \(ref.hostName)")
-                    continue
-                }
-                var fields = ["status \(summary.status)", "stage \(summary.stage)"]
-                if let step = summary.step { fields.append("step “\(step)”") }
-                fields.append("cost \(summary.cost.formatted(.currency(code: "USD")))")
-                lines.append(head + fields.joined(separator: "; "))
-            }
+            lines += hosted.map { $0.crossDaemonTask.line(from: summaries) }
         }
         return lines
     }

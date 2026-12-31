@@ -58,6 +58,12 @@ extension AgentRuntime {
         return decision("allow")
     }
 
+    nonisolated static func sourceGuardedAllowance(assessment: PermissionAssessment, policy: PermissionPolicy) -> JSONValue {
+        guard policy.writeGuard.guardsSourceOnly,
+              assessment.needs.allSatisfy({ $0.capability == .runShell && policy.level(.runShell) == .allow }) else { return .object([:]) }
+        return decision("allow")
+    }
+
     nonisolated static func checksGuide(_ checks: ChecksConfig) -> String? {
         var lines: [String] = []
         if !checks.checks.isEmpty {
@@ -83,18 +89,44 @@ extension AgentRuntime {
         case "PreToolUse":
             let policy = permissionPolicy(for: agent, global: project.isGlobal, config: config, directory: directory)
             let kind = project.isGlobal ? .general : agent.kind
-            if let denial = Self.gitPushDenial(input, kind: kind) {
-                guard mode.isSupervised, Self.policyBlocksPush(input, policy: policy, directory: directory) else { return denial }
+            let tool = input["tool_name"]?.string
+            let isShell = tool.map { AgentPermissions.shellTools.contains($0) } ?? false
+            let parsedCommands: [ShellCommandLine.Command]? = if isShell, let command = input["tool_input"]?["command"]?.string {
+                ShellCommandLine(command).commands
+            } else {
+                nil
             }
+            let pushesToGit = parsedCommands.map { ShellRisk.pushesToGit(commands: $0) } ?? false
+            let shellDirectory = Self.shellDirectory(input, policy: policy) ?? directory
+
+            if pushesToGit, !Self.mayAskToPush(kind) {
+                guard mode.isSupervised, policy.level(.gitPush) == .never, let tool,
+                      let assessment = await assessForHook(tool: tool, input: input["tool_input"], policy: policy, directory: shellDirectory, parsedCommands: parsedCommands),
+                      assessment.needs.contains(where: { $0.capability == .gitPush }) else {
+                    return Self.decision("deny", reason: Self.neverPushReason)
+                }
+                return (try? permissionDecision(tool: tool, assessment: assessment, agent: agent, policy: policy)) ?? .object([:])
+            }
+
             if !agent.readOnly, let worktree = agent.worktreeURL, let checks = config.checks {
                 let protected = await protectFiles(input, agent: agent, worktree: worktree, checks: checks)
                 if protected != .object([:]) { return protected }
             }
-            let shellDirectory = Self.shellDirectory(input, policy: policy) ?? directory
-            guard mode.isSupervised || Self.asksToPush(input, kind: kind) else {
-                return Self.sourceGuardedAllowance(input, policy: policy, directory: shellDirectory)
+
+            let asksToPush = Self.mayAskToPush(kind) && pushesToGit
+            guard mode.isSupervised || asksToPush else {
+                guard policy.writeGuard.guardsSourceOnly, isShell, let tool,
+                      let assessment = await assessForHook(tool: tool, input: input["tool_input"], policy: policy, directory: shellDirectory, parsedCommands: parsedCommands) else {
+                    return .object([:])
+                }
+                return Self.sourceGuardedAllowance(assessment: assessment, policy: policy)
             }
-            return (try? permissionDecision(input, agent: agent, policy: policy, directory: shellDirectory)) ?? .object([:])
+
+            guard let tool, agent.id != nil,
+                  let assessment = await assessForHook(tool: tool, input: input["tool_input"], policy: policy, directory: shellDirectory, parsedCommands: parsedCommands) else {
+                return .object([:])
+            }
+            return (try? permissionDecision(tool: tool, assessment: assessment, agent: agent, policy: policy)) ?? .object([:])
         case "PermissionRequest":
             return (try? nativePermissionDecision(input, agent: agent, mode: mode, directory: directory)) ?? .object([:])
         default:
@@ -108,6 +140,49 @@ extension AgentRuntime {
             return await checkBeforeStopping(input, agent: agent, worktree: worktree, checks: checks)
         default:
             return .object([:])
+        }
+    }
+
+    private func assessForHook(
+        tool: String,
+        input: JSONValue?,
+        policy: PermissionPolicy,
+        directory: String?,
+        parsedCommands: [ShellCommandLine.Command]?
+    ) async -> PermissionAssessment? {
+        if AgentPermissions.shellTools.contains(tool) {
+            guard let command = input?["command"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !command.isEmpty else { return nil }
+            let commands = parsedCommands ?? ShellCommandLine(command).commands
+            if case .sourceFiles = policy.writeGuard {
+                let needs = await policy.shellNeedsAsync(commands: commands, directory: directory)
+                return PermissionAssessment(request: command, needs: needs)
+            }
+            let rawNeeds = ShellRisk.needs(ofCommands: commands, guard: policy.writeGuard, directory: directory)
+            let allowedCommands = policy.commands
+            let filtered = rawNeeds.filter { need in
+                !policy.profile.extraCommands.contains { PermissionPolicy.matches(need.command, $0) }
+                    && !(need.capability == .runShell && allowedCommands.contains { PermissionPolicy.matches(need.command, $0) })
+            }
+            return PermissionAssessment(request: command, needs: filtered)
+        }
+        return policy.assess(tool: tool, input: input, directory: directory)
+    }
+
+    private func permissionDecision(tool: String, assessment: PermissionAssessment, agent: Agent, policy: PermissionPolicy) throws -> JSONValue {
+        guard agent.id != nil else { return .object([:]) }
+        let shell = AgentPermissions.shellTools.contains(tool)
+        if assessment.needs.isEmpty, AgentPermissions.fileWritingTools.contains(tool), policy.level(.editFiles) != .allow {
+            return Self.decision("allow")
+        }
+        if let blocked = assessment.needs.first(where: { policy.level($0.capability) == .never }) {
+            guard blocked.capability == .editFiles || (shell && blocked.capability != .runShell) else { return .object([:]) }
+            return Self.decision("deny", reason: "\(policy.profile.name) agents may never \(blocked.capability.describe(blocked.command)). Find another way, or explain in your summary why it’s needed.")
+        }
+        let asks = assessment.needs.filter { policy.level($0.capability) == .ask }
+        guard !asks.isEmpty else { return shell ? Self.decision("allow") : .object([:]) }
+        switch try requestApproval(asks, request: assessment.request, agent: agent, asker: "\(policy.profile.name) agents") {
+        case .allow(let reason): return Self.decision("allow", reason: reason)
+        case .deny(let reason): return Self.decision("deny", reason: reason)
         }
     }
 

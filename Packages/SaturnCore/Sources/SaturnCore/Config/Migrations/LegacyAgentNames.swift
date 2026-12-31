@@ -6,12 +6,28 @@ public enum LegacyAgentNames {
         edits(in: repository).map(\.path)
     }
 
+    static func files(preferencesText: String?, permissionsText: String?, docsText: String?) -> [String] {
+        let folder = ProjectConfig.directoryName
+        var found: [String] = []
+        if let preferencesText, preferencesText.contains("lead"), preferences(preferencesText) != preferencesText {
+            found.append("\(folder)/\(ProjectPreferences.fileName)")
+        }
+        if let permissionsText, permissionsText.contains("lead"), permissions(permissionsText) != permissionsText {
+            found.append("\(folder)/\(PermissionsConfig.fileName)")
+        }
+        if let docsText, docsText.contains("lead"), docReaders(docsText) != docsText {
+            found.append("\(folder)/docs.yaml")
+        }
+        return found
+    }
+
     @discardableResult
     public static func rewrite(in repository: URL) throws -> [String] {
         let edits = edits(in: repository)
         for edit in edits {
             try edit.text.write(to: repository.appending(path: edit.path), atomically: true, encoding: .utf8)
         }
+        if !edits.isEmpty { ProjectConfigLoader.invalidateCache(for: repository) }
         return edits.map(\.path)
     }
 
@@ -130,7 +146,8 @@ public enum LegacyAgentNames {
     }
 
     private static func rewritten(_ path: String, in repository: URL, by transform: (String) -> String) -> [Edit] {
-        guard let text = try? String(contentsOf: repository.appending(path: path), encoding: .utf8) else { return [] }
+        guard let text = try? String(contentsOf: repository.appending(path: path), encoding: .utf8),
+              text.contains("lead") else { return [] }
         let updated = transform(text)
         return updated == text ? [] : [Edit(path: path, text: updated)]
     }

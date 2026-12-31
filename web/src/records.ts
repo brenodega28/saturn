@@ -482,6 +482,7 @@ export interface ChatMessageStats {
   lastNonUserAt: Date | null
   openProposals: number
   pendingPermissions: number
+  unansweredPermissions: number
 }
 
 export interface RecordIndexes {
@@ -612,16 +613,22 @@ function pushGrouped<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   else map.set(key, [value])
 }
 
+export function isUnansweredPermission(message: ChatMessage): boolean {
+  return message.kind === 'permission' && (message.permissionStatus ?? 'pending') === 'pending'
+}
+
 function computeMessageStats(messages: ChatMessage[]): ChatMessageStats {
   let lastNonUserAt: Date | null = null
   let openProposals = 0
   let pendingPermissions = 0
+  let unansweredPermissions = 0
   for (const message of messages) {
     if (message.kind !== 'user' && (!lastNonUserAt || message.createdAt > lastNonUserAt)) lastNonUserAt = message.createdAt
     if (message.kind === 'proposal' && message.status === 'open') openProposals++
     if (message.kind === 'permission' && message.permissionStatus === 'pending') pendingPermissions++
+    if (isUnansweredPermission(message)) unansweredPermissions++
   }
-  return { count: messages.length, lastNonUserAt, openProposals, pendingPermissions }
+  return { count: messages.length, lastNonUserAt, openProposals, pendingPermissions, unansweredPermissions }
 }
 
 function buildChatIndexes(chats: Chat[]) {
@@ -668,7 +675,7 @@ function buildMessageIndexes(messages: ChatMessage[]) {
     pushGrouped(messagesByTask, message.taskId, message)
     let stats = messageStatsByTask.get(message.taskId)
     if (!stats) {
-      stats = { count: 0, lastNonUserAt: null, openProposals: 0, pendingPermissions: 0 }
+      stats = { count: 0, lastNonUserAt: null, openProposals: 0, pendingPermissions: 0, unansweredPermissions: 0 }
       messageStatsByTask.set(message.taskId, stats)
     }
     stats.count++
@@ -677,6 +684,7 @@ function buildMessageIndexes(messages: ChatMessage[]) {
     }
     if (message.kind === 'proposal' && message.status === 'open') stats.openProposals++
     if (message.kind === 'permission' && message.permissionStatus === 'pending') stats.pendingPermissions++
+    if (isUnansweredPermission(message)) stats.unansweredPermissions++
   }
   return { messagesByTask, messageStatsByTask }
 }
@@ -755,6 +763,7 @@ function updateMessagesByTask(
         lastNonUserAt,
         openProposals: (prev?.openProposals ?? 0) + (msg.kind === 'proposal' && msg.status === 'open' ? 1 : 0),
         pendingPermissions: (prev?.pendingPermissions ?? 0) + (msg.kind === 'permission' && msg.permissionStatus === 'pending' ? 1 : 0),
+        unansweredPermissions: (prev?.unansweredPermissions ?? 0) + (isUnansweredPermission(msg) ? 1 : 0),
       })
     }
     return { messagesByTask, messageStatsByTask }

@@ -3,7 +3,7 @@ import type { ChatStage, ChatSummary } from './chats'
 import { hostDisplayName } from './format'
 import { chatOfAgent, chatOwner, needsAttention, ownerKind, ownerTitle } from './chats'
 import type { Agent, Chat, ChatRequest, ChatMessage, Pipeline, Records, Run, RunHold, RunStep } from './records'
-import { agentKind, isActiveRun, ownsChat, PIPELINE_MAX_ROUNDS, recordIndexes, runPipeline } from './records'
+import { agentKind, isActiveRun, isUnansweredPermission, ownsChat, PIPELINE_MAX_ROUNDS, recordIndexes, runPipeline } from './records'
 
 export type Tone = 'need' | 'stuck' | 'build' | 'review' | 'done' | 'idle'
 
@@ -334,10 +334,10 @@ function liveItems(records: Records, taskID: number): ThreadItem[] {
     }
   }
   const stats = indexes.messageStatsByTask.get(taskID)
-  const messages = stats && stats.pendingPermissions > 0 ? indexes.messagesByTask.get(taskID) : undefined
+  const messages = stats && stats.unansweredPermissions > 0 ? indexes.messagesByTask.get(taskID) : undefined
   if (messages) {
     for (const message of messages) {
-      if (message.kind !== 'permission' || (message.permissionStatus ?? 'pending') !== 'pending') continue
+      if (!isUnansweredPermission(message)) continue
       items.push({ type: 'permission', id: `m-${message.id}`, at: message.createdAt, message })
     }
   }

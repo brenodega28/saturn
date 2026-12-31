@@ -5,6 +5,7 @@ import { elapsed, clockTime } from '../format'
 import { recordIndexes } from '../records'
 import { selectRecords, useApp } from '../store'
 import { STAGE_NAMES, chatBranch, chatChecks, isRunActive, stageIndex } from '../thread'
+import { useTick } from '../tick'
 import { Icon } from '../ui'
 import { RunAppCard } from './CommanderPane'
 import { DeleteTask } from './DeleteTask'
@@ -14,6 +15,11 @@ import { CriteriaSection } from './task/CriteriaSection'
 import { WorkersSection } from './task/WorkersSection'
 
 const EMPTY_STEPS: never[] = []
+
+function Elapsed({ since, until }: { since: Date; until: Date | null }) {
+  useTick(until === null)
+  return <>{elapsed(since, until ?? new Date())}</>
+}
 
 export function TaskPane({ summary }: { summary: ChatSummary }) {
   const run = summary.latestRun
@@ -32,7 +38,7 @@ export function TaskPane({ summary }: { summary: ChatSummary }) {
       <div className="task-heading">
         <span className="row">
           <span className={`pill bg-${tone} tone-${tone}`}><span className={`pill-dot fill-${tone}`} aria-hidden="true" />{stageLabel(summary.stage, summary.waitingOn)}</span>
-          <span className="when">Started {clockTime(started)} · {elapsed(started, run?.endedAt ?? new Date())}</span>
+          <span className="when">Started {clockTime(started)} · <Elapsed since={started} until={run?.endedAt ?? null} /></span>
         </span>
         <h3>{summary.chat.title || 'New chat'}</h3>
         {summary.taskMachine && <span className="task-machine">Runs on {summary.taskMachine.name}</span>}

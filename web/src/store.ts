@@ -479,7 +479,7 @@ function openSession(seed: { url: string; primary: boolean; daemonID: string; na
       if (seed.primary && cameConnected) void useApp.getState().refreshFleet()
     },
     onWelcome: (welcome) => patchSession(connection, (entry) => ({
-      daemonID: entry.primary ? welcome.daemon.id : entry.daemonID, name: welcome.daemon.name || entry.name, activity: {}, diffs: {},
+      daemonID: entry.primary ? welcome.daemon.id : entry.daemonID, name: welcome.daemon.name || entry.name, activity: {},
     })),
     onEvent: (event) => receiveEvent(connection, event),
   })

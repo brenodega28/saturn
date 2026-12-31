@@ -1,19 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { ChatSummary } from '../../chats'
 import { elapsed, formatCost, modelTitle } from '../../format'
 import { agentKind } from '../../records'
 import { selectActivity, selectLive, selectRecords, useApp } from '../../store'
 import { WORKER_LABEL, WORKER_TONE, firstLine, workerState } from '../../thread'
+import { useTick } from '../../tick'
 import { Avatar } from '../../ui'
-
-function useTick(active: boolean) {
-  const [, setTick] = useState(0)
-  useEffect(() => {
-    if (!active) return
-    const timer = setInterval(() => setTick((tick) => tick + 1), 1000)
-    return () => clearInterval(timer)
-  }, [active])
-}
 
 const EMPTY_ACTIVITY: never[] = []
 

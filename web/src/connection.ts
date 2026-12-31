@@ -69,6 +69,11 @@ function clientID(): string {
   return id
 }
 
+interface IncomingFrame {
+  socket: WebSocket
+  text: string
+}
+
 export class Connection {
   status: ConnectionStatus = 'connecting'
   daemonID: string | undefined
@@ -76,7 +81,7 @@ export class Connection {
   private attempt = 0
   private timer: ReturnType<typeof setTimeout> | null = null
   private stopped = false
-  private incoming: string[] = []
+  private incoming: IncomingFrame[] = []
   private draining = false
   private pending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
   private files = new Map<string, PendingFile>()
@@ -154,14 +159,17 @@ export class Connection {
     socket.onopen = () => this.sendHello(socket)
     socket.onmessage = (event) => {
       const text = typeof event.data === 'string' ? event.data : new TextDecoder().decode(event.data as ArrayBuffer)
-      this.incoming.push(text)
-      if (!this.draining) {
-        this.draining = true
-        queueMicrotask(() => void this.drain(socket))
-      }
+      this.incoming.push({ socket, text })
+      this.scheduleDrain()
     }
     socket.onclose = (event) => this.closed(socket, event.code, event.reason)
     socket.onerror = () => undefined
+  }
+
+  private scheduleDrain(): void {
+    if (this.draining || this.stopped || this.incoming.length === 0) return
+    this.draining = true
+    queueMicrotask(() => void this.drain())
   }
 
   private sendHello(socket: WebSocket): void {
@@ -208,17 +216,18 @@ export class Connection {
     this.files.clear()
   }
 
-  private async drain(socket: WebSocket): Promise<void> {
+  private async drain(): Promise<void> {
     let replicaChanged = false
     let pendingLive: LiveState | undefined
-    let pendingOnline = false
+    let onlineSocket: WebSocket | null = null
 
     const flush = () => {
-      if (!replicaChanged && !pendingLive && !pendingOnline) return
-      const batch: ConnectionBatch = { replicaChanged, live: pendingLive, online: pendingOnline }
+      const online = onlineSocket !== null && onlineSocket === this.socket
+      onlineSocket = null
+      if (!replicaChanged && !pendingLive && !online) return
+      const batch: ConnectionBatch = { replicaChanged, live: pendingLive, online }
       replicaChanged = false
       pendingLive = undefined
-      pendingOnline = false
       if (batch.online) this.status = 'online'
       if (this.options.onBatch) {
         this.options.onBatch(batch)
@@ -229,14 +238,14 @@ export class Connection {
       }
     }
 
+    let source: WebSocket | null = null
     try {
-      let cursor = 0
-      while (cursor < this.incoming.length) {
-        if (this.stopped || this.socket !== socket) {
-          this.incoming = []
-          return
-        }
-        const text = this.incoming[cursor++]
+      while (!this.stopped) {
+        const frame = this.incoming.shift()
+        if (!frame) break
+        if (frame.socket !== this.socket) continue
+        source = frame.socket
+        const text = frame.text
         const message = decodeMessage(text)
         const replica = this.options.replica
         switch (message.kind) {
@@ -264,10 +273,6 @@ export class Connection {
             break
           case 'snapshotEnd':
             await replica.endSnapshot(message.value.seq)
-            if (this.stopped || this.socket !== socket) {
-              this.incoming = []
-              return
-            }
             replicaChanged = true
             break
           case 'changes':
@@ -276,7 +281,7 @@ export class Connection {
             break
           case 'live':
             pendingLive = decodeLive(message.value)
-            if (this.status !== 'online') pendingOnline = true
+            if (this.status !== 'online') onlineSocket = source
             break
           case 'result':
             flush()
@@ -293,17 +298,14 @@ export class Connection {
             break
         }
       }
-      this.incoming = []
-      flush()
+      if (!this.stopped) flush()
     } catch {
-      this.incoming = []
-      socket.close()
+      this.incoming = this.incoming.filter((frame) => frame.socket !== source)
+      source?.close()
+      if (!this.stopped) flush()
     } finally {
       this.draining = false
-      if (this.incoming.length > 0 && !this.stopped && this.socket === socket) {
-        this.draining = true
-        queueMicrotask(() => void this.drain(socket))
-      }
+      this.scheduleDrain()
     }
   }
 

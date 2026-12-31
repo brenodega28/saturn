@@ -136,7 +136,7 @@ public struct RepoRatingDraft: Sendable, Hashable, Codable {
     }
 }
 
-public struct RepoRating: Sendable, Hashable, Codable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct RepoRating: Sendable, Hashable, Codable, Identifiable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "repoRating"
 
     public var id: Int64?
@@ -175,10 +175,6 @@ public struct RepoRating: Sendable, Hashable, Codable, Identifiable, FetchableRe
     public var band: RatingBand { RatingBand(score: score) }
 
     public func fix(_ id: String) -> RepoRatingFix? { fixes.first { $0.id == id } }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
-    }
 
     public enum Columns {
         public static let projectId = Column(CodingKeys.projectId)

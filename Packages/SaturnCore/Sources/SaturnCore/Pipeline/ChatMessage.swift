@@ -45,7 +45,7 @@ public enum PermissionCardStatus: String, Codable, Sendable, Hashable {
     }
 }
 
-public struct ChatMessage: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct ChatMessage: Codable, Sendable, Hashable, Identifiable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "chatMessage"
 
     public var id: Int64?
@@ -100,10 +100,6 @@ public struct ChatMessage: Codable, Sendable, Hashable, Identifiable, FetchableR
     public var specDraft: SpecDraftInfo? {
         guard kind == .specDraft else { return nil }
         return try? JSONDecoder().decode(SpecDraftInfo.self, from: Data(text.utf8))
-    }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
     }
 
     public enum Columns {

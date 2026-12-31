@@ -12,11 +12,7 @@ extension AppDatabase {
 
     @discardableResult
     public func insert(_ task: Chat) throws -> Chat {
-        try writer.write { db in
-            var task = task
-            try task.insert(db)
-            return task
-        }
+        try writer.write { db in try task.inserted(db) }
     }
 
     public func save(_ task: Chat) throws {
@@ -47,11 +43,7 @@ extension AppDatabase {
 
     @discardableResult
     func insert(_ step: RunStep) throws -> RunStep {
-        try writer.write { db in
-            var step = step
-            try step.insert(db)
-            return step
-        }
+        try writer.write { db in try step.inserted(db) }
     }
 
     func save(_ step: RunStep) throws {

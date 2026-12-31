@@ -55,7 +55,7 @@ public enum RunStepStatus: String, Codable, Sendable, CaseIterable {
     case interrupted
 }
 
-public struct RunStep: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct RunStep: Codable, Sendable, Hashable, Identifiable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "runStep"
 
     public var id: Int64?
@@ -88,10 +88,6 @@ public struct RunStep: Codable, Sendable, Hashable, Identifiable, FetchableRecor
         self.endedAt = endedAt
     }
 
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
-    }
-
     public enum Columns {
         public static let runId = Column(CodingKeys.runId)
         public static let stepId = Column(CodingKeys.stepId)
@@ -112,7 +108,7 @@ public enum PinSide: String, Codable, Sendable, CaseIterable {
     case old
 }
 
-public struct Pin: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct Pin: Codable, Sendable, Hashable, Identifiable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "pin"
 
     public var id: Int64?
@@ -158,10 +154,6 @@ public struct Pin: Codable, Sendable, Hashable, Identifiable, FetchableRecord, M
         self.updatedAt = updatedAt
     }
 
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
-    }
-
     public enum Columns {
         public static let runId = Column(CodingKeys.runId)
         public static let status = Column(CodingKeys.status)
@@ -175,7 +167,7 @@ public enum EvidenceKind: String, Codable, Sendable, CaseIterable {
     case log
 }
 
-public struct Evidence: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct Evidence: Codable, Sendable, Hashable, Identifiable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "evidence"
 
     public var id: Int64?
@@ -196,10 +188,6 @@ public struct Evidence: Codable, Sendable, Hashable, Identifiable, FetchableReco
         self.file = file
         self.note = note
         self.createdAt = createdAt
-    }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
     }
 
     public var url: URL { URL(filePath: file) }
@@ -240,7 +228,7 @@ public enum ChatRequestState: String, Codable, Sendable, CaseIterable {
     case expired
 }
 
-public struct ChatRequest: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct ChatRequest: Codable, Sendable, Hashable, Identifiable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "chatRequest"
 
     public var id: Int64?
@@ -275,10 +263,6 @@ public struct ChatRequest: Codable, Sendable, Hashable, Identifiable, FetchableR
         self.questions = questions
         self.createdAt = createdAt
         self.resolvedAt = resolvedAt
-    }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
     }
 
     public enum Columns {

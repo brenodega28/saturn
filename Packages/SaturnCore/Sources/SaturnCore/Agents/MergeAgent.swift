@@ -102,7 +102,7 @@ public final class MergeAgents {
         return next
     }
 
-    func resetRetries(taskId: Int64) {
+    private func resetRetries(taskId: Int64) {
         spentRetries[taskId] = nil
     }
 

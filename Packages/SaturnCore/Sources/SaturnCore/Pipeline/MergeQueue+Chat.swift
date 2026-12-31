@@ -72,7 +72,6 @@ extension MergeQueue {
         let item = try? item(taskId: taskId)
         let state = MergeReportState.of(report, item: item)
         let title = item.map { self.title(of: $0) } ?? "task \(taskId)"
-        if state == .resolved { mergeAgents.resetRetries(taskId: taskId) }
         if let chat = commanderChat(projectId: projectId), let chatId = chat.id {
             var text = "Merge agent · “\(title)”: \(report.summary)"
             if let question = report.question, report.needsUser { text += "\nQuestion: \(question)" }

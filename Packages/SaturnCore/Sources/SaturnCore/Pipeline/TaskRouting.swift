@@ -180,7 +180,7 @@ extension AgentRunDriver {
         }
         guard let taskHost else { throw HandoffError.notAllowed("Saturn can’t message tasks here.") }
         try await taskHost.deliverToTask(task, message: text)
-        try runtime.database.noteRecovery(ofTask: taskID, isMerge: false, in: chat, alsoIn: task)
+        try runtime.database.noteRecovery(ofTask: taskID, isMerge: false, in: chat)
         return "Sent to the Pilot of task \(taskID) “\(task.title)”."
     }
 
@@ -190,7 +190,7 @@ extension AgentRunDriver {
         }
         guard let taskHost else { throw HandoffError.notAllowed("Saturn can’t message tasks here.") }
         try await taskHost.deliverToTask(task, message: "Message from the \(AgentNaming.displayName(of: agent)) of the major task “\(major.title)”:\n\n\(message)")
-        try runtime.database.noteRecovery(ofTask: taskID, isMerge: false, in: major, alsoIn: task)
+        try runtime.database.noteRecovery(ofTask: taskID, isMerge: false, in: major)
         return "Sent to the Pilot of task \(taskID) “\(task.title)”."
     }
 

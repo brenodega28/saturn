@@ -182,24 +182,31 @@ import Testing
         #expect(agents.grantRetry(taskId: 7) == 1)
     }
 
-    @Test func aResolvedReportResetsTheRetriesAndABlockedOneSpendsThem() async throws {
+    @Test func aResolveAndFailCycleSpendsTheRetriesUntilTheTaskLands() async throws {
         let fixture = try MergeQueueTests.Fixture(harness: try await AgentHarness.make(mode: "normal"))
         defer { fixture.harness.cleanUp() }
         _ = try await fixture.approvedRun("First", files: ["README.md": "first\n"])
         let second = try await fixture.approvedRun("Second", files: ["README.md": "second\n"])
         await fixture.drain()
         #expect(try fixture.state(of: second) == .conflict)
-
-        let stuck = MergeReport(summary: "Tests fail")
-        for _ in 1...3 { #expect(fixture.queue.report(stuck, taskId: second.taskId, projectId: fixture.projectId) == .blocked) }
-        #expect(fixture.wakes.map { $0.prompt.contains("retries are used up") } == [false, false, true])
-
         let item = try #require(try fixture.queue.item(taskId: second.taskId))
-        try await fixture.harness.database.writer.write { db in
-            try db.execute(sql: "UPDATE mergeQueue SET state = 'queued' WHERE id = ?", arguments: [item.id])
+        func setState(_ state: MergeQueueState) async throws {
+            try await fixture.harness.database.writer.write { db in
+                try db.execute(sql: "UPDATE mergeQueue SET state = ? WHERE id = ?", arguments: [state.rawValue, item.id])
+            }
         }
-        #expect(fixture.queue.report(MergeReport(summary: "Done"), taskId: second.taskId, projectId: fixture.projectId) == .resolved)
-        #expect(fixture.wakes.count == 3)
+
+        for _ in 1...4 {
+            try await setState(.conflict)
+            #expect(fixture.queue.report(MergeReport(summary: "Tests fail"), taskId: second.taskId, projectId: fixture.projectId) == .blocked)
+            try await setState(.queued)
+            #expect(fixture.queue.report(MergeReport(summary: "Done"), taskId: second.taskId, projectId: fixture.projectId) == .resolved)
+        }
+
+        #expect(fixture.wakes.map { $0.prompt.contains("retries are used up") } == [false, false, true, true])
+        #expect(fixture.wakes[0].prompt.contains("This is retry 1 of 2"))
+        #expect(fixture.wakes[1].prompt.contains("This is retry 2 of 2"))
+        fixture.queue.mergeAgents.landed(taskId: second.taskId, projectId: fixture.projectId)
         #expect(fixture.queue.mergeAgents.grantRetry(taskId: second.taskId) == 1)
     }
 }
@@ -354,15 +361,26 @@ import Testing
         await desk.cleanUp()
     }
 
-    @Test func aFailedTaskNotifiesTheUserOnlyOnceTheCommandersFixesAreSpent() async throws {
-        let desk = try await Desk(mode: "workflow")
-        try "".write(to: desk.harness.bin.appending(path: "commander-recovers"), atomically: true, encoding: .utf8)
-        let task = try desk.addTask("Add refunds", parent: desk.main.id)
-        let reports = desk.harness.host.chatSession.taskReport
-        reports.debounce = .milliseconds(30)
-        var run = Run(projectId: desk.projectId, taskId: task.id!, workflow: "small-task", status: .running, startedAt: .now)
-        run = try desk.database.insert(run, state: RunEngineState())
-        reports.check()
+    @MainActor final class FailingTask {
+        let desk: Desk
+        let task: Chat
+        private let reports: TaskReport
+        private var run: Run
+
+        init(desk: Desk) throws {
+            self.desk = desk
+            try "".write(to: desk.harness.bin.appending(path: "commander-recovers"), atomically: true, encoding: .utf8)
+            task = try desk.addTask("Add refunds", parent: desk.main.id)
+            reports = desk.harness.host.chatSession.taskReport
+            reports.debounce = .milliseconds(30)
+            run = Run(projectId: desk.projectId, taskId: task.id!, workflow: "small-task", status: .running, startedAt: .now)
+            run = try desk.database.insert(run, state: RunEngineState())
+            reports.check()
+        }
+
+        var told: Int { desk.messages(desk.main).count { $0.kind == .agent && $0.text.contains("Told the Pilot to try again.") } }
+        var pilotReplies: Int { desk.messages(task).count { $0.kind == .agent } }
+
         func setStatus(_ status: RunStatus) async throws {
             let id = run.id!
             try await desk.database.writer.write { db in
@@ -370,18 +388,45 @@ import Testing
             }
             reports.check()
         }
-        func told() -> Int { desk.messages(desk.main).count { $0.kind == .agent && $0.text.contains("Told the Pilot to try again.") } }
-        func pilotReplies() -> Int { desk.messages(task).count { $0.kind == .agent } }
+
+        func holdPilotReply() throws {
+            try "".write(to: desk.harness.bin.appending(path: "pilot-waits"), atomically: true, encoding: .utf8)
+        }
+
+        func releasePilotReply() throws {
+            try FileManager.default.removeItem(at: desk.harness.bin.appending(path: "pilot-waits"))
+        }
+    }
+
+    @Test func aFailedTaskNotifiesTheUserOnlyOnceTheCommandersFixesAreSpent() async throws {
+        let desk = try await Desk(mode: "workflow")
+        let failing = try FailingTask(desk: desk)
 
         for failure in 1...3 {
-            try await setStatus(.failed)
-            try await waitUntil(timeout: .seconds(20)) { told() == failure && pilotReplies() >= failure }
+            try failing.holdPilotReply()
+            try await failing.setStatus(.failed)
+            try await waitUntil(timeout: .seconds(20)) { failing.told == failure }
+            if failure < 3 { try await failing.setStatus(.running) }
+            try failing.releasePilotReply()
+            try await waitUntil(timeout: .seconds(20)) { failing.pilotReplies >= failure }
             try await Task.sleep(for: .milliseconds(400))
             if failure <= RecoveryNote.quietLimit { #expect(desk.replies.isEmpty) }
-            #expect(desk.cards(task).isEmpty && desk.cards(desk.main).isEmpty)
-            if failure < 3 { try await setStatus(.running) }
+            #expect(desk.cards(failing.task).isEmpty && desk.cards(desk.main).isEmpty)
         }
         #expect(desk.replies.contains { $0.taskId == desk.main.id })
+        await desk.cleanUp()
+    }
+
+    @Test func aPilotThatRepliesWithItsRunStillFailedReachesTheUser() async throws {
+        let desk = try await Desk(mode: "workflow")
+        let failing = try FailingTask(desk: desk)
+
+        try await failing.setStatus(.failed)
+        try await waitUntil(timeout: .seconds(20)) { failing.told == 1 && failing.pilotReplies == 1 }
+        try await waitUntil(timeout: .seconds(20)) { desk.replies.contains { $0.taskId == failing.task.id } }
+
+        #expect(desk.replies.first { $0.taskId == failing.task.id }?.body == "Trying another way.")
+        #expect(desk.replies.allSatisfy { $0.taskId != desk.main.id })
         await desk.cleanUp()
     }
 }

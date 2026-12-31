@@ -33,7 +33,7 @@ enum RecoveryNote {
 }
 
 extension AppDatabase {
-    func noteRecovery(ofTask taskId: Int64, daemon: DaemonID? = nil, isMerge: Bool, in chat: Chat, alsoIn recovered: Chat? = nil) throws {
+    func noteRecovery(ofTask taskId: Int64, daemon: DaemonID? = nil, isMerge: Bool, in chat: Chat) throws {
         guard let chatId = chat.id else { return }
         let messages = try chatMessages(taskId: chatId)
         let matches = { (title: String) in
@@ -46,13 +46,10 @@ extension AppDatabase {
         }
         guard spent < RecoveryNote.quietLimit else { return }
         guard let failure = RecoveryNote.openFailures(in: messages).last(where: matches) else { return }
-        for quieted in [chat, recovered].compactMap({ $0 }) {
-            guard let quietedId = quieted.id else { continue }
-            try insert(ChatMessage(
-                projectId: quieted.projectId, taskId: quietedId, kind: .note,
-                text: "Trying to fix task \(taskId) before telling the user.",
-                title: RecoveryNote.prefix + failure, createdAt: .now
-            ))
-        }
+        try insert(ChatMessage(
+            projectId: chat.projectId, taskId: chatId, kind: .note,
+            text: "Trying to fix task \(taskId) before telling the user.",
+            title: RecoveryNote.prefix + failure, createdAt: .now
+        ))
     }
 }

@@ -212,6 +212,7 @@ enum FakeClaude {
         return
       fi
       if printf '%s' "$1" | grep -q 'RETRY-NOW'; then
+        while [ -f "$FAKE_DIR/pilot-waits" ]; do sleep 0.05; done
         say "Trying another way."
         return
       fi

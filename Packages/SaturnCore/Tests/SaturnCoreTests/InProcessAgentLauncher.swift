@@ -349,6 +349,7 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
         }
 
         if line.contains("RETRY-NOW") {
+            while fileExists("pilot-waits") { try? await Task.sleep(for: .milliseconds(20)) }
             say("Trying another way.")
             return
         }

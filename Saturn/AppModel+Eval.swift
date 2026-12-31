@@ -34,7 +34,7 @@ final class LiveEvalBackend: EvalBackend {
         }
         let requests = targets.map { workspace in
             Task { @MainActor in
-                try await workspace.evalMetrics(projectID: query.project?.projectID, since: query.since, until: query.until)
+                try await workspace.send(EvalCommands.Metrics(projectID: query.project?.projectID, since: query.since, until: query.until))
             }
         }
         var reports: [EvalMetrics] = []
@@ -47,31 +47,31 @@ final class LiveEvalBackend: EvalBackend {
     }
 
     func suiteCases() async throws -> [EvalCaseSummary] {
-        try await app.local.evalSuiteCases(repoPath: suiteRepoPath)
+        try await app.local.send(EvalCommands.SuiteList(repoPath: suiteRepoPath)).cases
     }
 
     func estimate(caseIDs: [String], repeats: Int) async throws -> EvalEstimate {
-        try await app.local.evalSuiteEstimate(caseIDs: caseIDs, repeats: repeats, repoPath: suiteRepoPath)
+        try await app.local.send(EvalCommands.SuiteEstimate(caseIDs: caseIDs, repeats: repeats, repoPath: suiteRepoPath))
     }
 
     func startRun(caseIDs: [String], repeats: Int) async throws -> String {
-        try await app.local.evalSuiteRun(caseIDs: caseIDs, repeats: repeats, repoPath: suiteRepoPath)
+        try await app.local.send(EvalCommands.SuiteRun(caseIDs: caseIDs, repeats: repeats, repoPath: suiteRepoPath)).runID
     }
 
     func cancelRun(_ runID: String) async throws {
-        try await app.local.evalSuiteCancel(runID: runID)
+        try await app.local.send(EvalCommands.SuiteCancel(runID: runID))
     }
 
     func runs() async throws -> [EvalSuiteRun] {
-        try await app.local.evalSuiteRuns()
+        try await app.local.send(EvalCommands.SuiteRuns())
     }
 
     func results(_ runID: String) async throws -> EvalSuiteRun {
-        try await app.local.evalSuiteResults(runID: runID)
+        try await app.local.send(EvalCommands.SuiteResults(runID: runID))
     }
 
     func export(runID: String, repoPath: String, version: String) async throws -> EvalExportResult {
-        try await app.local.evalSuiteExport(runID: runID, repoPath: repoPath, version: version)
+        try await app.local.send(EvalCommands.SuiteExport(runID: runID, repoPath: repoPath, version: version))
     }
 }
 #endif

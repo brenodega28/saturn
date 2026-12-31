@@ -102,63 +102,22 @@ public enum AntigravityUsage {
 
 enum TimedCommand {
     static func run(_ executable: URL, _ arguments: [String], environment: [String: String], timeout: Duration) async throws -> CommandResult {
-        let child = TimedProcess(executable: executable, arguments: arguments, environment: environment)
+        let command: RunningCommand
+        do {
+            command = try RunningCommand(launching: executable, arguments, environment: environment)
+        } catch {
+            throw AntigravityUsageError.couldNotLaunch(error.localizedDescription)
+        }
         return try await withCheckedThrowingContinuation { continuation in
             let once = ResumeOnce(continuation)
-            do {
-                try child.start()
-            } catch {
-                once.resume(throwing: AntigravityUsageError.couldNotLaunch(error.localizedDescription))
-                return
-            }
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout.seconds) {
+            Task.detached {
+                try? await Task.sleep(for: timeout)
                 guard once.resume(throwing: AntigravityUsageError.timedOut) else { return }
-                child.kill()
+                kill(command.process.processIdentifier, SIGKILL)
             }
-            DispatchQueue.global(qos: .utility).async {
-                once.resume(returning: child.collect())
+            Task.detached {
+                once.resume(returning: await command.result(exitCode: command.exitCode()))
             }
         }
-    }
-}
-
-private final class TimedProcess: @unchecked Sendable {
-    private let process = Process()
-    private let output = Pipe()
-    private let error = Pipe()
-
-    init(executable: URL, arguments: [String], environment: [String: String]) {
-        process.executableURL = executable
-        process.arguments = arguments
-        process.environment = environment
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = output
-        process.standardError = error
-    }
-
-    func start() throws {
-        try process.run()
-    }
-
-    func kill() {
-        Darwin.kill(process.processIdentifier, SIGKILL)
-    }
-
-    func collect() -> CommandResult {
-        let errorData = PendingRead(error.fileHandleForReading)
-        let outputData = output.fileHandleForReading.readDataToEndOfFile()
-        let standardError = errorData.finish()
-        process.waitUntilExit()
-        return CommandResult(
-            exitCode: process.terminationStatus,
-            standardOutput: String(decoding: outputData, as: UTF8.self),
-            standardError: String(decoding: standardError, as: UTF8.self)
-        )
-    }
-}
-
-private extension Duration {
-    var seconds: Double {
-        Double(components.seconds) + Double(components.attoseconds) / 1e18
     }
 }

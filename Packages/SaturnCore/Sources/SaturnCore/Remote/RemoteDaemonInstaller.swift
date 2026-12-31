@@ -297,50 +297,20 @@ public struct RemoteDaemonInstaller: Sendable {
     }
 
     static func archive(_ directory: URL) async throws -> Data {
-        let result = try await StdinCommand.runData(
-            URL(fileURLWithPath: "/usr/bin/tar"), ["-C", directory.path, "-czf", "-"] + helperFiles, input: Data()
-        )
-        guard result.exitCode == 0 else {
-            throw CommandError(command: "tar", result: CommandResult(exitCode: result.exitCode, standardOutput: "", standardError: result.error))
+        let tar = try RunningCommand(launching: URL(fileURLWithPath: "/usr/bin/tar"), ["-C", directory.path, "-czf", "-"] + helperFiles)
+        let exitCode = await Task.detached { await tar.exitCode() }.value
+        guard exitCode == 0 else {
+            let errors = String(decoding: await tar.errors.value, as: UTF8.self)
+            throw CommandError(command: "tar", result: CommandResult(exitCode: exitCode, standardOutput: "", standardError: errors))
         }
-        return result.output
+        return await tar.output.value
     }
 }
 
 enum StdinCommand {
-    struct DataResult {
-        let exitCode: Int32
-        let output: Data
-        let error: String
-    }
-
     static func run(_ executable: URL, _ arguments: [String], input: Data) async throws -> CommandResult {
-        let result = try await runData(executable, arguments, input: input)
-        return CommandResult(exitCode: result.exitCode, standardOutput: String(decoding: result.output, as: UTF8.self), standardError: result.error)
-    }
-
-    static func runData(_ executable: URL, _ arguments: [String], input: Data) async throws -> DataResult {
-        try await Task.detached {
-            let process = Process()
-            process.executableURL = executable
-            process.arguments = arguments
-            let stdin = Pipe()
-            let stdout = Pipe()
-            let stderr = Pipe()
-            process.standardInput = stdin
-            process.standardOutput = stdout
-            process.standardError = stderr
-            try process.run()
-            let writer = Thread {
-                try? stdin.fileHandleForWriting.write(contentsOf: input)
-                try? stdin.fileHandleForWriting.close()
-            }
-            writer.start()
-            let errors = PendingRead(stderr.fileHandleForReading)
-            let output = stdout.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            return DataResult(exitCode: process.terminationStatus, output: output, error: String(decoding: errors.finish(), as: UTF8.self))
-        }.value
+        let command = try RunningCommand(launching: executable, arguments, input: input)
+        return await Task.detached { await command.result(exitCode: command.exitCode()) }.value
     }
 }
 

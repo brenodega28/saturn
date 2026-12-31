@@ -1,6 +1,6 @@
 ---
 title: Strong blue running planet on the project row
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: App Dev, reason: "Swaps the token, updates its tests and captures screenshots", model: sonnet, model_reason: Tiny UI colour change in a few files}
@@ -26,11 +26,11 @@ The user finds the green running planet on the sidebar project row "radioactive"
 
 ## Acceptance criteria
 
-- [ ] While a project's apps run, its sidebar planet is a strong saturated blue with no green in its ring, rim, glint or halo, in light and dark
-- [ ] The running planet is clearly distinguishable from the idle gray planet in both appearances, and it still animates only while apps run
-- [ ] No spaceGreen or spaceGreenBackground references remain in Swift sources or tests
-- [ ] Planet size, badges and row layout are unchanged
-- [ ] The SaturnUI tests pass and the unsigned app build succeeds
+- [x] While a project's apps run, its sidebar planet is a strong saturated blue with no green in its ring, rim, glint or halo, in light and dark
+- [x] The running planet is clearly distinguishable from the idle gray planet in both appearances, and it still animates only while apps run
+- [x] No spaceGreen or spaceGreenBackground references remain in Swift sources or tests
+- [x] Planet size, badges and row layout are unchanged
+- [x] The SaturnUI tests pass and the unsigned app build succeeds
 
 ## Verification
 

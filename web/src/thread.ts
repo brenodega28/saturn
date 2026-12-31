@@ -318,13 +318,19 @@ function ownThread(records: Records, chatID: number, activity: TaskActivityLine[
   return running.length === 0 ? items : [...items, ...running]
 }
 
+const spendNoticeTitles = new Set([10, 25, 50, 75, 100].map((milestone) => `This chat has passed $${milestone}`))
+
+function isSpendNotice(request: ChatRequest): boolean {
+  return request.kind === 'notice' && spendNoticeTitles.has(request.title)
+}
+
 function liveItems(records: Records, taskID: number): ThreadItem[] {
   const indexes = recordIndexes(records)
   const items: ThreadItem[] = []
   const requests = indexes.requestsByTask.get(taskID)
   if (requests) {
     for (const request of requests) {
-      if (request.status !== 'open') continue
+      if (request.status !== 'open' || isSpendNotice(request)) continue
       const base = { id: `r-${request.id}`, at: request.createdAt, request }
       if (request.kind === 'question') items.push({ type: 'question', ...base })
       else if (request.kind === 'approval' || request.kind === 'gate') items.push({ type: 'approval', ...base })

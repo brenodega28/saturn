@@ -20,21 +20,14 @@ public struct AntigravityQuota: Codable, Sendable, Hashable {
 }
 
 public struct AntigravityLimits: Codable, Sendable, Hashable {
-    public var quotas: [AntigravityQuota]
-    public var needsSignIn: Bool
-    public var notInstalled: Bool
+    @EmptyWhenMissing public var quotas: [AntigravityQuota]
+    @EmptyWhenMissing public var needsSignIn: Bool
+    @EmptyWhenMissing public var notInstalled: Bool
 
     public init(quotas: [AntigravityQuota] = [], needsSignIn: Bool = false, notInstalled: Bool = false) {
         self.quotas = quotas
         self.needsSignIn = needsSignIn
         self.notInstalled = notInstalled
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        quotas = try container.decode(.quotas, or: [])
-        needsSignIn = try container.decode(.needsSignIn, or: false)
-        notInstalled = try container.decode(.notInstalled, or: false)
     }
 
     public static let notInstalledLimits = AntigravityLimits(notInstalled: true)

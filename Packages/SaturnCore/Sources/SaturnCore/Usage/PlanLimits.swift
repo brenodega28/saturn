@@ -18,8 +18,8 @@ public struct PlanLimits: Codable, Sendable, Hashable {
     public struct Claude: Codable, Sendable, Hashable {
         public var session: Window?
         public var week: Window?
-        public var needsSignIn: Bool
-        public var needsKeychainAccess: Bool
+        @EmptyWhenMissing public var needsSignIn: Bool
+        @EmptyWhenMissing public var needsKeychainAccess: Bool
 
         public init(session: Window? = nil, week: Window? = nil, needsSignIn: Bool = false, needsKeychainAccess: Bool = false) {
             self.session = session
@@ -30,14 +30,6 @@ public struct PlanLimits: Codable, Sendable, Hashable {
 
         public init(_ usage: PlanUsage) {
             self.init(session: usage.session.map(Window.init), week: usage.week.map(Window.init))
-        }
-
-        public init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            session = try container.decodeIfPresent(Window.self, forKey: .session)
-            week = try container.decodeIfPresent(Window.self, forKey: .week)
-            needsSignIn = try container.decode(.needsSignIn, or: false)
-            needsKeychainAccess = try container.decode(.needsKeychainAccess, or: false)
         }
 
         public static let signedOut = Claude(needsSignIn: true)

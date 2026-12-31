@@ -60,40 +60,28 @@ public struct ExplorerPage: Codable, Sendable, Hashable {
 
     public struct Use: Codable, Sendable, Hashable {
         public var itemId: String
-        public var how: String
+        @EmptyWhenMissing public var how: String
 
         public init(itemId: String, how: String) {
             self.itemId = itemId
             self.how = how
         }
-
-        public init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            itemId = try container.decode(String.self, forKey: .itemId)
-            how = try container.decode(.how, or: "")
-        }
     }
 
     public struct StoredIn: Codable, Sendable, Hashable {
         public var name: String
-        public var detail: String
+        @EmptyWhenMissing public var detail: String
 
         public init(name: String, detail: String) {
             self.name = name
             self.detail = detail
         }
-
-        public init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            name = try container.decode(String.self, forKey: .name)
-            detail = try container.decode(.detail, or: "")
-        }
     }
 
-    public var about: String
-    public var stats: [Stat]
-    public var sections: [Section]
-    public var usedBy: [Use]
+    @EmptyWhenMissing public var about: String
+    @EmptyWhenMissing public var stats: [Stat]
+    @EmptyWhenMissing public var sections: [Section]
+    @EmptyWhenMissing public var usedBy: [Use]
     public var storedIn: StoredIn?
 
     public init(about: String = "", stats: [Stat] = [], sections: [Section] = [], usedBy: [Use] = [], storedIn: StoredIn? = nil) {
@@ -102,15 +90,6 @@ public struct ExplorerPage: Codable, Sendable, Hashable {
         self.sections = sections
         self.usedBy = usedBy
         self.storedIn = storedIn
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        about = try container.decode(.about, or: "")
-        stats = try container.decode(.stats, or: [])
-        sections = try container.decode(.sections, or: [])
-        usedBy = try container.decode(.usedBy, or: [])
-        storedIn = try container.decodeIfPresent(StoredIn.self, forKey: .storedIn)
     }
 }
 

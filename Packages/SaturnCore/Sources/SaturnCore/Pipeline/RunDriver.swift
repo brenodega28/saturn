@@ -42,9 +42,9 @@ public struct StepOutput: Sendable, Hashable, Codable {
     public var plan: Plan?
     public var verdict: Verdict?
     public var summary: String?
-    public var taskResults: [TaskResult]
-    public var branchHeads: [String: String]
-    public var checks: [CheckReport]
+    @EmptyWhenMissing public var taskResults: [TaskResult]
+    @EmptyWhenMissing public var branchHeads: [String: String]
+    @EmptyWhenMissing public var checks: [CheckReport]
     public var gates: GateReport?
 
     public init(
@@ -58,17 +58,6 @@ public struct StepOutput: Sendable, Hashable, Codable {
         self.taskResults = taskResults
         self.branchHeads = branchHeads
         self.checks = checks
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.plan = try container.decodeIfPresent(Plan.self, forKey: .plan)
-        self.verdict = try container.decodeIfPresent(Verdict.self, forKey: .verdict)
-        self.summary = try container.decodeIfPresent(String.self, forKey: .summary)
-        self.taskResults = try container.decodeIfPresent([TaskResult].self, forKey: .taskResults) ?? []
-        self.branchHeads = try container.decodeIfPresent([String: String].self, forKey: .branchHeads) ?? [:]
-        self.checks = try container.decodeIfPresent([CheckReport].self, forKey: .checks) ?? []
-        self.gates = try container.decodeIfPresent(GateReport.self, forKey: .gates)
     }
 }
 

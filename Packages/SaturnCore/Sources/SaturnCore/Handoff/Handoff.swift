@@ -60,10 +60,10 @@ public struct PlanTask: Sendable, Hashable, Codable, Identifiable {
 }
 
 public struct PlanSpec: Sendable, Hashable, Codable {
-    public var interfaces: [String]
-    public var outOfScope: [String]
-    public var acceptanceCriteria: [String]
-    public var verification: String
+    @EmptyWhenMissing public var interfaces: [String]
+    @EmptyWhenMissing public var outOfScope: [String]
+    @EmptyWhenMissing public var acceptanceCriteria: [String]
+    @EmptyWhenMissing public var verification: String
 
     public init(interfaces: [String] = [], outOfScope: [String] = [], acceptanceCriteria: [String] = [], verification: String = "") {
         self.interfaces = interfaces
@@ -73,17 +73,10 @@ public struct PlanSpec: Sendable, Hashable, Codable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case interfaces, verification
+        case interfaces
         case outOfScope = "out_of_scope"
         case acceptanceCriteria = "acceptance_criteria"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.interfaces = try container.decodeIfPresent([String].self, forKey: .interfaces) ?? []
-        self.outOfScope = try container.decodeIfPresent([String].self, forKey: .outOfScope) ?? []
-        self.acceptanceCriteria = try container.decodeIfPresent([String].self, forKey: .acceptanceCriteria) ?? []
-        self.verification = try container.decodeIfPresent(String.self, forKey: .verification) ?? ""
+        case verification
     }
 
     public var isEmpty: Bool {
@@ -359,7 +352,7 @@ public struct EvidenceDraft: Sendable, Hashable, Codable {
     public var kind: EvidenceKind
     public var file: String
     public var title: String
-    public var note: String
+    @EmptyWhenMissing public var note: String
 
     public init(kind: EvidenceKind, file: String, title: String, note: String = "") {
         self.kind = kind
@@ -371,19 +364,11 @@ public struct EvidenceDraft: Sendable, Hashable, Codable {
     enum CodingKeys: String, CodingKey {
         case kind, file, title, note
     }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.kind = try container.decode(EvidenceKind.self, forKey: .kind)
-        self.file = try container.decode(String.self, forKey: .file)
-        self.title = try container.decode(String.self, forKey: .title)
-        self.note = try container.decodeIfPresent(String.self, forKey: .note) ?? ""
-    }
 }
 
 public struct HumanQuestion: Sendable, Hashable, Codable {
     public var question: String
-    public var options: [String]
+    @EmptyWhenMissing public var options: [String]
 
     public init(question: String, options: [String] = []) {
         self.question = question
@@ -392,12 +377,6 @@ public struct HumanQuestion: Sendable, Hashable, Codable {
 
     enum CodingKeys: String, CodingKey {
         case question, options
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.question = try container.decode(String.self, forKey: .question)
-        self.options = try container.decodeIfPresent([String].self, forKey: .options) ?? []
     }
 }
 

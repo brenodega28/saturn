@@ -40,30 +40,10 @@ enum MainTool: String, CaseIterable, Identifiable, Hashable, Codable, Sendable {
 #if DEBUG
         case .eval: "checklist.checked"
 #endif
-        default: projectTab?.systemImage ?? "square"
-        }
-    }
-
-    var projectTab: ProjectTab? {
-        switch self {
-        case .usage: nil
-#if DEBUG
-        case .eval: nil
-#endif
-        case .changes: .changes
-        case .agents: .agents
-        case .code: .code
-        case .settings: .settings
-        }
-    }
-
-    init?(tab: ProjectTab) {
-        switch tab {
-        case .chat: return nil
-        case .changes: self = .changes
-        case .agents: self = .agents
-        case .code: self = .code
-        case .settings: self = .settings
+        case .agents: "person.2"
+        case .changes: "plus.forwardslash.minus"
+        case .settings: "gearshape"
+        case .code: "chevron.left.forwardslash.chevron.right"
         }
     }
 }

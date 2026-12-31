@@ -12,10 +12,6 @@ enum DetailDestination: Codable, Hashable {
     case file(project: ProjectRef, path: String)
 }
 
-extension ProjectTab {
-    static let sidebarOrder: [ProjectTab] = [.chat, .agents, .changes, .code, .settings]
-}
-
 extension AppModel {
     func newChat() {
         guard let project = currentProject else {
@@ -92,7 +88,7 @@ extension DaemonWorkspace {
     }
 
     func revealInCode(_ path: String, in project: Project) {
-        setTab(.code, for: project)
+        open(.code, in: project)
         codeBrowser(for: project).open(path)
     }
 

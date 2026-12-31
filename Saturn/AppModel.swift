@@ -15,41 +15,6 @@ struct DaemonChat: Hashable, Identifiable {
     var id: String { "\(daemon.uuidString)-\(chat.id ?? -1)" }
 }
 
-enum ProjectTab: String, CaseIterable, Identifiable, Codable {
-    case chat
-    case agents
-    case changes
-    case settings
-    case code
-
-    init(from decoder: Decoder) throws {
-        let id = try decoder.singleValueContainer().decode(String.self)
-        self = id == "lead" ? .chat : ProjectTab(rawValue: id) ?? .chat
-    }
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .chat: "Chat"
-        case .agents: "Agents"
-        case .changes: "Changes"
-        case .settings: "Settings"
-        case .code: "Code"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .chat: "bubble.left"
-        case .agents: "person.2"
-        case .changes: "plus.forwardslash.minus"
-        case .settings: "gearshape"
-        case .code: "chevron.left.forwardslash.chevron.right"
-        }
-    }
-}
-
 struct ProjectState {
     var branch: String?
     var worktrees: [Worktree] = []

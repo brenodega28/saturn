@@ -302,14 +302,6 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
         project.id.flatMap { projectStates[$0] } ?? ProjectState()
     }
 
-    func setTab(_ tab: ProjectTab, for project: Project) {
-        if let tool = MainTool(tab: tab) {
-            open(tool, in: project)
-        } else {
-            showChat(in: project)
-        }
-    }
-
     func open(_ tool: MainTool, in project: Project) {
         let settings = project.id.flatMap { settingsSections[$0] } ?? .general
         guard let section = ProjectSection(tool: tool, settings: settings) else { return }

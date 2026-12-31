@@ -244,7 +244,10 @@ struct OutputRow: View {
         @Bindable var model = model
         let lines = workspace.appOutput(in: project)
         let shown = isOpen ?? $model.isAppOutputShown
-        Button { shown.wrappedValue.toggle() } label: {
+        Button {
+            workspace.showSelectedAppOutput(in: project)
+            shown.wrappedValue.toggle()
+        } label: {
             CardRow(symbol: "text.alignleft", title: "Output") {
                 Text(lines.isEmpty ? "Nothing yet" : "\(lines.count) line\(lines.count == 1 ? "" : "s")")
                     .font(.system(size: 12))
@@ -457,16 +460,19 @@ struct AppOutputPanel: View {
     let project: Project
 
     var body: some View {
-        let lines = workspace.appOutput(in: project)
+        let lines = workspace.appOutputPanelLines(in: project)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Text("Output").font(.system(size: 12.5, weight: .semibold))
-                if let label = workspace.appLabel(for: workspace.selectedRunTarget(in: project), in: project) {
+                if let label = workspace.appOutputPanelLabel(in: project) {
                     Text(label).font(Tokens.mono(11.5)).foregroundStyle(Tokens.text2).lineLimit(1)
                 }
                 Spacer()
                 Button("Clear") { workspace.clearAppOutput(in: project) }.buttonStyle(.plain).foregroundStyle(Tokens.link)
-                Button { model.isAppOutputShown = false } label: { Image(systemName: "xmark") }
+                Button {
+                    workspace.showSelectedAppOutput(in: project)
+                    model.isAppOutputShown = false
+                } label: { Image(systemName: "xmark") }
                     .buttonStyle(.plain)
                     .foregroundStyle(Tokens.text2)
                     .accessibilityLabel("Close output")

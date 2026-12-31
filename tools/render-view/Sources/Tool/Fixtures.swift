@@ -292,11 +292,26 @@ enum FixtureCatalog {
             }
             .padding(18)
         },
-        ViewFixture(view: "RunningAppsRow", name: "one-app", size: CGSize(width: 520, height: 110)) {
-            RunningAppsRow(instances: RunningAppFixtures.three.prefix(1).map { $0 }).padding(16)
+        ViewFixture(view: "RunCard", name: "one", size: CGSize(width: 760, height: 220)) {
+            RunCardFixtures.card([RunCardFixtures.dashboard(.running)])
         },
-        ViewFixture(view: "RunningAppsRow", name: "three-apps", size: CGSize(width: 520, height: 230)) {
-            RunningAppsRow(instances: RunningAppFixtures.three).padding(16)
+        ViewFixture(view: "RunCard", name: "many", size: CGSize(width: 760, height: 470)) {
+            RunCardFixtures.card([RunCardFixtures.dashboard(.running), RunCardFixtures.api(.starting), RunCardFixtures.storybook(.running)])
+        },
+        ViewFixture(view: "RunCard", name: "crashed", size: CGSize(width: 760, height: 330)) {
+            RunCardFixtures.card([RunCardFixtures.dashboard(.running), RunCardFixtures.api(.failed)])
+        },
+        ViewFixture(view: "RunCard", name: "stopped", size: CGSize(width: 760, height: 220)) {
+            RunCardFixtures.card([RunCardFixtures.dashboard(.stopped)])
+        },
+        ViewFixture(view: "RunCard", name: "folded", size: CGSize(width: 760, height: 100)) {
+            RunCardFixtures.card([RunCardFixtures.dashboard(.running), RunCardFixtures.api(.running), RunCardFixtures.storybook(.starting)], isFolded: true)
+        },
+        ViewFixture(view: "RunCard", name: "folded-overflow", size: CGSize(width: 520, height: 100)) {
+            RunCardFixtures.card(RunCardFixtures.crowd, isFolded: true)
+        },
+        ViewFixture(view: "RunCard", name: "remote", size: CGSize(width: 760, height: 220)) {
+            RunCardFixtures.card([RunCardFixtures.dashboard(.running)], host: "studio")
         },
         ViewFixture(view: "BackgroundJobsRow", name: "collapsed", size: CGSize(width: 520, height: 70)) {
             BackgroundJobsRow(jobs: BackgroundJobFixtures.three, fixedNow: BackgroundJobFixtures.now).padding(16)
@@ -1635,12 +1650,73 @@ enum CommanderFixtures {
     }
 }
 
-enum RunningAppFixtures {
-    static let three = [
-        AppInstance(projectId: 1, name: "main", command: "npm run dev", directory: "/Users/me/saturn", branch: "main", state: .running, ports: [3000]),
-        AppInstance(projectId: 1, name: "crew/builder-12/login-form", command: "npm run dev", directory: "/Users/me/saturn/.crew/builder-12", branch: "crew/builder-12/login-form", state: .running, ports: [3101]),
-        AppInstance(projectId: 1, name: "docs", command: "npm run docs", directory: "/Users/me/saturn/docs", branch: "docs-refresh", state: .starting),
-    ]
+@MainActor
+enum RunCardFixtures {
+    static let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    static var crowd: [AppInstance] {
+        [dashboard(.running), api(.running), storybook(.starting)] + ["marketing-site", "admin-console", "worker"].map {
+            instance($0, command: "npm run dev", branch: "main", state: .running, port: 3000, framework: "Next", memory: 96, up: 60, log: "ready")
+        }
+    }
+
+    static func card(_ instances: [AppInstance], host: String? = nil, isFolded: Bool = false) -> some View {
+        RunCard(
+            instances: instances,
+            host: host,
+            actions: RunCardActions(),
+            now: now,
+            isFolded: isFolded,
+            snapshots: [:],
+            knownPorts: ["api": 8000]
+        )
+        .padding(16)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Tokens.window)
+    }
+
+    static func dashboard(_ state: AppInstanceState) -> AppInstance {
+        instance("dashboard", command: "pnpm dev", branch: "main", state: state, port: 5173, framework: "Vite", memory: 128, up: 240, log: state == .stopped ? "Server closed" : "VITE v6.0.3  ready in 412 ms")
+    }
+
+    static func api(_ state: AppInstanceState) -> AppInstance {
+        let log = switch state {
+        case .starting: "python manage.py migrate · 0042_refund_reasons"
+        case .failed: "ModuleNotFoundError: No module named 'stripe'"
+        default: "Starting development server at http://127.0.0.1:8000/"
+        }
+        return instance("api", command: "python manage.py runserver", branch: "refunds-v2", state: state, port: 8000, framework: "Django", memory: 212, up: state == .starting ? 18 : 60, log: log)
+    }
+
+    static func storybook(_ state: AppInstanceState) -> AppInstance {
+        instance("storybook", command: "pnpm storybook", branch: "main", state: state, port: 6006, framework: "Storybook", memory: 310, up: 720, log: state == .starting ? "Building preview · 61%" : "Storybook 8.4 started · 42 stories")
+    }
+
+    private static func instance(
+        _ name: String, command: String, branch: String, state: AppInstanceState, port: Int, framework: String, memory: Int64, up: TimeInterval, log: String
+    ) -> AppInstance {
+        let isLive = state == .running
+        let logAge: TimeInterval = switch state {
+        case .starting: 1
+        case .running: up
+        case .stopped, .failed: 120
+        }
+        return AppInstance(
+            projectId: 1,
+            name: name,
+            command: command,
+            directory: "/Users/me/\(name)",
+            branch: branch,
+            state: state,
+            ports: isLive ? [port] : [],
+            startedAt: now.addingTimeInterval(-up),
+            exitCode: state == .failed ? 1 : nil,
+            error: state == .failed ? "Exited with code 1." : nil,
+            framework: framework,
+            memoryBytes: isLive ? memory * 1_048_576 : nil,
+            lastLog: AppLogLine(date: now.addingTimeInterval(-logAge), text: log, isError: state == .failed)
+        )
+    }
 }
 
 enum BackgroundJobFixtures {

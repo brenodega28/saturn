@@ -28,11 +28,15 @@ export function sqliteSnapshotReader(config?: SqlJsConfig): SnapshotReader {
         if (UNREPLICATED_TABLES.has(tableName)) continue
         const table: Table = new Map()
         const statement = db.prepare(`SELECT rowid AS "__rowid__", * FROM ${quoted(tableName)}`)
+        const columns = statement.getColumnNames()
+        const colCount = columns.length
         while (statement.step()) {
-          const values = statement.getAsObject() as Record<string, Value>
-          const rowid = Number(values.__rowid__)
-          delete values.__rowid__
-          table.set(rowid, { ...values, rowid } as Row)
+          const values = statement.get() as Value[]
+          const rowid = Number(values[0])
+          const row: Record<string, Value> = {}
+          for (let index = 1; index < colCount; index++) row[columns[index]] = values[index]
+          row.rowid = rowid
+          table.set(rowid, row as Row)
         }
         statement.free()
         tables.set(tableName, table)

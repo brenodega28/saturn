@@ -1,8 +1,8 @@
 import type { AgentProvider, LiveState, MergeQueueEntry, MergeReportState, TaskMachine } from './protocol'
 import { providersOf } from './providers'
 import { MERGE_QUEUE_GROUP_STATES, MERGE_REPORT_MARKER } from './protocol'
-import type { Agent, AgentKind, Chat, PipelineStep, Project, Records, Run, RunHold } from './records'
-import { agentKind, isActiveRun, KIND_NAMES, ownsChat, runHold, runPipeline } from './records'
+import type { Agent, AgentKind, Chat, ChatRequest, PipelineStep, Project, Records, Run, RunHold, UsageEntry } from './records'
+import { agentKind, isActiveRun, KIND_NAMES, ownsChat, recordIndexes, runHold, runPipeline } from './records'
 
 export type ChatStage = 'readyToMerge' | 'queuedToMerge' | 'needsYou' | 'stuck' | 'building' | 'inReview' | 'waiting' | 'finished' | 'done' | 'dropped' | 'idle'
 export type ChatGroup = 'mergeQueue' | 'readyToMerge' | 'needsYou' | 'inProgress' | 'notStarted' | 'finished'
@@ -25,10 +25,30 @@ export function stageLabel(stage: ChatStage, waitingOn: string[] = []): string {
   return stage === 'waiting' ? waitingLabel(waitingOn) : STAGE_TITLES[stage]
 }
 
+const EMPTY_STRINGS: string[] = []
+const EMPTY_AGENTS: Agent[] = []
+const EMPTY_PROVIDERS: AgentProvider[] = []
+
+function waitingOnFromIndex(chat: Pick<Chat, 'dependsOnTaskIds'>, titles: Map<number, string>, merged: Set<number>): string[] {
+  const deps = chat.dependsOnTaskIds
+  if (!deps || deps.length === 0) return EMPTY_STRINGS
+  let result: string[] | null = null
+  for (const id of deps) {
+    if (!titles.has(id) || merged.has(id)) continue
+    result ??= []
+    result.push(titles.get(id) || 'Untitled task')
+  }
+  return result ?? EMPTY_STRINGS
+}
+
 export function waitingOnTitles(chat: Pick<Chat, 'dependsOnTaskIds'>, chats: Chat[], runs: Pick<Run, 'taskId' | 'mergedAt'>[]): string[] {
-  const merged = new Set(runs.filter((run) => run.mergedAt).map((run) => run.taskId))
-  const titles = new Map(chats.map((candidate) => [candidate.id, candidate.title]))
-  return (chat.dependsOnTaskIds ?? []).filter((id) => titles.has(id) && !merged.has(id)).map((id) => titles.get(id) || 'Untitled task')
+  if (!chat.dependsOnTaskIds?.length) return []
+  const merged = new Set<number>()
+  for (const run of runs) if (run.mergedAt) merged.add(run.taskId)
+  const titles = new Map<number, string>()
+  for (const candidate of chats) titles.set(candidate.id, candidate.title)
+  const result = waitingOnFromIndex(chat, titles, merged)
+  return result.length === 0 ? [] : result
 }
 
 export interface StageFacts {
@@ -51,7 +71,7 @@ const READY_TO_MERGE_KINDS = new Set(['notice', 'pin_review', 'approval'])
 
 export function chatStage(facts: StageFacts): ChatStage {
   if (facts.isClosed) return facts.closeReason === 'dropped' ? 'dropped' : 'done'
-  const requests = facts.openRequests ?? []
+  const requests = facts.openRequests ?? EMPTY_STRINGS
   if ((facts.waitingOn?.length ?? 0) > 0 && !facts.latestRun) return 'waiting'
   if (facts.hold && STUCK_HOLDS.has(facts.hold.reason)) return 'stuck'
   if (requests.some((kind) => STUCK_KINDS.has(kind))) return 'stuck'
@@ -172,21 +192,31 @@ export interface MajorTaskGroup<T> {
   total: number
 }
 
-function later(left: Date | undefined, right: Date): Date {
+function later(left: Date | undefined | null, right: Date | null): Date | undefined {
+  if (!right) return left ?? undefined
   return left && left > right ? left : right
 }
 
-function latestRun(runs: Run[]): Run | null {
-  let best: Run | null = null
-  for (const run of runs) {
-    if (!best || run.startedAt > best.startedAt || (run.startedAt.getTime() === best.startedAt.getTime() && run.id > best.id)) best = run
-  }
-  return best
+function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const existing = map.get(key)
+  if (existing) existing.push(value)
+  else map.set(key, [value])
 }
 
+interface SpendCacheEntry {
+  runs: Run[]
+  agents: Agent[]
+  spend: Map<number, number>
+}
+
+const spendCache = new WeakMap<UsageEntry[], SpendCacheEntry>()
+
 function chatSpend(records: Records): Map<number, number> {
-  const runs = new Map(records.runs.map((run) => [run.id, run]))
-  const agents = new Map(records.agents.map((agent) => [agent.id, agent]))
+  const cached = spendCache.get(records.usage)
+  if (cached && cached.runs === records.runs && cached.agents === records.agents) return cached.spend
+  const indexes = recordIndexes(records)
+  const runs = indexes.runById
+  const agents = indexes.agentById
   const spend = new Map<number, number>()
   for (const entry of records.usage) {
     const run = entry.runId !== null ? runs.get(entry.runId) : undefined
@@ -196,118 +226,242 @@ function chatSpend(records: Records): Map<number, number> {
     if (chatID === undefined || chatID === null) continue
     spend.set(chatID, (spend.get(chatID) ?? 0) + entry.costUSD)
   }
+  spendCache.set(records.usage, { runs: records.runs, agents: records.agents, spend })
   return spend
 }
 
-export function chatOwner(records: Records, chatID: number): Agent | undefined {
-  let owner: Agent | undefined
-  for (const agent of records.agents) {
-    if (agent.taskId === chatID && (!owner || agent.id < owner.id)) owner = agent
+interface RunMeta {
+  latestByChat: Map<number, Run>
+  chatOfRun: Map<number, number>
+  mergedTasks: Set<number>
+  runActivity: Map<number, Date>
+}
+
+const runMetaCache = new WeakMap<Run[], RunMeta>()
+
+function getRunMeta(runs: Run[]): RunMeta {
+  const cached = runMetaCache.get(runs)
+  if (cached) return cached
+  const latestByChat = new Map<number, Run>()
+  const chatOfRun = new Map<number, number>()
+  const mergedTasks = new Set<number>()
+  const runActivity = new Map<number, Date>()
+  for (const run of runs) {
+    chatOfRun.set(run.id, run.taskId)
+    if (run.mergedAt) mergedTasks.add(run.taskId)
+    const current = latestByChat.get(run.taskId)
+    if (!current || run.startedAt > current.startedAt || (run.startedAt.getTime() === current.startedAt.getTime() && run.id > current.id)) {
+      latestByChat.set(run.taskId, run)
+    }
+    const at = run.endedAt ?? run.startedAt
+    const prev = runActivity.get(run.taskId)
+    if (!prev || at > prev) runActivity.set(run.taskId, at)
   }
-  return owner
+  const meta: RunMeta = { latestByChat, chatOfRun, mergedTasks, runActivity }
+  runMetaCache.set(runs, meta)
+  return meta
+}
+
+interface RequestMeta {
+  openByChatAndProject: Map<number, Array<{ projectId: number; kind: string }>>
+  hasRequests: Set<number>
+  requestActivity: Map<number, Date>
+}
+
+const requestMetaCache = new WeakMap<ChatRequest[], RequestMeta>()
+
+function getRequestMeta(requests: ChatRequest[]): RequestMeta {
+  const cached = requestMetaCache.get(requests)
+  if (cached) return cached
+  const openByChatAndProject = new Map<number, Array<{ projectId: number; kind: string }>>()
+  const hasRequests = new Set<number>()
+  const requestActivity = new Map<number, Date>()
+  for (const request of requests) {
+    if (request.taskId === null) continue
+    hasRequests.add(request.taskId)
+    const prev = requestActivity.get(request.taskId)
+    if (!prev || request.createdAt > prev) requestActivity.set(request.taskId, request.createdAt)
+    if (request.status === 'open') {
+      pushTo(openByChatAndProject, request.taskId, { projectId: request.projectId, kind: request.kind })
+    }
+  }
+  const meta: RequestMeta = { openByChatAndProject, hasRequests, requestActivity }
+  requestMetaCache.set(requests, meta)
+  return meta
+}
+
+interface AgentMeta {
+  runs: Run[]
+  sorted: Agent[]
+  owners: Map<number, Agent>
+  workersByChat: Map<number, Agent[]>
+  providersByChat: Map<number, AgentProvider[]>
+}
+
+const agentMetaCache = new WeakMap<Agent[], AgentMeta>()
+
+function getAgentMeta(agents: Agent[], runs: Run[], chatOfRun: Map<number, number>): AgentMeta {
+  const cached = agentMetaCache.get(agents)
+  if (cached && cached.runs === runs) return cached
+  let sorted = agents
+  for (let index = 1; index < agents.length; index++) {
+    if (agents[index].id < agents[index - 1].id) {
+      sorted = [...agents].sort((a, b) => a.id - b.id)
+      break
+    }
+  }
+  const owners = new Map<number, Agent>()
+  const workersByChat = new Map<number, Agent[]>()
+  const modelsByChat = new Map<number, string[]>()
+  for (const agent of sorted) {
+    if (agent.taskId !== null && !owners.has(agent.taskId)) owners.set(agent.taskId, agent)
+    const chatID = agent.taskId ?? (agent.runId !== null ? chatOfRun.get(agent.runId) : undefined)
+    if (chatID === undefined || chatID === null) continue
+    if (!ownsChat(agentKind(agent)) && !agent.archivedAt) pushTo(workersByChat, chatID, agent)
+    if (agent.model) pushTo(modelsByChat, chatID, agent.model)
+  }
+  const providersByChat = new Map<number, AgentProvider[]>()
+  for (const [chatID, models] of modelsByChat) providersByChat.set(chatID, providersOf(models))
+  const meta: AgentMeta = { runs, sorted, owners, workersByChat, providersByChat }
+  agentMetaCache.set(agents, meta)
+  return meta
+}
+
+const chatTitleCache = new WeakMap<Chat[], Map<number, string>>()
+
+function getChatTitleById(chats: Chat[]): Map<number, string> {
+  let titles = chatTitleCache.get(chats)
+  if (!titles) {
+    titles = new Map()
+    for (const chat of chats) titles.set(chat.id, chat.title)
+    chatTitleCache.set(chats, titles)
+  }
+  return titles
+}
+
+export function chatOwner(records: Records, chatID: number): Agent | undefined {
+  return recordIndexes(records).ownerByTask.get(chatID)
 }
 
 export function chatOfAgent(records: Records, agent: Agent): number | null {
   if (agent.taskId !== null) return agent.taskId
   if (agent.runId === null) return null
-  return records.runs.find((run) => run.id === agent.runId)?.taskId ?? null
+  return recordIndexes(records).runById.get(agent.runId)?.taskId ?? null
 }
 
-export function chatSummaries(records: Records, live: LiveState): { open: ChatSummary[]; closed: ChatSummary[] } {
-  const projects = records.projects.filter((project) => project.isOpen)
-  const projectIDs = new Set(projects.map((project) => project.id))
+export function chatSummaries(records: Records, live: Pick<LiveState, 'agents' | 'mergeQueue'>): { open: ChatSummary[]; closed: ChatSummary[] } {
+  const projectById = new Map<number, Project>()
+  for (const project of records.projects) {
+    if (project.isOpen) projectById.set(project.id, project)
+  }
   const spend = chatSpend(records)
-  const openRequests = new Map<number, string[]>()
-  for (const request of records.requests) {
-    if (request.status !== 'open' || request.taskId === null || !projectIDs.has(request.projectId)) continue
-    openRequests.set(request.taskId, [...(openRequests.get(request.taskId) ?? []), request.kind])
-  }
-  const runsByChat = new Map<number, Run[]>()
-  for (const run of records.runs) runsByChat.set(run.taskId, [...(runsByChat.get(run.taskId) ?? []), run])
-  const chatOfRun = new Map(records.runs.map((run) => [run.id, run.taskId]))
-  const activity = new Map<number, Date>()
-  const touch = (chatID: number, at: Date | null) => {
-    if (at) activity.set(chatID, later(activity.get(chatID), at))
-  }
-  const proposals = new Set<number>()
-  const permissions = new Map<number, number>()
-  const hasMessages = new Set<number>()
-  const closedChats = new Set(records.chats.filter((chat) => chat.closedAt).map((chat) => chat.id))
-  for (const message of records.messages) {
-    hasMessages.add(message.taskId)
-    if (message.kind !== 'user') touch(message.taskId, message.createdAt)
-    if (message.kind === 'proposal' && message.status === 'open') proposals.add(message.taskId)
-    if (message.kind === 'permission' && message.permissionStatus === 'pending' && !closedChats.has(message.taskId)) {
-      permissions.set(message.taskId, (permissions.get(message.taskId) ?? 0) + 1)
+  const { latestByChat, chatOfRun, mergedTasks, runActivity } = getRunMeta(records.runs)
+  const { openByChatAndProject, hasRequests, requestActivity } = getRequestMeta(records.requests)
+  const { owners, workersByChat, providersByChat } = getAgentMeta(records.agents, records.runs, chatOfRun)
+  const messageStats = recordIndexes(records).messageStatsByTask
+  const chatTitleById = getChatTitleById(records.chats)
+
+  let queueByChat: Map<string, MergeQueueEntry> | null = null
+  if (live.mergeQueue.length > 0) {
+    queueByChat = new Map()
+    for (const entry of live.mergeQueue) {
+      if (!isInMergeQueue(entry)) continue
+      const key = `${entry.projectId}:${entry.taskId}`
+      if (!queueByChat.has(key)) queueByChat.set(key, entry)
     }
   }
-  const hasRequests = new Set<number>()
-  for (const request of records.requests) {
-    if (request.taskId === null) continue
-    hasRequests.add(request.taskId)
-    touch(request.taskId, request.createdAt)
-  }
-  for (const run of records.runs) touch(run.taskId, run.endedAt ?? run.startedAt)
-  const workersByChat = new Map<number, Agent[]>()
-  const owners = new Map<number, Agent>()
-  for (const agent of records.agents) {
-    if (agent.taskId !== null) {
-      const current = owners.get(agent.taskId)
-      if (!current || agent.id < current.id) owners.set(agent.taskId, agent)
-    }
-  }
-  for (const agent of [...records.agents].sort((a, b) => a.id - b.id)) {
-    if (!projectIDs.has(agent.projectId) || ownsChat(agentKind(agent)) || agent.archivedAt) continue
-    const chatID = agent.taskId ?? (agent.runId !== null ? chatOfRun.get(agent.runId) : undefined)
-    if (chatID === undefined || chatID === null) continue
-    workersByChat.set(chatID, [...(workersByChat.get(chatID) ?? []), agent])
-  }
-  const modelsByChat = new Map<number, string[]>()
-  for (const agent of [...records.agents].sort((a, b) => a.id - b.id)) {
-    const chatID = agent.taskId ?? (agent.runId !== null ? chatOfRun.get(agent.runId) : undefined)
-    if (chatID === undefined || chatID === null || !agent.model) continue
-    modelsByChat.set(chatID, [...(modelsByChat.get(chatID) ?? []), agent.model])
-  }
+
   const open: ChatSummary[] = []
   const closed: ChatSummary[] = []
+  const stageFacts: StageFacts = {}
   for (const chat of records.chats) {
-    if (!projectIDs.has(chat.projectId)) continue
-    const project = projects.find((candidate) => candidate.id === chat.projectId)!
+    const project = projectById.get(chat.projectId)
+    if (!project) continue
+    const latest = latestByChat.get(chat.id) ?? null
+    const stats = messageStats.get(chat.id)
     const isGeneralChat = isGlobalProject(project) && chat.kind === 'chat' && !chat.closedAt
-    if (!isGeneralChat && !runsByChat.has(chat.id) && !hasMessages.has(chat.id) && !hasRequests.has(chat.id)) continue
-    const latest = latestRun(runsByChat.get(chat.id) ?? [])
+    if (!isGeneralChat && !latest && !stats && !hasRequests.has(chat.id)) continue
+
     const hold = latest ? runHold(latest) : null
     const owner = owners.get(chat.id)
     const liveOwner = owner ? live.agents.get(owner.id) : undefined
     const step = latest?.currentStep ? runPipeline(latest).steps.find((candidate) => candidate.id === latest.currentStep) : undefined
-    const waitingOn = waitingOnTitles(chat, records.chats, records.runs)
-    const stage = chatStage({
-      waitingOn,
-      closeReason: chat.closeReason, isClosed: chat.closedAt !== null, isFinished: chat.finishedAt !== null && chat.closedAt === null,
-      latestRun: latest, currentStep: step, hold, openRequests: openRequests.get(chat.id) ?? [],
-      pendingPermissions: permissions.get(chat.id) ?? 0, hasOpenProposal: proposals.has(chat.id),
-      commanderIsWorking: liveOwner ? liveOwner.isRunning || liveOwner.isQueued : false,
-    })
-    const last = activity.get(chat.id)
-    const summary: ChatSummary = {
-      chat, project, stage, waitingOn, lastActivity: later(last ?? chat.updatedAt, chat.createdAt), workers: workersByChat.get(chat.id) ?? [],
-      providers: providersOf(modelsByChat.get(chat.id) ?? []),
-      isUnread: last ? last > (chat.viewedAt ?? chat.createdAt) : false, costUSD: spend.get(chat.id) ?? 0, latestRun: latest, hold,
-      queueEntry: queueEntryOf(chat, live),
+    const waitingOn = waitingOnFromIndex(chat, chatTitleById, mergedTasks)
+
+    const rawOpenReqs = openByChatAndProject.get(chat.id)
+    let openRequests = EMPTY_STRINGS
+    if (rawOpenReqs) {
+      const filtered: string[] = []
+      for (const req of rawOpenReqs) if (projectById.has(req.projectId)) filtered.push(req.kind)
+      if (filtered.length > 0) openRequests = filtered
     }
-    if (chat.closedAt) closed.push(summary)
+
+    const isClosed = chat.closedAt !== null
+    stageFacts.waitingOn = waitingOn
+    stageFacts.closeReason = chat.closeReason
+    stageFacts.isClosed = isClosed
+    stageFacts.isFinished = chat.finishedAt !== null && !isClosed
+    stageFacts.latestRun = latest
+    stageFacts.currentStep = step
+    stageFacts.hold = hold
+    stageFacts.openRequests = openRequests
+    stageFacts.pendingPermissions = isClosed ? 0 : stats?.pendingPermissions ?? 0
+    stageFacts.hasOpenProposal = (stats?.openProposals ?? 0) > 0
+    stageFacts.commanderIsWorking = liveOwner ? liveOwner.isRunning || liveOwner.isQueued : false
+    const stage = chatStage(stageFacts)
+
+    let last = later(stats?.lastNonUserAt, requestActivity.get(chat.id) ?? null)
+    last = later(last, runActivity.get(chat.id) ?? null)
+
+    const rawWorkers = workersByChat.get(chat.id)
+    let workers = EMPTY_AGENTS
+    if (rawWorkers) {
+      let allOpen = true
+      for (const worker of rawWorkers) {
+        if (!projectById.has(worker.projectId)) {
+          allOpen = false
+          break
+        }
+      }
+      workers = allOpen ? rawWorkers : rawWorkers.filter((worker) => projectById.has(worker.projectId))
+    }
+
+    const summary: ChatSummary = {
+      chat,
+      project,
+      stage,
+      waitingOn,
+      lastActivity: later(last ?? chat.updatedAt, chat.createdAt) ?? chat.createdAt,
+      workers,
+      providers: providersByChat.get(chat.id) ?? EMPTY_PROVIDERS,
+      isUnread: last ? last > (chat.viewedAt ?? chat.createdAt) : false,
+      costUSD: spend.get(chat.id) ?? 0,
+      latestRun: latest,
+      hold,
+      queueEntry: queueByChat && chat.kind === 'task' ? queueByChat.get(`${chat.projectId}:${chat.id}`) ?? null : null,
+    }
+    if (isClosed) closed.push(summary)
     else open.push(summary)
   }
-  const closedChildren = new Map<number, number>()
+
+  let closedChildren: Map<number, number> | null = null
   for (const summary of closed) {
     const majorID = summary.chat.majorTaskId
-    if (majorID !== undefined && summary.chat.closeReason !== 'dropped') closedChildren.set(majorID, (closedChildren.get(majorID) ?? 0) + 1)
+    if (majorID !== undefined && summary.chat.closeReason !== 'dropped') {
+      closedChildren ??= new Map()
+      closedChildren.set(majorID, (closedChildren.get(majorID) ?? 0) + 1)
+    }
   }
-  for (const summary of open) {
-    if (summary.chat.isMajorTask) summary.closedChildCount = closedChildren.get(summary.chat.id) ?? 0
+  if (closedChildren) {
+    for (const summary of open) {
+      if (summary.chat.isMajorTask) summary.closedChildCount = closedChildren.get(summary.chat.id) ?? 0
+    }
+  } else {
+    for (const summary of open) {
+      if (summary.chat.isMajorTask) summary.closedChildCount = 0
+    }
   }
-  const byKey = (summary: ChatSummary) => `${summary.chat.id}`.padStart(12, '0')
-  open.sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime() || (byKey(b) > byKey(a) ? 1 : -1))
+  open.sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime() || b.chat.id - a.chat.id)
   closed.sort((a, b) => (b.chat.closedAt?.getTime() ?? 0) - (a.chat.closedAt?.getTime() ?? 0) || b.chat.id - a.chat.id)
   return { open, closed }
 }
@@ -348,12 +502,20 @@ export type CommanderBadge = 'none' | 'unread' | 'readyToMerge' | 'needsYou'
 
 export function commanderBadge(records: Records, chat: Chat): CommanderBadge {
   const since = chat.viewedAt ?? chat.createdAt
-  const unread = records.messages.filter((message) => message.taskId === chat.id && message.kind !== 'user' && message.createdAt > since)
-  const states = unread.map((message) => (message.title?.startsWith('task-report:') ? message.title.split(':').at(-1) : null))
-  if (unread.some((message) => mergeReportState(message.title) === 'needs-user')) return 'needsYou'
-  if (states.some((state) => state === 'needs-you' || state === 'failed')) return 'needsYou'
-  if (states.includes('ready-to-merge')) return 'readyToMerge'
-  return unread.length > 0 ? 'unread' : 'none'
+  const own = recordIndexes(records).messagesByTask.get(chat.id)
+  if (!own || own.length === 0) return 'none'
+  let unreadCount = 0
+  let ready = false
+  for (const message of own) {
+    if (message.kind === 'user' || message.createdAt <= since) continue
+    unreadCount++
+    if (mergeReportState(message.title) === 'needs-user') return 'needsYou'
+    const state = message.title?.startsWith('task-report:') ? message.title.split(':').at(-1) : null
+    if (state === 'needs-you' || state === 'failed') return 'needsYou'
+    if (state === 'ready-to-merge') ready = true
+  }
+  if (ready) return 'readyToMerge'
+  return unreadCount > 0 ? 'unread' : 'none'
 }
 
 export function mergeReportState(title: string | null | undefined): MergeReportState | null {
@@ -368,6 +530,7 @@ export function projectLabel(summary: Pick<ChatSummary, 'project'>): string {
 
 export function filterChats(summaries: ChatSummary[], projectID: number | null, search: string): ChatSummary[] {
   const query = search.trim().toLowerCase()
+  if (projectID === null && !query) return summaries
   return summaries.filter((summary) => {
     if (projectID !== null && summary.project.id !== projectID) return false
     if (!query) return true
@@ -397,14 +560,19 @@ export function majorProgressLabel(group: Pick<MajorTaskGroup<unknown>, 'resolve
 }
 
 export function nestUnderMajorTasks<T extends SidebarItem>(items: T[]): T[] {
-  const majorIDs = new Set(items.filter((item) => item.chat.isMajorTask).map((item) => item.chat.id))
-  const isNested = (item: T) => item.chat.majorTaskId !== undefined && majorIDs.has(item.chat.majorTaskId)
+  const majorIDs = new Set<number>()
+  for (const item of items) if (item.chat.isMajorTask) majorIDs.add(item.chat.id)
+  if (majorIDs.size === 0) return items
+
   const childrenOf = new Map<number, T[]>()
-  for (const item of items.filter(isNested)) {
-    const majorID = item.chat.majorTaskId!
-    childrenOf.set(majorID, [...(childrenOf.get(majorID) ?? []), item])
+  const topLevel: T[] = []
+  for (const item of items) {
+    const majorID = item.chat.majorTaskId
+    if (majorID !== undefined && majorIDs.has(majorID)) pushTo(childrenOf, majorID, item)
+    else topLevel.push(item)
   }
-  return items.filter((item) => !isNested(item)).map((item) => {
+
+  return topLevel.map((item) => {
     if (!item.chat.isMajorTask) return item
     const children = (childrenOf.get(item.chat.id) ?? []).sort((left, right) => left.chat.id - right.chat.id)
     const closedCount = item.closedChildCount ?? 0
@@ -430,17 +598,26 @@ export interface ProjectEntry<T extends SidebarItem = ChatSummary> {
 }
 
 export function projectMergeGroups<T extends SidebarItem>(items: T[]): { queued: T[]; ready: T[]; rest: T[] } {
-  const tasks = items.map((item, offset) => ({ item, offset })).filter(({ item }) => item.chat.kind === 'task')
-  const queued = tasks
-    .filter(({ item }) => isInMergeQueue(item.queueEntry))
-    .sort((left, right) => left.item.queueEntry!.position - right.item.queueEntry!.position || left.offset - right.offset)
-    .map(({ item }) => item)
-  const ready = tasks
-    .filter(({ item }) => !isInMergeQueue(item.queueEntry) && item.stage === 'readyToMerge')
-    .sort((left, right) => right.item.lastActivity.getTime() - left.item.lastActivity.getTime() || left.offset - right.offset)
-    .map(({ item }) => item)
-  const taken = new Set<T>([...queued, ...ready])
-  return { queued, ready, rest: items.filter((item) => !taken.has(item)) }
+  const queuedItems: Array<{ item: T; offset: number }> = []
+  const readyItems: Array<{ item: T; offset: number }> = []
+  const rest: T[] = []
+  for (let offset = 0; offset < items.length; offset++) {
+    const item = items[offset]
+    if (item.chat.kind === 'task' && isInMergeQueue(item.queueEntry)) {
+      queuedItems.push({ item, offset })
+    } else if (item.chat.kind === 'task' && item.stage === 'readyToMerge') {
+      readyItems.push({ item, offset })
+    } else {
+      rest.push(item)
+    }
+  }
+  queuedItems.sort((left, right) => left.item.queueEntry!.position - right.item.queueEntry!.position || left.offset - right.offset)
+  readyItems.sort((left, right) => right.item.lastActivity.getTime() - left.item.lastActivity.getTime() || left.offset - right.offset)
+  return {
+    queued: queuedItems.map(({ item }) => item),
+    ready: readyItems.map(({ item }) => item),
+    rest,
+  }
 }
 
 export interface ProjectSidebar<T extends SidebarItem = ChatSummary> {
@@ -459,30 +636,62 @@ export function opensByDefault(entry: Pick<ProjectEntry<SidebarItem>, 'rank' | '
   return entry.rank === 0 || entry.runningCount > 0 || entry.queuedCount > 0
 }
 
-const TASK_STAGE_ORDER: ChatStage[] = ['needsYou', 'stuck', 'building', 'inReview', 'queuedToMerge', 'waiting', 'idle']
+const TASK_STAGE_RANK: Partial<Record<ChatStage, number>> = {
+  needsYou: 0, stuck: 1, building: 2, inReview: 3, queuedToMerge: 4, waiting: 5, idle: 6,
+}
 
 export function projectSections<T extends SidebarItem>(projects: Project[], chats: T[], needsYouOnly: boolean): ProjectSidebar<T> {
-  const entries = projects.filter((project) => !isGlobalProject(project)).map((project) => projectEntry(project, nestUnderMajorTasks(chats.filter((item) => item.chat.projectId === project.id))))
+  const chatsByProject = new Map<number, T[]>()
+  for (const item of chats) pushTo(chatsByProject, item.chat.projectId, item)
+
+  const entries: ProjectEntry<T>[] = []
+  let needsYouTotal = 0
+  for (const project of projects) {
+    if (isGlobalProject(project)) continue
+    const own = chatsByProject.get(project.id)
+    const entry = projectEntry(project, own ? nestUnderMajorTasks(own) : [])
+    entries.push(entry)
+    needsYouTotal += entry.needsYouCount
+  }
   entries.sort(compareProjectEntries)
-  const needsYouTotal = entries.reduce((total, entry) => total + entry.needsYouCount, 0)
   if (!needsYouOnly) return { projects: entries, needsYouTotal }
-  const shown = entries.filter((entry) => entry.needsYouCount > 0).map((entry) => ({ ...entry, queued: [], ready: [], chats: entry.chats.filter((item) => needsAttention(item.stage)) }))
+  const shown = entries
+    .filter((entry) => entry.needsYouCount > 0)
+    .map((entry) => ({ ...entry, queued: [], ready: [], chats: entry.chats.filter((item) => needsAttention(item.stage)) }))
   return { projects: shown, needsYouTotal }
 }
 
 function projectEntry<T extends SidebarItem>(project: Project, items: T[]): ProjectEntry<T> {
   const { queued, ready, rest } = projectMergeGroups(items)
-  const commander = items.filter((item) => item.chat.kind === 'chat' && !item.chat.closedAt).reduce<T | null>((best, item) => (!best || item.chat.id > best.chat.id ? item : best), null)
-  const active = rest.filter((item) => item.chat.kind === 'task' && TASK_STAGE_ORDER.includes(item.stage))
-  active.sort((left, right) => TASK_STAGE_ORDER.indexOf(left.stage) - TASK_STAGE_ORDER.indexOf(right.stage) || right.lastActivity.getTime() - left.lastActivity.getTime())
-  const needsYouCount = active.filter((item) => needsAttention(item.stage)).length + (commander && needsAttention(commander.stage) ? 1 : 0)
-  const runningCount = active.filter((item) => item.stage === 'building' || item.stage === 'inReview').length + (commander?.stage === 'building' ? 1 : 0)
-  const lastActivity = items.reduce((latest, item) => (item.lastActivity > latest ? item.lastActivity : latest), new Date(0))
+  let commander: T | null = null
+  let lastActivity = new Date(0)
+  for (const item of items) {
+    if (item.lastActivity > lastActivity) lastActivity = item.lastActivity
+    if (item.chat.kind === 'chat' && !item.chat.closedAt && (!commander || item.chat.id > commander.chat.id)) {
+      commander = item
+    }
+  }
+  const active: T[] = []
+  let needsYouCount = commander && needsAttention(commander.stage) ? 1 : 0
+  let runningCount = commander?.stage === 'building' ? 1 : 0
+  for (const item of rest) {
+    if (item.chat.kind !== 'task' || TASK_STAGE_RANK[item.stage] === undefined) continue
+    active.push(item)
+    if (needsAttention(item.stage)) needsYouCount++
+    if (item.stage === 'building' || item.stage === 'inReview') runningCount++
+  }
+  active.sort((left, right) => (TASK_STAGE_RANK[left.stage]! - TASK_STAGE_RANK[right.stage]!) || right.lastActivity.getTime() - left.lastActivity.getTime())
   const rank = needsYouCount > 0 || ready.length > 0 ? 0 : 1
   return { project, projectId: project.id, commander, needsYouCount, runningCount, queuedCount: queued.length, rank, lastActivity, queued, ready, chats: active }
 }
 
 export function historyCounts(summaries: Pick<ChatSummary, 'stage' | 'project'>[]): { finished: number; closed: number } {
-  const own = summaries.filter((summary) => !isGlobalProject(summary.project))
-  return { finished: own.filter((summary) => summary.stage === 'finished').length, closed: own.filter((summary) => summary.stage === 'done' || summary.stage === 'dropped').length }
+  let finished = 0
+  let closed = 0
+  for (const summary of summaries) {
+    if (isGlobalProject(summary.project)) continue
+    if (summary.stage === 'finished') finished++
+    else if (summary.stage === 'done' || summary.stage === 'dropped') closed++
+  }
+  return { finished, closed }
 }

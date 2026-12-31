@@ -125,12 +125,18 @@ enum LocalDaemon {
         return connection.live.activeRunCount + connection.live.agents.values.filter(\.isRunning).count
     }
 
+    static let pollInterval: Duration = .milliseconds(20)
+
+    static func isReady(_ paths: AppPaths) -> Bool {
+        isListening(paths) && FileManager.default.fileExists(atPath: paths.daemonIdentity.path)
+    }
+
     static func restart(_ connection: DaemonConnection, _ paths: AppPaths) async throws {
         try await stop(connection)
         connection.stop()
         let deadline = ContinuousClock.now + .seconds(15)
         while isListening(paths), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(150))
+            try await Task.sleep(for: pollInterval)
         }
         try await start(paths)
     }
@@ -163,16 +169,35 @@ enum LocalDaemon {
 
     static func start(_ paths: AppPaths) async throws {
         guard FileManager.default.isExecutableFile(atPath: helper.path) else { throw LocalDaemonError.helperMissing(helper) }
-        if usesLaunchAgent, launchAgentState == .enabled {
-            if try await waitUntilListening(paths, timeout: .seconds(5)) { return }
-            kickstart()
-            if try await waitUntilListening(paths, timeout: .seconds(10)) { return }
-        }
-        try spawn(paths)
-        guard try await waitUntilListening(paths, timeout: .seconds(30)) else {
+        let started = try await startFlow(
+            usesLaunchAgent: usesLaunchAgent,
+            launchAgentState: launchAgentState,
+            isReady: { isReady(paths) },
+            kickstart: { await kickstartAsync() },
+            spawn: { try spawn(paths) },
+            waitUntilListening: { timeout in try await waitUntilListening(paths, timeout: timeout) }
+        )
+        guard started else {
             let log = (try? String(contentsOf: paths.daemonLog, encoding: .utf8)).map { String($0.suffix(600)) } ?? ""
             throw LocalDaemonError.didNotStart(log)
         }
+    }
+
+    static func startFlow(
+        usesLaunchAgent: Bool,
+        launchAgentState: LaunchAgentState,
+        isReady: @escaping @MainActor () -> Bool,
+        kickstart: @escaping @MainActor () async -> Void,
+        spawn: @escaping @MainActor () throws -> Void,
+        waitUntilListening: @escaping @MainActor (Duration) async throws -> Bool
+    ) async throws -> Bool {
+        if isReady() { return true }
+        if usesLaunchAgent, launchAgentState == .enabled {
+            await kickstart()
+            if try await waitUntilListening(.seconds(10)) { return true }
+        }
+        try spawn()
+        return try await waitUntilListening(.seconds(30))
     }
 
     static var launchAgent: SMAppService { SMAppService.agent(plistName: plistName) }
@@ -201,6 +226,19 @@ enum LocalDaemon {
         process.waitUntilExit()
     }
 
+    private static func kickstartAsync() async {
+        let target = "gui/\(getuid())/\(label)"
+        await Task.detached {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+            process.arguments = ["kickstart", target]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try? process.run()
+            process.waitUntilExit()
+        }.value
+    }
+
     static func spawn(_ paths: AppPaths) throws {
         try FileManager.default.createDirectory(at: paths.root, withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: paths.daemonLog.path, contents: nil)
@@ -215,13 +253,13 @@ enum LocalDaemon {
         try process.run()
     }
 
-    static func waitUntilListening(_ paths: AppPaths, timeout: Duration) async throws -> Bool {
+    static func waitUntilListening(_ paths: AppPaths, timeout: Duration, pollInterval: Duration = Self.pollInterval) async throws -> Bool {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
-            if isListening(paths), FileManager.default.fileExists(atPath: paths.daemonIdentity.path) { return true }
-            try await Task.sleep(for: .milliseconds(150))
+            if isReady(paths) { return true }
+            try await Task.sleep(for: pollInterval)
         }
-        return false
+        return isReady(paths)
     }
 
     static func stop(_ connection: DaemonConnection) async throws {

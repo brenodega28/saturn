@@ -64,6 +64,104 @@ public enum OrbitProcess {
         return pid
     }
 
+    public enum LockHolderStatus: Sendable, Equatable {
+        case held(pid: Int32?)
+        case unlocked
+        case missing
+    }
+
+    public static func lockHolderStatus(of lockFile: URL) -> LockHolderStatus {
+        let descriptor = open(lockFile.path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else {
+            return errno == ENOENT ? .missing : .unlocked
+        }
+        defer { close(descriptor) }
+        var conflictingLock = Darwin.flock()
+        conflictingLock.l_type = Int16(F_WRLCK)
+        conflictingLock.l_whence = Int16(SEEK_SET)
+        guard fcntl(descriptor, F_GETLK, &conflictingLock) == 0, conflictingLock.l_type != Int16(F_UNLCK) else { return .unlocked }
+        var buffer = [UInt8](repeating: 0, count: 32)
+        let count = pread(descriptor, &buffer, buffer.count, 0)
+        guard count > 0 else { return .held(pid: nil) }
+        let text = String(decoding: buffer[0..<count], as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let pid = Int32(text).flatMap { $0 > 0 ? $0 : nil }
+        return .held(pid: pid)
+    }
+
+    static func allProcessIDs() -> [Int32] {
+        let estimated = proc_listallpids(nil, 0)
+        guard estimated > 0 else { return [] }
+        var pids = [pid_t](repeating: 0, count: Int(estimated) * 2)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        guard count > 0 else { return [] }
+        return pids.prefix(Int(count)).filter { $0 > 0 }
+    }
+
+    public static func runningOrbitPIDs() -> [Int32] {
+        allProcessIDs().filter(isOrbit).sorted()
+    }
+
+    static func process(_ pid: Int32, holdsFileWithDevice device: UInt32, inode: UInt64) -> Bool? {
+        let bufferSize = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard bufferSize > 0 else { return nil }
+        let count = Int(bufferSize) / MemoryLayout<proc_fdinfo>.size
+        var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: count)
+        let actual = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &fds, bufferSize)
+        guard actual > 0 else { return nil }
+        let fdCount = Int(actual) / MemoryLayout<proc_fdinfo>.size
+        for index in 0..<fdCount {
+            guard fds[index].proc_fdtype == PROX_FDTYPE_VNODE else { continue }
+            var vnodeInfo = vnode_fdinfowithpath()
+            let size = proc_pidfdinfo(
+                pid, fds[index].proc_fd, PROC_PIDFDVNODEPATHINFO, &vnodeInfo,
+                Int32(MemoryLayout<vnode_fdinfowithpath>.size)
+            )
+            if size > 0,
+               vnodeInfo.pvip.vip_vi.vi_stat.vst_dev == device,
+               vnodeInfo.pvip.vip_vi.vi_stat.vst_ino == inode {
+                return true
+            }
+        }
+        return false
+    }
+
+    public static func databaseHolders(paths: AppPaths) async -> [Int32] {
+        let lockFile = InstanceLock.lockFile(in: paths)
+        var lockStatus = lockHolderStatus(of: lockFile)
+        if case .held(pid: nil) = lockStatus {
+            try? await Task.sleep(for: .milliseconds(5))
+            lockStatus = lockHolderStatus(of: lockFile)
+        }
+
+        var result: Set<Int32> = []
+        var needsLsofFallback = false
+        switch lockStatus {
+        case .held(pid: let pid?):
+            result.insert(pid)
+        case .held(pid: nil):
+            needsLsofFallback = true
+        case .unlocked, .missing:
+            break
+        }
+
+        var targetStat = stat()
+        if stat(paths.database.path, &targetStat) == 0 {
+            let device = UInt32(bitPattern: targetStat.st_dev)
+            let inode = targetStat.st_ino
+            for pid in runningOrbitPIDs() where !result.contains(pid) {
+                switch process(pid, holdsFileWithDevice: device, inode: inode) {
+                case true: result.insert(pid)
+                case false: continue
+                case nil: needsLsofFallback = true
+                }
+            }
+            if needsLsofFallback {
+                result.formUnion(await holders(of: paths.database))
+            }
+        }
+        return result.sorted()
+    }
+
     public static func holders(of file: URL) async -> [Int32] {
         await Task.detached {
             let process = Process()
@@ -163,7 +261,7 @@ public struct LocalOrbitProbes: OrbitProbes {
     public func bundledBuild() async -> DaemonBuild? { bundled }
     public func busyCount() async -> Int { await busy() }
     public func launchAgentState() async -> LaunchAgentState? { await agentState() }
-    public func databaseHolderPIDs() async -> [Int32] { await OrbitProcess.holders(of: paths.database) }
+    public func databaseHolderPIDs() async -> [Int32] { await OrbitProcess.databaseHolders(paths: paths) }
     public func executableName(of pid: Int32) async -> String? { OrbitProcess.executableName(of: pid) }
     public func recentExits() async -> [Date] { OrbitExitLog(paths: paths).exits() }
 

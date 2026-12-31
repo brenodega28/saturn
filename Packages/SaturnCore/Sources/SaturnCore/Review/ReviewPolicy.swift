@@ -1,4 +1,193 @@
 import Foundation
+import os
+
+private struct CompiledPathGlob: Sendable {
+    private enum FastKind: Sendable {
+        case containsSegment([UInt8])      // **/seg/**
+        case directoryPrefix([UInt8])      // dir/**
+        case basenameSuffix([UInt8])       // *.ext
+        case exact([UInt8])                // literal path without wildcards
+        case general([Character])          // general Character glob matcher (Unicode-exact for '?')
+    }
+
+    private let kind: FastKind
+    private let matchesBasename: Bool
+
+    init(_ pattern: String) {
+        let trimmed = pattern.hasPrefix("/") ? String(pattern.dropFirst()) : pattern
+        let directoryPattern = trimmed.hasSuffix("/") ? trimmed + "**" : trimmed
+        self.matchesBasename = !directoryPattern.contains("/")
+
+        if directoryPattern.hasPrefix("**/"), directoryPattern.hasSuffix("/**") {
+            let middle = directoryPattern.dropFirst(3).dropLast(3)
+            if !middle.isEmpty && !middle.contains("*") && !middle.contains("?") {
+                self.kind = .containsSegment(Array(middle.utf8))
+                return
+            }
+        }
+        if directoryPattern.hasSuffix("/**") {
+            let prefix = directoryPattern.dropLast(3)
+            if !prefix.isEmpty && !prefix.contains("*") && !prefix.contains("?") {
+                self.kind = .directoryPrefix(Array(prefix.utf8) + [0x2F])
+                return
+            }
+        }
+        if matchesBasename && directoryPattern.hasPrefix("*") {
+            let suffix = directoryPattern.dropFirst()
+            if !suffix.contains("*") && !suffix.contains("?") {
+                self.kind = .basenameSuffix(Array(suffix.utf8))
+                return
+            }
+        }
+        if !directoryPattern.contains("*") && !directoryPattern.contains("?") {
+            self.kind = .exact(Array(directoryPattern.utf8))
+            return
+        }
+        self.kind = .general(Array(directoryPattern))
+    }
+
+    func matches(_ path: String) -> Bool {
+        let utf8 = path.utf8
+        var start = utf8.startIndex
+        if utf8.count >= 2, utf8[start] == 0x2E {
+            let second = utf8.index(after: start)
+            if utf8[second] == 0x2F { start = utf8.index(after: second) }
+        }
+        let slice = utf8[start..<utf8.endIndex]
+
+        switch kind {
+        case .containsSegment(let seg):
+            return Self.matchesSegment(slice, segment: seg)
+        case .directoryPrefix(let prefix):
+            return slice.starts(with: prefix)
+        case .basenameSuffix(let suffix):
+            let base = Self.basename(of: slice)
+            return base.count >= suffix.count && base.suffix(suffix.count).elementsEqual(suffix)
+        case .exact(let literal):
+            if slice.elementsEqual(literal) { return true }
+            if matchesBasename { return Self.basename(of: slice).elementsEqual(literal) }
+            return false
+        case .general(let pat):
+            let normalized = path[start...]
+            if Self.matchGlob(pat, Array(normalized)) { return true }
+            if matchesBasename, let name = normalized.split(separator: "/").last {
+                return Self.matchGlob(pat, Array(name))
+            }
+            return false
+        }
+    }
+
+    private static func basename(of slice: String.UTF8View.SubSequence) -> String.UTF8View.SubSequence {
+        var end = slice.endIndex
+        while end > slice.startIndex {
+            let prev = slice.index(before: end)
+            if slice[prev] == 0x2F { end = prev } else { break }
+        }
+        var i = end
+        while i > slice.startIndex {
+            let prev = slice.index(before: i)
+            if slice[prev] == 0x2F { return slice[i..<end] }
+            i = prev
+        }
+        return slice[slice.startIndex..<end]
+    }
+
+    private static func matchesSegment(_ slice: String.UTF8View.SubSequence, segment: [UInt8]) -> Bool {
+        // Matches `(?:.*/)?segment/.*`
+        let segCount = segment.count
+        let total = slice.count
+        guard total > segCount else { return false }
+        var idx = slice.startIndex
+        var remaining = total
+        while remaining > segCount {
+            if slice[idx..<slice.endIndex].starts(with: segment) {
+                let afterSeg = slice.index(idx, offsetBy: segCount)
+                if afterSeg < slice.endIndex && slice[afterSeg] == 0x2F {
+                    return true
+                }
+            }
+            // Advance to byte after next '/'
+            while idx < slice.endIndex && slice[idx] != 0x2F {
+                idx = slice.index(after: idx)
+                remaining -= 1
+            }
+            guard idx < slice.endIndex else { return false }
+            idx = slice.index(after: idx)
+            remaining -= 1
+        }
+        return false
+    }
+
+    private static func matchGlob(_ pattern: [Character], _ text: [Character]) -> Bool {
+        let pn = pattern.count
+        let tn = text.count
+        let stride = tn + 1
+        var stack: [(Int, Int)] = [(0, 0)]
+        var visited = Set<Int>()
+        visited.insert(0)
+
+        @inline(__always)
+        func push(_ p: Int, _ t: Int) {
+            let key = p * stride + t
+            if visited.insert(key).inserted {
+                stack.append((p, t))
+            }
+        }
+
+        while let (pi, ti) = stack.popLast() {
+            if pi == pn {
+                if ti == tn { return true }
+                continue
+            }
+            let c = pattern[pi]
+            if c == "*" {
+                if pi + 1 < pn && pattern[pi + 1] == "*" {
+                    if pi + 2 < pn && pattern[pi + 2] == "/" {
+                        // '**/' matches `(?:.*/)?`
+                        let nextPi = pi + 3
+                        var scan = ti
+                        while scan < tn {
+                            if text[scan] == "/" { push(nextPi, scan + 1) }
+                            scan += 1
+                        }
+                        push(nextPi, ti)
+                    } else {
+                        // '**' matches `.*`
+                        let nextPi = pi + 2
+                        if nextPi == pn { return true }
+                        push(nextPi, ti)
+                        if ti < tn { push(pi, ti + 1) }
+                    }
+                } else {
+                    // '*' matches `[^/]*`
+                    let nextPi = pi + 1
+                    push(nextPi, ti)
+                    if ti < tn && text[ti] != "/" { push(pi, ti + 1) }
+                }
+            } else if c == "?" {
+                if ti < tn && text[ti] != "/" { push(pi + 1, ti + 1) }
+            } else if ti < tn && text[ti] == c {
+                push(pi + 1, ti + 1)
+            }
+        }
+        return false
+    }
+}
+
+private enum CompiledGlobCache {
+    private static let cache = OSAllocatedUnfairLock<[String: CompiledPathGlob]>(initialState: [:])
+
+    static func matches(_ pattern: String, path: String) -> Bool {
+        let compiled = cache.withLock { store -> CompiledPathGlob in
+            if let existing = store[pattern] { return existing }
+            let built = CompiledPathGlob(pattern)
+            if store.count > 1024 { store.removeAll(keepingCapacity: true) }
+            store[pattern] = built
+            return built
+        }
+        return compiled.matches(path)
+    }
+}
 
 public enum RiskTier: String, Sendable, Hashable, Codable, CaseIterable, Comparable {
     case core
@@ -92,11 +281,16 @@ public struct ReviewPolicy: Sendable, Hashable, Codable {
         }
 
         public func tier(of path: String, labels: [String] = []) -> RiskTier {
-            let lowered = Set(labels.map { $0.lowercased() })
-            if core.contains(where: { PathGlob($0).matches(path) }) || coreLabels.contains(where: { lowered.contains($0.lowercased()) }) {
+            if core.contains(where: { CompiledGlobCache.matches($0, path: path) }) {
                 return .core
             }
-            if low.contains(where: { PathGlob($0).matches(path) }) { return .low }
+            if !labels.isEmpty {
+                let lowered = Set(labels.map { $0.lowercased() })
+                if coreLabels.contains(where: { lowered.contains($0.lowercased()) }) {
+                    return .core
+                }
+            }
+            if low.contains(where: { CompiledGlobCache.matches($0, path: path) }) { return .low }
             return .standard
         }
     }

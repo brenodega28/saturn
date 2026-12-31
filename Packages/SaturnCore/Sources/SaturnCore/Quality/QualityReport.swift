@@ -71,28 +71,60 @@ extension AppDatabase {
         guard let thisWeek = calendar.dateInterval(of: .weekOfYear, for: now)?.start,
               let first = calendar.date(byAdding: .weekOfYear, value: -(count - 1), to: thisWeek) else { return QualityReport(weeks: []) }
         var weeks = (0..<count).compactMap { offset in calendar.date(byAdding: .weekOfYear, value: offset, to: first).map { QualityWeek(start: $0) } }
+        guard !projectIds.isEmpty, !weeks.isEmpty else { return QualityReport(weeks: weeks) }
         func bucket(_ date: Date?) -> Int? {
             guard let date, date >= first, let start = calendar.dateInterval(of: .weekOfYear, for: date)?.start else { return nil }
             return weeks.firstIndex { $0.start == start }
         }
 
-        let (runs, steps, items, corrections) = try writer.read { db in
-            (
-                try Run.filter(projectIds.contains(Column("projectId"))).fetchAll(db),
-                try RunStep.fetchAll(db),
-                try ChatRequest.filter(projectIds.contains(Column("projectId"))).filter(Column("kind") == ChatRequestKind.approval.rawValue).fetchAll(db),
-                try Correction.filter(projectIds.contains(Column("projectId"))).filter(Column("encodedAt") != nil).fetchAll(db)
-            )
+        let (runs, steps, items, corrections) = try writer.read { db -> ([Run], [RunStep], [ChatRequest], [Correction]) in
+            var runs: [Run] = []
+            var items: [ChatRequest] = []
+            var corrections: [Correction] = []
+            for chunk in Self.chunkedIDs(projectIds) {
+                runs += try Run
+                    .filter(chunk.contains(Column("projectId")))
+                    .filter(Column("endedAt") == nil || Column("endedAt") >= first || Column("startedAt") >= first)
+                    .fetchAll(db)
+                items += try ChatRequest
+                    .filter(chunk.contains(Column("projectId")))
+                    .filter(Column("kind") == ChatRequestKind.approval.rawValue)
+                    .filter(Column("status") == ChatRequestState.answered.rawValue)
+                    .filter(Column("resolvedAt") >= first)
+                    .fetchAll(db)
+                corrections += try Correction
+                    .filter(chunk.contains(Column("projectId")))
+                    .filter(Column("encodedAt") >= first)
+                    .fetchAll(db)
+            }
+            let runIds = runs.compactMap(\.id)
+            var steps: [RunStep] = []
+            for chunk in Self.chunkedIDs(runIds) {
+                let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                steps += try RunStep.fetchAll(db, sql: """
+                    SELECT id, runId, stepId, iteration, status, outcome, output, NULL AS input, costUSD, startedAt, endedAt
+                    FROM runStep WHERE runId IN (\(placeholders))
+                    """, arguments: StatementArguments(chunk))
+            }
+            return (runs, steps, items, corrections)
         }
         let stepsByRun = Dictionary(grouping: steps, by: \.runId)
         let decoder = JSONDecoder()
+        var pipelineCache: [String: DeliveryPipeline] = [:]
+        func pipeline(for run: Run) -> DeliveryPipeline {
+            if let cached = pipelineCache[run.workflowSnapshot] { return cached }
+            let resolved = RunEngine.pipeline(for: run, crew: nil)
+            pipelineCache[run.workflowSnapshot] = resolved
+            return resolved
+        }
         func output(_ step: RunStep) -> StepOutput? {
-            step.output.flatMap { try? decoder.decode(StepOutput.self, from: Data($0.utf8)) }
+            guard let text = step.output, !text.isEmpty else { return nil }
+            return try? decoder.decode(StepOutput.self, from: Data(text.utf8))
         }
 
         for run in runs {
             guard let id = run.id else { continue }
-            let pipeline = RunEngine.pipeline(for: run, crew: nil)
+            let pipeline = pipeline(for: run)
             let runSteps = stepsByRun[id] ?? []
             if [.succeeded, .failed, .cancelled].contains(run.status), let index = bucket(run.endedAt) {
                 weeks[index].finishedRuns += 1
@@ -116,7 +148,7 @@ extension AppDatabase {
                         weeks[index].failingChecks[result.name, default: 0] += 1
                     }
                     if step.status == .failed {
-                        for name in failingCheckNames(in: step.output) { weeks[index].failingChecks[name, default: 0] += 1 }
+                        for name in failingCheckNames(in: stepOutput?.summary) { weeks[index].failingChecks[name, default: 0] += 1 }
                     }
                 }
                 if let warnings = stepOutput?.gates?.warnings {
@@ -139,8 +171,13 @@ extension AppDatabase {
         return QualityReport(weeks: weeks)
     }
 
-    private func failingCheckNames(in output: String?) -> [String] {
-        guard let summary = output.flatMap({ try? JSONDecoder().decode(StepOutput.self, from: Data($0.utf8)) })?.summary else { return [] }
+    static func chunkedIDs(_ ids: [Int64], size: Int = 900) -> [[Int64]] {
+        guard !ids.isEmpty else { return [] }
+        return stride(from: 0, to: ids.count, by: size).map { Array(ids[$0..<min($0 + size, ids.count)]) }
+    }
+
+    private func failingCheckNames(in summary: String?) -> [String] {
+        guard let summary else { return [] }
         return summary.split(separator: "\n").compactMap { line in
             guard line.hasPrefix("## ") else { return nil }
             return line.split(separator: ":").dropFirst().first.map { String($0).trimmingCharacters(in: .whitespaces).components(separatedBy: " failed").first ?? "" }

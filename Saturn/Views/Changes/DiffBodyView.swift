@@ -35,7 +35,7 @@ enum DiffPalette {
 }
 
 struct DiffBodyView<PinContent: View, ComposerContent: View>: View {
-    let rows: DiffRows
+    let rows: CachedDiffRows
     let layout: DiffLayout
     let language: CodeLanguage
     let selection: LineSelection?
@@ -43,10 +43,48 @@ struct DiffBodyView<PinContent: View, ComposerContent: View>: View {
     @ViewBuilder let pinContent: (Pin) -> PinContent
     @ViewBuilder let composer: () -> ComposerContent
 
+    init(
+        rows: CachedDiffRows,
+        layout: DiffLayout,
+        language: CodeLanguage,
+        selection: LineSelection?,
+        onSelectLine: @escaping (LineTarget, Bool) -> Void,
+        @ViewBuilder pinContent: @escaping (Pin) -> PinContent,
+        @ViewBuilder composer: @escaping () -> ComposerContent
+    ) {
+        self.rows = rows
+        self.layout = layout
+        self.language = language
+        self.selection = selection
+        self.onSelectLine = onSelectLine
+        self.pinContent = pinContent
+        self.composer = composer
+    }
+
+    init(
+        rows: DiffRows,
+        layout: DiffLayout,
+        language: CodeLanguage,
+        selection: LineSelection?,
+        onSelectLine: @escaping (LineTarget, Bool) -> Void,
+        @ViewBuilder pinContent: @escaping (Pin) -> PinContent,
+        @ViewBuilder composer: @escaping () -> ComposerContent
+    ) {
+        self.init(
+            rows: CachedDiffRows(rows: rows),
+            layout: layout,
+            language: language,
+            selection: selection,
+            onSelectLine: onSelectLine,
+            pinContent: pinContent,
+            composer: composer
+        )
+    }
+
     private static var codeFont: Font { Tokens.mono(12) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        LazyVStack(alignment: .leading, spacing: 0) {
             switch layout {
             case .unified:
                 let composerRowID = lastSelectedUnifiedRowID

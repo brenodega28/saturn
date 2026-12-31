@@ -144,39 +144,50 @@ function ToolRow({ tool }: { tool: MachineTool }) {
 const REFRESH_MS = 15_000
 
 export function MachineScreen() {
-  const state = useApp()
-  const machine = state.machine
+  const machine = useApp((state) => state.machine)
+  const status = useApp((state) => state.status)
+  const live = useApp((state) => state.live)
+  const offlineSince = useApp((state) => state.offlineSince)
+  const daemonName = useApp((state) => state.daemonName)
+  const daemonID = useApp((state) => state.daemonID)
+  const loadMachine = useApp((state) => state.loadMachine)
+  const closeMachine = useApp((state) => state.closeMachine)
+  const openCommanderChat = useApp((state) => state.openCommanderChat)
+  const openGeneralChat = useApp((state) => state.openGeneralChat)
+  const applyFix = useApp((state) => state.applyFix)
+  const runDiagnostics = useApp((state) => state.runDiagnostics)
+  const copyReport = useApp((state) => state.copyReport)
   const [runOnce, running] = usePendingAction()
-  const offline = state.status !== 'online'
+  const offline = status !== 'online'
   useEffect(() => {
-    if (state.status !== 'online') return
-    void state.loadMachine()
+    if (status !== 'online') return
+    void loadMachine()
     const timer = setInterval(() => void useApp.getState().loadMachine(), REFRESH_MS)
     return () => clearInterval(timer)
-  }, [state.status])
+  }, [status, loadMachine])
 
-  const close = () => state.closeMachine()
+  const close = () => closeMachine()
   const detail = machine?.status === 'ready' ? machine.detail : null
   const report = detail?.diagnostics
   const diagnosing = report?.state === 'running' || running
-  const fallback = machineRow(state.live, state.status, state.offlineSince, state.daemonName)
+  const fallback = machineRow(live, status, offlineSince, daemonName)
 
   const openProject = (project: MachineProject) => {
     close()
-    void state.openCommanderChat(project.id, state.daemonID)
+    void openCommanderChat(project.id, daemonID)
   }
   const addProject = () => {
     close()
-    void state.openGeneralChat()
+    void openGeneralChat()
   }
   const fix = (check: DiagnosticCheck) => {
-    if (check.fix) void state.applyFix(check.fix.id)
+    if (check.fix) void applyFix(check.fix.id)
   }
 
   return (
     <section className="sheet machine-screen" role="dialog" aria-modal="true" aria-label="Machine">
       {detail ? (
-        <Header detail={detail} offline={offline} onBack={close} running={diagnosing} diagnostics={report} onRun={() => void runOnce(() => state.runDiagnostics())} />
+        <Header detail={detail} offline={offline} onBack={close} running={diagnosing} diagnostics={report} onRun={() => void runOnce(() => runDiagnostics())} />
       ) : (
         <header className="chat-header">
           <IconButton label="Back" icon="back" onClick={close} />
@@ -200,7 +211,7 @@ export function MachineScreen() {
                 : <ul className="machine-list">{detail.agents.map((agent) => <AgentRow key={agent.id} agent={agent} />)}</ul>}
             </section>
             <DiagnosticsSection report={report} topApps={machine?.status === 'ready' ? machine.topApps : undefined} copied={machine?.status === 'ready' ? machine.copied : false}
-              onFix={fix} onCopy={() => void state.copyReport()} />
+              onFix={fix} onCopy={() => void copyReport()} />
             <section className="section" aria-label="Installed tools">
               <h3>Installed tools</h3>
               <ul className="machine-list">{detail.tools.map((tool) => <ToolRow key={tool.name} tool={tool} />)}</ul>

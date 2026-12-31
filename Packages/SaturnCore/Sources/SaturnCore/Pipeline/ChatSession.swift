@@ -339,10 +339,10 @@ public final class ChatSession {
     }
 
     public func workingSessions(for task: Chat) -> [AgentSession] {
-        guard let taskId = task.id, let agents = try? database.workerAgents(taskId: taskId) else { return [] }
-        return agents
-            .compactMap { runtime.session(for: $0) }
-            .filter { $0.isRunning || $0.isQueued }
+        guard let taskId = task.id else { return [] }
+        let activeLoaded = runtime.activeLoadedSessionsByID()
+        guard !activeLoaded.isEmpty, let agents = try? database.workerAgents(taskId: taskId) else { return [] }
+        return agents.compactMap { $0.id.flatMap { activeLoaded[$0] } }
     }
 
     @discardableResult

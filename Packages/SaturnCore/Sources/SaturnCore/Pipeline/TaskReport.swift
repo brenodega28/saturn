@@ -116,49 +116,105 @@ public final class TaskReport {
         }
     }
 
+    private struct ParentTaskKey: Hashable {
+        var parentId: Int64
+        var taskId: Int64
+    }
+
     public func check(now: Date = .now) {
         guard let chat else { return }
         finishMergedMajorTasks(chat: chat, now: now)
         guard let tasks = try? chat.database.childTasks() else { return }
-        for task in tasks where task.closedAt.map({ now.timeIntervalSince($0) < 86_400 }) ?? true {
-            check(task, chat: chat)
+        let recent = tasks.filter { $0.closedAt.map { now.timeIntervalSince($0) < 86_400 } ?? true }
+        let factsByTask = chat.driver.taskFactsBatch(for: recent)
+        let unseenParents = Set(recent.compactMap { task -> Int64? in
+            guard let taskId = task.id, observed[taskId] == nil else { return nil }
+            return task.parentChatId
+        })
+        let lastReportedByKey = lastReportedBatch(parentIds: Array(unseenParents), database: chat.database)
+        for task in recent {
+            guard let taskId = task.id else { continue }
+            check(task, facts: factsByTask[taskId] ?? ChatStage.Facts(), lastReportedByKey: lastReportedByKey, chat: chat)
         }
-        refreshSpecDrafts(chat: chat)
+        let knownTasks = Dictionary(recent.compactMap { task in task.id.map { ($0, task) } }, uniquingKeysWith: { _, new in new })
+        refreshSpecDrafts(chat: chat, knownTasks: knownTasks, knownFacts: factsByTask)
     }
 
     private func finishMergedMajorTasks(chat: ChatSession, now: Date) {
         let database = chat.database
-        for major in (try? database.openMajorTasks()) ?? [] {
-            guard let majorId = major.id, let members = try? database.tasks(majorTaskId: majorId) else { continue }
-            let kept = members.filter { member in member.closeReason != .dropped && member.closeReason != .archived }
-            guard !kept.isEmpty, kept.allSatisfy({ member in member.id.map { (try? database.hasMerged(taskId: $0)) == true } ?? false }) else { continue }
+        let readyIds: [Int64] = (try? database.writer.read { db in
+            try Int64.fetchAll(db, sql: """
+                SELECT major.id FROM task AS major
+                WHERE major.isMajorTask = 1 AND major.closedAt IS NULL AND major.finishedAt IS NULL
+                  AND EXISTS (
+                    SELECT 1 FROM task AS member
+                    WHERE member.majorTaskId = major.id
+                      AND (member.closeReason IS NULL OR member.closeReason NOT IN ('dropped', 'archived'))
+                  )
+                  AND NOT EXISTS (
+                    SELECT 1 FROM task AS member
+                    WHERE member.majorTaskId = major.id
+                      AND (member.closeReason IS NULL OR member.closeReason NOT IN ('dropped', 'archived'))
+                      AND NOT EXISTS (SELECT 1 FROM run WHERE run.taskId = member.id AND run.mergedAt IS NOT NULL)
+                  )
+                ORDER BY major.id
+                """)
+        }) ?? []
+        for majorId in readyIds {
             _ = try? database.setFinished(taskId: majorId, at: now)
         }
     }
 
-    private func refreshSpecDrafts(chat: ChatSession) {
+    private func refreshSpecDrafts(chat: ChatSession, knownTasks: [Int64: Chat], knownFacts: [Int64: ChatStage.Facts]) {
         let database = chat.database
-        for message in (try? database.majorTaskSpecDrafts()) ?? [] {
-            guard let messageId = message.id, var info = message.specDraft, let entries = info.tasks else { continue }
+        let drafts = (try? database.majorTaskSpecDrafts()) ?? []
+        guard !drafts.isEmpty else { return }
+        let decoded: [(messageId: Int64, original: SpecDraftInfo, entries: [SpecDraftTask])] = drafts.compactMap { message in
+            guard let messageId = message.id, let info = message.specDraft, let entries = info.tasks else { return nil }
+            return (messageId, info, entries)
+        }
+        guard !decoded.isEmpty else { return }
+        let allIds = Set(decoded.flatMap { $0.entries.compactMap(\.taskId) })
+        let missingIds = allIds.filter { knownTasks[$0] == nil }.sorted()
+        var tasksById = knownTasks
+        var factsById = knownFacts
+        if !missingIds.isEmpty {
+            let fetched: [Chat] = (try? database.writer.read { db in
+                var result: [Chat] = []
+                for start in stride(from: 0, to: missingIds.count, by: 400) {
+                    let chunk = Array(missingIds[start..<min(start + 400, missingIds.count)])
+                    result += try Chat.fetchAll(db, ids: chunk)
+                }
+                return result
+            }) ?? []
+            for task in fetched {
+                if let id = task.id { tasksById[id] = task }
+            }
+            for (id, facts) in chat.driver.taskFactsBatch(for: fetched) {
+                factsById[id] = facts
+            }
+        }
+        for (messageId, original, entries) in decoded {
+            var info = original
             info.tasks = entries.map { entry in
                 var entry = entry
-                guard let task = entry.taskId.flatMap({ try? database.task(id: $0) }) else { return entry }
+                guard let taskId = entry.taskId, let task = tasksById[taskId] else { return entry }
                 entry.status = task.status
-                entry.stage = ChatStage.of(chat.driver.taskFacts(task)).rawValue
+                entry.stage = ChatStage.of(factsById[taskId] ?? ChatStage.Facts()).rawValue
                 return entry
             }
-            guard info != message.specDraft else { continue }
+            guard info != original else { continue }
             try? database.updateSpecDraftText(messageId: messageId, info: info)
         }
     }
 
-    private func check(_ task: Chat, chat: ChatSession) {
+    private func check(_ task: Chat, facts: ChatStage.Facts, lastReportedByKey: [ParentTaskKey: Title], chat: ChatSession) {
         guard let taskId = task.id, let parentId = task.parentChatId else { return }
-        var facts = chat.driver.taskFacts(task)
+        var facts = facts
         if task.isMajorTask { facts.commanderIsWorking = false }
         let report = Self.report(taskId: taskId, facts: facts)
         guard let previous = observed[taskId] else {
-            let last = lastReported(taskId: taskId, parentId: parentId, database: chat.database)
+            let last = lastReportedByKey[ParentTaskKey(parentId: parentId, taskId: taskId)]
             observed[taskId] = .some(report)
             if last == nil, task.createdAt < startedAt { return }
             if let report, !report.repeats(last) { post(report, for: task, parentId: parentId, chat: chat) }
@@ -186,12 +242,37 @@ public final class TaskReport {
         return (runId, stepId)
     }
 
-    private func lastReported(taskId: Int64, parentId: Int64, database: AppDatabase) -> Title? {
-        let notes = (try? database.chatMessages(taskId: parentId)) ?? []
-        return notes.reversed().lazy
-            .filter { $0.kind == .note }
-            .compactMap { $0.title.flatMap(Title.parse) }
-            .first { $0.taskId == taskId }
+    private func lastReportedBatch(parentIds: [Int64], database: AppDatabase) -> [ParentTaskKey: Title] {
+        guard !parentIds.isEmpty else { return [:] }
+        let sorted = parentIds.sorted()
+        return (try? database.writer.read { db in
+            var latest: [ParentTaskKey: Title] = [:]
+            for start in stride(from: 0, to: sorted.count, by: 400) {
+                let chunk = Array(sorted[start..<min(start + 400, sorted.count)])
+                let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT taskId, title FROM chatMessage
+                        WHERE taskId IN (\(placeholders))
+                          AND clearedAt IS NULL
+                          AND kind = ?
+                          AND title LIKE ?
+                        ORDER BY createdAt DESC, id DESC
+                        """,
+                    arguments: StatementArguments(chunk) + [ChatMessageKind.note.rawValue, "\(TaskReport.marker):%"]
+                )
+                for row in rows {
+                    let parentId: Int64 = row["taskId"]
+                    guard let rawTitle: String = row["title"], let parsed = Title.parse(rawTitle) else { continue }
+                    let key = ParentTaskKey(parentId: parentId, taskId: parsed.taskId)
+                    if latest[key] == nil {
+                        latest[key] = parsed
+                    }
+                }
+            }
+            return latest
+        }) ?? [:]
     }
 
     private func post(_ report: Title, for task: Chat, parentId: Int64, chat: ChatSession) {

@@ -236,7 +236,7 @@ extension AgentRunDriver {
         try await git.run(["add", "--", path], in: worktree)
         let staged = try await git.execute(["diff", "--cached", "--quiet", "--", path], in: worktree)
         guard !staged.succeeded else { return }
-        try await git.run(["-c", "user.name=Saturn", "-c", "user.email=saturn@localhost", "commit", "-m", message, "--", path], in: worktree)
+        try await git.run(GitClient.saturnIdentity + ["commit", "-m", message, "--", path], in: worktree)
     }
 
     func completeSpec(for run: Run, in worktree: URL, git: GitClient) async throws {

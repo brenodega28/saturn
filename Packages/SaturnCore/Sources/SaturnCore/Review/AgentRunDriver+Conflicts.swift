@@ -1,8 +1,6 @@
 import Foundation
 
 extension AgentRunDriver {
-    nonisolated static let saturnIdentity = ["-c", "user.name=Saturn", "-c", "user.email=saturn@localhost"]
-
     @discardableResult
     public func askToCombine(_ conflict: MergeConflict, in run: Run) async throws -> String {
         let git = try requireGit(forRun: run)
@@ -19,7 +17,7 @@ extension AgentRunDriver {
 
     public func keep(_ winner: String, resolving conflict: MergeConflict, in run: Run) async throws {
         let git = try requireGit(forRun: run)
-        let identity = Self.saturnIdentity
+        let identity = GitClient.saturnIdentity
         if conflict.otherIsBase {
             let (session, _) = try builder(owning: conflict.branch, in: run)
             guard let worktree = session.agent.worktreeURL else { throw RunDriverError.notReady("\(displayName(of: session.agent)) has no worktree.") }
@@ -45,7 +43,7 @@ extension AgentRunDriver {
         let (session, _) = try builder(owning: conflict.branch, in: run)
         guard let worktree = session.agent.worktreeURL else { throw RunDriverError.notReady("\(displayName(of: session.agent)) has no worktree.") }
         try await commitPending(in: worktree, git: git)
-        _ = try await git.execute(Self.saturnIdentity + ["merge", "--no-ff", "--no-commit", conflict.other], in: worktree)
+        _ = try await git.execute(GitClient.saturnIdentity + ["merge", "--no-ff", "--no-commit", conflict.other], in: worktree)
         let files = (try? await git.run(["diff", "--name-only", "--diff-filter=U"], in: worktree))?.split(separator: "\n").map(String.init) ?? []
         return (worktree, files.isEmpty ? conflict.paths : files)
     }
@@ -65,6 +63,6 @@ extension AgentRunDriver {
     private func commitPending(in worktree: URL, git: GitClient) async throws {
         let status = try await git.run(["status", "--porcelain", "--untracked-files=no"], in: worktree)
         guard !status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        try await git.run(Self.saturnIdentity + ["commit", "-am", "Work in progress before resolving a conflict"], in: worktree)
+        try await git.run(GitClient.saturnIdentity + ["commit", "-am", "Work in progress before resolving a conflict"], in: worktree)
     }
 }

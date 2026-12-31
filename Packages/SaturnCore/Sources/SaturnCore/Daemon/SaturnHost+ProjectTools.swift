@@ -47,15 +47,9 @@ extension SaturnHost: ProjectManagementHost {
         guard let git else { throw CommandFailure(code: .failed, message: "Saturn couldn’t find git on \(identity.name).") }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try await git.run(["init"], in: folder)
-        let identity = try await Self.hasGitIdentity(in: folder, git: git) ? [] : ["-c", "user.name=Saturn", "-c", "user.email=saturn@localhost"]
+        let identity = await git.userOrSaturnIdentity(in: folder)
         try await git.run(identity + ["commit", "--allow-empty", "-m", "Initial commit"], in: folder)
         return try await perform(ProjectCommands.Open(path: folder.path))
-    }
-
-    static func hasGitIdentity(in folder: URL, git: GitClient) async throws -> Bool {
-        let name = (try? await git.run(["config", "user.name"], in: folder)) ?? ""
-        let email = (try? await git.run(["config", "user.email"], in: folder)) ?? ""
-        return !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func require(_ project: Project?) throws -> Project {

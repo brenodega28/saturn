@@ -153,7 +153,6 @@ public final class MergeQueue {
     public typealias Wake = @MainActor (_ chat: Chat, _ prompt: String) -> Void
 
     nonisolated static let blockedPrefix = "Blocked: "
-    nonisolated static let identity = ["-c", "user.name=Saturn", "-c", "user.email=saturn@localhost"]
 
     let database: AppDatabase
     private weak var driver: AgentRunDriver?
@@ -260,7 +259,7 @@ public final class MergeQueue {
             return MergeConflictCheckout(path: worktree.path, branch: target.branch, base: target.base, files: item.conflictFiles)
         }
         let base = try await latestBase(target.base, in: target.project.url, git: target.git)
-        let result = try await target.git.execute(Self.identity + ["merge", "--no-ff", "--no-edit", base], in: worktree.path)
+        let result = try await target.git.execute(GitClient.saturnIdentity + ["merge", "--no-ff", "--no-edit", base], in: worktree.path)
         let files = result.succeeded ? [] : try await unmergedFiles(in: worktree.path, git: target.git)
         if !result.succeeded, files.isEmpty {
             await logged("git merge --abort") { try await target.git.run(["merge", "--abort"], in: worktree.path) }
@@ -461,7 +460,7 @@ public final class MergeQueue {
     }
 
     private func mergeInWorktree(_ delivery: String, at path: URL, git: GitClient) async throws -> Integration {
-        let result = try await git.execute(Self.identity + ["merge", "--no-ff", "--no-edit", delivery], in: path)
+        let result = try await git.execute(GitClient.saturnIdentity + ["merge", "--no-ff", "--no-edit", delivery], in: path)
         if result.succeeded {
             return .clean(try await git.run(["rev-parse", "HEAD"], in: path).trimmed)
         }

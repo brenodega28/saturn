@@ -78,7 +78,7 @@ public final class ChatSession {
         Error:
         \(error)
 
-        Fix it on the branch: tell the builders what to change with `\(HandoffTool.messageAgent.qualifiedName)`, start new agents with `\(HandoffTool.spawnAgent.qualifiedName)`, or change the code yourself after `\(HandoffTool.openWorktree.qualifiedName)`. Then tell the user it is ready to merge again. If you can’t fix it, ask the user with `\(HandoffTool.askHuman.qualifiedName)`.
+        Fix it on the branch: tell the builders what to change with `\(HandoffTool.messageAgent.qualifiedName)`, start new agents with `\(HandoffTool.spawnAgent.qualifiedName)`, or change the code yourself after `\(HandoffTool.openWorktree.qualifiedName)`. Then tell the user it is ready to merge again. If your first fix doesn’t work, try a different one. Only if you can’t fix it, ask the user with `\(HandoffTool.askHuman.qualifiedName)`, saying what you tried and exactly what you need.
         """
     }
 

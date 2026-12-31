@@ -125,6 +125,13 @@ public enum ClaudeEvent: Sendable, Hashable {
         }
     }
 
+    public var isWorkerOutput: Bool {
+        switch self {
+        case .assistantText, .toolCall, .toolResult, .thinking, .messageStarted, .thinkingStarted, .assistantTextDelta, .thinkingDelta: true
+        default: false
+        }
+    }
+
     public static func parse(line: String) -> [ClaudeEvent] {
         guard let json = JSONValue.parse(line) else { return [] }
         if json["type"] == nil, let event = json["event"]?.string {

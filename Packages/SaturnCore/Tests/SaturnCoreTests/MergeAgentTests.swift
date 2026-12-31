@@ -43,7 +43,7 @@ import Testing
 
         await fixture.drain()
         try await waitUntil(timeout: .seconds(60)) { (try? fixture.harness.database.run(id: second.id!))??.status == .succeeded }
-        try await waitUntil(timeout: .seconds(30)) { !commander.isRunning && fixture.wakes.count == 1 }
+        try await waitUntil(timeout: .seconds(30)) { !commander.isRunning && ((try? reports(fixture)) ?? []).count == 1 }
 
         let merger = try #require(fixture.merger)
         #expect(merger.kind == .merger)
@@ -59,9 +59,7 @@ import Testing
         #expect(notes.count == 1)
         #expect(notes.first?.title == "merge-report:\(second.taskId):resolved")
         #expect(notes.first?.text.contains("make test passed") == true)
-        #expect(fixture.wakes.first?.chat.id == fixture.mainChat.id)
-        #expect(fixture.wakes.first?.prompt.contains("merge agent resolved task \(second.taskId)") == true)
-        #expect(fixture.wakes.allSatisfy { !$0.prompt.contains(HandoffTool.takeMergeConflict.qualifiedName) })
+        #expect(fixture.wakes.isEmpty)
         let commanderAgent = try #require(try fixture.harness.database.agent(id: commander.id))
         #expect(commanderAgent.worktreePath == nil)
         #expect(try fixture.harness.database.chatMessages(taskId: fixture.mainChat.id!).allSatisfy { $0.kind != .agent || !$0.text.contains("Resolved and requeued") })
@@ -84,7 +82,7 @@ import Testing
             (try? fixture.harness.database.chatRequests(taskId: fixture.mainChat.id!))?.contains { $0.kind == .question } == true
         }
         #expect(try reports(fixture).map(\.title) == ["merge-report:\(second.taskId):needs-user"])
-        #expect(try reports(fixture).first?.text.contains("Needs you: Keep the Gold tier name or the Premium one?") == true)
+        #expect(try reports(fixture).first?.text.contains("Question: Keep the Gold tier name or the Premium one?") == true)
         #expect(fixture.wakes.first?.prompt.contains(HandoffTool.askHuman.qualifiedName) == true)
         #expect(fixture.wakes.first?.prompt.contains(HandoffTool.messageMergeAgent.qualifiedName) == true)
         #expect(try fixture.state(of: second) == .resolving)
@@ -224,7 +222,7 @@ import Testing
 
         let reply = try await fixture.driver.receive(.messageMergeAgent("Keep Gold"), from: commander.id!)
         #expect(reply.contains("Sent to the merge agent"))
-        #expect(fixture.mergerPrompts.last?.prompt == "Message from the Commander, passing on the user’s answer:\n\nKeep Gold")
+        #expect(fixture.mergerPrompts.last?.prompt == "Message from the Commander:\n\nKeep Gold")
     }
 
     @Test func messageMergeAgentHandsAStuckConflictToANewMergeAgentWhenNoneIsWorking() async throws {
@@ -248,7 +246,7 @@ import Testing
         #expect(reply.contains("No merge agent was working on task \(second.taskId)"))
         let prompt = try #require(fixture.mergerPrompts.last?.prompt)
         #expect(prompt.contains("merging task \(second.taskId)"))
-        #expect(prompt.hasSuffix("\n\nMessage from the Commander, passing on the user’s answer:\n\nKeep Gold"))
+        #expect(prompt.hasSuffix("\n\nMessage from the Commander:\n\nKeep Gold"))
         let merger = try #require(fixture.merger)
         #expect(merger.id != oldMerger.id && fixture.mergerPrompts.last?.agent.id == merger.id)
         #expect(fixture.queue.mergeAgents.current[fixture.projectId] == second.taskId)
@@ -285,7 +283,8 @@ import Testing
         try await waitUntil(timeout: .seconds(60)) { fixture.wakes.contains { $0.prompt.contains("ended its turn twice") } }
 
         let note = try #require(try fixture.notes().first { $0.contains("ended its turn twice without reporting on task \(second.taskId)") })
-        #expect(note.contains("The Commander can retry with `\(HandoffTool.messageMergeAgent.qualifiedName)`."))
+        #expect(!note.contains(HandoffTool.messageMergeAgent.qualifiedName))
+        #expect(fixture.wakes.last?.prompt.contains("This is retry 1 of 2") == true)
         #expect(fixture.queue.mergeAgents.current[fixture.projectId] == nil)
         let merger = try #require(fixture.merger)
         try await waitUntil(timeout: .seconds(30)) { fixture.harness.runtime.session(for: merger)?.isRunning == false }
@@ -299,14 +298,20 @@ import Testing
         let retry = fixture.mergerPrompts[before]
         #expect(retry.agent.id == merger.id)
         #expect(retry.prompt.contains("merging task \(second.taskId)"))
-        #expect(retry.prompt.hasSuffix("Message from the Commander, passing on the user’s answer:\n\nTry again"))
+        #expect(retry.prompt.hasSuffix("Message from the Commander:\n\nTry again"))
     }
 
-    @Test func theGiveUpNotePointsTheCommanderAtMessageMergeAgent() {
+    @Test func theStoppedPromptSendsTheCommanderToRetryWithMessageMergeAgent() {
         let note = MergeAgents.gaveUp(taskId: 277)
         #expect(note.hasPrefix("The merge agent ended its turn twice without reporting on task 277."))
-        #expect(note.contains(HandoffTool.messageMergeAgent.qualifiedName))
-        #expect(MergeQueue.stoppedPrompt(taskId: 277, reason: note).contains("Saturn hands the task to a merge agent again"))
+        let retry = MergeQueue.stoppedPrompt(taskId: 277, reason: note, plan: .retry(1))
+        #expect(retry.contains(HandoffTool.messageMergeAgent.qualifiedName))
+        #expect(retry.contains("Saturn hands the task to a merge agent again"))
+        #expect(retry.contains("don’t tell the user while retries are left"))
+        let spent = MergeQueue.stoppedPrompt(taskId: 277, reason: note, plan: .spent)
+        #expect(spent.contains("don’t retry it on your own") && spent.contains("Tell the user what was tried and exactly what you need"))
+        let blocked = MergeQueue.stoppedPrompt(taskId: 277, reason: note, plan: .userMustFixCheckout)
+        #expect(blocked.contains("agents must not change it") && blocked.contains(HandoffTool.askHuman.qualifiedName))
     }
 
     @Test func reportToCommanderDecodesItsArguments() throws {

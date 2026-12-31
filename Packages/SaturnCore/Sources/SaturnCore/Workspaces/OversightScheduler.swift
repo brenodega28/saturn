@@ -38,8 +38,11 @@ public struct OversightDigest: Sendable, Hashable {
             section("Agents", workers.map(line(for:))),
             section("Open questions", questions),
             section("Holds", holds),
+            Self.guidance,
         ].joined(separator: "\n")
     }
+
+    static let guidance = "If something is stuck, fix it yourself, and try a different fix when the first doesn’t work. Go to the user only when you can’t, saying what you tried and exactly what you need. If all is well, end your turn."
 
     private func section(_ title: String, _ lines: [String]) -> String {
         guard !lines.isEmpty else { return "\(title): none" }

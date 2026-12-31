@@ -640,7 +640,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .listAgents:
             "List every agent in this project with its kind, skills, status, branch, worktree and task."
         case .spawnAgent:
-            "Start new agents with a task: builders get their own worktree and branch and edit code; checkers are read-only and start fresh, for reviews and tests. Pass profile to start one of the project's agent profiles: it fills in the kind, model, skills and instructions, and any argument you also pass overrides it. Choose the installed skills each should load. Before calling it, propose how many agents to start with a one-line reason for each and get the user's explicit yes in chat; never start more than they confirmed. They start working on the task right away. When each one ends its turn, its report arrives as your next message, so end your turn after calling this instead of checking on them."
+            "Start new agents with a task: builders get their own worktree and branch and edit code; checkers are read-only and start fresh, for reviews and tests. Pass profile to start one of the project's agent profiles: it fills in the kind, model, skills and instructions, and any argument you also pass overrides it. Choose the installed skills each should load. As a task's Pilot, start the agents you need to finish or fix the task within the worker count the user approved, without asking for another yes; only going beyond that count needs the user's OK. They start working on the task right away. When each one ends its turn, its report arrives as your next message, so end your turn after calling this instead of checking on them."
         case .stopAgent:
             "Stop another agent's current turn and drop its queued messages. It keeps its worktree, branch and history and can be messaged again later."
         case .deleteAgent:
@@ -648,7 +648,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .openWorktree:
             "Get your own git worktree and branch so you can change code yourself. Call it only when you must edit files, then end your turn; your next turn runs inside the worktree with write access."
         case .askHuman:
-            "Ask the user questions you can't answer from the code or docs. Put shared context in question. When you need several decisions, list each one in questions, with options when there are clear choices; the user answers them one at a time. After calling it, end your turn; the answers arrive as your next message, numbered like your questions."
+            "Ask the questions you can't answer from the code, docs, specs or chat history. Put shared context in question. When you need several decisions, list each one in questions, with options when there are clear choices; the user answers them one at a time. After calling it, end your turn; the answers arrive as your next message, numbered like your questions."
         case .readChat:
             "Read a Saturn request chat from any project: its messages, runs, run step history and agent transcripts. A link saturn://chat/<request_id>?message=<message_id> maps to request_id and message_id, and its ?daemon=<uuid> maps to daemon; call this tool whenever a message contains such a link. Start with the overview section, then page with offset and limit or pull the messages, run or transcript section."
         case .draftSpec:
@@ -678,9 +678,9 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .reorderMergeQueue:
             "Change the merge queue order of a project. List task ids in the order they should merge; tasks you leave out keep their relative order after them."
         case .reportToCommander:
-            "Report to the project's Commander after each conflict you resolve or can't: one or two lines on what you resolved and the checks you ran, or why you're blocked. Saturn posts it as a note in the Commander chat and wakes the Commander. Set needs_user and give one question only when the user must decide (incompatible product choices) or fix the main checkout; the Commander asks them and relays the answer to you. Then end your turn."
+            "Report to the project's Commander after each conflict you resolve or can't: one or two lines on what you resolved and the checks you ran, or why you're blocked. Saturn posts it as a note in the Commander chat, and wakes the Commander when you're blocked or need a decision. Set needs_user and give one question only for incompatible product choices you can't reconcile or a main checkout the user must fix; the Commander settles it or asks the user, and sends you the answer. Then end your turn."
         case .messageMergeAgent:
-            "Send a message to this project's hidden merge agent, such as the user's answer to the question in its merge report. It arrives as the merge agent's next message."
+            "Send a message to this project's hidden merge agent, such as your own answer or the user's to the question in its merge report, or an instruction to try again after it stopped. It arrives as the merge agent's next message."
         case .listApps:
             "List the apps Saturn runs for this project: each named instance with its command, folder, branch, state (starting, running, stopped or failed), ports and exit code."
         case .startApp:

@@ -75,6 +75,21 @@ describe('Chat owner typing row', () => {
     expect(within(log).getByRole('status')).toHaveTextContent('Pilot is thinking')
   })
 
+  it('keeps a pushed activity line when an older chat.activity reply arrives after it', async () => {
+    let answered = false
+    server = await startFixture({
+      'chat.activity': (_args, fixture) => {
+        fixture.pushEvent({ taskActivity: { taskId: 3, lines: [wireLine(1, true)] } })
+        answered = true
+        return []
+      },
+    })
+    await renderApp(server)
+    await waitFor(() => expect(answered).toBe(true))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(screen.getByRole('region', { name: 'Pilot activity' })).toBeInTheDocument()
+  })
+
   it('keeps the queued row', async () => {
     const { log } = await openPilotChat({ isRunning: false, isQueued: true })
     await waitFor(() => expect(within(log).getByRole('status')).toHaveTextContent('Pilot is queued'))

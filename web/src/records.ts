@@ -498,113 +498,105 @@ export interface RecordIndexes {
   ownerByTask: Map<number, Agent>
 }
 
-interface TableCache<T> {
-  byId: Map<number, T>
-  indexById: Map<number, number>
-  list: T[]
+interface RowsChange<T> {
+  removed: T[]
+  added: T[]
+}
+
+class RecordTable<T> {
+  list: T[] = []
+  private byId = new Map<number, T>()
+  private indexById = new Map<number, number>()
+
+  constructor(
+    private replica: Replica,
+    private name: string,
+    private decode: (row: Row) => T,
+    private include: (value: T) => boolean = () => true,
+  ) {
+    for (const [rowID, row] of replica.table(name)) {
+      const value = decode(row)
+      if (include(value)) this.append(rowID, value)
+    }
+  }
+
+  update(changedRows: Map<string, Set<number>>): RowsChange<T> {
+    const removed: T[] = []
+    const added: T[] = []
+    const rowIDs = changedRows.get(this.name)
+    if (!rowIDs) return { removed, added }
+
+    const table = this.replica.table(this.name)
+    const list = this.list.slice()
+    let needsRebuild = false
+    for (const rowID of rowIDs) {
+      const previous = this.byId.get(rowID)
+      const row = table.get(rowID)
+      const value = row && this.decode(row)
+      if (previous !== undefined) removed.push(previous)
+      if (value === undefined || !this.include(value)) {
+        if (this.byId.delete(rowID)) needsRebuild = true
+        continue
+      }
+      added.push(value)
+      this.byId.set(rowID, value)
+      const index = this.indexById.get(rowID) ?? list.length
+      this.indexById.set(rowID, index)
+      list[index] = value
+    }
+
+    if (needsRebuild) this.rebuildList()
+    else if (added.length > 0) this.list = list
+    return { removed, added }
+  }
+
+  private append(rowID: number, value: T): void {
+    this.byId.set(rowID, value)
+    this.indexById.set(rowID, this.list.length)
+    this.list.push(value)
+  }
+
+  private rebuildList(): void {
+    this.list = []
+    this.indexById.clear()
+    for (const [rowID, value] of this.byId) this.append(rowID, value)
+  }
+}
+
+function openTables(replica: Replica) {
+  return {
+    pins: new RecordTable(replica, 'pin', toPin),
+    evidence: new RecordTable(replica, 'evidence', toEvidence),
+    projects: new RecordTable(replica, 'project', toProject),
+    chats: new RecordTable(replica, 'task', toChat),
+    runs: new RecordTable(replica, 'run', toRun),
+    agents: new RecordTable(replica, 'agent', toAgent),
+    messages: new RecordTable(replica, 'chatMessage', toChatMessage, (message) => !message.clearedAt),
+    requests: new RecordTable(replica, 'chatRequest', toChatRequest),
+    steps: new RecordTable(replica, 'runStep', toRunStep),
+    usage: new RecordTable(replica, 'usage', toUsage),
+  }
+}
+
+type RecordTables = ReturnType<typeof openTables>
+
+function recordsIn(tables: RecordTables): Records {
+  const { pins, evidence, projects, chats, runs, agents, messages, requests, steps, usage } = tables
+  return {
+    pins: pins.list, evidence: evidence.list, projects: projects.list, chats: chats.list, runs: runs.list,
+    agents: agents.list, messages: messages.list, requests: requests.list, steps: steps.list, usage: usage.list,
+  }
 }
 
 interface ReplicaRecordsCache {
   version: number
   snapshotVersion: number
-  pins: TableCache<ReviewPin>
-  evidence: TableCache<Evidence>
-  projects: TableCache<Project>
-  chats: TableCache<Chat>
-  runs: TableCache<Run>
-  agents: TableCache<Agent>
-  messages: TableCache<ChatMessage>
-  requests: TableCache<ChatRequest>
-  steps: TableCache<RunStep>
-  usage: TableCache<UsageEntry>
-  indexes: RecordIndexes
+  tables: RecordTables
   records: Records
 }
 
 const replicaCache = new WeakMap<Replica, ReplicaRecordsCache>()
 const indexesCache = new WeakMap<Records, RecordIndexes>()
-
-function buildTableCache<T>(replica: Replica, tableName: string, decode: (row: Row) => T, include?: (value: T) => boolean): TableCache<T> {
-  const byId = new Map<number, T>()
-  const indexById = new Map<number, number>()
-  const list: T[] = []
-  const table = replica.tables.get(tableName)
-  if (table) {
-    for (const [rowid, row] of table) {
-      const value = decode(row)
-      if (include && !include(value)) continue
-      byId.set(rowid, value)
-      indexById.set(rowid, list.length)
-      list.push(value)
-    }
-  }
-  return { byId, indexById, list }
-}
-
-function updateTableCache<T>(
-  cache: TableCache<T>,
-  replica: Replica,
-  tableName: string,
-  rowIDs: Set<number>,
-  decode: (row: Row) => T,
-  include?: (value: T) => boolean,
-): { next: TableCache<T>; removed: T[]; added: T[] } {
-  const table = replica.tables.get(tableName)
-  const byId = cache.byId
-  const indexById = cache.indexById
-  const removed: T[] = []
-  const added: T[] = []
-  let list: T[] | null = null
-  let needsRebuild = false
-
-  for (const rowID of rowIDs) {
-    const prev = byId.get(rowID)
-    const raw = table?.get(rowID)
-    const nextValue = raw ? decode(raw) : undefined
-    const keep = nextValue !== undefined && (!include || include(nextValue))
-
-    if (!keep) {
-      if (prev !== undefined) {
-        removed.push(prev)
-        byId.delete(rowID)
-        needsRebuild = true
-      }
-      continue
-    }
-
-    if (prev !== undefined) {
-      removed.push(prev)
-      added.push(nextValue)
-      byId.set(rowID, nextValue)
-      if (!needsRebuild) {
-        list ??= cache.list.slice()
-        const idx = indexById.get(rowID)
-        if (idx !== undefined) list[idx] = nextValue
-        else needsRebuild = true
-      }
-    } else {
-      added.push(nextValue)
-      byId.set(rowID, nextValue)
-      if (!needsRebuild) {
-        list ??= cache.list.slice()
-        indexById.set(rowID, list.length)
-        list.push(nextValue)
-      }
-    }
-  }
-
-  if (needsRebuild) {
-    const rebuilt: T[] = []
-    indexById.clear()
-    for (const [id, item] of byId) {
-      indexById.set(id, rebuilt.length)
-      rebuilt.push(item)
-    }
-    return { next: { byId, indexById, list: rebuilt }, removed, added }
-  }
-
-  return { next: { byId, indexById, list: list ?? cache.list }, removed, added }
-}
 
 function pushGrouped<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const existing = map.get(key)
@@ -792,6 +784,25 @@ function groupDeltas(deltas: TableDelta[]): Map<string, Set<number>> {
   return byTable
 }
 
+function updateIndexes(previous: RecordIndexes, records: Records, changedRows: Map<string, Set<number>>, messages: RowsChange<ChatMessage>): RecordIndexes {
+  let indexes = previous
+  if (changedRows.has('task')) indexes = { ...indexes, ...buildChatIndexes(records.chats) }
+  if (changedRows.has('run')) indexes = { ...indexes, ...buildRunIndexes(records.runs) }
+  if (changedRows.has('agent')) indexes = { ...indexes, ...buildAgentIndexes(records.agents) }
+  if (changedRows.has('chatMessage')) {
+    indexes = { ...indexes, ...updateMessagesByTask(indexes.messagesByTask, indexes.messageStatsByTask, messages.removed, messages.added) }
+  }
+  if (changedRows.has('chatRequest')) indexes = { ...indexes, requestsByTask: buildRequestIndexes(records.requests) }
+  if (changedRows.has('runStep')) indexes = { ...indexes, stepsByRun: buildStepIndexes(records.steps) }
+  return indexes
+}
+
+function remember(replica: Replica, tables: RecordTables, records: Records, indexes: RecordIndexes): Records {
+  indexesCache.set(records, indexes)
+  replicaCache.set(replica, { version: replica.version, snapshotVersion: replica.snapshotVersion, tables, records })
+  return records
+}
+
 export function readRecords(replica: Replica): Records {
   const cached = replicaCache.get(replica)
   if (cached && cached.version === replica.version && cached.snapshotVersion === replica.snapshotVersion) {
@@ -804,95 +815,15 @@ export function readRecords(replica: Replica): Records {
       cached.version = replica.version
       return cached.records
     }
-    const byTable = groupDeltas(deltas)
-    let { pins, evidence, projects, chats, runs, agents, messages, requests, steps, usage, indexes } = cached
-    let nextIndexes = indexes
-
-    const pinIds = byTable.get('pin')
-    if (pinIds) pins = updateTableCache(pins, replica, 'pin', pinIds, toPin).next
-
-    const evidenceIds = byTable.get('evidence')
-    if (evidenceIds) evidence = updateTableCache(evidence, replica, 'evidence', evidenceIds, toEvidence).next
-
-    const projectIds = byTable.get('project')
-    if (projectIds) projects = updateTableCache(projects, replica, 'project', projectIds, toProject).next
-
-    const chatIds = byTable.get('task')
-    if (chatIds) {
-      chats = updateTableCache(chats, replica, 'task', chatIds, toChat).next
-      const { chatById, childTasksByParent } = buildChatIndexes(chats.list)
-      nextIndexes = { ...nextIndexes, chatById, childTasksByParent }
-    }
-
-    const runIds = byTable.get('run')
-    if (runIds) {
-      runs = updateTableCache(runs, replica, 'run', runIds, toRun).next
-      const { runById, runsByTask } = buildRunIndexes(runs.list)
-      nextIndexes = { ...nextIndexes, runById, runsByTask }
-    }
-
-    const agentIds = byTable.get('agent')
-    if (agentIds) {
-      agents = updateTableCache(agents, replica, 'agent', agentIds, toAgent).next
-      const { agentById, agentsByRun, ownerByTask } = buildAgentIndexes(agents.list)
-      nextIndexes = { ...nextIndexes, agentById, agentsByRun, ownerByTask }
-    }
-
-    const messageIds = byTable.get('chatMessage')
-    if (messageIds) {
-      const updated = updateTableCache(messages, replica, 'chatMessage', messageIds, toChatMessage, (message) => !message.clearedAt)
-      messages = updated.next
-      const msgIdx = updateMessagesByTask(nextIndexes.messagesByTask, nextIndexes.messageStatsByTask, updated.removed, updated.added)
-      nextIndexes = { ...nextIndexes, ...msgIdx }
-    }
-
-    const requestIds = byTable.get('chatRequest')
-    if (requestIds) {
-      requests = updateTableCache(requests, replica, 'chatRequest', requestIds, toChatRequest).next
-      nextIndexes = { ...nextIndexes, requestsByTask: buildRequestIndexes(requests.list) }
-    }
-
-    const stepIds = byTable.get('runStep')
-    if (stepIds) {
-      steps = updateTableCache(steps, replica, 'runStep', stepIds, toRunStep).next
-      nextIndexes = { ...nextIndexes, stepsByRun: buildStepIndexes(steps.list) }
-    }
-
-    const usageIds = byTable.get('usage')
-    if (usageIds) usage = updateTableCache(usage, replica, 'usage', usageIds, toUsage).next
-
-    const records: Records = {
-      pins: pins.list, evidence: evidence.list, projects: projects.list, chats: chats.list, runs: runs.list,
-      agents: agents.list, messages: messages.list, requests: requests.list, steps: steps.list, usage: usage.list,
-    }
-    indexesCache.set(records, nextIndexes)
-    replicaCache.set(replica, {
-      version: replica.version, snapshotVersion: replica.snapshotVersion,
-      pins, evidence, projects, chats, runs, agents, messages, requests, steps, usage, indexes: nextIndexes, records,
-    })
-    return records
+    const changedRows = groupDeltas(deltas)
+    const { messages, ...others } = cached.tables
+    for (const table of Object.values(others)) table.update(changedRows)
+    const messageChange = messages.update(changedRows)
+    const records = recordsIn(cached.tables)
+    return remember(replica, cached.tables, records, updateIndexes(recordIndexes(cached.records), records, changedRows, messageChange))
   }
 
-  const pins = buildTableCache(replica, 'pin', toPin)
-  const evidence = buildTableCache(replica, 'evidence', toEvidence)
-  const projects = buildTableCache(replica, 'project', toProject)
-  const chats = buildTableCache(replica, 'task', toChat)
-  const runs = buildTableCache(replica, 'run', toRun)
-  const agents = buildTableCache(replica, 'agent', toAgent)
-  const messages = buildTableCache(replica, 'chatMessage', toChatMessage, (message) => !message.clearedAt)
-  const requests = buildTableCache(replica, 'chatRequest', toChatRequest)
-  const steps = buildTableCache(replica, 'runStep', toRunStep)
-  const usage = buildTableCache(replica, 'usage', toUsage)
-
-  const records: Records = {
-    pins: pins.list, evidence: evidence.list, projects: projects.list, chats: chats.list, runs: runs.list,
-    agents: agents.list, messages: messages.list, requests: requests.list, steps: steps.list, usage: usage.list,
-  }
-  const indexes = buildIndexes(records)
-  indexesCache.set(records, indexes)
-  replicaCache.set(replica, {
-    version: replica.version, snapshotVersion: replica.snapshotVersion,
-    pins, evidence, projects, chats, runs, agents, messages, requests, steps, usage, indexes, records,
-  })
-  return records
+  const tables = openTables(replica)
+  const records = recordsIn(tables)
+  return remember(replica, tables, records, buildIndexes(records))
 }

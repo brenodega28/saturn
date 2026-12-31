@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 
 enum CommandCaller {
     @TaskLocal static var clientID: UUID?
@@ -53,13 +54,28 @@ extension SaturnHost {
             return CreatedTask(taskId: taskId, title: task.title)
         }
         router.register(ChatCommands.TaskSummaries.self) { [unowned self] command in
+            guard !command.taskIds.isEmpty else { return [] }
             let spend = (try? database.chatSpend()) ?? [:]
-            return try command.taskIds.compactMap { id in
-                guard let task = try database.task(id: id), task.isTask else { return nil }
-                let summary = driver.taskSummary(task)
+            let uniqueIds = Array(Set(command.taskIds)).sorted()
+            let tasksById: [Int64: Chat] = try database.writer.read { db in
+                var result: [Int64: Chat] = [:]
+                for start in stride(from: 0, to: uniqueIds.count, by: 400) {
+                    let chunk = Array(uniqueIds[start..<min(start + 400, uniqueIds.count)])
+                    for task in try Chat.fetchAll(db, ids: chunk) where task.isTask {
+                        if let id = task.id { result[id] = task }
+                    }
+                }
+                return result
+            }
+            let orderedTasks = command.taskIds.compactMap { tasksById[$0] }
+            let factsByTask = driver.taskFactsBatch(for: orderedTasks)
+            return orderedTasks.compactMap { task -> RemoteTaskSummary? in
+                guard let id = task.id else { return nil }
+                let facts = factsByTask[id] ?? ChatStage.Facts()
+                let summary = driver.taskSummary(task, facts: facts)
                 return RemoteTaskSummary(
                     taskId: id, projectId: task.projectId, title: task.title, status: summary.status.rawValue, stage: summary.stage.rawValue,
-                    step: summary.step, report: TaskReportState.of(driver.taskFacts(task))?.rawValue, cost: spend[id] ?? 0,
+                    step: summary.step, report: TaskReportState.of(facts)?.rawValue, cost: spend[id] ?? 0,
                     machine: projectMachines?.taskMachine(of: task)
                 )
             }

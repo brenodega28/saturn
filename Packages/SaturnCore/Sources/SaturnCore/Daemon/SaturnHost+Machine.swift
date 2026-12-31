@@ -75,12 +75,14 @@ extension SaturnHost {
 
     func machineProject(_ project: Project, diskBytes: Int64) -> MachineProject? {
         guard let id = project.id else { return nil }
-        let chats = ((try? database.tasks(projectId: id)) ?? [])
-            .filter { $0.isTask && !$0.isClosed }
-            .map { driver.taskSummary($0).stage }
+        let openTasks = ((try? database.tasks(projectId: id)) ?? []).filter { $0.isTask && !$0.isClosed }
+        let summaries = driver.taskSummaries(for: openTasks)
+        let chats = openTasks
+            .compactMap { $0.id.flatMap { summaries[$0]?.stage } }
             .filter(MachineDetailBuilder.activeStages.contains)
         let workers = runtime.loadedSessions
             .filter { $0.agent.projectId == id && !$0.agent.ownsChat && $0.isRunning }
+            .sorted { ($0.agent.createdAt, $0.id) < ($1.agent.createdAt, $1.id) }
             .map { MachineProject.WorkerRef(role: role(of: $0.agent)) }
         return MachineProject(
             id: id, name: project.name, path: project.path, branch: MachineDetailBuilder.branch(of: project.url),
@@ -89,16 +91,23 @@ extension SaturnHost {
     }
 
     func runningAgents() -> [RunningAgent] {
-        let projectsByID = Dictionary(uniqueKeysWithValues: ((try? database.liveProjects()) ?? []).compactMap { project in
-            project.id.map { ($0, project) }
-        })
-        return runtime.loadedSessions.filter(\.isRunning).compactMap { session in
-            let agent = session.agent
-            guard let agentID = agent.id, let project = projectsByID[agent.projectId] else { return nil }
-            return RunningAgent(
-                id: agentID, name: agent.name, role: role(of: agent), project: project.name, activity: activity(of: agent, in: project),
-                processID: agent.processID, fallbackStart: agent.updatedAt
-            )
+        let runningByProject = Dictionary(
+            grouping: runtime.loadedSessions
+                .filter(\.isRunning)
+                .sorted { ($0.agent.createdAt, $0.id) < ($1.agent.createdAt, $1.id) },
+            by: \.agent.projectId
+        )
+        guard !runningByProject.isEmpty else { return [] }
+        return ((try? database.liveProjects()) ?? []).flatMap { project -> [RunningAgent] in
+            guard let id = project.id, let sessions = runningByProject[id] else { return [] }
+            return sessions.compactMap { session in
+                let agent = session.agent
+                guard let agentID = agent.id else { return nil }
+                return RunningAgent(
+                    id: agentID, name: agent.name, role: role(of: agent), project: project.name, activity: activity(of: agent, in: project),
+                    processID: agent.processID, fallbackStart: agent.updatedAt
+                )
+            }
         }
     }
 

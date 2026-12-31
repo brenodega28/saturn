@@ -54,8 +54,7 @@ struct TokensTests {
             ("need", Tokens.need, rgba(0xE3F1FF), rgba(0x2F6FB0)),
             ("caution", Tokens.caution, rgba(0xFFB547), rgba(0x9A5200)),
             ("stuck", Tokens.stuck, rgba(0xFF5C8A), rgba(0xE80042)),
-            ("spaceGreen", Tokens.spaceGreen, rgba(0x3DDC97), rgba(0x0E7A4D)),
-            ("spaceGreenBackground", Tokens.spaceGreenBackground, rgba(0x3DDC97, 0.1), rgba(0x0E7A4D, 0.08)),
+            ("spaceBlue", Tokens.spaceBlue, rgba(0x2E8BFF), rgba(0x0A5FE0)),
             ("build", Tokens.build, rgba(0xA99BFF), rgba(0x7059FF)),
             ("review", Tokens.review, rgba(0xC9A7FF), rgba(0x8F49FF)),
             ("done", Tokens.done, rgba(0x4FD1C5), rgba(0x228178)),
@@ -101,7 +100,7 @@ struct TokensTests {
             let v = Double(value) / 255
             return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
         }
-        for (name, color) in [("need", Tokens.need), ("stuck", Tokens.stuck), ("build", Tokens.build), ("review", Tokens.review), ("done", Tokens.done), ("idle", Tokens.idle), ("spaceGreen", Tokens.spaceGreen)] {
+        for (name, color) in [("need", Tokens.need), ("stuck", Tokens.stuck), ("build", Tokens.build), ("review", Tokens.review), ("done", Tokens.done), ("idle", Tokens.idle), ("spaceBlue", Tokens.spaceBlue)] {
             let c = resolved(color, .aqua)
             let luminance = 0.2126 * linear(c.red) + 0.7152 * linear(c.green) + 0.0722 * linear(c.blue)
             #expect(1.05 / (luminance + 0.05) >= 4.5, "\(name)")
@@ -197,5 +196,24 @@ struct SaturnMarkTests {
         }
         #expect(green > 0)
         #expect(blue == 0)
+    }
+
+    @Test(arguments: [ColorScheme.dark, .light]) func spaceBlueMarkIsStronglyBlue(scheme: ColorScheme) throws {
+        let renderer = ImageRenderer(content: SaturnMark(style: .orbiting, tint: Tokens.spaceBlue, animated: false).frame(width: 200, height: 200).environment(\.colorScheme, scheme))
+        renderer.scale = 1
+        let image = try #require(renderer.cgImage)
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        var green = 0
+        var blue = 0
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                let color = bitmap.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                guard color.alphaComponent > 0.5 else { continue }
+                if color.greenComponent > color.blueComponent + 0.02 { green += 1 }
+                if color.blueComponent > color.greenComponent + 0.25 { blue += 1 }
+            }
+        }
+        #expect(blue > 0)
+        #expect(green == 0)
     }
 }

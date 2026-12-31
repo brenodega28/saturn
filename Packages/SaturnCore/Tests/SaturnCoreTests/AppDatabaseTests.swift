@@ -266,6 +266,31 @@ import Testing
         #expect(try reopened.openProjects().map(\.path) == ["/repo"])
     }
 
+    @Test func queryIndexesMigrationKeepsProjectEnvironmentRowsAndMatchesAFreshDatabase() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: AppDatabase.projectEnvironmentMigrationName)
+        #expect(try queue.read { try !AppDatabase.migrator.appliedIdentifiers($0).contains("v51-query-indexes") })
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let variable = ProjectEnvironmentMetadata(
+            projectId: 1, name: "STRIPE_API_KEY", requested: true, requestedBy: "Builder 1", reason: "Checkout tests", requestedAt: now
+        )
+        try queue.write { db in
+            try db.execute(sql: "INSERT INTO project (id, name, path, isOpen, createdAt, lastOpenedAt) VALUES (1, 'shop', '/tmp/shop', 1, ?, ?)", arguments: [now, now])
+            try variable.insert(db)
+        }
+
+        let upgraded = try AppDatabase(queue)
+        let fresh = try AppDatabase.inMemory()
+
+        #expect(try upgraded.writer.read { try ProjectEnvironmentMetadata.fetchAll($0) } == [variable])
+        #expect(try upgraded.project(id: 1)?.path == "/tmp/shop")
+        let schema = "SELECT type || ' ' || name || ' ' || coalesce(sql, '') FROM sqlite_master ORDER BY type, name"
+        let upgradedSchema = try upgraded.writer.read { try String.fetchAll($0, sql: schema) }
+        #expect(try fresh.writer.read { try String.fetchAll($0, sql: schema) } == upgradedSchema)
+        #expect(upgradedSchema.contains { $0.contains("chatMessage_pending_permissions") })
+        #expect(try upgraded.writer.read { try String.fetchAll($0, sql: "PRAGMA integrity_check") } == ["ok"])
+    }
+
     @Test func queryIndexesMigrationUpgradesPopulatedDatabaseAndPreservesAllData() throws {
         let queue = try DatabaseQueue()
         try AppDatabase.migrator.migrate(queue, upTo: FailureRepeat.migrationName)

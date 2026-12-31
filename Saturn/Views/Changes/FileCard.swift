@@ -166,26 +166,21 @@ struct FileCard: View {
     private func branchDiff(_ entry: BranchFileDiff) -> some View {
         let entryPins = pinsFor(entry)
         let showsAll = store.fullyShown.contains(entry.id)
-        let rows = DiffRows(diff: entry.diff, pins: entryPins, lineLimit: showsAll ? nil : Self.lineLimit)
+        let rows = store.diffRows(for: entry, pins: entryPins, lineLimit: showsAll ? nil : Self.lineLimit)
         ForEach(rows.unplacedPins) { pin in pinCard(pin) }
         if entry.diff.isBinary {
             collapsedNote("Binary file — no preview.")
         } else if entry.diff.hunks.isEmpty {
             collapsedNote(emptyDiffMessage(entry.diff))
         } else {
-            let selection = store.lineSelection(for: entry.id)
-            DiffBodyView(
+            BranchDiffBody(
+                entry: entry,
                 rows: rows,
-                layout: store.layout,
-                language: CodeLanguage(path: entry.diff.path),
-                selection: selection,
-                onSelectLine: { target, extending in store.selectLine(target, in: entry.id, extending: extending) },
-                pinContent: { pin in pinCard(pin) },
-                composer: {
-                    if let selection {
-                        NewLineComment(selection: selection, entry: entry, file: path.path, run: run, store: store)
-                    }
-                }
+                file: path.path,
+                run: run,
+                store: store,
+                selectionBox: store.selectionBox(for: entry.id),
+                pinContent: { pin in pinCard(pin) }
             )
             if !showsAll && rows.totalLines > Self.lineLimit {
                 Button("Show all \(rows.totalLines) lines") { store.fullyShown.insert(entry.id) }
@@ -234,6 +229,33 @@ struct FileCard: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct BranchDiffBody<PinContent: View>: View {
+    let entry: BranchFileDiff
+    let rows: CachedDiffRows
+    let file: String
+    let run: Run
+    let store: ChangesStore
+    let selectionBox: EntrySelectionBox
+    @ViewBuilder let pinContent: (Pin) -> PinContent
+
+    var body: some View {
+        let selection = selectionBox.selection
+        DiffBodyView(
+            rows: rows,
+            layout: store.layout,
+            language: CodeLanguage(path: entry.diff.path),
+            selection: selection,
+            onSelectLine: { target, extending in store.selectLine(target, in: entry.id, extending: extending) },
+            pinContent: pinContent,
+            composer: {
+                if let selection {
+                    NewLineComment(selection: selection, entry: entry, file: file, run: run, store: store)
+                }
+            }
+        )
     }
 }
 

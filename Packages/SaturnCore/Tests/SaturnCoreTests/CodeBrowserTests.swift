@@ -61,6 +61,188 @@ import Testing
         let scattered = try #require(FuzzyMatch.match("views", in: "very/important/emails/workers/settings.py"))
         #expect(name.score > scattered.score)
     }
+
+    @Test func tokenizerCoversAllLanguagesAndEdgeCases() {
+        let cases: [(CodeLanguage, String)] = [
+            (.swift, "@MainActor public final class Foo: Bar { let x = 3.14; /* c */ // end"),
+            (.typescript, "export const fn = async (x: number) => `hi ${x}` + 0.5 /* block */"),
+            (.javascript, "function run() { return 'it\\'s ok' + \"\\n\" } // comment"),
+            (.python, "@router.get\nasync def fetch(self, n=123.45): # note"),
+            (.rust, "pub(crate) async fn handle_req(req: Request) -> Result<(), Error> { /* open"),
+            (.go, "func (s *Server) Handle(w http.ResponseWriter) { return nil } // ok"),
+            (.ruby, "def self.run(arg) # ruby comment"),
+            (.shell, "export PATH=\"/usr/bin:$PATH\" # shell"),
+            (.json, #"{"enabled": true, "count": 42, "empty": null}"#),
+            (.yaml, "enabled: true # yaml comment"),
+            (.markdown, "  12. numbered item"),
+            (.toml, "version = 1.2"),
+            (.html, "<div class=\"hero\">Hello</div>"),
+            (.css, ".card { color: #fff; /* note */ }"),
+            (.plain, "plain text line 123"),
+        ]
+        for (lang, line) in cases {
+            let tokens = CodeTokenizer.tokens(line, language: lang)
+            #expect(tokens.map(\.text).joined() == line, "reconstruction failed for \(lang): \(line)")
+        }
+        // Specific token kind checks
+        #expect(kinds("public final class Foo:", .swift)["Foo"] == .type)
+        #expect(kinds("public func bar()", .swift)["bar"] == .function)
+        #expect(kinds("let x = 1.foo", .swift)["1"] == .number)
+        #expect(kinds("let x = 1.5", .swift)["1.5"] == .number)
+        #expect(kinds("@MainActor struct A {}", .swift)["@MainActor"] == .decorator)
+        #expect(kinds("@ alone", .swift)["@"] == .punctuation)
+        #expect(kinds("/* unterminated", .swift)["/* unterminated"] == .comment)
+        #expect(kinds("let s = \"café\"", .swift)["\"café\""] == .string)
+    }
+
+    @Test func outlineExtractsSymbolsAcrossAllLanguages() {
+        #expect(CodeOutline.symbols([
+            "@MainActor public final class AppState {",
+            "    nonisolated override func render() {}",
+            "    extension Foo.Bar {}",
+            "    let notASymbol = 1",
+        ], language: .swift) == [
+            CodeSymbol(name: "AppState", line: 1, kind: .type, depth: 0),
+            CodeSymbol(name: "render", line: 2, kind: .function, depth: 1),
+            CodeSymbol(name: "Foo.Bar", line: 3, kind: .type, depth: 1),
+        ])
+        #expect(CodeOutline.symbols([
+            "func (s *Server) Start() error {",
+            "type Config struct {",
+            "    func indentedNotTopLevel() {}",
+        ], language: .go) == [
+            CodeSymbol(name: "Start", line: 1, kind: .function, depth: 0),
+            CodeSymbol(name: "Config", line: 2, kind: .type, depth: 0),
+        ])
+        #expect(CodeOutline.symbols([
+            "pub(crate) async fn serve() {}",
+            "  pub struct State {}",
+            "impl Service {}",
+        ], language: .rust) == [
+            CodeSymbol(name: "serve", line: 1, kind: .function, depth: 0),
+            CodeSymbol(name: "State", line: 2, kind: .type, depth: 1),
+            CodeSymbol(name: "Service", line: 3, kind: .type, depth: 0),
+        ])
+        #expect(CodeOutline.symbols([
+            "module Billing",
+            "  def self.charge",
+        ], language: .ruby) == [
+            CodeSymbol(name: "Billing", line: 1, kind: .type, depth: 0),
+            CodeSymbol(name: "self.charge", line: 2, kind: .function, depth: 1),
+        ])
+        #expect(CodeOutline.symbols([
+            "[package]",
+            "[[bin]]",
+            "name = \"app\"",
+        ], language: .toml) == [
+            CodeSymbol(name: "package", line: 1, kind: .section, depth: 0),
+            CodeSymbol(name: "bin", line: 2, kind: .section, depth: 0),
+        ])
+    }
+
+    @Test func adversarialUnicodeEscapesAndEdgeCasesAcrossAllLanguages() {
+        let adversarialLines: [String] = [
+            "",
+            "   \t  ",
+            "\u{00A0}# unicode-space-comment",
+            #"let s = "hello \"world\" \\ end" + 'a\'b' + `tmpl ${x}`"#,
+            #"let trail = "unterminated escape \"#,
+            #"let triple = """hello café 🚀"""#,
+            "let keycap = 1\u{FE0F}\u{20E3} + 2 + 0xFF + 1_000.5 + .5 + 1.foo",
+            "let emoji = \"👨‍👩‍👧‍👦 café 函数 e\u{0301}\" // 注释 🎉",
+            "/* outer /* inner */ tail */ let ok = /*/ still comment",
+            "@MainActor @objc.name @ func café(x: Int) -> String { return \"\\(x)\" }",
+            "let arabic = ١٢٣.٤٥ + 42",
+            "const re = /[a-z]+\\d*/gi; // regex",
+            "- ",
+            "  123. list item with 🚀",
+            "key-name.sub = 'single' # toml",
+            "key = ",
+            "\"quoted-toml-line\"",
+            String(repeating: "let x = 1 + ", count: 200) + "\"end\"",
+        ]
+        for lang in CodeLanguage.allCases {
+            for line in adversarialLines {
+                let tokens = CodeTokenizer.tokens(line, language: lang)
+                #expect(tokens.map(\.text).joined() == line, "reconstruction failed for \(lang): \(line)")
+                for token in tokens {
+                    #expect(token.text.utf8.count == String(token.text).utf8.count)
+                }
+            }
+        }
+
+        // Keycap emoji 1️⃣ must not be split into .number("1") + combining marks
+        let keycapTokens = CodeTokenizer.tokens("1\u{FE0F}\u{20E3}", language: .swift)
+        #expect(keycapTokens == [CodeToken("1\u{FE0F}\u{20E3}", .punctuation)])
+
+        // Escaped backslash right before closing quote terminates string
+        let escapedBackslash = CodeTokenizer.tokens(#"let a = "abc\\" + 42"#, language: .swift)
+        #expect(escapedBackslash.contains(CodeToken(#""abc\\""#, .string)))
+        #expect(escapedBackslash.contains(CodeToken("42", .number)))
+
+        // `/*/` does not prematurely close on its own opening `*`
+        let slashStarSlash = CodeTokenizer.tokens("/*/ still comment", language: .swift)
+        #expect(slashStarSlash == [CodeToken("/*/ still comment", .comment)])
+
+        // TOML recognizes Unicode horizontal whitespace before `#` and `[`
+        #expect(CodeTokenizer.tokens("\u{00A0}# note", language: .toml) == [CodeToken("\u{00A0}# note", .comment)])
+        #expect(CodeTokenizer.tokens("\u{3000}[section]", language: .toml) == [CodeToken("\u{3000}[section]", .type)])
+    }
+
+    @Test func adversarialOutlineParityAcrossAllLanguages() {
+        #expect(CodeOutline.symbols([
+            "def café():",
+            "async def résumé():",
+            "class 数据:",
+            "async",
+            "def ",
+        ], language: .python) == [
+            CodeSymbol(name: "café", line: 1, kind: .function, depth: 0),
+            CodeSymbol(name: "résumé", line: 2, kind: .function, depth: 0),
+            CodeSymbol(name: "数据", line: 3, kind: .type, depth: 0),
+        ])
+        #expect(CodeOutline.symbols([
+            "export default const nope = () => 1",
+            "export const ok=(a) => a",
+            "const run = async(x) => x",
+            "export default async function serve() {}",
+            "const notFn = 42",
+        ], language: .typescript) == [
+            CodeSymbol(name: "ok", line: 2, kind: .function, depth: 0),
+            CodeSymbol(name: "run", line: 3, kind: .function, depth: 0),
+            CodeSymbol(name: "serve", line: 4, kind: .function, depth: 0),
+        ])
+        #expect(CodeOutline.symbols([
+            "@MainActor public final actor Store {",
+            "@ func bad()",
+            "open class Base {}",
+            "func résumé() {}",
+        ], language: .swift) == [
+            CodeSymbol(name: "Store", line: 1, kind: .type, depth: 0),
+            CodeSymbol(name: "Base", line: 3, kind: .type, depth: 0),
+            CodeSymbol(name: "résumé", line: 4, kind: .function, depth: 0),
+        ])
+        #expect(CodeOutline.symbols([
+            "func (s *Srv)Handle() {}",
+            "func (unterminated",
+            "type 日本語 struct {}",
+        ], language: .go) == [
+            CodeSymbol(name: "Handle", line: 1, kind: .function, depth: 0),
+            CodeSymbol(name: "日本語", line: 3, kind: .type, depth: 0),
+        ])
+        #expect(CodeOutline.symbols([
+            "pub(in crate::net) async fn connect() {}",
+            "pub(unterminated",
+            "[[]",
+            "[a[b]",
+        ], language: .rust) == [
+            CodeSymbol(name: "connect", line: 1, kind: .function, depth: 0),
+        ])
+        #expect(CodeOutline.symbols(["[[]", "[a[b]", "[[tool.uv]]"], language: .toml) == [
+            CodeSymbol(name: "a[b", line: 2, kind: .section, depth: 0),
+            CodeSymbol(name: "tool.uv", line: 3, kind: .section, depth: 0),
+        ])
+    }
 }
 
 @Suite struct CodeWorkspaceTests {
@@ -123,6 +305,75 @@ import Testing
         try write("x = 1\n    gateway.refund(order)\n", "views.py", in: repo)
         let hits = await CodeWorkspace(root: repo.root, baseBranch: nil, git: repo.git).search("REFUND", in: ["README.md", "views.py"])
         #expect(hits == [CodeSearchHit(path: "views.py", line: 2, text: "gateway.refund(order)", matchStart: 8, matchLength: 6)])
+
+        // Respects file filter list even when git grep finds matches in other files
+        let filtered = await CodeWorkspace(root: repo.root, baseBranch: nil, git: repo.git).search("REFUND", in: ["README.md"])
+        #expect(filtered.isEmpty)
+        #expect(await CodeWorkspace(root: repo.root, baseBranch: nil, git: repo.git).search("REFUND", in: []).isEmpty)
+    }
+
+    @Test func searchHandlesLeadingDashMetacharactersUnicodeFilenamesAndNonGitFallback() async throws {
+        let repo = try await TestRepository.make()
+        defer { repo.delete() }
+        let trickyFile = "sp ace:café.txt"
+        try write(
+            "  --flag-value=1\n  regex .*+?[]()^$ match\n  CAFÉ latte\n  repeat hit 1\n  repeat hit 2\n  repeat hit 3\n",
+            trickyFile,
+            in: repo
+        )
+        let workspace = CodeWorkspace(root: repo.root, baseBranch: nil, git: repo.git)
+
+        // Leading '-' query must not be treated as a git grep flag
+        let dashHits = await workspace.search("--flag-value", in: [trickyFile])
+        #expect(dashHits == [CodeSearchHit(path: trickyFile, line: 1, text: "--flag-value=1", matchStart: 0, matchLength: 12)])
+
+        // Regex metacharacters searched literally (-F)
+        let metaHits = await workspace.search(".*+?[]()^$", in: [trickyFile])
+        #expect(metaHits.map(\.line) == [2])
+
+        // Non-ASCII case-insensitive search (locale-independent)
+        let unicodeHits = await workspace.search("café", in: [trickyFile])
+        #expect(unicodeHits == [CodeSearchHit(path: trickyFile, line: 3, text: "CAFÉ latte", matchStart: 0, matchLength: 4)])
+
+        // Empty, whitespace, newline, and zero-limit queries
+        #expect(await workspace.search("", in: [trickyFile]).isEmpty)
+        #expect(await workspace.search("   \t ", in: [trickyFile]).isEmpty)
+        #expect(await workspace.search("repeat\nhit", in: [trickyFile]).isEmpty)
+        #expect(await workspace.search("repeat", in: [trickyFile], limit: 0).isEmpty)
+
+        // Result cap
+        let capped = await workspace.search("repeat hit", in: [trickyFile], limit: 2)
+        #expect(capped.count == 2)
+
+        // Non-git directory fallback
+        let nonGit = FileManager.default.temporaryDirectory.appending(path: "non-git-search-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: nonGit, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: nonGit) }
+        try "line one\n  --dash-token\n  CAFÉ\n".write(to: nonGit.appending(path: "note.txt"), atomically: true, encoding: .utf8)
+        let nonGitWorkspace = CodeWorkspace(root: nonGit, baseBranch: nil, git: repo.git)
+        let fallbackDash = await nonGitWorkspace.search("--dash-token", in: ["note.txt"])
+        #expect(fallbackDash.map(\.line) == [2])
+        let fallbackUnicode = await nonGitWorkspace.search("café", in: ["note.txt"])
+        #expect(fallbackUnicode.map(\.line) == [3])
+    }
+
+    @Test func textLineCountMatchesDocumentLineCount() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "line-count-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        for (index, content) in ["", "one", "one\n", "one\ntwo", "one\ntwo\n", "\n", "\n\n", "a\r\nb\r\n", "café\nnaïve\n"].enumerated() {
+            let url = dir.appending(path: "f\(index).txt")
+            try content.write(to: url, atomically: true, encoding: .utf8)
+            guard case .text(let lines) = CodeWorkspace.document(at: url) else {
+                Issue.record("expected text for case \(index)")
+                continue
+            }
+            #expect(CodeWorkspace.textLineCount(at: url) == lines.count, "mismatch for case \(index)")
+        }
+        let binURL = dir.appending(path: "bin.dat")
+        try Data([0x01, 0x00, 0x02]).write(to: binURL)
+        #expect(CodeWorkspace.textLineCount(at: binURL) == nil)
     }
 
     @Test func unifiedDiffHunksBecomeAddedLineRanges() {

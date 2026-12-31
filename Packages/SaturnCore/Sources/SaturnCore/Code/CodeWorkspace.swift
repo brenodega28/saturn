@@ -71,21 +71,22 @@ public struct CodeWorkspace: Sendable {
     }
 
     public func snapshot() async throws -> CodeSnapshot {
-        let tracked = try await lines(of: ["ls-files", "-z"], separator: "\0")
-        let untracked = try await lines(of: ["ls-files", "--others", "--exclude-standard", "-z"], separator: "\0")
-        let files: [String]
-        if git.isRemote {
-            let deleted = Set(try await lines(of: ["ls-files", "--deleted", "-z"], separator: "\0"))
-            files = Array(Set(tracked + untracked).subtracting(deleted)).sorted()
-        } else {
-            files = Array(Set(tracked + untracked))
-                .filter { FileManager.default.fileExists(atPath: root.appending(path: $0).path) }
-                .sorted()
-        }
+        async let trackedTask = lines(of: ["ls-files", "-z"], separator: "\0")
+        async let untrackedTask = lines(of: ["ls-files", "--others", "--exclude-standard", "-z"], separator: "\0")
+        async let deletedTask = lines(of: ["ls-files", "--deleted", "-z"], separator: "\0")
+        async let referenceTask = comparisonReference()
+
+        let tracked = try await trackedTask
+        let untracked = try await untrackedTask
+        let deleted = Set(try await deletedTask)
+        let files = Array(Set(tracked + untracked).subtracting(deleted)).sorted()
 
         var changes: [String: CodeFileChange] = [:]
-        if let reference = try await comparisonReference() {
-            let statuses = try await lines(of: ["diff", "--no-renames", "--name-status", "-z", reference], separator: "\0")
+        if let reference = try await referenceTask {
+            async let statusesTask = lines(of: ["diff", "--no-renames", "--name-status", "-z", reference], separator: "\0")
+            async let diffTask = git.run(["diff", "--no-renames", "--no-color", "-U0", reference], in: root)
+            let statuses = try await statusesTask
+            let diff = try await diffTask
             var index = 0
             while index + 1 < statuses.count {
                 let code = statuses[index]
@@ -94,19 +95,37 @@ public struct CodeWorkspace: Sendable {
                 if code.hasPrefix("A") { changes[path] = CodeFileChange(status: .added) }
                 if code.hasPrefix("M") { changes[path] = CodeFileChange(status: .modified) }
             }
-            let diff = try await git.run(["diff", "--no-renames", "--no-color", "-U0", reference], in: root)
             for (path, ranges) in Self.addedLines(inUnifiedDiff: diff) where changes[path] != nil {
                 changes[path]?.lines = ranges
             }
         }
-        for path in untracked where git.isRemote || FileManager.default.fileExists(atPath: root.appending(path: path).path) {
-            guard !git.isRemote, case .text(let lines) = document(path) else {
+        for path in untracked {
+            guard !git.isRemote, let lineCount = Self.textLineCount(at: root.appending(path: path)) else {
                 changes[path] = CodeFileChange(status: .added)
                 continue
             }
-            changes[path] = CodeFileChange(status: .added, lines: lines.isEmpty ? [] : [1...lines.count])
+            changes[path] = CodeFileChange(status: .added, lines: lineCount == 0 ? [] : [1...lineCount])
         }
         return CodeSnapshot(files: files, changes: changes)
+    }
+
+    static func textLineCount(at url: URL) -> Int? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attributes[.size] as? Int,
+              size <= maxDocumentBytes,
+              let data = try? Data(contentsOf: url) else { return nil }
+        guard !data.prefix(8000).contains(0) else { return nil }
+        if data.isEmpty { return 1 }
+        var hasNonASCII = false
+        var newlines = 0
+        data.withUnsafeBytes { raw in
+            for byte in raw {
+                if byte == 0x0A { newlines += 1 }
+                if byte >= 0x80 { hasNonASCII = true }
+            }
+        }
+        if hasNonASCII, String(data: data, encoding: .utf8) == nil { return nil }
+        return data.last == 0x0A ? newlines : newlines + 1
     }
 
     public func document(_ path: String) -> CodeDocument {
@@ -150,8 +169,17 @@ public struct CodeWorkspace: Sendable {
 
     public func search(_ needle: String, in files: [String], limit: Int = 200) async -> [CodeSearchHit] {
         let query = needle.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !query.isEmpty else { return [] }
+        guard !query.isEmpty, limit > 0, !query.contains("\n") else { return [] }
         if git.isRemote { return await remoteSearch(query, limit: limit) }
+        guard !files.isEmpty else { return [] }
+        if query.utf8.allSatisfy({ $0 < 0x80 }),
+           FileManager.default.fileExists(atPath: root.appending(path: ".git").path),
+           let result = try? await git.execute(["grep", "--untracked", "-z", "-n", "-I", "-i", "-F", "-e", query], in: root) {
+            if result.exitCode == 1 { return [] }
+            if result.exitCode == 0 {
+                return Self.parseGrep(result.standardOutput, query: query, limit: limit, allowedFiles: Set(files))
+            }
+        }
         let root = root
         return await Task.detached(priority: .userInitiated) {
             var hits: [CodeSearchHit] = []
@@ -160,8 +188,9 @@ public struct CodeWorkspace: Sendable {
                 guard case .text(let lines) = Self.document(at: root.appending(path: path)) else { continue }
                 for (offset, line) in lines.enumerated() where hits.count < limit {
                     let trimmed = line.trimmingCharacters(in: .whitespaces)
-                    guard let range = trimmed.lowercased().range(of: query) else { continue }
-                    let start = trimmed.lowercased().distance(from: trimmed.lowercased().startIndex, to: range.lowerBound)
+                    let lowered = trimmed.lowercased()
+                    guard let range = lowered.range(of: query) else { continue }
+                    let start = lowered.distance(from: lowered.startIndex, to: range.lowerBound)
                     hits.append(CodeSearchHit(path: path, line: offset + 1, text: trimmed, matchStart: start, matchLength: query.count))
                 }
             }
@@ -174,15 +203,19 @@ public struct CodeWorkspace: Sendable {
         return Self.parseGrep(result.standardOutput, query: query, limit: limit)
     }
 
-    static func parseGrep(_ output: String, query: String, limit: Int) -> [CodeSearchHit] {
+    static func parseGrep(_ output: String, query: String, limit: Int, allowedFiles: Set<String>? = nil) -> [CodeSearchHit] {
         var hits: [CodeSearchHit] = []
         for record in output.split(separator: "\n") where hits.count < limit {
             let fields = record.split(separator: "\0", maxSplits: 2, omittingEmptySubsequences: false)
             guard fields.count == 3, let line = Int(fields[1]) else { continue }
-            let trimmed = fields[2].trimmingCharacters(in: .whitespaces)
-            guard let range = trimmed.lowercased().range(of: query) else { continue }
-            let start = trimmed.lowercased().distance(from: trimmed.lowercased().startIndex, to: range.lowerBound)
-            hits.append(CodeSearchHit(path: String(fields[0]), line: line, text: trimmed, matchStart: start, matchLength: query.count))
+            let path = String(fields[0])
+            if let allowedFiles, !allowedFiles.contains(path) { continue }
+            let rawLine = fields[2].hasSuffix("\r") ? fields[2].dropLast() : fields[2]
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            let lowered = trimmed.lowercased()
+            guard let range = lowered.range(of: query) else { continue }
+            let start = lowered.distance(from: lowered.startIndex, to: range.lowerBound)
+            hits.append(CodeSearchHit(path: path, line: line, text: trimmed, matchStart: start, matchLength: query.count))
         }
         return hits
     }

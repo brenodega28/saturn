@@ -142,18 +142,71 @@ public struct RunChanges: Sendable {
         return (tracked, untracked)
     }
 
+    static let binaryCheckBytes = 8_000
+    static let maxUntrackedPreviewBytes = 1_000_000
+
     static func untrackedFile(_ path: String, in worktree: URL, data fetched: Data? = nil) -> FileDiff {
-        let data = fetched ?? (try? Data(contentsOf: worktree.appending(path: path))) ?? Data()
         var file = FileDiff(oldPath: nil, newPath: path, change: .added, newMode: "100644", hasUncommittedChanges: true)
         file.isGenerated = GeneratedFiles.isGenerated(path)
         var patch = ["diff --git a/\(path) b/\(path)", "new file mode 100644"]
-        defer { file.patch = patch.joined(separator: "\n") }
-        guard !data.prefix(8000).contains(0), let text = String(data: data, encoding: .utf8) else {
+
+        func markBinary() -> FileDiff {
             file.isBinary = true
             patch.append("Binary files /dev/null and b/\(path) differ")
+            file.patch = patch.joined(separator: "\n")
             return file
         }
-        guard !text.isEmpty else { return file }
+
+        let data: Data
+        let wasTruncated: Bool
+        if let fetched {
+            if fetched.prefix(binaryCheckBytes).contains(0) { return markBinary() }
+            if fetched.count > maxUntrackedPreviewBytes {
+                data = fetched.prefix(maxUntrackedPreviewBytes)
+                wasTruncated = true
+            } else {
+                data = fetched
+                wasTruncated = false
+            }
+        } else {
+            let url = worktree.appending(path: path)
+            guard let handle = try? FileHandle(forReadingFrom: url) else {
+                file.patch = patch.joined(separator: "\n")
+                return file
+            }
+            defer { try? handle.close() }
+            let head = (try? handle.read(upToCount: binaryCheckBytes)) ?? Data()
+            if head.contains(0) { return markBinary() }
+            if head.count < binaryCheckBytes {
+                data = head
+                wasTruncated = false
+            } else {
+                let remainingBudget = max(0, maxUntrackedPreviewBytes - head.count)
+                let tailProbe = (try? handle.read(upToCount: remainingBudget + 1)) ?? Data()
+                let truncated = tailProbe.count > remainingBudget
+                let tail = truncated ? tailProbe.prefix(remainingBudget) : tailProbe
+                var combined = Data()
+                combined.reserveCapacity(head.count + tail.count)
+                combined.append(head)
+                combined.append(tail)
+                data = combined
+                wasTruncated = truncated
+            }
+        }
+
+        let text: String
+        if let decoded = String(data: data, encoding: .utf8) {
+            text = decoded
+        } else if wasTruncated, let decoded = decodeTruncatedUTF8(data) {
+            text = decoded
+        } else {
+            return markBinary()
+        }
+
+        guard !text.isEmpty else {
+            file.patch = patch.joined(separator: "\n")
+            return file
+        }
         var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let endsWithNewline = text.hasSuffix("\n")
         if endsWithNewline { lines.removeLast() }
@@ -162,7 +215,17 @@ public struct RunChanges: Sendable {
         if !endsWithNewline, let last = hunk.lines.indices.last { hunk.lines[last].missingNewlineAtEnd = true }
         file.hunks = [hunk]
         patch += ["--- /dev/null", "+++ b/\(path)", hunk.header] + lines.map { "+" + $0 }
+        file.patch = patch.joined(separator: "\n")
         return file
+    }
+
+    private static func decodeTruncatedUTF8(_ data: Data) -> String? {
+        for drop in 1...3 where data.count > drop {
+            if let decoded = String(data: data.dropLast(drop), encoding: .utf8) {
+                return decoded
+            }
+        }
+        return nil
     }
 }
 

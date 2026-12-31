@@ -54,13 +54,13 @@ struct ChangesView: View {
     }
 
     private func content(run: Run, runs: [Run]) -> some View {
-        let agents = workspace.agents(inRun: run)
+        let agentsByID = store.runAgentsByID
         let context = ReviewContext(
             project: project,
-            agentsByID: Dictionary(agents.compactMap { agent in agent.id.map { ($0, agent) } }, uniquingKeysWith: { first, _ in first }),
+            agentsByID: agentsByID,
             holdsApproval: workspace.holdsForApproval(run),
             appearance: { id in
-                guard let id, let agent = agents.first(where: { $0.id == id }) else { return .claude }
+                guard let id, let agent = agentsByID[id] else { return .claude }
                 return RoleAppearance(role: workspace.role(for: agent, in: project))
             }
         )
@@ -122,7 +122,7 @@ struct ChangesView: View {
             EmptyState("No code changes yet", message: "This run hasn’t started any coding agents. Their branches show up here as soon as they begin work.")
                 .frame(maxWidth: .infinity, minHeight: 240)
         } else {
-            let reviews = workspace.reviews(for: run)
+            let reviews = store.runReviews
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 12) {
@@ -300,7 +300,7 @@ struct FileChips: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 2) {
+            LazyHStack(spacing: 2) {
                 ForEach(paths) { path in
                     let isCurrent = path.path == current
                     Button { select(path.path) } label: {
@@ -324,6 +324,7 @@ struct FileChips: View {
             .padding(.vertical, 8)
         }
         .scrollIndicators(.never)
+        .frame(height: 44)
         .overlay(alignment: .bottom) { Rectangle().fill(Tokens.hair).frame(height: 1) }
     }
 }

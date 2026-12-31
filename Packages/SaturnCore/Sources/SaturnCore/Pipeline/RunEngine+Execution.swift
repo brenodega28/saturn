@@ -389,7 +389,7 @@ extension RunEngine {
             ## What to do
             - Fix the problem: tell the builders what to change with `\(HandoffTool.messageAgent.qualifiedName)`, start new agents with `\(HandoffTool.spawnAgent.qualifiedName)`, or change the code yourself after `\(HandoffTool.openWorktree.qualifiedName)`.
             - Then call `\(HandoffTool.resolveRunHold.qualifiedName)` with run_id \(runID) and action \(actions).
-            - If you can’t fix it, call `\(HandoffTool.askHuman.qualifiedName)` with what you need; Saturn then shows the user this decision with your question.
+            - If your first fix doesn’t hold, try a different one. Only when you can’t fix it, call `\(HandoffTool.askHuman.qualifiedName)` with what you tried and exactly what you need; Saturn then shows the user this decision with your question.
             """)
         return parts.joined(separator: "\n\n")
     }

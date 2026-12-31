@@ -136,7 +136,8 @@ public struct TranscriptEntry: Sendable, Hashable, Identifiable {
 }
 
 public struct Transcript: Sendable, Hashable {
-    public private(set) var entries: [TranscriptEntry] = []
+    private var _entries: [TranscriptEntry] = []
+    private var streamingBuffers: [Int: String] = [:]
     public private(set) var session: SessionInfo?
     public private(set) var lastContextTokens: Int = 0
     private var toolIndex: [String: Int] = [:]
@@ -154,9 +155,21 @@ public struct Transcript: Sendable, Hashable {
         }
     }
 
+    public var entries: [TranscriptEntry] {
+        guard !streamingBuffers.isEmpty else { return _entries }
+        var result = _entries
+        for (index, buffered) in streamingBuffers where index < result.count {
+            result[index] = applyingBuffer(buffered, to: result[index])
+        }
+        return result
+    }
+
     public var liveEntry: TranscriptEntry? {
-        guard let liveIndex, entries[liveIndex].isStreaming else { return nil }
-        return entries[liveIndex]
+        guard let liveIndex, _entries[liveIndex].isStreaming else { return nil }
+        if let buffered = streamingBuffers[liveIndex] {
+            return applyingBuffer(buffered, to: _entries[liveIndex])
+        }
+        return _entries[liveIndex]
     }
 
     public mutating func apply(_ event: ClaudeEvent, now: Date = .now) {
@@ -189,12 +202,12 @@ public struct Transcript: Sendable, Hashable {
                 append(.thinking(ThinkingBlock(text: text, isFinished: true, finishedAt: now)))
             }
         case .thinkingTokens(let tokens):
-            let index = awaitingFinal.last { entries[$0].isThinking }
-                ?? (entries.last?.isThinking == true ? entries.count - 1 : nil)
+            let index = awaitingFinal.last { _entries[$0].isThinking }
+                ?? (_entries.last?.isThinking == true ? _entries.count - 1 : nil)
                 ?? startThinking(at: now)
-            guard case .thinking(var block) = entries[index].content else { return }
+            guard case .thinking(var block) = _entries[index].content else { return }
             block.estimatedTokens = tokens
-            entries[index].content = .thinking(block)
+            _entries[index].content = .thinking(block)
         case .messageStarted:
             settleOpenBlocks(at: now)
         case .thinkingStarted(let index):
@@ -213,22 +226,22 @@ public struct Transcript: Sendable, Hashable {
             closeStreaming(at: now)
         case .toolCall(let call):
             finishThinking(at: now)
-            if let existing = toolIndex[call.id], case .tool(let current) = entries[existing].content {
-                entries[existing].content = .tool(ToolActivity(
+            if let existing = toolIndex[call.id], case .tool(let current) = _entries[existing].content {
+                _entries[existing].content = .tool(ToolActivity(
                     id: current.id, name: call.name, input: call.input == .null ? current.input : call.input,
                     result: current.result, isError: current.isError, startedAt: current.startedAt,
                     finishedAt: current.finishedAt, parentToolUseID: call.parentToolUseID ?? current.parentToolUseID
                 ))
             } else {
-                toolIndex[call.id] = entries.count
+                toolIndex[call.id] = _entries.count
                 append(.tool(ToolActivity(id: call.id, name: call.name, input: call.input, result: nil, isError: false, startedAt: now, parentToolUseID: call.parentToolUseID)))
             }
         case .toolResult(let result):
-            guard let index = toolIndex[result.toolUseID], case .tool(var tool) = entries[index].content else { return }
+            guard let index = toolIndex[result.toolUseID], case .tool(var tool) = _entries[index].content else { return }
             tool.result = result.content
             tool.isError = result.isError
             tool.finishedAt = now
-            entries[index].content = .tool(tool)
+            _entries[index].content = .tool(tool)
         case .turnCompleted(let result):
             closeStreaming(at: now)
             closeUnfinishedTools(at: now)
@@ -261,30 +274,38 @@ public struct Transcript: Sendable, Hashable {
 
     private func unboundThinking() -> Int? {
         awaitingFinal.first { index in
-            guard case .thinking(let block) = entries[index].content else { return false }
+            guard case .thinking(let block) = _entries[index].content else { return false }
             return !block.isFinished && !openBlocks.values.contains(index)
         }
     }
 
     private mutating func extend(_ index: Int, with delta: String) {
-        guard entries[index].isStreaming else { return }
-        switch entries[index].content {
-        case .assistant(var text):
-            entries[index].content = .interrupted
-            text += delta
-            entries[index].content = .assistant(text)
-        case .thinking(var block):
-            entries[index].content = .interrupted
-            block.text += delta
-            entries[index].content = .thinking(block)
+        guard _entries[index].isStreaming else { return }
+        switch _entries[index].content {
+        case .assistant, .thinking:
+            streamingBuffers[index, default: ""].append(delta)
+            liveIndex = index
         default:
             return
         }
-        liveIndex = index
+    }
+
+    private func applyingBuffer(_ buffered: String, to entry: TranscriptEntry) -> TranscriptEntry {
+        var updated = entry
+        switch entry.content {
+        case .assistant(let base):
+            updated.content = .assistant(base.isEmpty ? buffered : base + buffered)
+        case .thinking(var block):
+            block.text = block.text.isEmpty ? buffered : block.text + buffered
+            updated.content = .thinking(block)
+        default:
+            break
+        }
+        return updated
     }
 
     private mutating func takeAwaitingFinal(where matches: (TranscriptEntry) -> Bool) -> Int? {
-        guard let position = awaitingFinal.firstIndex(where: { matches(entries[$0]) }) else { return nil }
+        guard let position = awaitingFinal.firstIndex(where: { matches(_entries[$0]) }) else { return nil }
         return awaitingFinal.remove(at: position)
     }
 
@@ -313,17 +334,26 @@ public struct Transcript: Sendable, Hashable {
     }
 
     private mutating func settle(_ index: Int, text: String?, at now: Date?) {
-        entries[index].isStreaming = false
-        switch entries[index].content {
-        case .assistant:
-            if let text { entries[index].content = .assistant(text) }
+        _entries[index].isStreaming = false
+        let buffered = streamingBuffers.removeValue(forKey: index)
+        switch _entries[index].content {
+        case .assistant(let base):
+            if let text {
+                _entries[index].content = .assistant(text)
+            } else if let buffered {
+                _entries[index].content = .assistant(base.isEmpty ? buffered : base + buffered)
+            }
         case .thinking(var block):
-            if let text { block.text = text }
+            if let text {
+                block.text = text
+            } else if let buffered {
+                block.text = block.text.isEmpty ? buffered : block.text + buffered
+            }
             if !block.isFinished {
                 block.isFinished = true
                 block.finishedAt = now
             }
-            entries[index].content = .thinking(block)
+            _entries[index].content = .thinking(block)
         default:
             break
         }
@@ -332,19 +362,19 @@ public struct Transcript: Sendable, Hashable {
 
     private mutating func closeUnfinishedTools(at now: Date?) {
         for (id, index) in toolIndex {
-            guard case .tool(var tool) = entries[index].content, !tool.isFinished else { continue }
+            guard case .tool(var tool) = _entries[index].content, !tool.isFinished else { continue }
             tool.result = ""
             tool.isError = true
             tool.finishedAt = now
-            entries[index].content = .tool(tool)
+            _entries[index].content = .tool(tool)
             toolIndex[id] = nil
         }
     }
 
     @discardableResult
     private mutating func append(_ content: TranscriptEntry.Content, isStreaming: Bool = false) -> Int {
-        entries.append(TranscriptEntry(id: entries.count, content: content, isStreaming: isStreaming))
-        return entries.count - 1
+        _entries.append(TranscriptEntry(id: _entries.count, content: content, isStreaming: isStreaming))
+        return _entries.count - 1
     }
 }
 

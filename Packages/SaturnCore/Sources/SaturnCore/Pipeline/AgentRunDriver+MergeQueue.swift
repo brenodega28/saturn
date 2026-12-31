@@ -47,7 +47,7 @@ extension AgentRunDriver {
         "Removed task \(taskID) from the merge queue. Its run is cancelled and its delivery branch is kept; the next task merges."
     }
 
-    static let mergeAgentOnly = "The project’s merge agent resolves merge conflicts and requeues them; Commanders don’t. It reports back here when it’s done or blocked. If it needs something from the user, relay their answer with `\(HandoffTool.messageMergeAgent.qualifiedName)`."
+    static let mergeAgentOnly = "The project’s merge agent resolves merge conflicts and requeues them; Commanders don’t. It reports back here when it’s done or blocked. If it needs an answer or another try, tell it with `\(HandoffTool.messageMergeAgent.qualifiedName)`."
 
     private func runMergerTool(_ message: HandoffMessage, from agent: Agent) async throws -> String {
         guard let mergeQueue else { throw HandoffError.notAllowed("Saturn’s merge queue isn’t running here.") }
@@ -78,7 +78,7 @@ extension AgentRunDriver {
                 }
                 let state = mergeQueue.report(report, taskId: taskID, projectId: agent.projectId)
                 return state == .needsUser
-                    ? "Reported to the Commander, who will ask the user. End your turn now; the answer arrives as your next message."
+                    ? "Reported to the Commander, who will settle it or ask the user. End your turn now; the answer arrives as your next message."
                     : "Reported to the Commander. End your turn now."
             default:
                 throw HandoffError.notAllowed("The merge agent only resolves the merge queue’s conflicts.")
@@ -103,18 +103,25 @@ extension AgentRunDriver {
 
     private func messageMergeAgent(_ text: String, chat: Chat, queue: MergeQueue) throws -> String {
         guard !isGlobal(chat) else { throw HandoffError.notAllowed("Message a project’s merge agent from that project’s Commander chat.") }
-        let message = "Message from the Commander, passing on the user’s answer:\n\n\(text)"
+        let message = "Message from the Commander:\n\n\(text)"
         if queue.mergeAgents.isWorking(projectId: chat.projectId) {
             guard try queue.mergeAgents.send(message, projectId: chat.projectId) else {
                 throw HandoffError.notAllowed("The merge agent is still starting; try again in a moment.")
             }
+            noteMergeRecovery(queue.mergeAgents.current[chat.projectId], in: chat)
             return "Sent to the merge agent. It reports back here when it’s done."
         }
         guard let item = try queue.stuckItem(projectId: chat.projectId), queue.rewakeMergeAgent(item, extra: message) else {
             throw HandoffError.notAllowed("Nothing in this project’s merge queue is in conflict or failed, so there’s no merge agent to message.")
         }
+        noteMergeRecovery(item.taskId, in: chat)
         let handed = item.state == .failed ? "the failed merge" : "the conflict"
         return "No merge agent was working on task \(item.taskId), so Saturn handed it \(handed) again with your message. It reports back here when it’s done."
+    }
+
+    private func noteMergeRecovery(_ taskID: Int64?, in chat: Chat) {
+        guard let taskID else { return }
+        try? runtime.database.noteRecovery(ofTask: taskID, isMerge: true, in: chat)
     }
 
     private func listMergeQueue(_ queue: MergeQueue, for chat: Chat) -> String {

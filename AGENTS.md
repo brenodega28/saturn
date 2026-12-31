@@ -7,6 +7,7 @@ Run from the repo root unless noted:
 - Engine and daemon tests: `swift test --package-path Packages/SaturnCore`
 - Generate the Xcode project: `xcodegen generate`
 - Build the app as an agent (unsigned, never the user's signed build): `xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO -derivedDataPath .build/DerivedData COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$HOME/Library/Developer/Xcode/DerivedData/CompilationCache.noindex"`
+- Build and open the user's signed dev build without the Xcode app (user only, never agents): `scripts/dev.sh`, extra arguments go to `xcodebuild` (`scripts/dev.sh -jobs 4`)
 - In a new worktree, first clone the main checkout's package checkouts (seconds): `scripts/warm-worktree.sh`
 - Screenshot a macOS view in light and dark without a display: `scripts/render-view --list`, then `scripts/render-view --view <TypeName> --out <dir>`; fixtures live in `tools/render-view/Sources/Tool/Fixtures.swift`
 - SaturnUI tests: `swift test --package-path Packages/SaturnUI`

@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 
 public struct ChildTaskCards: Sendable, Hashable {
     public var task: Chat
@@ -62,35 +63,155 @@ extension RequestThread.Item {
 }
 
 extension AppDatabase {
+    private static let holdingRunStatuses: Set<RunStatus> = [.waitingOnYou, .running, .paused, .pending, .interrupted]
+
     public func childTaskCards(ownerChatId: Int64) -> [ChildTaskCards] {
-        let children = (try? tasks(parentChatId: ownerChatId)) ?? []
-        let majorIds = Set(children.filter(\.isMajorTask).compactMap(\.id))
-        let childIds = Set(children.compactMap(\.id))
-        let members = majorIds.sorted().flatMap { (try? tasks(majorTaskId: $0)) ?? [] }.filter { !childIds.contains($0.id ?? -1) }
-        return (children + members).compactMap { task in
-            guard let id = task.id, !task.isClosed else { return nil }
-            let runs = (try? runs(taskId: id)) ?? []
-            return ChildTaskCards.of(
-                task, ownerChatId: ownerChatId, messages: (try? chatMessages(taskId: id)) ?? [], runs: runs,
-                timelines: runTimelines(runs), requests: (try? chatRequests(taskId: id)) ?? [], heldRunIDs: heldRunIDs(runs),
-                ownedMajorTaskIds: majorIds
+        (try? writer.read { db -> [ChildTaskCards] in
+            let children = try Chat
+                .filter(Chat.Columns.parentChatId == ownerChatId && Chat.Columns.kind == RequestKind.task.rawValue)
+                .order(Column("id"))
+                .fetchAll(db)
+            let majorIds = Set(children.filter(\.isMajorTask).compactMap(\.id))
+            let childIds = Set(children.compactMap(\.id))
+            var members: [Chat] = []
+            if !majorIds.isEmpty {
+                for chunk in Self.chunkedIDs(majorIds.sorted()) {
+                    members += try Chat
+                        .filter(chunk.contains(Chat.Columns.majorTaskId))
+                        .order(Chat.Columns.majorTaskId, Column("id"))
+                        .fetchAll(db)
+                }
+                members = members.filter { !childIds.contains($0.id ?? -1) }
+                    .sorted { ($0.majorTaskId ?? 0, $0.id ?? 0) < ($1.majorTaskId ?? 0, $1.id ?? 0) }
+            }
+            let openTasks = (children + members).filter { $0.id != nil && !$0.isClosed }
+            guard !openTasks.isEmpty else { return [] }
+            let openTaskIds = openTasks.compactMap(\.id)
+
+            let decoder = JSONDecoder()
+            var runsByTask: [Int64: [Run]] = [:]
+            var statesByRun: [Int64: RunEngineState] = [:]
+            var allRuns: [Run] = []
+            for chunk in Self.chunkedIDs(openTaskIds) {
+                let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                let rows = try Row.fetchAll(db, sql: """
+                    SELECT * FROM run WHERE taskId IN (\(placeholders)) ORDER BY startedAt, id
+                    """, arguments: StatementArguments(chunk))
+                for row in rows {
+                    let run = try Run(row: row)
+                    allRuns.append(run)
+                    runsByTask[run.taskId, default: []].append(run)
+                    if let runId = run.id {
+                        let text: String? = row["engineState"]
+                        statesByRun[runId] = Self.decodeEngineState(text, decoder: decoder)
+                    }
+                }
+            }
+
+            let timelineRuns = allRuns.filter { run in
+                run.isActive || run.id.flatMap { statesByRun[$0]?.hold } != nil
+            }
+            let timelineRunIds = timelineRuns.compactMap(\.id)
+            var stepsByRun: [Int64: [RunStep]] = [:]
+            var requestsByRun: [Int64: [ChatRequest]] = [:]
+            for chunk in Self.chunkedIDs(timelineRunIds) {
+                let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                let steps = try RunStep.fetchAll(db, sql: """
+                    SELECT id, runId, stepId, iteration, status, outcome, NULL AS output, NULL AS input, costUSD, startedAt, endedAt
+                    FROM runStep WHERE runId IN (\(placeholders)) ORDER BY id
+                    """, arguments: StatementArguments(chunk))
+                for step in steps { stepsByRun[step.runId, default: []].append(step) }
+
+                let runRequests = try ChatRequest
+                    .filter(chunk.contains(ChatRequest.Columns.runId))
+                    .order(ChatRequest.Columns.createdAt, Column("id"))
+                    .fetchAll(db)
+                for request in runRequests {
+                    if let runId = request.runId { requestsByRun[runId, default: []].append(request) }
+                }
+            }
+
+            var requestsByTask: [Int64: [ChatRequest]] = [:]
+            var permissionsByTask: [Int64: [ChatMessage]] = [:]
+            for chunk in Self.chunkedIDs(openTaskIds) {
+                let requests = try ChatRequest
+                    .filter(chunk.contains(ChatRequest.Columns.taskId))
+                    .order(ChatRequest.Columns.createdAt, Column("id"))
+                    .fetchAll(db)
+                for request in requests {
+                    if let taskId = request.taskId { requestsByTask[taskId, default: []].append(request) }
+                }
+
+                let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                let permissions = try ChatMessage.fetchAll(db, sql: """
+                    SELECT * FROM chatMessage
+                    WHERE permissionStatus = 'pending' AND kind = 'permission' AND clearedAt IS NULL AND taskId IN (\(placeholders))
+                    UNION ALL
+                    SELECT * FROM chatMessage
+                    WHERE permissionStatus IS NULL AND kind = 'permission' AND clearedAt IS NULL AND taskId IN (\(placeholders))
+                    """, arguments: StatementArguments(chunk + chunk))
+                for message in permissions {
+                    permissionsByTask[message.taskId, default: []].append(message)
+                }
+            }
+
+            let allTimelines = Self.buildTimelines(
+                for: timelineRuns, states: statesByRun, stepsByRun: stepsByRun, requestsByRun: requestsByRun, decodeOutputs: false
             )
-        }
+            let allHeldRunIDs = Set(allRuns.compactMap { run -> Int64? in
+                guard Self.holdingRunStatuses.contains(run.status),
+                      let id = run.id,
+                      let hold = statesByRun[id]?.hold,
+                      !hold.isPilotFixing else { return nil }
+                return id
+            })
+
+            return openTasks.compactMap { task in
+                guard let id = task.id else { return nil }
+                let taskRuns = runsByTask[id] ?? []
+                let taskRunIds = Set(taskRuns.compactMap(\.id))
+                var taskTimelines: [Int64: RunTimeline] = [:]
+                for runId in taskRunIds {
+                    if let timeline = allTimelines[runId] { taskTimelines[runId] = timeline }
+                }
+                let taskHeld = taskRunIds.intersection(allHeldRunIDs)
+                return ChildTaskCards.of(
+                    task, ownerChatId: ownerChatId, messages: permissionsByTask[id] ?? [], runs: taskRuns,
+                    timelines: taskTimelines, requests: requestsByTask[id] ?? [], heldRunIDs: taskHeld,
+                    ownedMajorTaskIds: majorIds
+                )
+            }
+        }) ?? []
     }
 
     public func runTimelines(_ runs: [Run]) -> [Int64: RunTimeline] {
-        var timelines: [Int64: RunTimeline] = [:]
-        for run in runs {
-            if let id = run.id, let timeline = try? timeline(for: run, pipeline: pipeline(for: run)) { timelines[id] = timeline }
-        }
-        return timelines
+        let runIds = runs.compactMap(\.id)
+        guard !runIds.isEmpty else { return [:] }
+        return (try? writer.read { db in
+            let states = try Self.fetchEngineStates(db, runIds: runIds)
+            var stepsByRun: [Int64: [RunStep]] = [:]
+            var requestsByRun: [Int64: [ChatRequest]] = [:]
+            for chunk in Self.chunkedIDs(runIds) {
+                for step in try RunStep.filter(chunk.contains(RunStep.Columns.runId)).order(Column("id")).fetchAll(db) {
+                    stepsByRun[step.runId, default: []].append(step)
+                }
+                for request in try ChatRequest.filter(chunk.contains(ChatRequest.Columns.runId)).order(ChatRequest.Columns.createdAt, Column("id")).fetchAll(db) {
+                    if let runId = request.runId { requestsByRun[runId, default: []].append(request) }
+                }
+            }
+            return Self.buildTimelines(for: runs, states: states, stepsByRun: stepsByRun, requestsByRun: requestsByRun)
+        }) ?? [:]
     }
 
     public func heldRunIDs(_ runs: [Run]) -> Set<Int64> {
-        let holding: Set<RunStatus> = [.waitingOnYou, .running, .paused, .pending, .interrupted]
-        return Set(runs.filter { holding.contains($0.status) }.compactMap { run in
-            guard let id = run.id, let hold = (try? engineState(runId: id))?.hold, !hold.isPilotFixing else { return nil }
-            return id
-        })
+        let candidateIds = runs.filter { Self.holdingRunStatuses.contains($0.status) }.compactMap(\.id)
+        guard !candidateIds.isEmpty else { return [] }
+        return (try? writer.read { db in
+            let states = try Self.fetchEngineStates(db, runIds: candidateIds)
+            return Set(candidateIds.filter { id in
+                guard let hold = states[id]?.hold else { return false }
+                return !hold.isPilotFixing
+            })
+        }) ?? []
     }
 }

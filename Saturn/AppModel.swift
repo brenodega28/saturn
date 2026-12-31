@@ -216,6 +216,10 @@ final class AppModel {
         workspaces.values.contains { !$0.openProjects.isEmpty }
     }
 
+    var launchSync: ProjectSync? {
+        environment == nil || !hasOpenProjects ? local.projectSync : nil
+    }
+
     var linkedMemberKeys: Set<String> {
         workspaces.values.reduce(into: Set<String>()) { $0.formUnion($1.linkedMemberKeys) }
     }
@@ -297,8 +301,8 @@ final class AppModel {
         }
     }
 
-    static func shouldCheckEnvironmentOnConnect(environment: EnvironmentReport?, isChecking: Bool) -> Bool {
-        environment == nil && !isChecking
+    static func shouldCheckEnvironmentOnConnect(environment: EnvironmentReport?, isChecking: Bool, liveReport: EnvironmentReport? = nil) -> Bool {
+        environment == nil && liveReport == nil && !isChecking
     }
 
     func handleLocalConnected() {
@@ -311,7 +315,16 @@ final class AppModel {
         isRunningLocalStartup = true
         defer { isRunningLocalStartup = false }
         await local.migrateSettingsToDaemon()
-        if Self.shouldCheckEnvironmentOnConnect(environment: environment, isChecking: isCheckingEnvironment) {
+        let liveEnvironment = local.connection.live.environment
+        if environment == nil, liveEnvironment.report != nil {
+            applyEnvironment(liveEnvironment)
+            if liveEnvironment.report?.isReady == false, !isCheckingEnvironment {
+                await checkEnvironment()
+            }
+            updatePlanUsagePolling()
+        } else if Self.shouldCheckEnvironmentOnConnect(
+            environment: environment, isChecking: isCheckingEnvironment, liveReport: liveEnvironment.report
+        ) {
             await checkEnvironment()
             updatePlanUsagePolling()
         }

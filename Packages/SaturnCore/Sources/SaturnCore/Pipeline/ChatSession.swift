@@ -78,7 +78,7 @@ public final class ChatSession {
         Error:
         \(error)
 
-        Fix it on the branch: tell the builders what to change with `\(HandoffTool.messageAgent.qualifiedName)`, start new agents with `\(HandoffTool.spawnAgent.qualifiedName)`, or change the code yourself after `\(HandoffTool.openWorktree.qualifiedName)`. Then tell the user it is ready to merge again. If you can’t fix it, ask the user with `\(HandoffTool.askHuman.qualifiedName)`.
+        Fix it on the branch: tell the builders what to change with `\(HandoffTool.messageAgent.qualifiedName)`, start new agents with `\(HandoffTool.spawnAgent.qualifiedName)`, or change the code yourself after `\(HandoffTool.openWorktree.qualifiedName)`. Then tell the user it is ready to merge again. If your first fix doesn’t work, try a different one. Only if you can’t fix it, ask the user with `\(HandoffTool.askHuman.qualifiedName)`, saying what you tried and exactly what you need.
         """
     }
 
@@ -176,18 +176,23 @@ public final class ChatSession {
     public func applySetup(_ message: ChatMessage, in project: Project, now: Date = .now) throws -> [SetupFile] {
         var current = try openSetup(message)
         guard let proposal = current.setupProposal else { throw ChatSessionError.setupClosed }
+        let wasEmpty = ProjectScanner.scanFiles(repository: project.filesRoot).isEffectivelyEmpty
         let files = try proposal.apply(to: project.filesRoot, now: now)
         current.status = .applied
         try database.save(current)
         if let task = try database.task(id: current.taskId), let session = ownerSession(for: task) {
-            driver.ratingStarted(taskId: current.taskId, at: now)
-            session.send(Self.setupAppliedNote(files))
+            if !wasEmpty { driver.ratingStarted(taskId: current.taskId, at: now) }
+            session.send(Self.setupAppliedNote(files, emptyRepo: wasEmpty))
         }
         return files
     }
 
-    static func setupAppliedNote(_ files: [SetupFile]) -> String {
-        "Saturn note (not written by the user): the user applied your setup. Saturn wrote \(files.map(\.path).joined(separator: ", ")) and reloaded the project config. Confirm briefly what changed, then finish onboarding by rating the repo: invoke the `\(SaturnSkills.qualifiedRateRepo)` skill with the Skill tool and end with `\(HandoffTool.postRepoRating.qualifiedName)`."
+    static func setupAppliedNote(_ files: [SetupFile], emptyRepo: Bool) -> String {
+        let applied = "Saturn note (not written by the user): the user applied your setup. Saturn wrote \(files.map(\.path).joined(separator: ", ")) and reloaded the project config. Confirm briefly what changed"
+        guard !emptyRepo else {
+            return "\(applied). Don't rate the repo, because it has no source code yet: onboarding is finished. You can mention that the user can type `/rate-repo` once there is code."
+        }
+        return "\(applied), then finish onboarding by rating the repo: invoke the `\(SaturnSkills.qualifiedRateRepo)` skill with the Skill tool and end with `\(HandoffTool.postRepoRating.qualifiedName)`."
     }
 
     public func dismissSetup(_ message: ChatMessage) throws {
@@ -339,10 +344,10 @@ public final class ChatSession {
     }
 
     public func workingSessions(for task: Chat) -> [AgentSession] {
-        guard let taskId = task.id, let agents = try? database.workerAgents(taskId: taskId) else { return [] }
-        return agents
-            .compactMap { runtime.session(for: $0) }
-            .filter { $0.isRunning || $0.isQueued }
+        guard let taskId = task.id else { return [] }
+        let activeLoaded = runtime.activeLoadedSessionsByID()
+        guard !activeLoaded.isEmpty, let agents = try? database.workerAgents(taskId: taskId) else { return [] }
+        return agents.compactMap { $0.id.flatMap { activeLoaded[$0] } }
     }
 
     @discardableResult

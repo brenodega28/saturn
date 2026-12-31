@@ -15,6 +15,182 @@ struct StartupEnvironmentTests {
         #expect(AppModel.shouldCheckEnvironmentOnConnect(environment: nil, isChecking: false))
         #expect(!AppModel.shouldCheckEnvironmentOnConnect(environment: nil, isChecking: true))
         #expect(!AppModel.shouldCheckEnvironmentOnConnect(environment: ready, isChecking: false))
+        #expect(!AppModel.shouldCheckEnvironmentOnConnect(environment: nil, isChecking: false, liveReport: ready))
+    }
+
+    @Test func liveReportSkipsDuplicateCheckEnvironmentOnStartup() async throws {
+        let (model, connection, identity, server) = try Self.makeFakeDaemonApp()
+        defer { connection.stop(); server.close() }
+
+        let report = EnvironmentReport(
+            git: .found(path: URL(fileURLWithPath: "/usr/bin/git"), version: "2.50.0"),
+            claude: .found(path: URL(fileURLWithPath: "/usr/local/bin/claude"), version: "1.0.0"),
+            provider: .claudeSignIn(account: "dev@example.com", isSignedIn: true)
+        )
+        var daemonEnv = DaemonEnvironment(providerMode: .claudeSignIn, providerReady: true)
+        daemonEnv.report = report
+
+        server.start(identity: identity, daemonEnv: daemonEnv) { envelope in
+            if envelope.name == SettingsCommands.Get.name {
+                return .ok(try JSONEncoder().encode(DaemonSettings()))
+            }
+            return .ok(Data("{}".utf8))
+        }
+
+        connection.start()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.environment == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        await model.runLocalStartupIfConnected()
+        #expect(model.environment == report)
+        #expect(model.providerMode == .claudeSignIn)
+        #expect(!server.receivedCommands.contains(SettingsCommands.CheckEnvironment.name))
+    }
+
+    @Test func liveIncompleteReportIsRecheckedSoANewlyInstalledToolIsFound() async throws {
+        let (model, connection, identity, server) = try Self.makeFakeDaemonApp()
+        defer { connection.stop(); server.close() }
+
+        let incomplete = EnvironmentReport(
+            git: .found(path: URL(fileURLWithPath: "/usr/bin/git"), version: "2.50.0"),
+            claude: .missing,
+            provider: .notChosen
+        )
+        var daemonEnv = DaemonEnvironment(providerMode: nil, providerReady: false)
+        daemonEnv.report = incomplete
+
+        let rechecked = EnvironmentReport(
+            git: .found(path: URL(fileURLWithPath: "/usr/bin/git"), version: "2.50.0"),
+            claude: .found(path: URL(fileURLWithPath: "/usr/local/bin/claude"), version: "1.0.0"),
+            provider: .claudeSignIn(account: "dev@example.com", isSignedIn: true)
+        )
+        var recheckedEnv = DaemonEnvironment(providerMode: .claudeSignIn, providerReady: true)
+        recheckedEnv.report = rechecked
+
+        server.start(identity: identity, daemonEnv: daemonEnv) { envelope in
+            if envelope.name == SettingsCommands.CheckEnvironment.name {
+                return .ok(try JSONEncoder().encode(recheckedEnv))
+            }
+            if envelope.name == SettingsCommands.Get.name {
+                return .ok(try JSONEncoder().encode(DaemonSettings()))
+            }
+            return .ok(Data("{}".utf8))
+        }
+
+        connection.start()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.environment != rechecked, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(model.environment == rechecked)
+        #expect(server.receivedCommands.contains(SettingsCommands.CheckEnvironment.name))
+    }
+
+    @Test func nilLiveReportStillRunsCheckEnvironmentOnStartup() async throws {
+        let (model, connection, identity, server) = try Self.makeFakeDaemonApp()
+        defer { connection.stop(); server.close() }
+
+        let checkedReport = EnvironmentReport(
+            git: .found(path: URL(fileURLWithPath: "/usr/bin/git"), version: "2.50.0"),
+            claude: .found(path: URL(fileURLWithPath: "/usr/local/bin/claude"), version: "1.0.0"),
+            provider: .claudeSignIn(account: "dev@example.com", isSignedIn: true)
+        )
+        let liveEmpty = DaemonEnvironment(providerMode: nil, providerReady: false)
+        var checkedEnv = DaemonEnvironment(providerMode: .claudeSignIn, providerReady: true)
+        checkedEnv.report = checkedReport
+
+        server.start(identity: identity, daemonEnv: liveEmpty) { envelope in
+            if envelope.name == SettingsCommands.CheckEnvironment.name {
+                return .ok(try JSONEncoder().encode(checkedEnv))
+            }
+            if envelope.name == SettingsCommands.Get.name {
+                return .ok(try JSONEncoder().encode(DaemonSettings()))
+            }
+            return .ok(Data("{}".utf8))
+        }
+
+        connection.start()
+        try await connection.client.waitUntilConnected(timeout: .seconds(5))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.environment == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(model.environment == checkedReport)
+        #expect(server.receivedCommands.contains(SettingsCommands.CheckEnvironment.name))
+    }
+
+    @Test func localDaemonStartKickstartsImmediatelyWithoutDeadWait() async throws {
+        var events: [String] = []
+        let started = try await LocalDaemon.startFlow(
+            usesLaunchAgent: true,
+            launchAgentState: .enabled,
+            isReady: {
+                events.append("isReady")
+                return false
+            },
+            kickstart: {
+                events.append("kickstart")
+            },
+            spawn: {
+                events.append("spawn")
+            },
+            waitUntilListening: { timeout in
+                events.append("wait(\(timeout.components.seconds)s)")
+                return true
+            }
+        )
+        #expect(started)
+        #expect(events == ["isReady", "kickstart", "wait(10s)"])
+        #expect(LocalDaemon.pollInterval == .milliseconds(20))
+    }
+
+    @Test func localDaemonStartSkipsKickstartWhenAlreadyReadyAndFallsBackToSpawn() async throws {
+        var readyEvents: [String] = []
+        let alreadyReady = try await LocalDaemon.startFlow(
+            usesLaunchAgent: true,
+            launchAgentState: .enabled,
+            isReady: { true },
+            kickstart: { readyEvents.append("kickstart") },
+            spawn: { readyEvents.append("spawn") },
+            waitUntilListening: { _ in readyEvents.append("wait"); return true }
+        )
+        #expect(alreadyReady)
+        #expect(readyEvents.isEmpty)
+
+        var fallbackEvents: [String] = []
+        let fellBack = try await LocalDaemon.startFlow(
+            usesLaunchAgent: true,
+            launchAgentState: .enabled,
+            isReady: { false },
+            kickstart: { fallbackEvents.append("kickstart") },
+            spawn: { fallbackEvents.append("spawn") },
+            waitUntilListening: { timeout in
+                fallbackEvents.append("wait(\(timeout.components.seconds)s)")
+                return timeout == .seconds(30)
+            }
+        )
+        #expect(fellBack)
+        #expect(fallbackEvents == ["kickstart", "wait(10s)", "spawn", "wait(30s)"])
+    }
+
+    @Test func fleetLaunchRunsConcurrentlyWhenOneHostIsOffline() async {
+        let delays: [String: Int] = [
+            "offline": 1200,
+            "healthy-1": 100,
+            "healthy-2": 100,
+        ]
+        final class CompletionBox: @unchecked Sendable {
+            var finished: [String] = []
+        }
+        let box = CompletionBox()
+        await AppModel.launchConcurrently(["offline", "healthy-1", "healthy-2"]) { name in
+            let delay = delays[name] ?? 0
+            try? await Task.sleep(for: .milliseconds(delay))
+            box.finished.append(name)
+        }
+        #expect(box.finished.count == 3)
+        #expect(box.finished.last == "offline")
     }
 
     @Test func startupWaitsForConnectionInsteadOfTimingOut() async throws {

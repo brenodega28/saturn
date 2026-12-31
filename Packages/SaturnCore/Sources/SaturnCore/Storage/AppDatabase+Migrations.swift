@@ -483,6 +483,66 @@ extension AppDatabase {
         migrator.registerMigration(explorerMigrationName, migrate: createExplorerTables)
         migrator.registerMigration(FailureRepeat.migrationName) { db in try FailureRepeat.dismissDuplicates(db) }
         migrator.registerMigration(projectEnvironmentMigrationName, migrate: createProjectEnvironmentTable)
+        migrator.registerMigration("v51-query-indexes") { db in
+            try db.execute(sql: """
+                CREATE INDEX IF NOT EXISTS chatMessage_pending_permissions
+                ON chatMessage(permissionStatus, kind, projectId, taskId)
+                WHERE permissionStatus IS NOT NULL
+                """)
+            try db.execute(sql: """
+                CREATE INDEX IF NOT EXISTS chatMessage_on_permissionRequestId
+                ON chatMessage(permissionRequestId)
+                WHERE permissionRequestId IS NOT NULL
+                """)
+            try db.execute(sql: """
+                CREATE INDEX IF NOT EXISTS chatMessage_on_kind_id
+                ON chatMessage(kind, id, taskId)
+                """)
+            try db.execute(sql: """
+                CREATE INDEX IF NOT EXISTS chatMessage_open_proposals
+                ON chatMessage(projectId, taskId)
+                WHERE kind = 'proposal' AND status = 'open'
+                """)
+            try db.execute(sql: """
+                CREATE INDEX IF NOT EXISTS chatMessage_spec_drafts
+                ON chatMessage(projectId, id)
+                WHERE kind = 'specDraft'
+                """)
+            try db.execute(sql: "CREATE INDEX IF NOT EXISTS agent_on_taskId ON agent(taskId)")
+            try db.execute(sql: """
+                CREATE INDEX IF NOT EXISTS agent_active_projectId
+                ON agent(projectId, id)
+                WHERE archivedAt IS NULL
+                """)
+            try db.execute(sql: """
+                CREATE INDEX IF NOT EXISTS agent_on_spawnedById
+                ON agent(spawnedById)
+                WHERE spawnedById IS NOT NULL
+                """)
+            try db.execute(sql: """
+                CREATE INDEX IF NOT EXISTS permissionRequest_on_taskId_scope
+                ON permissionRequest(taskId, scope)
+                """)
+            try db.execute(sql: """
+                CREATE INDEX IF NOT EXISTS permissionRequest_on_requestId
+                ON permissionRequest(requestId)
+                WHERE requestId IS NOT NULL
+                """)
+            try db.execute(sql: """
+                CREATE INDEX IF NOT EXISTS correction_on_pinId
+                ON correction(pinId)
+                WHERE pinId IS NOT NULL
+                """)
+            try db.execute(sql: """
+                CREATE INDEX IF NOT EXISTS usage_on_recordedAt_costUSD
+                ON usage(recordedAt, costUSD)
+                """)
+            try db.execute(sql: """
+                CREATE INDEX IF NOT EXISTS task_waiting
+                ON task(closedAt)
+                WHERE dependsOnTaskIds IS NOT NULL
+                """)
+        }
 
         return migrator
     }

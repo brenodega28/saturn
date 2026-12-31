@@ -36,6 +36,17 @@ public enum AppCommands {
         }
     }
 
+    public struct Restart: DaemonCommand {
+        public static let name = "app.restart"
+        public typealias Response = AppInstance
+        public var projectID: Int64
+        public var name: String
+        public init(projectID: Int64, name: String) {
+            self.projectID = projectID
+            self.name = name
+        }
+    }
+
     public struct Logs: DaemonCommand {
         public static let name = "app.logs"
         public typealias Response = [AppLogLine]

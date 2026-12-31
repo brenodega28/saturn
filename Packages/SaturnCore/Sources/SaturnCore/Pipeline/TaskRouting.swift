@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 
 @MainActor
 public protocol TaskHost: AnyObject {
@@ -129,25 +130,30 @@ extension AgentRunDriver {
         if let major = majorTaskChat(of: agent), let majorId = major.id {
             let members = try runtime.database.tasks(majorTaskId: majorId)
             guard !members.isEmpty else { return "This major task has no tasks." }
-            return members.map { taskLine($0, spend: spend) }.joined(separator: "\n")
+            let summaries = taskSummaries(for: members)
+            return members.map { taskLine($0, summary: $0.id.flatMap { summaries[$0] }, spend: spend) }.joined(separator: "\n")
         }
         let chat = try requireMainChat(agent)
         guard let chatId = chat.id else { return "" }
         let tasks = try runtime.database.tasks(parentChatId: chatId)
         let remote = await remoteTasks?.remoteTaskLines(originChatId: chatId) ?? []
         guard !tasks.isEmpty || !remote.isEmpty else { return "This Commander chat has no tasks yet. Draft a spec with `\(HandoffTool.draftSpec.qualifiedName)`; the user’s approval creates the task." }
+        let summaries = taskSummaries(for: tasks)
         let majorIds = Set(tasks.filter(\.isMajorTask).compactMap(\.id))
         let local = tasks.flatMap { task -> [String] in
             if let majorTaskId = task.majorTaskId, majorIds.contains(majorTaskId) { return [] }
-            guard task.isMajorTask, let majorId = task.id else { return [taskLine(task, spend: spend)] }
+            guard task.isMajorTask, let majorId = task.id else {
+                return [taskLine(task, summary: task.id.flatMap { summaries[$0] }, spend: spend)]
+            }
             let members = tasks.filter { $0.majorTaskId == majorId }
-            return [taskLine(task, spend: spend, label: "major task")] + members.map { "  " + taskLine($0, spend: spend) }
+            return [taskLine(task, summary: summaries[majorId], spend: spend, label: "major task")]
+                + members.map { "  " + taskLine($0, summary: $0.id.flatMap { summaries[$0] }, spend: spend) }
         }
         return (local + remote).joined(separator: "\n")
     }
 
-    private func taskLine(_ task: Chat, spend: [Int64: Double], label: String = "task") -> String {
-        let summary = taskSummary(task)
+    private func taskLine(_ task: Chat, summary: TaskSummary? = nil, spend: [Int64: Double], label: String = "task") -> String {
+        let summary = summary ?? taskSummary(task)
         var fields = ["status \(summary.status.title)", "stage \(summary.stage.rawValue)"]
         if let step = summary.step { fields.append("step “\(step)”") }
         fields.append("cost \((spend[task.id ?? -1] ?? 0).formatted(.currency(code: "USD")))")
@@ -160,17 +166,21 @@ extension AgentRunDriver {
         let text = "Message from the \(AgentNaming.displayName(of: agent)) of “\(chat.title)”:\n\n\(message)"
         if let daemon, daemon != daemonID {
             guard let chatId = chat.id, let remoteTasks else { throw HandoffError.notAllowed("Saturn can’t reach tasks on other machines here.") }
-            return try await remoteTasks.messageRemoteTask(taskID, daemon: daemon, originChatId: chatId, message: text)
+            let sent = try await remoteTasks.messageRemoteTask(taskID, daemon: daemon, originChatId: chatId, message: text)
+            try runtime.database.noteRecovery(ofTask: taskID, daemon: daemon, isMerge: false, in: chat)
+            return sent
         }
         guard let task = try runtime.database.task(id: taskID), task.isTask, task.parentChatId == chat.id, task.projectId == chat.projectId || isGlobal(chat) else {
             if let chatId = chat.id, let guest = (taskHost as? ChatSession)?.guest,
                let sent = try await guest.messageTask(taskID, daemon: nil, originChatId: chatId, message: text) {
+                try runtime.database.noteRecovery(ofTask: taskID, isMerge: false, in: chat)
                 return sent
             }
             throw HandoffError.notAllowed("Task \(taskID) isn’t a task of this Commander chat. Use list_tasks to see yours.")
         }
         guard let taskHost else { throw HandoffError.notAllowed("Saturn can’t message tasks here.") }
         try await taskHost.deliverToTask(task, message: text)
+        try runtime.database.noteRecovery(ofTask: taskID, isMerge: false, in: chat)
         return "Sent to the Pilot of task \(taskID) “\(task.title)”."
     }
 
@@ -180,6 +190,7 @@ extension AgentRunDriver {
         }
         guard let taskHost else { throw HandoffError.notAllowed("Saturn can’t message tasks here.") }
         try await taskHost.deliverToTask(task, message: "Message from the \(AgentNaming.displayName(of: agent)) of the major task “\(major.title)”:\n\n\(message)")
+        try runtime.database.noteRecovery(ofTask: taskID, isMerge: false, in: major)
         return "Sent to the Pilot of task \(taskID) “\(task.title)”."
     }
 
@@ -190,30 +201,260 @@ extension AgentRunDriver {
     }
 
     func taskSummary(_ task: Chat) -> TaskSummary {
-        let facts = taskFacts(task)
+        taskSummary(task, facts: taskFacts(task))
+    }
+
+    func taskSummary(_ task: Chat, facts: ChatStage.Facts) -> TaskSummary {
         let run = facts.latestRun
-        let step = run.flatMap { run in
-            run.isActive ? run.currentStep.map { id in engine.map { RunTimeline.title(ofStep: id, in: $0.pipeline(for: run)) } ?? id } : nil
+        let step = run.flatMap { run -> String? in
+            guard run.isActive, let stepId = run.currentStep else { return nil }
+            if let currentStep = facts.currentStep { return currentStep.displayTitle }
+            if engine != nil {
+                if DeliveryPipeline.isMerge(stepId) { return "Merge" }
+                if stepId.hasPrefix(DeliveryPipeline.checkPrefix) { return String(stepId.dropFirst(DeliveryPipeline.checkPrefix.count)) }
+            }
+            return stepId
         }
         return TaskSummary(status: Self.statusTarget(of: task), stage: ChatStage.of(facts), step: step)
     }
 
+    func taskSummaries(for tasks: [Chat]) -> [Int64: TaskSummary] {
+        let factsByTask = taskFactsBatch(for: tasks)
+        var result: [Int64: TaskSummary] = [:]
+        result.reserveCapacity(factsByTask.count)
+        for task in tasks {
+            guard let taskId = task.id, let facts = factsByTask[taskId] else { continue }
+            result[taskId] = taskSummary(task, facts: facts)
+        }
+        return result
+    }
+
     func taskFacts(_ task: Chat) -> ChatStage.Facts {
-        let database = runtime.database
         guard let taskId = task.id else { return ChatStage.Facts() }
-        let runs = ((try? database.runs(taskId: taskId)) ?? []).map { engine?.runs[$0.id ?? -1] ?? $0 }
-        let latest = runs.max { ($0.startedAt, $0.id ?? 0) < ($1.startedAt, $1.id ?? 0) }
-        let hold = latest?.id.flatMap { engine?.holds[$0] ?? (try? database.engineState(runId: $0))?.hold }
-        let open = ((try? database.chatRequests(taskId: taskId)) ?? []).filter { $0.status == .open }
-        let proposals = (try? database.openProposalChatIDs(projectId: task.projectId)) ?? []
-        let owner = (try? database.chatOwner(taskId: taskId)).flatMap { $0 }.flatMap { runtime.session(for: $0) }
-        let permissions = (try? database.pendingPermissionCounts(projectId: task.projectId))?[taskId] ?? 0
-        return ChatStage.facts(
-            for: task, latestRun: latest,
-            currentStep: latest.flatMap { run in run.currentStep.flatMap { engine?.pipeline(for: run).step($0) } },
-            hold: hold, openRequests: open.map(\.kind), pendingPermissions: permissions, hasOpenProposal: proposals.contains(taskId),
-            commanderIsWorking: owner.map { $0.isRunning || $0.isQueued } ?? false, waitingOn: database.waitingOn(task)
-        )
+        return taskFactsBatch(for: [task])[taskId] ?? ChatStage.Facts()
+    }
+
+    private struct BatchedTaskFactsData {
+        var dbRunsByTask: [Int64: [Run]] = [:]
+        var latestRunByTask: [Int64: Run] = [:]
+        var engineStatesByRunId: [Int64: String] = [:]
+        var openRequestsByTask: [Int64: [ChatRequestKind]] = [:]
+        var openProposalTaskIds: Set<Int64> = []
+        var pendingPermissionsByTask: [Int64: Int] = [:]
+        var ownerIdByTask: [Int64: Int64] = [:]
+        var depTitles: [Int64: String] = [:]
+        var mergedDepIds: Set<Int64> = []
+    }
+
+    private static let sqlInChunkSize = 400
+
+    private static func chunked(_ ids: [Int64]) -> [[Int64]] {
+        guard ids.count > sqlInChunkSize else { return ids.isEmpty ? [] : [ids] }
+        return stride(from: 0, to: ids.count, by: sqlInChunkSize).map {
+            Array(ids[$0..<min($0 + sqlInChunkSize, ids.count)])
+        }
+    }
+
+    func taskFactsBatch(for tasks: [Chat]) -> [Int64: ChatStage.Facts] {
+        let validTasks = tasks.filter { $0.id != nil }
+        guard !validTasks.isEmpty else { return [:] }
+
+        let taskIds = Array(Set(validTasks.compactMap(\.id))).sorted()
+        let projectIds = Array(Set(validTasks.map(\.projectId))).sorted()
+        let liveRuns = engine?.runs ?? [:]
+        let liveHolds = engine?.holds ?? [:]
+        let hasEngine = engine != nil
+        let activeLoaded = runtime.activeLoadedSessionsByID()
+        let activeTaskIds = Set(activeLoaded.values.compactMap(\.agent.taskId))
+        let candidateOwnerTaskIds = taskIds.filter { activeTaskIds.contains($0) }
+
+        let data: BatchedTaskFactsData = (try? runtime.database.writer.read { db in
+            var batch = BatchedTaskFactsData()
+
+            for chunk in Self.chunked(taskIds) {
+                let runs = try Run.filter(chunk.contains(Column("taskId"))).fetchAll(db)
+                for run in runs {
+                    batch.dbRunsByTask[run.taskId, default: []].append(run)
+                }
+            }
+
+            var stateRunIds: [Int64] = []
+            for (taskId, runs) in batch.dbRunsByTask {
+                let latest = runs
+                    .map { liveRuns[$0.id ?? -1] ?? $0 }
+                    .max { ($0.startedAt, $0.id ?? 0) < ($1.startedAt, $1.id ?? 0) }
+                if let latest {
+                    batch.latestRunByTask[taskId] = latest
+                    if let runId = latest.id,
+                       liveHolds[runId] == nil || (hasEngine && liveRuns[runId] == nil && latest.currentStep != nil) {
+                        stateRunIds.append(runId)
+                    }
+                }
+            }
+
+            if !stateRunIds.isEmpty {
+                stateRunIds.sort()
+                for chunk in Self.chunked(stateRunIds) {
+                    let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+                    let rows = try Row.fetchAll(
+                        db,
+                        sql: "SELECT id, engineState FROM run WHERE id IN (\(placeholders)) AND engineState IS NOT NULL AND engineState != '{}'",
+                        arguments: StatementArguments(chunk)
+                    )
+                    for row in rows {
+                        let id: Int64 = row["id"]
+                        if let state: String = row["engineState"] {
+                            batch.engineStatesByRunId[id] = state
+                        }
+                    }
+                }
+            }
+
+            for chunk in Self.chunked(taskIds) {
+                let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT taskId, kind FROM chatRequest
+                        WHERE status = ? AND taskId IN (\(placeholders))
+                        ORDER BY createdAt, id
+                        """,
+                    arguments: [ChatRequestState.open.rawValue] + StatementArguments(chunk)
+                )
+                for row in rows {
+                    let taskId: Int64 = row["taskId"]
+                    let rawKind: String = row["kind"]
+                    if let kind = ChatRequestKind(rawValue: rawKind) {
+                        batch.openRequestsByTask[taskId, default: []].append(kind)
+                    }
+                }
+            }
+
+            for chunk in Self.chunked(projectIds) {
+                let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+                let proposalIds = try Int64.fetchAll(
+                    db,
+                    sql: """
+                        SELECT DISTINCT taskId FROM chatMessage
+                        WHERE projectId IN (\(placeholders)) AND kind = ? AND status = ?
+                        """,
+                    arguments: StatementArguments(chunk) + [ChatMessageKind.proposal.rawValue, ProposalStatus.open.rawValue]
+                )
+                batch.openProposalTaskIds.formUnion(proposalIds)
+
+                let permRows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT chatMessage.taskId AS taskId, COUNT(*) AS count
+                        FROM chatMessage
+                        JOIN task ON task.id = chatMessage.taskId
+                        WHERE chatMessage.kind = ? AND chatMessage.permissionStatus = ?
+                          AND task.closedAt IS NULL AND chatMessage.projectId IN (\(placeholders))
+                        GROUP BY chatMessage.taskId
+                        """,
+                    arguments: [ChatMessageKind.permission.rawValue, PermissionCardStatus.pending.rawValue] + StatementArguments(chunk)
+                )
+                for row in permRows {
+                    let taskId: Int64 = row["taskId"]
+                    let count: Int = row["count"]
+                    batch.pendingPermissionsByTask[taskId] = count
+                }
+            }
+
+            if !candidateOwnerTaskIds.isEmpty {
+                for chunk in Self.chunked(candidateOwnerTaskIds) {
+                    let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+                    let rows = try Row.fetchAll(
+                        db,
+                        sql: "SELECT taskId, MIN(id) AS id FROM agent WHERE taskId IN (\(placeholders)) GROUP BY taskId",
+                        arguments: StatementArguments(chunk)
+                    )
+                    for row in rows {
+                        let taskId: Int64 = row["taskId"]
+                        if let ownerId: Int64 = row["id"] {
+                            batch.ownerIdByTask[taskId] = ownerId
+                        }
+                    }
+                }
+            }
+
+            var depIds = Set<Int64>()
+            for task in validTasks {
+                guard task.isTask, !task.isClosed, let taskId = task.id,
+                      let deps = task.dependsOnTaskIds, !deps.isEmpty,
+                      (batch.dbRunsByTask[taskId] ?? []).isEmpty else { continue }
+                depIds.formUnion(deps)
+            }
+            if !depIds.isEmpty {
+                let sortedDeps = depIds.sorted()
+                for chunk in Self.chunked(sortedDeps) {
+                    let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+                    let titleRows = try Row.fetchAll(
+                        db,
+                        sql: "SELECT id, title FROM task WHERE id IN (\(placeholders))",
+                        arguments: StatementArguments(chunk)
+                    )
+                    for row in titleRows {
+                        let id: Int64 = row["id"]
+                        let title: String = row["title"]
+                        batch.depTitles[id] = title
+                    }
+                    let merged = try Int64.fetchAll(
+                        db,
+                        sql: "SELECT DISTINCT taskId FROM run WHERE mergedAt IS NOT NULL AND taskId IN (\(placeholders))",
+                        arguments: StatementArguments(chunk)
+                    )
+                    batch.mergedDepIds.formUnion(merged)
+                }
+            }
+
+            return batch
+        }) ?? BatchedTaskFactsData()
+
+        var result: [Int64: ChatStage.Facts] = [:]
+        result.reserveCapacity(validTasks.count)
+        for task in validTasks {
+            guard let taskId = task.id else { continue }
+            let latest = data.latestRunByTask[taskId]
+            let decodedState: RunEngineState? = latest?.id.flatMap { runId in
+                guard let raw = data.engineStatesByRunId[runId] else { return nil }
+                let needsHold = liveHolds[runId] == nil && raw.contains("\"hold\"")
+                let needsCrew = hasEngine && liveRuns[runId] == nil && latest?.currentStep != nil && raw.contains("\"crew\"")
+                guard needsHold || needsCrew else { return nil }
+                return try? RunEngineState.decode(raw)
+            }
+            let hold = latest?.id.flatMap { liveHolds[$0] ?? decodedState?.hold }
+            let currentStep: PipelineStep? = latest.flatMap { run in
+                guard let stepId = run.currentStep, let engine else { return nil }
+                let pipeline: DeliveryPipeline
+                if let runId = run.id, liveRuns[runId] != nil {
+                    pipeline = engine.pipeline(for: run)
+                } else {
+                    pipeline = RunEngine.pipeline(for: run, crew: decodedState?.crew)
+                }
+                return pipeline.step(stepId)
+            }
+            let waitingOn: [String]
+            if task.isTask, !task.isClosed, let deps = task.dependsOnTaskIds, !deps.isEmpty,
+               (data.dbRunsByTask[taskId] ?? []).isEmpty {
+                waitingOn = deps.compactMap { data.mergedDepIds.contains($0) ? nil : data.depTitles[$0] }
+            } else {
+                waitingOn = []
+            }
+            let ownerWorking = data.ownerIdByTask[taskId].map { activeLoaded[$0] != nil } ?? false
+            result[taskId] = ChatStage.facts(
+                for: task,
+                latestRun: latest,
+                currentStep: currentStep,
+                hold: hold,
+                openRequests: data.openRequestsByTask[taskId] ?? [],
+                pendingPermissions: data.pendingPermissionsByTask[taskId] ?? 0,
+                hasOpenProposal: data.openProposalTaskIds.contains(taskId),
+                commanderIsWorking: ownerWorking,
+                waitingOn: waitingOn
+            )
+        }
+        return result
     }
 
     static func statusTarget(of task: Chat) -> ChatStatusTarget {

@@ -48,6 +48,30 @@ import Testing
         #expect(finding.files == [GateFindingFile(path: "new.swift", note: ":10")])
     }
 
+    @Test func duplicationFindsCopiesInFilesGitTreatsAsBinary() async throws {
+        let block = (1...8).map { "    let value\($0) = compute(\($0))" }
+        #expect(try await duplicatedFiles(adding: block, copiedFrom: block, attributes: "*.swift -diff\n") == ["new.swift"])
+    }
+
+    @Test func duplicationFindsCopiesSpelledWithDecomposedAccents() async throws {
+        let composed = (1...8).map { "    let caf\u{E9}\($0) = pr\u{E9}parer\u{E9}(\($0))" }
+        let decomposed = composed.map(\.decomposedStringWithCanonicalMapping)
+        #expect(try await duplicatedFiles(adding: composed, copiedFrom: decomposed, attributes: "") == ["new.swift"])
+    }
+
+    private func duplicatedFiles(adding added: [String], copiedFrom original: [String], attributes: String) async throws -> [String?] {
+        let repo = try await TestRepository.make()
+        defer { repo.delete() }
+        var files = [".gitattributes": attributes, "old.swift": original.joined(separator: "\n"), "new.swift": added.joined(separator: "\n")]
+        for index in 1...20 { files["other\(index).swift"] = "struct Other\(index) {}\n" }
+        for (path, text) in files { try Data(text.utf8).write(to: repo.root.appending(path: path)) }
+        try await repo.git.run(["add", "."], in: repo.root)
+        try await repo.git.run(["commit", "-m", "Files"], in: repo.root)
+        var diff = ScannedDiff()
+        diff.added = added.enumerated().map { ScannedLine(file: "new.swift", line: $0.offset + 1, text: $0.element) }
+        return DuplicationScanner.scan(diff, worktree: repo.root, trackedFiles: files.keys.sorted(), limit: 4, agentName: "Dev 1").map(\.file)
+    }
+
     @Test func metricsEncodeAsValueLimitAndFilesAndOlderFindingsDecode() throws {
         let finding = GateFinding(
             kind: .size, severity: .blocking, title: "Large change", detail: "Split it.", agentName: "Dev 1",

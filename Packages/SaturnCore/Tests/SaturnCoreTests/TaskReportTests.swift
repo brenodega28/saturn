@@ -233,6 +233,9 @@ import Testing
         #expect(TaskReport.reportWokeCommander(noteTitle: "task-report:5:failed") == true)
         #expect(TaskReport.reportWokeCommander(noteTitle: "task-report:remote:abc:9:needs-you") == true)
         #expect(TaskReport.reportWokeCommander(noteTitle: "Merged") == nil)
+        #expect(TaskReport.reportWokeCommander(noteTitle: "merge-report:5:resolved") == false)
+        #expect(TaskReport.reportWokeCommander(noteTitle: "merge-report:5:blocked") == true)
+        #expect(TaskReport.reportWokeCommander(noteTitle: "merge-report:5:needs-user") == true)
         #expect(TaskReportState.of(ChatStage.Facts(hold: RunHold(reason: .stepFailed, stepId: "build", message: "x", handledBy: .pilot))) == nil)
     }
 
@@ -280,15 +283,19 @@ import Testing
         #expect(try chat.pendingTaskUpdatesNote(taskId: main.id!) == "Saturn task updates since your last turn (not written by the user):\n- Task “Ship” is ready to merge")
     }
 
-    @Test func theFinishedPromptAsksForAFollowUpAndANoteToTheUser() {
+    @Test func theFinishedPromptAsksForAFollowUpAndANoteToTheUser() throws {
         let task = Chat(id: 5, projectId: 1, title: "Ship", body: "", source: .chat, status: .running, kind: .task, createdAt: .now, updatedAt: .now)
         let prompt = TaskReport.chatOwnerPrompt(task, state: .finished)
         #expect(prompt.hasPrefix("Saturn task update (not written by the user): task 5 “Ship” finished. Link: saturn://chat/5"))
         #expect(prompt.contains("read the task's chat with `mcp__saturn__read_chat`"))
         #expect(prompt.contains("check the project's merge queue with `mcp__saturn__merge_queue`"))
-        #expect(prompt.contains("ask the user with `mcp__saturn__ask_human`"))
+        #expect(prompt.contains("for a decision only the user can make, ask with `mcp__saturn__ask_human`"))
         #expect(prompt.contains("Always end with a short message to the user saying the task finished and what happens next, or that nothing does."))
-        #expect(TaskReport.chatOwnerPrompt(task, state: .failed).contains("Its Pilot handles the work."))
+        let failed = TaskReport.chatOwnerPrompt(task, state: .failed)
+        let find = try #require(failed.range(of: HandoffTool.readChat.qualifiedName))
+        let fix = try #require(failed.range(of: HandoffTool.messageTask.qualifiedName))
+        #expect(find.lowerBound < fix.lowerBound)
+        #expect(!failed.contains("Always end with a short message to the user"))
 
         let monitor = "wake you as Saturn task updates when they fail or finish. When a task finishes, follow up"
         let tellUser = "always tell the user briefly that it finished and what happens next"

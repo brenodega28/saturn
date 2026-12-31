@@ -86,9 +86,12 @@ final class CodeBrowser {
     var finderSelection = 0
     private(set) var textHits: [CodeSearchHit] = []
     private var symbolIndex: [(path: String, symbol: CodeSymbol)]?
+    @ObservationIgnored private var outlines: [String: [CodeSymbol]] = [:]
     private var documents: [String: CodeDocument] = [:]
     private var fetching: Set<String> = []
-    private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var symbolIndexTask: Task<Void, Never>?
+    @ObservationIgnored private var symbolIndexGeneration = 0
 
     private init(project: Project, workspace: DaemonWorkspace) {
         self.project = project
@@ -141,6 +144,10 @@ final class CodeBrowser {
             tree = CodeTree(files: loaded.files)
             loadError = nil
             documents = [:]
+            outlines = [:]
+            symbolIndexGeneration += 1
+            symbolIndexTask?.cancel()
+            symbolIndexTask = nil
             symbolIndex = nil
             pins = Dictionary(grouping: workspace.codePins(for: source), by: \.file)
             tabs = tabs.filter { loaded.files.contains($0) }
@@ -235,6 +242,7 @@ final class CodeBrowser {
             fetching.remove(path)
             guard source.id == (self.source ?? source).id else { return }
             documents[path] = loaded
+            outlines[path] = nil
         }
     }
 
@@ -243,11 +251,20 @@ final class CodeBrowser {
         return []
     }
 
+    func symbols(for path: String) -> [CodeSymbol] {
+        if let cached = outlines[path] { return cached }
+        guard case .text(let lines) = document(path) else { return [] }
+        let extracted = CodeOutline.symbols(lines, language: CodeLanguage(path: path))
+        outlines[path] = extracted
+        return extracted
+    }
+
     func presentFinder(_ mode: CodeFinderMode = .files) {
         finderMode = mode
         finderSelection = 0
         isFinderPresented = true
         if mode == .text { scheduleTextSearch() }
+        if mode == .symbols { ensureSymbolIndex() }
     }
 
     func queryChanged() {
@@ -258,6 +275,7 @@ final class CodeBrowser {
     func modeChanged() {
         finderSelection = 0
         if finderMode == .text { scheduleTextSearch() }
+        if finderMode == .symbols { ensureSymbolIndex() }
     }
 
     private func scheduleTextSearch() {
@@ -326,18 +344,48 @@ final class CodeBrowser {
         return matches.sorted { $0.1.score > $1.1.score }
     }
 
+    private func ensureSymbolIndex() {
+        guard !project.isRemote, symbolIndex == nil, symbolIndexTask == nil,
+              let source, let files = snapshot?.files else { return }
+        let root = source.root
+        let sourceID = source.id
+        let generation = symbolIndexGeneration
+        let paths = Array(files.prefix(4000))
+        symbolIndexTask = Task.detached(priority: .userInitiated) { [weak self] in
+            var index: [(path: String, symbol: CodeSymbol)] = []
+            for path in paths {
+                if Task.isCancelled { return }
+                let language = CodeLanguage(path: path)
+                guard ![.plain, .markdown, .toml, .json, .yaml].contains(language) else { continue }
+                guard case .text(let lines) = CodeWorkspace.document(at: root.appending(path: path)) else { continue }
+                for symbol in CodeOutline.symbols(lines, language: language) {
+                    index.append((path, symbol))
+                }
+            }
+            guard !Task.isCancelled else { return }
+            let finished = index
+            await MainActor.run { [weak self] in
+                guard let self, self.source?.id == sourceID, self.symbolIndexGeneration == generation else { return }
+                self.symbolIndex = finished
+                self.symbolIndexTask = nil
+            }
+        }
+    }
+
     private func symbols(in files: [String]) -> [(path: String, symbol: CodeSymbol)] {
         if let symbolIndex { return symbolIndex }
+        guard project.isRemote else {
+            ensureSymbolIndex()
+            return []
+        }
         var index: [(path: String, symbol: CodeSymbol)] = []
-        let indexed = project.isRemote ? files.filter { documents[$0] != nil } : Array(files.prefix(4000))
-        for path in indexed {
+        for path in files where documents[path] != nil {
             let language = CodeLanguage(path: path)
             guard ![.plain, .markdown, .toml, .json, .yaml].contains(language) else { continue }
-            for symbol in CodeOutline.symbols(lines(path), language: language) {
+            for symbol in symbols(for: path) {
                 index.append((path, symbol))
             }
         }
-        if !project.isRemote { symbolIndex = index }
         return index
     }
 

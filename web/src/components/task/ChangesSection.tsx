@@ -4,13 +4,13 @@ import { selectDiff, useApp } from '../../store'
 import { DiffCounts } from '../ThreadRow'
 
 export function ChangesSection({ summary }: { summary: ChatSummary }) {
-  const state = useApp()
   const run = summary.latestRun
-  const diff = run ? selectDiff(state, run.id) : undefined
+  const diff = useApp((state) => (run ? selectDiff(state, run.id) : undefined))
+  const setReviewing = useApp((state) => state.setReviewing)
   const ready = diff?.status === 'ready' ? diff.diff : undefined
   const paths = ready?.paths ?? []
   const counts = new Map((ready?.files ?? []).map((file) => [file.path, file]))
-  const open = (file: string | null = null) => state.setReviewing(true, file)
+  const open = (file: string | null = null) => setReviewing(true, file)
   return (
     <section className="section" aria-label="Changes">
       <h3>

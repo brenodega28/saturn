@@ -47,6 +47,62 @@ import Testing
         #expect(tiers.tier(of: "shop/orders/views.py") == .standard)
         #expect(tiers.tier(of: "shop/orders/views.py", labels: ["Security"]) == .core)
         #expect([RiskTier.low, .core, .standard].sorted() == [.core, .standard, .low])
+
+        // Parity check across custom glob patterns against PathGlob
+        let custom = ReviewPolicy.RiskTiers(
+            core: ["**/migrations/**", ".github/workflows/**", "src/auth/*.swift", "secret?.key"],
+            low: ["docs/**", "*.md", "notes/"]
+        )
+        let samples = [
+            "app/db/migrations/0001.py",
+            "migrations/0001.py",
+            ".github/workflows/ci.yml",
+            "src/auth/login.swift",
+            "src/auth/deep/login.swift",
+            "secret1.key",
+            "secret12.key",
+            "docs/guide/intro.md",
+            "./README.md",
+            "notes/todo.txt",
+            "src/orders/views.py",
+        ]
+        for sample in samples {
+            let expected: RiskTier = if custom.core.contains(where: { PathGlob($0).matches(sample) }) {
+                .core
+            } else if custom.low.contains(where: { PathGlob($0).matches(sample) }) {
+                .low
+            } else {
+                .standard
+            }
+            #expect(custom.tier(of: sample) == expected, "tier mismatch for \(sample)")
+        }
+
+        // Unicode '?' and pathological backtracking globs match PathGlob exactly
+        let unicodeAndComplex = ReviewPolicy.RiskTiers(
+            core: ["caf?.txt", "**/a/b/**", "**/**", "src/*a*a*a*a*b.swift"],
+            low: ["*.md", "dir/sub/*.log"]
+        )
+        let extraSamples = [
+            "café.txt",
+            "cafe.txt",
+            "cafee.txt",
+            "x/a/b/c.swift",
+            "a/b/c.swift",
+            "a/b",
+            "dir/foo.md/",
+            "src/" + String(repeating: "a", count: 40) + ".swift",
+            "src/aaabaaab.swift",
+        ]
+        for sample in extraSamples {
+            let expected: RiskTier = if unicodeAndComplex.core.contains(where: { PathGlob($0).matches(sample) }) {
+                .core
+            } else if unicodeAndComplex.low.contains(where: { PathGlob($0).matches(sample) }) {
+                .low
+            } else {
+                .standard
+            }
+            #expect(unicodeAndComplex.tier(of: sample) == expected, "tier mismatch for \(sample)")
+        }
     }
 
     @Test func reviewYAMLOverridesOnlyWhatItSets() throws {
@@ -99,6 +155,85 @@ import Testing
         #expect(findings.count == 1)
         #expect(findings.first?.title == "Complexity grew by 50 branches")
         #expect(ComplexityScanner.scan(diff, limit: 50, agentName: nil).isEmpty)
+    }
+
+    @Test func duplicationScannerHandlesSmallDiffNonGitAndSelfDuplication() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "dup-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let existingBody = (1...8).map { "    let step\($0) = computeOrderValue(index: \($0), weight: 10)" }.joined(separator: "\n")
+        try "func existing() {\n\(existingBody)\n}\n".write(to: dir.appending(path: "Existing.swift"), atomically: true, encoding: .utf8)
+
+        // Small diff (< 6 meaningful lines) returns empty immediately
+        var small = ScannedDiff()
+        small.added = (1...4).map { ScannedLine(file: "New.swift", line: $0, text: "    let step\($0) = computeOrderValue(index: \($0), weight: 10)") }
+        #expect(DuplicationScanner.scan(small, worktree: dir, trackedFiles: ["Existing.swift"], limit: 2, agentName: "Dev").isEmpty)
+
+        // Non-git fallback detects duplication against disk file
+        var copied = ScannedDiff()
+        copied.added = (1...8).map { ScannedLine(file: "New.swift", line: $0, text: "    let step\($0) = computeOrderValue(index: \($0), weight: 10)") }
+        let diskFindings = DuplicationScanner.scan(copied, worktree: dir, trackedFiles: ["Existing.swift"], limit: 5, agentName: "Dev")
+        #expect(diskFindings.count == 1)
+        #expect(diskFindings.first?.value == 8)
+
+        // Remote contents map detects duplication
+        let remoteFindings = DuplicationScanner.scan(
+            copied, worktree: dir, trackedFiles: ["Existing.swift"], limit: 5, agentName: "Dev",
+            contents: ["Existing.swift": "func existing() {\n// comment\n\(existingBody)\n}\n"]
+        )
+        #expect(remoteFindings.count == 1)
+
+        // Self-duplication within the same diff
+        var selfDup = ScannedDiff()
+        let blockA = (1...7).map { ScannedLine(file: "A.swift", line: $0, text: "    let uniqueSelfLine\($0) = calculateDiscount(\($0))") }
+        let blockB = (1...7).map { ScannedLine(file: "B.swift", line: $0, text: "    let uniqueSelfLine\($0) = calculateDiscount(\($0))") }
+        selfDup.added = blockA + blockB
+        let selfFindings = DuplicationScanner.scan(selfDup, worktree: dir, trackedFiles: [], limit: 5, agentName: "Dev")
+        #expect(selfFindings.count == 2)
+    }
+
+    @Test func duplicationScannerGitGrepPrefilterHandlesLeadingDashWhitespaceAndCaseInsensitiveExt() async throws {
+        let repo = try await TestRepository.make()
+        defer { repo.delete() }
+
+        // Create >16 tracked files to force the git grep prefilter path
+        var trackedFiles: [String] = []
+        for i in 1...20 {
+            let name = "Filler\(i).swift"
+            try "let fillerValue\(i) = \(i)\n".write(to: repo.root.appending(path: name), atomically: true, encoding: .utf8)
+            trackedFiles.append(name)
+        }
+
+        // File with uppercase extension, leading-dash longest tokens (so git grep receives `-e --...`), and tabs/multiple spaces
+        let dashedExisting = (1...8).map {
+            "    opt\($0)\t\t   =   --very-long-dash-flag-option-\($0)"
+        }.joined(separator: "\n")
+        try "func existing() {\n\(dashedExisting)\n}\n".write(to: repo.root.appending(path: "Legacy.SWIFT"), atomically: true, encoding: .utf8)
+        trackedFiles.append("Legacy.SWIFT")
+
+        try await repo.git.run(["add", "-A"], in: repo.root)
+        try await repo.git.run(["-c", "user.name=T", "-c", "user.email=t@x", "commit", "-qm", "Seed"], in: repo.root)
+
+        var diff = ScannedDiff()
+        diff.added = (1...8).map {
+            ScannedLine(file: "New.swift", line: $0, text: "    opt\($0) = --very-long-dash-flag-option-\($0)")
+        }
+        let findings = DuplicationScanner.scan(diff, worktree: repo.root, trackedFiles: trackedFiles, limit: 5, agentName: "Dev")
+        #expect(findings.count == 1)
+        #expect(findings.first?.value == 8)
+
+        // Non-git directory with >20 files cleanly falls back to in-process scan
+        let nonGit = FileManager.default.temporaryDirectory.appending(path: "dup-nongit-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: nonGit, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: nonGit) }
+        for i in 1...20 {
+            try "let f\(i) = \(i)\n".write(to: nonGit.appending(path: "Filler\(i).swift"), atomically: true, encoding: .utf8)
+        }
+        try "func existing() {\n\(dashedExisting)\n}\n".write(to: nonGit.appending(path: "Legacy.SWIFT"), atomically: true, encoding: .utf8)
+        let fallbackFindings = DuplicationScanner.scan(diff, worktree: nonGit, trackedFiles: trackedFiles, limit: 5, agentName: "Dev")
+        #expect(fallbackFindings.count == 1)
+        #expect(fallbackFindings.first?.value == 8)
     }
 }
 

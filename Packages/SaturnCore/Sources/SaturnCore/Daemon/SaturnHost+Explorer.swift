@@ -5,8 +5,14 @@ extension SaturnHost {
         router.register(ExplorerCommands.Get.self) { [unowned self] command in
             let project = try requireProject(command.projectID)
             let git = try requireGit(for: project)
+            let openTasks = ((try? database.tasks(projectId: command.projectID)) ?? []).filter { !$0.isClosed }
+            let summaries = driver.taskSummaries(for: openTasks)
             return try await explorerFailure {
-                try await explorer.snapshotInfo(project: project, git: git) { [driver] task in driver.taskSummary(task).stage.rawValue }
+                try await explorer.snapshotInfo(project: project, git: git) { [driver, summaries] task in
+                    if task.isClosed { return (task.closeReason == .dropped ? ChatStage.dropped : .done).rawValue }
+                    if let id = task.id, let summary = summaries[id] { return summary.stage.rawValue }
+                    return driver.taskSummary(task).stage.rawValue
+                }
             }
         }
         router.register(ExplorerCommands.Generate.self) { [unowned self] command in

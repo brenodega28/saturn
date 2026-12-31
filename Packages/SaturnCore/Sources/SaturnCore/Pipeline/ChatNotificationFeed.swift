@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import Observation
+import Synchronization
 
 public enum ChatNotificationEvent: String, CaseIterable, Sendable {
     case permissionCard
@@ -217,16 +218,36 @@ public struct ChatNotificationBaseline: Sendable, Equatable {
         return ChatNotificationBaseline(
             lastMessageId: try Int64.fetchOne(db, sql: "SELECT MAX(id) FROM chatMessage") ?? 0,
             lastRunId: try Int64.fetchOne(db, sql: "SELECT MAX(id) FROM run") ?? 0,
-            unfinishedRunIds: try Int64.fetchSet(db, Run.select(Column("id")).filter(!finished.contains(Column("status")))),
+            unfinishedRunIds: try Int64.fetchSet(db, Run.select(Column("id")).filter(!finished.contains(Column("status")) || Column("endedAt") == nil)),
             lastReplies: try AppDatabase.fetchLatestReplies(db, after: 0)
         )
     }
 }
 
-struct ChatNotificationSources {
+struct ChatNotificationWatermark: Sendable, Equatable {
+    var lastMessageId: Int64
+    var lastRunId: Int64
+    var unfinishedRunIds: Set<Int64>
+
+    init(baseline: ChatNotificationBaseline = ChatNotificationBaseline()) {
+        self.lastMessageId = baseline.lastMessageId
+        self.lastRunId = baseline.lastRunId
+        self.unfinishedRunIds = baseline.unfinishedRunIds
+    }
+}
+
+struct ChatNotificationSources: Sendable {
     var messages: [ChatMessage]
     var runs: [Run]
     var replies: [Int64: Int64]
+}
+
+struct ChatNotificationDelta: Sendable {
+    var sources: ChatNotificationSources
+    var nextLastMessageId: Int64
+    var nextLastRunId: Int64
+    var newUnfinishedRunIds: Set<Int64>
+    var finishedRunIds: Set<Int64>
 }
 
 extension AppDatabase {
@@ -264,6 +285,74 @@ extension AppDatabase {
             .fetchAll(db)
         return ChatNotificationSources(messages: messages, runs: runs, replies: try fetchLatestReplies(db, after: baseline.lastMessageId))
     }
+
+    static func fetchChatNotificationDelta(_ db: Database, after watermark: ChatNotificationWatermark) throws -> ChatNotificationDelta {
+        let maxMessageId = try Int64.fetchOne(db, sql: "SELECT MAX(id) FROM chatMessage") ?? 0
+        let messages: [ChatMessage]
+        let replies: [Int64: Int64]
+        if maxMessageId > watermark.lastMessageId {
+            messages = try ChatMessage
+                .filter(Column("id") > watermark.lastMessageId)
+                .filter(notifiedMessageKinds.map(\.rawValue).contains(Column("kind")))
+                .order(Column("id"))
+                .fetchAll(db)
+            replies = try fetchLatestReplies(db, after: watermark.lastMessageId)
+        } else {
+            messages = []
+            replies = [:]
+        }
+
+        let maxRunId = try Int64.fetchOne(db, sql: "SELECT MAX(id) FROM run") ?? 0
+        var finishedRuns: [Run] = []
+        var newUnfinishedRunIds: Set<Int64> = []
+        var finishedRunIds: Set<Int64> = []
+
+        if !watermark.unfinishedRunIds.isEmpty {
+            let sorted = watermark.unfinishedRunIds.sorted()
+            for start in stride(from: 0, to: sorted.count, by: 400) {
+                let chunk = Array(sorted[start..<min(start + 400, sorted.count)])
+                let done = try Run
+                    .filter(chunk.contains(Column("id")))
+                    .filter(finishedRunStatuses.map(\.rawValue).contains(Column("status")))
+                    .filter(Column("endedAt") != nil)
+                    .order(Column("id"))
+                    .fetchAll(db)
+                for run in done {
+                    finishedRuns.append(run)
+                    if let id = run.id { finishedRunIds.insert(id) }
+                }
+            }
+        }
+
+        if maxRunId > watermark.lastRunId {
+            let newRuns = try Run
+                .filter(Column("id") > watermark.lastRunId)
+                .order(Column("id"))
+                .fetchAll(db)
+            let finishedSet = Set(finishedRunStatuses)
+            for run in newRuns {
+                guard let id = run.id else { continue }
+                if finishedSet.contains(run.status), run.endedAt != nil {
+                    finishedRuns.append(run)
+                    finishedRunIds.insert(id)
+                } else {
+                    newUnfinishedRunIds.insert(id)
+                }
+            }
+        }
+
+        if finishedRuns.count > 1 {
+            finishedRuns.sort { ($0.id ?? 0) < ($1.id ?? 0) }
+        }
+
+        return ChatNotificationDelta(
+            sources: ChatNotificationSources(messages: messages, runs: finishedRuns, replies: replies),
+            nextLastMessageId: max(watermark.lastMessageId, maxMessageId),
+            nextLastRunId: max(watermark.lastRunId, maxRunId),
+            newUnfinishedRunIds: newUnfinishedRunIds,
+            finishedRunIds: finishedRunIds
+        )
+    }
 }
 
 @MainActor
@@ -277,11 +366,30 @@ public final class ChatNotificationFeed {
     @ObservationIgnored private let database: AppDatabase
     @ObservationIgnored private let turnEndWait: Duration
     @ObservationIgnored private var isStarted = false
+    @ObservationIgnored private var watermark = ChatNotificationWatermark()
+    @ObservationIgnored private var observationWatermark: WatermarkBox?
     @ObservationIgnored private var seenMessages: Set<Int64> = []
     @ObservationIgnored private var seenRuns: Set<Int64> = []
     @ObservationIgnored private var lastReplies: [Int64: Int64] = [:]
+    @ObservationIgnored private var observedReplies: [Int64: Int64] = [:]
     @ObservationIgnored private var pendingTurnEnds: [Int64: PendingTurnEnd] = [:]
     @ObservationIgnored private var cancellable: AnyDatabaseCancellable?
+
+    private final class WatermarkBox: Sendable {
+        private let state: Mutex<ChatNotificationWatermark>
+
+        init(_ initial: ChatNotificationWatermark) {
+            self.state = Mutex(initial)
+        }
+
+        func get() -> ChatNotificationWatermark {
+            state.withLock { $0 }
+        }
+
+        func set(_ next: ChatNotificationWatermark) {
+            state.withLock { $0 = next }
+        }
+    }
 
     private struct PendingTurnEnd {
         var liveRun: (Run) -> Run
@@ -311,6 +419,7 @@ public final class ChatNotificationFeed {
         isStarted = false
         cancellable?.cancel()
         cancellable = nil
+        observationWatermark = nil
         dropPendingTurnEnds()
     }
 
@@ -319,6 +428,7 @@ public final class ChatNotificationFeed {
         isPaused = true
         cancellable?.cancel()
         cancellable = nil
+        observationWatermark = nil
         dropPendingTurnEnds()
     }
 
@@ -326,6 +436,7 @@ public final class ChatNotificationFeed {
         guard isStarted else { return }
         cancellable?.cancel()
         cancellable = nil
+        observationWatermark = nil
         dropPendingTurnEnds()
         var missed: [Dated] = []
         do {
@@ -362,8 +473,9 @@ public final class ChatNotificationFeed {
         guard let reply = conversation.last, reply.kind == .agent,
               let replyIndex = messages.lastIndex(where: { $0.id == reply.id }) else { return nil }
         let turnStart = messages[..<replyIndex].lastIndex { $0.kind == .agent || $0.kind == .user }.map { $0 + 1 } ?? messages.startIndex
-        let turnRaisedCard = messages[turnStart..<replyIndex].contains { $0.kind == .proposal || $0.kind == .permission }
-        return turnRaisedCard ? nil : reply
+        let turn = messages[turnStart..<replyIndex]
+        let turnRaisedCard = turn.contains { $0.kind == .proposal || $0.kind == .permission }
+        return turnRaisedCard || RecoveryNote.isHandledQuietly(turn: turn) ? nil : reply
     }
 
     public func chatTurnEnded(taskId: Int64, liveRun: @escaping (Run) -> Run = { $0 }) {
@@ -385,6 +497,9 @@ public final class ChatNotificationFeed {
         guard let latest = messages.last(where: { $0.kind == .agent }), let latestID = latest.id,
               latestID > lastReplies[latest.taskId, default: 0] else { return false }
         lastReplies[latest.taskId] = latestID
+        if let observed = observedReplies[latest.taskId], observed <= latestID {
+            observedReplies.removeValue(forKey: latest.taskId)
+        }
         if let reply = Self.finalReply(in: messages, runs: runs), let notification = ChatNotification(message: reply) {
             onNew?([notification])
         }
@@ -408,29 +523,41 @@ public final class ChatNotificationFeed {
         }
     }
 
-    private func receive(_ sources: ChatNotificationSources) {
-        receive(messages: sources.messages, runs: sources.runs)
-        for (taskId, replyId) in sources.replies where replyId > lastReplies[taskId, default: 0] {
+    private func receive(_ delta: ChatNotificationDelta, box: WatermarkBox) {
+        guard observationWatermark === box else { return }
+        receive(messages: delta.sources.messages, runs: delta.sources.runs)
+        for (taskId, replyId) in delta.sources.replies where replyId > lastReplies[taskId, default: 0] {
+            observedReplies[taskId] = max(observedReplies[taskId] ?? 0, replyId)
             guard let pending = pendingTurnEnds.removeValue(forKey: taskId) else { continue }
             pending.expiry.cancel()
             considerTurnEnd(taskId: taskId, liveRun: pending.liveRun)
         }
+        watermark.lastMessageId = max(watermark.lastMessageId, delta.nextLastMessageId)
+        watermark.lastRunId = max(watermark.lastRunId, delta.nextLastRunId)
+        watermark.unfinishedRunIds.formUnion(delta.newUnfinishedRunIds.subtracting(seenRuns))
+        watermark.unfinishedRunIds.subtract(delta.finishedRunIds)
+        box.set(watermark)
     }
 
     private func observe() {
-        let baseline = baseline
-        let observation = ValueObservation.tracking { db in try AppDatabase.fetchChatNotificationSources(db, after: baseline) }
+        let box = WatermarkBox(watermark)
+        observationWatermark = box
+        let observation = ValueObservation.tracking { db in
+            try AppDatabase.fetchChatNotificationDelta(db, after: box.get())
+        }
         cancellable = observation.start(
             in: database.writer,
             scheduling: .immediate,
             onError: { [weak self] error in self?.lastError = error.localizedDescription },
-            onChange: { [weak self] sources in self?.receive(sources) }
+            onChange: { [weak self] delta in self?.receive(delta, box: box) }
         )
     }
 
     private func adopt(_ fresh: ChatNotificationBaseline) {
         baseline = fresh
+        watermark = ChatNotificationWatermark(baseline: fresh)
         lastReplies = fresh.lastReplies
+        observedReplies = [:]
         seenMessages = []
         seenRuns = []
     }
@@ -473,8 +600,20 @@ public final class ChatNotificationFeed {
     }
 
     private func fetchMissed(_ db: Database) throws -> Missed {
-        let sources = try AppDatabase.fetchChatNotificationSources(db, after: baseline)
-        let turns = try sources.replies
+        let sources = try AppDatabase.fetchChatNotificationSources(
+            db,
+            after: ChatNotificationBaseline(
+                lastMessageId: watermark.lastMessageId,
+                lastRunId: watermark.lastRunId,
+                unfinishedRunIds: watermark.unfinishedRunIds,
+                lastReplies: lastReplies
+            )
+        )
+        var replies = observedReplies
+        for (taskId, replyId) in sources.replies {
+            replies[taskId] = max(replies[taskId] ?? 0, replyId)
+        }
+        let turns = try replies
             .filter { $0.value > lastReplies[$0.key, default: 0] }
             .keys.sorted()
             .map { try AppDatabase.fetchOwnerTurnSources(db, taskId: $0) }

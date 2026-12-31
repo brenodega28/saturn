@@ -395,7 +395,7 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
         switch action {
         case .retry: return "Saturn is running the step again. End your turn now; Saturn tells you if it fails again."
         case .continue: return "Saturn allowed one more round. End your turn now; Saturn tells you if it stops again."
-        case .fail: return "The run is stopped as failed. Tell the user why in your reply."
+        case .fail: return "The run is stopped as failed. Tell the user why in your reply: what you tried and exactly what you need from them, if anything."
         }
     }
 

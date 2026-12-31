@@ -103,6 +103,15 @@ import Testing
         #expect(!(await PortProbe.isListening(port: port)))
     }
 
+    @Test func theLastOutputIsWhatTheAppPrintedNotSaturnsOwnLines() async throws {
+        let runner = makeRunner()
+        await runner.start(command: "echo working; echo; echo 'Error: broke' >&2; exit 3", in: folder, branch: "main", port: nil)
+        #expect(await eventually { runner.state == .stopped(exitCode: 3) })
+        #expect(runMessages.last == "exited with code 3")
+        #expect(["working", "Error: broke"].contains(runner.lastOutput?.message))
+        #expect(runner.memoryBytes == nil)
+    }
+
     @Test func passesPortAndStripsAgentSecrets() async throws {
         let runner = makeRunner()
         await runner.start(command: "echo \"port=$PORT saturn=$SATURN_PORT key=${ANTHROPIC_API_KEY:-none} entry=${CLAUDE_CODE_ENTRYPOINT:-none} cwd=$(pwd -P)\"", in: folder, branch: "main", port: 5181)

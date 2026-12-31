@@ -802,6 +802,9 @@ export interface AppInstance {
   startedAt?: ISODate | null
   exitCode?: number | null
   error?: string | null
+  framework?: string | null
+  memoryBytes?: number | null
+  lastLog?: AppLogLine | null
 }
 
 export interface AppLogLine {
@@ -813,6 +816,7 @@ export interface AppLogLine {
 export const APP_LIST = 'app.list'
 export const APP_START = 'app.start'
 export const APP_STOP = 'app.stop'
+export const APP_RESTART = 'app.restart'
 export const APP_LOGS = 'app.logs'
 
 export interface AppListArgs {
@@ -832,6 +836,11 @@ export interface AppStopArgs {
   name: string
 }
 
+export interface AppRestartArgs {
+  projectID: number
+  name: string
+}
+
 export interface AppLogsArgs {
   projectID: number
   name: string
@@ -842,6 +851,7 @@ export interface AppCommandResponses {
   'app.list': AppInstance[]
   'app.start': AppInstance
   'app.stop': AppInstance
+  'app.restart': AppInstance
   'app.logs': AppLogLine[]
 }
 

@@ -133,6 +133,7 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
 extension ProjectConfigLoader {
     public static func write(_ preferences: ProjectPreferences, repository: URL) throws {
         try writeYAML(preferences, to: ProjectPreferences.file(in: repository))
+        invalidateCache(for: repository)
     }
 }
 

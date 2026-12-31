@@ -79,6 +79,7 @@ public enum TranscriptLayout {
         let baseItems: [TranscriptItem]
         let latestTodos: [TodoItem]
         let baseSubagentIDs: Set<String>
+        let baseOrphanParents: Set<String>
         let baseEntryIDs: Set<Int>
         let baseMaxID: Int
         let trailingGroupKind: ToolKind?
@@ -88,6 +89,7 @@ public enum TranscriptLayout {
         let settledCount: Int
         let settledItems: [TranscriptItem]
         let settledSubagentIDs: Set<String>
+        let settledOrphanParents: Set<String>
         let settledEntryIDs: Set<Int>
         let settledMaxID: Int
 
@@ -98,6 +100,7 @@ public enum TranscriptLayout {
             baseItems: [TranscriptItem],
             latestTodos: [TodoItem],
             baseSubagentIDs: Set<String>,
+            baseOrphanParents: Set<String>,
             baseEntryIDs: Set<Int>,
             baseMaxID: Int,
             trailingGroupKind: ToolKind?,
@@ -106,6 +109,7 @@ public enum TranscriptLayout {
             settledCount: Int,
             settledItems: [TranscriptItem],
             settledSubagentIDs: Set<String>,
+            settledOrphanParents: Set<String>,
             settledEntryIDs: Set<Int>,
             settledMaxID: Int
         ) {
@@ -115,6 +119,7 @@ public enum TranscriptLayout {
             self.baseItems = baseItems
             self.latestTodos = latestTodos
             self.baseSubagentIDs = baseSubagentIDs
+            self.baseOrphanParents = baseOrphanParents
             self.baseEntryIDs = baseEntryIDs
             self.baseMaxID = baseMaxID
             self.trailingGroupKind = trailingGroupKind
@@ -123,6 +128,7 @@ public enum TranscriptLayout {
             self.settledCount = settledCount
             self.settledItems = settledItems
             self.settledSubagentIDs = settledSubagentIDs
+            self.settledOrphanParents = settledOrphanParents
             self.settledEntryIDs = settledEntryIDs
             self.settledMaxID = settledMaxID
         }
@@ -150,11 +156,15 @@ public enum TranscriptLayout {
         if live.id <= slot.baseMaxID && slot.baseEntryIDs.contains(live.id) {
             return SplitItems(prefix: slot.baseItems, trailing: nil)
         }
-        if case .tool(let tool) = live.content,
-           let parent = tool.parentToolUseID,
-           slot.baseSubagentIDs.contains(parent),
-           parent != tool.id {
-            return SplitItems(prefix: computeFull(entries, live: live), trailing: nil)
+        if case .tool(let tool) = live.content {
+            if let parent = tool.parentToolUseID,
+               slot.baseSubagentIDs.contains(parent),
+               parent != tool.id {
+                return SplitItems(prefix: computeFull(entries, live: live), trailing: nil)
+            }
+            if ToolKind(name: tool.name) == .subagent, slot.baseOrphanParents.contains(tool.id) {
+                return SplitItems(prefix: computeFull(entries, live: live), trailing: nil)
+            }
         }
         switch live.content {
         case .thinking(let block) where block.isFinished && isBlank(block.text):
@@ -171,11 +181,10 @@ public enum TranscriptLayout {
         }
     }
 
-    private static func cachedSlot(for entries: [TranscriptEntry]) -> MemoSlot {
+    private static func existingSlot(for entries: [TranscriptEntry]) -> MemoSlot? {
         let addr = bufferAddress(entries)
         let count = entries.count
-
-        let hit: MemoSlot? = memoCache.withLock { slots in
+        return memoCache.withLock { slots in
             if let idx = slots.firstIndex(where: { $0.baseAddress == addr && $0.count == count }) {
                 let slot = slots[idx]
                 if idx > 0 {
@@ -186,8 +195,13 @@ public enum TranscriptLayout {
             }
             return nil
         }
-        if let hit { return hit }
+    }
 
+    private static func cachedSlot(for entries: [TranscriptEntry]) -> MemoSlot {
+        if let hit = existingSlot(for: entries) { return hit }
+
+        let addr = bufferAddress(entries)
+        let count = entries.count
         let prefixSlot: MemoSlot? = memoCache.withLock { slots in
             slots.first { slot in
                 slot.settledCount > 0 && count >= slot.settledCount
@@ -233,11 +247,15 @@ public enum TranscriptLayout {
         if live.id <= slot.baseMaxID && slot.baseEntryIDs.contains(live.id) {
             return slot.baseItems
         }
-        if case .tool(let tool) = live.content,
-           let parent = tool.parentToolUseID,
-           slot.baseSubagentIDs.contains(parent),
-           parent != tool.id {
-            return nil
+        if case .tool(let tool) = live.content {
+            if let parent = tool.parentToolUseID,
+               slot.baseSubagentIDs.contains(parent),
+               parent != tool.id {
+                return nil
+            }
+            if ToolKind(name: tool.name) == .subagent, slot.baseOrphanParents.contains(tool.id) {
+                return nil
+            }
         }
         switch live.content {
         case .thinking(let block) where block.isFinished && isBlank(block.text):
@@ -270,11 +288,15 @@ public enum TranscriptLayout {
     private static func buildFromSettledPrefix(_ entries: [TranscriptEntry], slot: MemoSlot) -> MemoSlot? {
         let tail = entries[slot.settledCount...]
         for entry in tail {
-            if case .tool(let tool) = entry.content,
-               let parent = tool.parentToolUseID,
-               slot.settledSubagentIDs.contains(parent),
-               parent != tool.id {
-                return nil
+            if case .tool(let tool) = entry.content {
+                if let parent = tool.parentToolUseID,
+                   slot.settledSubagentIDs.contains(parent),
+                   parent != tool.id {
+                    return nil
+                }
+                if ToolKind(name: tool.name) == .subagent, slot.settledOrphanParents.contains(tool.id) {
+                    return nil
+                }
             }
         }
         var subagentIDs = slot.settledSubagentIDs
@@ -283,20 +305,25 @@ public enum TranscriptLayout {
                 subagentIDs.insert(tool.id)
             }
         }
+        var orphanParents = slot.settledOrphanParents
         var children: [String: [TranscriptEntry]] = [:]
         var topLevel: [TranscriptEntry] = []
         topLevel.reserveCapacity(tail.count)
         for entry in tail {
             if case .tool(let tool) = entry.content,
                let parent = tool.parentToolUseID,
-               subagentIDs.contains(parent),
                parent != tool.id {
-                children[parent, default: []].append(entry)
+                if subagentIDs.contains(parent) {
+                    children[parent, default: []].append(entry)
+                } else {
+                    orphanParents.insert(parent)
+                    topLevel.append(entry)
+                }
             } else {
                 topLevel.append(entry)
             }
         }
-        var visited: Set<String> = []
+        var visited = slot.settledSubagentIDs
         let (tailItems, trailingKind, trailingEntries, tailBeforeTrailing) = layoutWithTrailing(topLevel, children: children, visited: &visited)
         var baseItems = slot.settledItems
         baseItems.reserveCapacity(slot.settledItems.count + tailItems.count)
@@ -309,9 +336,9 @@ public enum TranscriptLayout {
             if entry.id > maxID { maxID = entry.id }
         }
 
-        let (settledCount, settledItems, settledSubs, settledIDs, settledMax) = computeSettled(
+        let (settledCount, settledItems, settledSubs, settledOrphans, settledIDs, settledMax) = computeSettled(
             entries: entries, baseItems: baseItems, existingSlot: slot,
-            baseSubagentIDs: subagentIDs, baseEntryIDs: entryIDs, baseMaxID: maxID,
+            baseSubagentIDs: subagentIDs, baseOrphanParents: orphanParents, baseEntryIDs: entryIDs, baseMaxID: maxID,
             trailingEntriesEmpty: trailingEntries.isEmpty
         )
         return MemoSlot(
@@ -321,6 +348,7 @@ public enum TranscriptLayout {
             baseItems: baseItems,
             latestTodos: computeLatestTodos(in: entries),
             baseSubagentIDs: subagentIDs,
+            baseOrphanParents: orphanParents,
             baseEntryIDs: entryIDs,
             baseMaxID: maxID,
             trailingGroupKind: trailingKind,
@@ -329,6 +357,7 @@ public enum TranscriptLayout {
             settledCount: settledCount,
             settledItems: settledItems,
             settledSubagentIDs: settledSubs,
+            settledOrphanParents: settledOrphans,
             settledEntryIDs: settledIDs,
             settledMaxID: settledMax
         )
@@ -346,24 +375,29 @@ public enum TranscriptLayout {
                 subagentIDs.insert(tool.id)
             }
         }
+        var orphanParents: Set<String> = []
         var children: [String: [TranscriptEntry]] = [:]
         var topLevel: [TranscriptEntry] = []
         topLevel.reserveCapacity(entries.count)
         for entry in entries {
             if case .tool(let tool) = entry.content,
                let parent = tool.parentToolUseID,
-               subagentIDs.contains(parent),
                parent != tool.id {
-                children[parent, default: []].append(entry)
+                if subagentIDs.contains(parent) {
+                    children[parent, default: []].append(entry)
+                } else {
+                    orphanParents.insert(parent)
+                    topLevel.append(entry)
+                }
             } else {
                 topLevel.append(entry)
             }
         }
         var visited: Set<String> = []
         let (baseItems, trailingKind, trailingEntries, itemsBeforeTrailing) = layoutWithTrailing(topLevel, children: children, visited: &visited)
-        let (settledCount, settledItems, settledSubs, settledIDs, settledMax) = computeSettled(
+        let (settledCount, settledItems, settledSubs, settledOrphans, settledIDs, settledMax) = computeSettled(
             entries: entries, baseItems: baseItems, existingSlot: nil,
-            baseSubagentIDs: subagentIDs, baseEntryIDs: entryIDs, baseMaxID: maxID,
+            baseSubagentIDs: subagentIDs, baseOrphanParents: orphanParents, baseEntryIDs: entryIDs, baseMaxID: maxID,
             trailingEntriesEmpty: trailingEntries.isEmpty
         )
         return MemoSlot(
@@ -373,6 +407,7 @@ public enum TranscriptLayout {
             baseItems: baseItems,
             latestTodos: computeLatestTodos(in: entries),
             baseSubagentIDs: subagentIDs,
+            baseOrphanParents: orphanParents,
             baseEntryIDs: entryIDs,
             baseMaxID: maxID,
             trailingGroupKind: trailingKind,
@@ -381,6 +416,7 @@ public enum TranscriptLayout {
             settledCount: settledCount,
             settledItems: settledItems,
             settledSubagentIDs: settledSubs,
+            settledOrphanParents: settledOrphans,
             settledEntryIDs: settledIDs,
             settledMaxID: settledMax
         )
@@ -391,10 +427,11 @@ public enum TranscriptLayout {
         baseItems: [TranscriptItem],
         existingSlot: MemoSlot?,
         baseSubagentIDs: Set<String>,
+        baseOrphanParents: Set<String>,
         baseEntryIDs: Set<Int>,
         baseMaxID: Int,
         trailingEntriesEmpty: Bool
-    ) -> (Int, [TranscriptItem], Set<String>, Set<Int>, Int) {
+    ) -> (Int, [TranscriptItem], Set<String>, Set<String>, Set<Int>, Int) {
         if trailingEntriesEmpty, let last = entries.last, !last.isStreaming {
             var lastIsSafe = true
             switch last.content {
@@ -406,13 +443,20 @@ public enum TranscriptLayout {
                 break
             }
             if lastIsSafe {
-                return (entries.count, baseItems, baseSubagentIDs, baseEntryIDs, baseMaxID)
+                return (entries.count, baseItems, baseSubagentIDs, baseOrphanParents, baseEntryIDs, baseMaxID)
             }
         }
         if let existingSlot {
-            return (existingSlot.settledCount, existingSlot.settledItems, existingSlot.settledSubagentIDs, existingSlot.settledEntryIDs, existingSlot.settledMaxID)
+            return (
+                existingSlot.settledCount,
+                existingSlot.settledItems,
+                existingSlot.settledSubagentIDs,
+                existingSlot.settledOrphanParents,
+                existingSlot.settledEntryIDs,
+                existingSlot.settledMaxID
+            )
         }
-        return (0, [], [], [], Int.min)
+        return (0, [], [], [], [], Int.min)
     }
 
     private static func computeFull(_ entries: [TranscriptEntry], live: TranscriptEntry?) -> [TranscriptItem] {
@@ -487,35 +531,42 @@ public enum TranscriptLayout {
     }
 
     public static func activity(_ entries: [TranscriptEntry], live: TranscriptEntry? = nil) -> SessionActivity {
+        let effectiveLive: TranscriptEntry?
         if let live {
-            switch live.content {
-            case .assistant(let text) where live.isStreaming: return .replying(text)
-            case .thinking(let block) where !block.isFinished: return .thinking(block)
-            case .tool(let tool) where !tool.isFinished: return .tool(tool)
-            default: break
+            let isDuplicate: Bool
+            if entries.isEmpty {
+                isDuplicate = false
+            } else if let slot = existingSlot(for: entries) {
+                isDuplicate = live.id <= slot.baseMaxID && slot.baseEntryIDs.contains(live.id)
+            } else {
+                isDuplicate = entries.contains { $0.id == live.id }
             }
-            if !entries.contains(where: { $0.id == live.id }) {
-                switch live.content {
+            effectiveLive = isDuplicate ? nil : live
+        } else {
+            effectiveLive = nil
+        }
+
+        guard let last = effectiveLive ?? entries.last else { return .working }
+        switch last.content {
+        case .assistant(let text) where last.isStreaming: return .replying(text)
+        case .thinking(let block) where !block.isFinished: return .thinking(block)
+        case .tool(let tool) where !tool.isFinished: return .tool(tool)
+        default:
+            if let effectiveLive {
+                switch effectiveLive.content {
                 case .user, .turnFinished, .notice, .interrupted: return .working
                 default: break
                 }
             }
-        } else if let last = entries.last {
-            switch last.content {
-            case .assistant(let text) where last.isStreaming: return .replying(text)
-            case .thinking(let block) where !block.isFinished: return .thinking(block)
-            case .tool(let tool) where !tool.isFinished: return .tool(tool)
-            default: break
+            for entry in entries.reversed() {
+                switch entry.content {
+                case .tool(let tool) where !tool.isFinished: return .tool(tool)
+                case .user, .turnFinished, .notice, .interrupted: return .working
+                default: continue
+                }
             }
+            return .working
         }
-        for entry in entries.reversed() {
-            switch entry.content {
-            case .tool(let tool) where !tool.isFinished: return .tool(tool)
-            case .user, .turnFinished, .notice, .interrupted: return .working
-            default: continue
-            }
-        }
-        return .working
     }
 
     public static func latestTodos(in entries: [TranscriptEntry]) -> [TodoItem] {

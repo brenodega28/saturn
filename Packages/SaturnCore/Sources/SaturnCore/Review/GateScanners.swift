@@ -264,6 +264,9 @@ enum DuplicationScanner {
     private static func prefilterCandidatesWithGitGrep(
         remainingTargets: Set<String>, extensions: Set<String>, trackedFiles: [String], worktree: URL
     ) -> [String]? {
+        guard FileManager.default.fileExists(atPath: worktree.appending(path: ".git").path) else {
+            return nil
+        }
         // Compute a compact hitting set of tokens: greedily cover remainingTargets by picking
         // the longest token that appears in the most uncovered windows.
         var windowTokens: [(key: String, tokens: [String])] = []
@@ -316,24 +319,28 @@ enum DuplicationScanner {
             args.append("-e")
             args.append(token)
         }
-        if extensions.count <= 16 {
+        let sortedExtensions = extensions.sorted()
+        let canUsePathspecs = sortedExtensions.count <= 16 && sortedExtensions.allSatisfy { ext in
+            !ext.isEmpty && ext.utf8.allSatisfy { b in
+                (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x5F || b == 0x2D
+            }
+        }
+        if canUsePathspecs {
             args.append("--")
-            for ext in extensions.sorted() {
-                args.append("*.\(ext)")
+            for ext in sortedExtensions {
+                args.append(":(icase)*.\(ext)")
             }
         }
         process.arguments = args
         let outPipe = Pipe()
-        let errPipe = Pipe()
         process.standardOutput = outPipe
-        process.standardError = errPipe
+        process.standardError = FileHandle.nullDevice
         do {
             try process.run()
         } catch {
             return nil
         }
         let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-        _ = errPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         if process.terminationStatus == 1 { return [] }
         guard process.terminationStatus == 0 else { return nil }

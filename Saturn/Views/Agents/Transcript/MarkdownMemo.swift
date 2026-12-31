@@ -6,7 +6,7 @@ final class MemoCache<Key: Hashable, Value> {
     private final class Node {
         let key: Key
         var value: Value
-        var prev: Node?
+        weak var prev: Node?
         var next: Node?
 
         init(key: Key, value: Value) {
@@ -57,6 +57,11 @@ final class MemoCache<Key: Hashable, Value> {
     }
 
     private func insertFront(key: Key, value: Value) {
+        if let existing = map[key] {
+            existing.value = value
+            moveToFront(existing)
+            return
+        }
         let node = Node(key: key, value: value)
         map[key] = node
         if let currentHead = head {

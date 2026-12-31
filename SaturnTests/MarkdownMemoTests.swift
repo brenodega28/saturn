@@ -127,5 +127,55 @@ struct MarkdownMemoTests {
         store.selectLine(LineTarget(side: .new, line: 1), in: entry1.id, extending: false)
         #expect(box0.selection == nil)
         #expect(box1.selection?.range == 1...1)
+
+        // Toggling layout clears selection
+        store.layout = .split
+        #expect(store.lineSelection == nil)
+        #expect(box1.selection == nil)
+
+        // Adding or removing pins updates pins(for:) and produces fresh CachedDiffRows
+        let pin2 = Pin(id: 3, runId: 1, agentId: 1, file: "src/auth/Login.swift", startLine: 1, endLine: 1, title: "New pin", explanation: "Check", status: .open, createdAt: .now, updatedAt: .now)
+        store.pins = [pinOnAuth, pin2, pinOutside]
+        #expect(store.pins(for: store.allPaths[0]).map(\.id) == [1, 3])
+        let rowsAfterPin = store.diffRows(for: entry0, pins: store.pins(for: store.allPaths[0]), lineLimit: 400)
+        #expect(rowsAfterPin !== rowsA)
+        #expect(rowsAfterPin.unified.count > rowsA.unified.count)
+
+        // Switching runs clears selection and boxes
+        store.selectLine(LineTarget(side: .new, line: 2), in: entry0.id, extending: false)
+        #expect(store.lineSelection != nil)
+        store.select(runID: 99)
+        #expect(store.lineSelection == nil)
+        #expect(box0.selection == nil)
+    }
+
+    @Test func memoCacheReleasesNodesWithoutRetainCycles() {
+        final class Box {}
+        weak var weakA: Box?
+        weak var weakB: Box?
+        do {
+            let cache = MemoCache<String, Box>(capacity: 4)
+            let a = Box()
+            let b = Box()
+            weakA = a
+            weakB = b
+            _ = cache.value(for: "a") { a }
+            _ = cache.value(for: "b") { b }
+            #expect(cache.get("a") === a)
+            #expect(cache.count == 2)
+        }
+        #expect(weakA == nil)
+        #expect(weakB == nil)
+    }
+
+    @Test func streamingCodeBlockHighlightMatchesCompletedAtLimitAndWithUnicode() {
+        let unicode = "let icon = \"1\u{FE0F}\u{20E3} café 🚀\"\n// 注释\nlet x = 42"
+        #expect(CodeBlockView.highlighted(unicode, language: .swift, isStreaming: true) == CodeBlockView.highlighted(unicode, language: .swift, isStreaming: false))
+
+        let limit = CodeBlockView.highlightLineLimit
+        let atLimit = Array(repeating: "let x = 1", count: limit).joined(separator: "\n")
+        let overLimitTrailingNewline = atLimit + "\n"
+        #expect(CodeBlockView.highlighted(atLimit, language: .swift, isStreaming: true) == CodeBlockView.highlighted(atLimit, language: .swift, isStreaming: false))
+        #expect(CodeBlockView.highlighted(overLimitTrailingNewline, language: .swift, isStreaming: true) == CodeBlockView.highlighted(overLimitTrailingNewline, language: .swift, isStreaming: false))
     }
 }

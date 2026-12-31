@@ -201,5 +201,14 @@ import Testing
         #expect(!hugeTextDiff.isBinary)
         #expect(!hugeTextDiff.hunks.isEmpty)
         #expect(hugeTextDiff.patch.utf8.count <= RunChanges.maxUntrackedPreviewBytes + 200_000)
+
+        // Symlink to a >8 KB text file reads full target content instead of stopping at symlink metadata size
+        let targetLines = (1...500).map { "line-\($0) payload text 0123456789" }.joined(separator: "\n") + "\n"
+        let targetURL = dir.appending(path: "target.txt")
+        try targetLines.write(to: targetURL, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: dir.appending(path: "link.txt"), withDestinationURL: targetURL)
+        let linkDiff = RunChanges.untrackedFile("link.txt", in: dir)
+        #expect(!linkDiff.isBinary)
+        #expect(linkDiff.hunks.first?.lines.count == 500)
     }
 }

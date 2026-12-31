@@ -7,7 +7,7 @@ private struct CompiledPathGlob: Sendable {
         case directoryPrefix([UInt8])      // dir/**
         case basenameSuffix([UInt8])       // *.ext
         case exact([UInt8])                // literal path without wildcards
-        case general([UInt8])              // general UTF-8 glob matcher
+        case general([Character])          // general Character glob matcher (Unicode-exact for '?')
     }
 
     private let kind: FastKind
@@ -43,7 +43,7 @@ private struct CompiledPathGlob: Sendable {
             self.kind = .exact(Array(directoryPattern.utf8))
             return
         }
-        self.kind = .general(Array(directoryPattern.utf8))
+        self.kind = .general(Array(directoryPattern))
     }
 
     func matches(_ path: String) -> Bool {
@@ -68,25 +68,28 @@ private struct CompiledPathGlob: Sendable {
             if matchesBasename { return Self.basename(of: slice).elementsEqual(literal) }
             return false
         case .general(let pat):
-            if Self.matchGlob(pat, Array(slice)) { return true }
-            if matchesBasename {
-                let base = Self.basename(of: slice)
-                if base.startIndex != slice.startIndex {
-                    return Self.matchGlob(pat, Array(base))
-                }
+            let normalized = path[start...]
+            if Self.matchGlob(pat, Array(normalized)) { return true }
+            if matchesBasename, let name = normalized.split(separator: "/").last {
+                return Self.matchGlob(pat, Array(name))
             }
             return false
         }
     }
 
     private static func basename(of slice: String.UTF8View.SubSequence) -> String.UTF8View.SubSequence {
-        var i = slice.endIndex
+        var end = slice.endIndex
+        while end > slice.startIndex {
+            let prev = slice.index(before: end)
+            if slice[prev] == 0x2F { end = prev } else { break }
+        }
+        var i = end
         while i > slice.startIndex {
             let prev = slice.index(before: i)
-            if slice[prev] == 0x2F { return slice[i..<slice.endIndex] }
+            if slice[prev] == 0x2F { return slice[i..<end] }
             i = prev
         }
-        return slice
+        return slice[slice.startIndex..<end]
     }
 
     private static func matchesSegment(_ slice: String.UTF8View.SubSequence, segment: [UInt8]) -> Bool {
@@ -115,76 +118,59 @@ private struct CompiledPathGlob: Sendable {
         return false
     }
 
-    private static func matchGlob(_ pattern: [UInt8], _ text: [UInt8]) -> Bool {
-        var pi = 0, ti = 0
-        var stack: [(Int, Int)] = []
-        let pn = pattern.count, tn = text.count
+    private static func matchGlob(_ pattern: [Character], _ text: [Character]) -> Bool {
+        let pn = pattern.count
+        let tn = text.count
+        let stride = tn + 1
+        var stack: [(Int, Int)] = [(0, 0)]
+        var visited = Set<Int>()
+        visited.insert(0)
 
-        while true {
-            if pi < pn {
-                let c = pattern[pi]
-                if c == 0x2A { // '*'
-                    if pi + 1 < pn && pattern[pi + 1] == 0x2A {
-                        // '**'
-                        if pi + 2 < pn && pattern[pi + 2] == 0x2F {
-                            // '**/' matches zero or more directories (`(?:.*/)?`)
-                            let nextPi = pi + 3
-                            // Try matching zero directories first; backtrack to consume up to next '/'
-                            var scan = ti
-                            while scan < tn {
-                                if text[scan] == 0x2F {
-                                    stack.append((nextPi, scan + 1))
-                                }
-                                scan += 1
-                            }
-                            pi = nextPi
-                            continue
-                        } else {
-                            // '**' matches anything (`.*`)
-                            let nextPi = pi + 2
-                            if nextPi == pn { return true }
-                            for pos in (ti...tn).reversed() {
-                                stack.append((nextPi, pos))
-                            }
-                            if let next = stack.popLast() {
-                                pi = next.0; ti = next.1; continue
-                            }
-                            return false
-                        }
-                    } else {
-                        // Single '*' matches `[^/]*`
-                        let nextPi = pi + 1
-                        var scan = ti
-                        var positions: [Int] = [ti]
-                        while scan < tn && text[scan] != 0x2F {
-                            scan += 1
-                            positions.append(scan)
-                        }
-                        for pos in positions.reversed() {
-                            stack.append((nextPi, pos))
-                        }
-                        if let next = stack.popLast() {
-                            pi = next.0; ti = next.1; continue
-                        }
-                        return false
-                    }
-                } else if c == 0x3F { // '?' matches `[^/]`
-                    if ti < tn && text[ti] != 0x2F {
-                        pi += 1; ti += 1; continue
-                    }
-                } else if ti < tn && text[ti] == c {
-                    pi += 1; ti += 1; continue
-                }
-            } else if ti == tn {
-                return true
-            }
-
-            if let next = stack.popLast() {
-                pi = next.0; ti = next.1
-            } else {
-                return false
+        @inline(__always)
+        func push(_ p: Int, _ t: Int) {
+            let key = p * stride + t
+            if visited.insert(key).inserted {
+                stack.append((p, t))
             }
         }
+
+        while let (pi, ti) = stack.popLast() {
+            if pi == pn {
+                if ti == tn { return true }
+                continue
+            }
+            let c = pattern[pi]
+            if c == "*" {
+                if pi + 1 < pn && pattern[pi + 1] == "*" {
+                    if pi + 2 < pn && pattern[pi + 2] == "/" {
+                        // '**/' matches `(?:.*/)?`
+                        let nextPi = pi + 3
+                        var scan = ti
+                        while scan < tn {
+                            if text[scan] == "/" { push(nextPi, scan + 1) }
+                            scan += 1
+                        }
+                        push(nextPi, ti)
+                    } else {
+                        // '**' matches `.*`
+                        let nextPi = pi + 2
+                        if nextPi == pn { return true }
+                        push(nextPi, ti)
+                        if ti < tn { push(pi, ti + 1) }
+                    }
+                } else {
+                    // '*' matches `[^/]*`
+                    let nextPi = pi + 1
+                    push(nextPi, ti)
+                    if ti < tn && text[ti] != "/" { push(pi, ti + 1) }
+                }
+            } else if c == "?" {
+                if ti < tn && text[ti] != "/" { push(pi + 1, ti + 1) }
+            } else if ti < tn && text[ti] == c {
+                push(pi + 1, ti + 1)
+            }
+        }
+        return false
     }
 }
 

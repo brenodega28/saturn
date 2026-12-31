@@ -70,7 +70,7 @@ enum CodeStyle {
         var cursor = result.startIndex
         for token in CodeTokenizer.tokens(line, language: language) {
             let next = result.utf8.index(cursor, offsetBy: token.text.utf8.count)
-            if token.kind != .plain {
+            if next > cursor, token.kind != .plain {
                 result[cursor..<next].foregroundColor = color(token.kind)
                 switch token.kind {
                 case .keyword, .function, .heading: result[cursor..<next].font = semiboldCodeFont

@@ -348,6 +348,18 @@ struct CodeBlockView: View {
         let utf8 = code.utf8
         let start = utf8.index(utf8.startIndex, offsetBy: state.committedBytes.count)
         let end = utf8.endIndex
+
+        var newNewlines = 0
+        for b in utf8[start..<end] where b == 0x0A {
+            newNewlines += 1
+            if state.committedLines + newNewlines + 1 > highlightLineLimit {
+                return plainAttributed(code)
+            }
+        }
+        if state.committedLines + newNewlines + 1 > highlightLineLimit {
+            return plainAttributed(code)
+        }
+
         var lineStart = start
         var cursor = start
         var newlyCommittedEnd = start
@@ -356,9 +368,6 @@ struct CodeBlockView: View {
         while cursor < end {
             if utf8[cursor] == 0x0A { // '\n'
                 state.committedLines += 1
-                if state.committedLines > highlightLineLimit {
-                    return plainAttributed(code)
-                }
                 let line = String(code[lineStart..<cursor])
                 state.committedAttributed.append(CodeStyle.highlighted(line, language: state.language))
                 state.committedAttributed.append(newlineAttr)
@@ -376,9 +385,6 @@ struct CodeBlockView: View {
 
         if lineStart == end {
             return state.committedAttributed
-        }
-        if state.committedLines + 1 > highlightLineLimit {
-            return plainAttributed(code)
         }
         let tailLine = String(code[lineStart..<end])
         let tailAttr = CodeStyle.highlighted(tailLine, language: state.language)

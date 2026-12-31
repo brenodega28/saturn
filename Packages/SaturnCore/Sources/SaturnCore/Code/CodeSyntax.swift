@@ -187,7 +187,7 @@ public enum CodeTokenizer {
         guard !line.isEmpty else { return [] }
         let utf8 = line.utf8
         let end = utf8.endIndex
-        let trimStart = skipHorizontalSpace(in: line, from: utf8.startIndex)
+        let trimStart = skipHorizontalWhitespace(in: line, from: utf8.startIndex)
         if trimStart < end {
             let first = utf8[trimStart]
             if first == 0x23 { return [CodeToken(line, .comment)] }
@@ -361,15 +361,15 @@ public enum CodeTokenizer {
                 }
             }
 
-            if isAsciiDigit(b) {
+            if isAsciiDigit(b), isSingleByteCharacter(in: line, at: index) {
                 flushRun(to: index)
                 var scan = utf8.index(after: index)
-                while scan < end, isAsciiDigit(utf8[scan]) { scan = utf8.index(after: scan) }
+                while scan < end, isAsciiDigit(utf8[scan]), isSingleByteCharacter(in: line, at: scan) { scan = utf8.index(after: scan) }
                 if scan < end, utf8[scan] == 0x2E {
                     let afterDot = utf8.index(after: scan)
-                    if afterDot < end, isAsciiDigit(utf8[afterDot]) {
+                    if afterDot < end, isAsciiDigit(utf8[afterDot]), isSingleByteCharacter(in: line, at: afterDot) {
                         scan = utf8.index(after: afterDot)
-                        while scan < end, isAsciiDigit(utf8[scan]) { scan = utf8.index(after: scan) }
+                        while scan < end, isAsciiDigit(utf8[scan]), isSingleByteCharacter(in: line, at: scan) { scan = utf8.index(after: scan) }
                     }
                 }
                 tokens.append(CodeToken(String(line[index..<scan]), .number))
@@ -420,10 +420,17 @@ public enum CodeTokenizer {
             }
 
             if b < 0x80 {
-                let isWS = isAsciiWhitespace(b)
-                appendRun(isWS ? .plain : .punctuation, from: index)
-                if !isWS { previousWord = "" }
-                index = utf8.index(after: index)
+                if isSingleByteCharacter(in: line, at: index) {
+                    let isWS = isAsciiWhitespace(b)
+                    appendRun(isWS ? .plain : .punctuation, from: index)
+                    if !isWS { previousWord = "" }
+                    index = utf8.index(after: index)
+                } else {
+                    let isWS = line[index].isWhitespace
+                    appendRun(isWS ? .plain : .punctuation, from: index)
+                    if !isWS { previousWord = "" }
+                    index = line.index(after: index)
+                }
             } else {
                 let scalar = line.unicodeScalars[index]
                 if scalar.properties.generalCategory == .decimalNumber {
@@ -536,11 +543,32 @@ public enum CodeTokenizer {
         return i
     }
 
-    private static func skipHorizontalSpace(in line: String, from start: String.UTF8View.Index) -> String.UTF8View.Index {
+    @inline(__always)
+    private static func isSingleByteCharacter(in line: String, at index: String.UTF8View.Index) -> Bool {
+        let next = line.utf8.index(after: index)
+        if next == line.utf8.endIndex { return true }
+        let nb = line.utf8[next]
+        if nb < 0x80 {
+            return !(line.utf8[index] == 0x0D && nb == 0x0A)
+        }
+        return line.index(after: index) == next
+    }
+
+    private static func skipHorizontalWhitespace(in line: String, from start: String.UTF8View.Index) -> String.UTF8View.Index {
         let utf8 = line.utf8
         let end = utf8.endIndex
         var i = start
-        while i < end, utf8[i] == 0x20 || utf8[i] == 0x09 { i = utf8.index(after: i) }
+        while i < end {
+            let b = utf8[i]
+            if b < 0x80 {
+                guard b == 0x20 || b == 0x09 else { break }
+                i = utf8.index(after: i)
+            } else {
+                let scalar = line.unicodeScalars[i]
+                guard scalar.properties.generalCategory == .spaceSeparator else { break }
+                i = line.unicodeScalars.index(after: i)
+            }
+        }
         return i
     }
 }

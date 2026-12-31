@@ -91,6 +91,7 @@ final class CodeBrowser {
     private var fetching: Set<String> = []
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var symbolIndexTask: Task<Void, Never>?
+    @ObservationIgnored private var symbolIndexGeneration = 0
 
     private init(project: Project, workspace: DaemonWorkspace) {
         self.project = project
@@ -144,6 +145,7 @@ final class CodeBrowser {
             loadError = nil
             documents = [:]
             outlines = [:]
+            symbolIndexGeneration += 1
             symbolIndexTask?.cancel()
             symbolIndexTask = nil
             symbolIndex = nil
@@ -347,6 +349,7 @@ final class CodeBrowser {
               let source, let files = snapshot?.files else { return }
         let root = source.root
         let sourceID = source.id
+        let generation = symbolIndexGeneration
         let paths = Array(files.prefix(4000))
         symbolIndexTask = Task.detached(priority: .userInitiated) { [weak self] in
             var index: [(path: String, symbol: CodeSymbol)] = []
@@ -362,7 +365,7 @@ final class CodeBrowser {
             guard !Task.isCancelled else { return }
             let finished = index
             await MainActor.run { [weak self] in
-                guard let self, self.source?.id == sourceID else { return }
+                guard let self, self.source?.id == sourceID, self.symbolIndexGeneration == generation else { return }
                 self.symbolIndex = finished
                 self.symbolIndexTask = nil
             }

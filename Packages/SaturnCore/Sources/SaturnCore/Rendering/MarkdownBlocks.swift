@@ -617,6 +617,7 @@ private struct LineParser {
     @inline(__always)
     private static func isBlank(_ line: String) -> Bool {
         for b in line.utf8 {
+            if b >= 0x80 { return line.trimmingCharacters(in: .whitespaces).isEmpty }
             if b != 0x20 && b != 0x09 { return false }
         }
         return true

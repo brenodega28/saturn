@@ -170,8 +170,8 @@ final class ChangesStore {
     private(set) var runAgentsByID: [Int64: Agent] = [:]
     private(set) var runReviews: RunReviews = .empty
 
-    @ObservationIgnored private var tiersByPath: [String: RiskTier] = [:]
-    @ObservationIgnored private var pinsByPath: [String: [Pin]] = [:]
+    private(set) var tiersByPath: [String: RiskTier] = [:]
+    private(set) var pinsByPath: [String: [Pin]] = [:]
     @ObservationIgnored private var selectionBoxes: [String: EntrySelectionBox] = [:]
     @ObservationIgnored private var diffRowsCache: [DiffRowsKey: CachedDiffRows] = [:]
     @ObservationIgnored private var isBatchUpdating = false
@@ -204,6 +204,7 @@ final class ChangesStore {
         diffRowsCache.removeAll(keepingCapacity: true)
         isBatchUpdating = false
         clearLineSelection()
+        selectionBoxes.removeAll(keepingCapacity: true)
         recomputePathsAndTiers()
         recomputePinDerivedState()
     }
@@ -285,6 +286,7 @@ final class ChangesStore {
 
         recomputePathsAndTiers()
         recomputePinDerivedState()
+        pruneStaleLineSelection()
         for path in allPaths where tier(of: path.path) == .low && !viewed.contains(path.path) {
             collapsed.insert(path.path)
         }
@@ -300,6 +302,15 @@ final class ChangesStore {
         isBatchUpdating = false
         recomputePathsAndTiers()
         recomputePinDerivedState()
+        pruneStaleLineSelection()
+    }
+
+    private func pruneStaleLineSelection() {
+        guard let activeEntryID = lineSelection?.entryID else { return }
+        let stillExists = allPaths.contains { path in
+            path.diffs.contains { $0.id == activeEntryID }
+        }
+        if !stillExists { clearLineSelection() }
     }
 
     func diffRows(for entry: BranchFileDiff, pins: [Pin], lineLimit: Int?) -> CachedDiffRows {
@@ -366,15 +377,15 @@ final class ChangesStore {
                 outside.append(pin)
             }
         }
+        if pinsByPath != byPath {
+            diffRowsCache.removeAll(keepingCapacity: true)
+        }
         pinsByPath = byPath
         pinsOutsideChanges = outside
     }
 
     func tier(of path: String) -> RiskTier {
-        if let cached = tiersByPath[path] { return cached }
-        let computed = policy.riskTiers.tier(of: path, labels: labels)
-        tiersByPath[path] = computed
-        return computed
+        tiersByPath[path] ?? policy.riskTiers.tier(of: path, labels: labels)
     }
 
     var unviewedCoreFiles: [ChangedPath] {

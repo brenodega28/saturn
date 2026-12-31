@@ -170,7 +170,6 @@ public struct RunChanges: Sendable {
             }
         } else {
             let url = worktree.appending(path: path)
-            let fileSize = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
             guard let handle = try? FileHandle(forReadingFrom: url) else {
                 file.patch = patch.joined(separator: "\n")
                 return file
@@ -178,18 +177,20 @@ public struct RunChanges: Sendable {
             defer { try? handle.close() }
             let head = (try? handle.read(upToCount: binaryCheckBytes)) ?? Data()
             if head.contains(0) { return markBinary() }
-            if fileSize <= binaryCheckBytes || head.count < binaryCheckBytes {
+            if head.count < binaryCheckBytes {
                 data = head
                 wasTruncated = false
             } else {
-                let remaining = max(0, min(fileSize, maxUntrackedPreviewBytes) - head.count)
-                let tail = remaining > 0 ? ((try? handle.read(upToCount: remaining)) ?? Data()) : Data()
+                let remainingBudget = max(0, maxUntrackedPreviewBytes - head.count)
+                let tailProbe = (try? handle.read(upToCount: remainingBudget + 1)) ?? Data()
+                let truncated = tailProbe.count > remainingBudget
+                let tail = truncated ? tailProbe.prefix(remainingBudget) : tailProbe
                 var combined = Data()
                 combined.reserveCapacity(head.count + tail.count)
                 combined.append(head)
                 combined.append(tail)
                 data = combined
-                wasTruncated = fileSize > maxUntrackedPreviewBytes
+                wasTruncated = truncated
             }
         }
 

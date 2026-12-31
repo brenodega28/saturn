@@ -245,4 +245,106 @@ import Testing
         let replaced = resetParser.parse("## Replaced\n\nNew content")
         #expect(replaced == MarkdownParser.blocks("## Replaced\n\nNew content"))
     }
+
+    @Test func incrementalParserAdversarialFuzzMatchesFullParse() {
+        let adversarial = [
+            "#",
+            "##   ",
+            "# ###",
+            "### Title   ###   ",
+            "####### Not a heading",
+            "Setext-like title",
+            "===",
+            "Another line",
+            "---",
+            "    indented code-like paragraph",
+            "    second indented line",
+            "\u{00A0}\u{3000}",
+            "Paragraph right before table",
+            "| Col 1 | Col 2 |",
+            "|:---|---:|",
+            "| cell 🚀 | café \\| bar |",
+            "",
+            "- loose item one",
+            "  indented continuation",
+            "",
+            "  - nested loose child",
+            "",
+            "- - -",
+            "- new list after rule",
+            "",
+            "1. ordered item",
+            "",
+            "2) second ordered",
+            "1234567890. ten digits is not list",
+            "",
+            "> Multi-paragraph quote 1",
+            ">",
+            "> > Nested quote",
+            "> - quoted list",
+            "Paragraph immediately after quote",
+            "",
+            "~~~ts",
+            "const a = `hello`;",
+            "```",
+            "~~~",
+            "",
+            "`````swift",
+            "````",
+            "let emoji = \"👨‍👩‍👧‍👦\"",
+            "````",
+            "`````",
+            "",
+            "```python",
+            "# unclosed fence at end of stream",
+            "def f(): return 1",
+        ].joined(separator: "\n")
+
+        let scalarBoundaries = Array(adversarial.unicodeScalars.indices) + [adversarial.endIndex]
+
+        // 1. Every single scalar boundary (1-scalar streaming)
+        var oneByOne = IncrementalMarkdownParser()
+        for end in scalarBoundaries {
+            let prefix = String(adversarial[..<end])
+            #expect(oneByOne.parse(prefix) == MarkdownParser.blocks(prefix))
+        }
+
+        // 2. Deterministic pseudo-random chunk sizes across 5 seeds
+        for seed in UInt64(1)...5 {
+            var state = seed &* 6364136223846793005 &+ 1
+            var parser = IncrementalMarkdownParser()
+            var pos = 0
+            while pos < scalarBoundaries.count - 1 {
+                state = state &* 6364136223846793005 &+ 1442695040888963407
+                let step = Int((state >> 33) % 23) + 1
+                pos = min(scalarBoundaries.count - 1, pos + step)
+                let prefix = String(adversarial[..<scalarBoundaries[pos]])
+                #expect(parser.parse(prefix) == MarkdownParser.blocks(prefix), "seed=\(seed) pos=\(pos)")
+            }
+        }
+
+        // 3. CRLF streaming cut directly between \r and \n at every single line break
+        let crlf = adversarial.replacingOccurrences(of: "\n", with: "\r\n")
+        var crlfParser = IncrementalMarkdownParser()
+        let crlfUtf8 = crlf.utf8
+        var idx = crlfUtf8.startIndex
+        while idx < crlfUtf8.endIndex {
+            let b = crlfUtf8[idx]
+            idx = crlfUtf8.index(after: idx)
+            if b == 0x0D || b == 0x0A {
+                let prefix = String(crlf[..<idx])
+                #expect(crlfParser.parse(prefix) == MarkdownParser.blocks(prefix))
+            }
+        }
+        #expect(crlfParser.parse(crlf) == MarkdownParser.blocks(crlf))
+
+        // 4. Shrinking and prefix mutation safely fall back to exact full parse
+        var editParser = IncrementalMarkdownParser()
+        let fullBlocks = editParser.parse(adversarial)
+        #expect(fullBlocks == MarkdownParser.blocks(adversarial))
+        let shrunk = String(adversarial.prefix(adversarial.count / 3))
+        #expect(editParser.parse(shrunk) == MarkdownParser.blocks(shrunk))
+        let mutated = "X" + String(adversarial.dropFirst())
+        #expect(editParser.parse(mutated) == MarkdownParser.blocks(mutated))
+    }
 }

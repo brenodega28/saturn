@@ -76,6 +76,33 @@ import Testing
             }
             #expect(custom.tier(of: sample) == expected, "tier mismatch for \(sample)")
         }
+
+        // Unicode '?' and pathological backtracking globs match PathGlob exactly
+        let unicodeAndComplex = ReviewPolicy.RiskTiers(
+            core: ["caf?.txt", "**/a/b/**", "**/**", "src/*a*a*a*a*b.swift"],
+            low: ["*.md", "dir/sub/*.log"]
+        )
+        let extraSamples = [
+            "café.txt",
+            "cafe.txt",
+            "cafee.txt",
+            "x/a/b/c.swift",
+            "a/b/c.swift",
+            "a/b",
+            "dir/foo.md/",
+            "src/" + String(repeating: "a", count: 40) + ".swift",
+            "src/aaabaaab.swift",
+        ]
+        for sample in extraSamples {
+            let expected: RiskTier = if unicodeAndComplex.core.contains(where: { PathGlob($0).matches(sample) }) {
+                .core
+            } else if unicodeAndComplex.low.contains(where: { PathGlob($0).matches(sample) }) {
+                .low
+            } else {
+                .standard
+            }
+            #expect(unicodeAndComplex.tier(of: sample) == expected, "tier mismatch for \(sample)")
+        }
     }
 
     @Test func reviewYAMLOverridesOnlyWhatItSets() throws {
@@ -164,6 +191,49 @@ import Testing
         selfDup.added = blockA + blockB
         let selfFindings = DuplicationScanner.scan(selfDup, worktree: dir, trackedFiles: [], limit: 5, agentName: "Dev")
         #expect(selfFindings.count == 2)
+    }
+
+    @Test func duplicationScannerGitGrepPrefilterHandlesLeadingDashWhitespaceAndCaseInsensitiveExt() async throws {
+        let repo = try await TestRepository.make()
+        defer { repo.delete() }
+
+        // Create >16 tracked files to force the git grep prefilter path
+        var trackedFiles: [String] = []
+        for i in 1...20 {
+            let name = "Filler\(i).swift"
+            try "let fillerValue\(i) = \(i)\n".write(to: repo.root.appending(path: name), atomically: true, encoding: .utf8)
+            trackedFiles.append(name)
+        }
+
+        // File with uppercase extension, leading-dash longest tokens (so git grep receives `-e --...`), and tabs/multiple spaces
+        let dashedExisting = (1...8).map {
+            "    opt\($0)\t\t   =   --very-long-dash-flag-option-\($0)"
+        }.joined(separator: "\n")
+        try "func existing() {\n\(dashedExisting)\n}\n".write(to: repo.root.appending(path: "Legacy.SWIFT"), atomically: true, encoding: .utf8)
+        trackedFiles.append("Legacy.SWIFT")
+
+        try await repo.git.run(["add", "-A"], in: repo.root)
+        try await repo.git.run(["-c", "user.name=T", "-c", "user.email=t@x", "commit", "-qm", "Seed"], in: repo.root)
+
+        var diff = ScannedDiff()
+        diff.added = (1...8).map {
+            ScannedLine(file: "New.swift", line: $0, text: "    opt\($0) = --very-long-dash-flag-option-\($0)")
+        }
+        let findings = DuplicationScanner.scan(diff, worktree: repo.root, trackedFiles: trackedFiles, limit: 5, agentName: "Dev")
+        #expect(findings.count == 1)
+        #expect(findings.first?.value == 8)
+
+        // Non-git directory with >20 files cleanly falls back to in-process scan
+        let nonGit = FileManager.default.temporaryDirectory.appending(path: "dup-nongit-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: nonGit, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: nonGit) }
+        for i in 1...20 {
+            try "let f\(i) = \(i)\n".write(to: nonGit.appending(path: "Filler\(i).swift"), atomically: true, encoding: .utf8)
+        }
+        try "func existing() {\n\(dashedExisting)\n}\n".write(to: nonGit.appending(path: "Legacy.SWIFT"), atomically: true, encoding: .utf8)
+        let fallbackFindings = DuplicationScanner.scan(diff, worktree: nonGit, trackedFiles: trackedFiles, limit: 5, agentName: "Dev")
+        #expect(fallbackFindings.count == 1)
+        #expect(fallbackFindings.first?.value == 8)
     }
 }
 

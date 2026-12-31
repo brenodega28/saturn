@@ -169,10 +169,12 @@ public struct CodeWorkspace: Sendable {
 
     public func search(_ needle: String, in files: [String], limit: Int = 200) async -> [CodeSearchHit] {
         let query = needle.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !query.isEmpty else { return [] }
+        guard !query.isEmpty, limit > 0, !query.contains("\n") else { return [] }
         if git.isRemote { return await remoteSearch(query, limit: limit) }
         guard !files.isEmpty else { return [] }
-        if let result = try? await git.execute(["grep", "--untracked", "-z", "-n", "-I", "-i", "-F", "-e", query], in: root) {
+        if query.utf8.allSatisfy({ $0 < 0x80 }),
+           FileManager.default.fileExists(atPath: root.appending(path: ".git").path),
+           let result = try? await git.execute(["grep", "--untracked", "-z", "-n", "-I", "-i", "-F", "-e", query], in: root) {
             if result.exitCode == 1 { return [] }
             if result.exitCode == 0 {
                 return Self.parseGrep(result.standardOutput, query: query, limit: limit, allowedFiles: Set(files))

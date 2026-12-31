@@ -280,4 +280,55 @@ import Testing
         #expect(shape(withSubChild).last == "subagent:6[tool:Read]")
         #expect(TranscriptLayout.latestTodos(in: list).map(\.content) == ["Ship"])
     }
+
+    @Test func memoizationHandlesShrinkInPlaceMutationOrphanSubagentsAndActivityEdgeCases() {
+        var list = entries([
+            .user("go"),
+            tool("Read", ["file_path": .string("/a")]),
+            tool("Read", ["file_path": .string("/b")]),
+            .assistant("Step 1"),
+        ])
+        #expect(shape(TranscriptLayout.items(list)) == ["other", "group:Read 2 files", "assistant"])
+
+        // Shrink entries
+        list.removeLast()
+        #expect(shape(TranscriptLayout.items(list)) == ["other", "group:Read 2 files"])
+
+        // Mutate in-place (same count, changed content)
+        list[2] = TranscriptEntry(id: 2, content: tool("Bash"))
+        #expect(shape(TranscriptLayout.items(list)) == ["other", "tool:Read", "tool:Bash"])
+
+        // Orphan child appearing BEFORE its subagent arrives (both in tail and in live)
+        var orphanList = entries([
+            child("Read", of: "late-sub", path: "/x"),
+            .assistant("Settled boundary"),
+        ])
+        #expect(shape(TranscriptLayout.items(orphanList)) == ["tool:Read", "assistant"])
+
+        let lateSubLive = TranscriptEntry(id: 99, content: .tool(ToolActivity(id: "late-sub", name: "Task", input: .null, result: "ok", isError: false)))
+        let liveItems = TranscriptLayout.items(orphanList, live: lateSubLive)
+        let liveSplit = TranscriptLayout.splitItems(orphanList, live: lateSubLive)
+        #expect(liveSplit.prefix + (liveSplit.trailing.map { [$0] } ?? []) == liveItems)
+        #expect(shape(liveItems) == ["assistant", "subagent:99[tool:Read]"])
+
+        orphanList.append(lateSubLive)
+        #expect(shape(TranscriptLayout.items(orphanList)) == ["assistant", "subagent:99[tool:Read]"])
+
+        // Activity parity when live.id is already in entries
+        let finishedList = [
+            TranscriptEntry(id: 0, content: .user("hi")),
+            TranscriptEntry(id: 1, content: .assistant("done"), isStreaming: false),
+        ]
+        _ = TranscriptLayout.items(finishedList) // prime cache
+        let staleStreamingLive = TranscriptEntry(id: 1, content: .assistant("partial"), isStreaming: true)
+        #expect(TranscriptLayout.activity(finishedList, live: staleStreamingLive) == .working)
+
+        let streamingEndList = [
+            TranscriptEntry(id: 0, content: .user("hi")),
+            TranscriptEntry(id: 1, content: .assistant("still typing"), isStreaming: true),
+        ]
+        _ = TranscriptLayout.items(streamingEndList) // prime cache
+        let duplicateFinishedLive = TranscriptEntry(id: 0, content: .user("hi"))
+        #expect(TranscriptLayout.activity(streamingEndList, live: duplicateFinishedLive) == .replying("still typing"))
+    }
 }

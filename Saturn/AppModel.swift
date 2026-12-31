@@ -60,6 +60,20 @@ enum AntigravityAuthAction: Equatable {
     case signingIn
     case signingOut
     case verifying
+
+    var progressTitle: String {
+        switch self {
+        case .signingIn: "Waiting for Google sign-in in your browser…"
+        case .signingOut: "Signing out of Antigravity…"
+        case .verifying: "Verifying Antigravity account and models…"
+        }
+    }
+}
+
+struct AntigravityAuth: Equatable {
+    var action: AntigravityAuthAction?
+    var error: String?
+    var lastVerifiedAt: Date?
 }
 
 @MainActor
@@ -86,11 +100,8 @@ final class AppModel {
     private(set) var environment: EnvironmentReport?
     private(set) var providerMode: ProviderMode?
     private(set) var isCheckingEnvironment = false
-    private(set) var antigravityAuthAction: AntigravityAuthAction?
-    private(set) var antigravityAuthError: String?
-    private(set) var antigravityLastVerifiedAt: Date?
+    private(set) var antigravityAuth = AntigravityAuth()
 
-    var isAntigravityAuthBusy: Bool { antigravityAuthAction != nil }
     var isNewAgentPresented = false
     var chatRevision = 0
     var composerFocusToken = 0
@@ -342,47 +353,25 @@ final class AppModel {
         }
     }
 
-    func signInAntigravity() async {
-        guard !isAntigravityAuthBusy else { return }
-        antigravityAuthAction = .signingIn
-        antigravityAuthError = nil
-        defer { antigravityAuthAction = nil }
+    func perform(_ action: AntigravityAuthAction) async {
+        guard antigravityAuth.action == nil else { return }
+        antigravityAuth.action = action
+        antigravityAuth.error = nil
+        defer { antigravityAuth.action = nil }
         do {
-            let updated = try await LocalDaemon.signInAntigravity(local.connection)
-            applyEnvironment(updated)
-            if updated.report?.isAntigravityReady == true {
-                antigravityLastVerifiedAt = .now
+            switch action {
+            case .signingIn:
+                applyEnvironment(try await local.send(SettingsCommands.SignInAntigravity()))
+                if environment?.isAntigravityReady == true { antigravityAuth.lastVerifiedAt = .now }
+            case .signingOut:
+                applyEnvironment(try await local.send(SettingsCommands.SignOutAntigravity()))
+                antigravityAuth.lastVerifiedAt = nil
+            case .verifying:
+                applyEnvironment(try await local.send(SettingsCommands.CheckEnvironment()))
+                antigravityAuth.lastVerifiedAt = .now
             }
         } catch {
-            antigravityAuthError = error.localizedDescription
-        }
-    }
-
-    func signOutAntigravity() async {
-        guard !isAntigravityAuthBusy else { return }
-        antigravityAuthAction = .signingOut
-        antigravityAuthError = nil
-        defer { antigravityAuthAction = nil }
-        do {
-            let updated = try await LocalDaemon.signOutAntigravity(local.connection)
-            applyEnvironment(updated)
-            antigravityLastVerifiedAt = nil
-        } catch {
-            antigravityAuthError = error.localizedDescription
-        }
-    }
-
-    func verifyAntigravity() async {
-        guard !isAntigravityAuthBusy else { return }
-        antigravityAuthAction = .verifying
-        antigravityAuthError = nil
-        defer { antigravityAuthAction = nil }
-        do {
-            let updated = try await LocalDaemon.verifyAntigravity(local.connection)
-            applyEnvironment(updated)
-            antigravityLastVerifiedAt = .now
-        } catch {
-            antigravityAuthError = error.localizedDescription
+            antigravityAuth.error = error.localizedDescription
         }
     }
 

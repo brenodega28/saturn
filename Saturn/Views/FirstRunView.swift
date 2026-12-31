@@ -35,12 +35,8 @@ struct FirstRunView: View {
                             agy: report.agy,
                             status: report.resolvedAntigravityStatus,
                             isReady: report.isAntigravityReady,
-                            busyAction: model.antigravityAuthAction,
-                            error: model.antigravityAuthError,
-                            lastVerifiedAt: model.antigravityLastVerifiedAt,
-                            onSignIn: { Task { await model.signInAntigravity() } },
-                            onSignOut: { Task { await model.signOutAntigravity() } },
-                            onVerify: { Task { await model.verifyAntigravity() } }
+                            auth: model.antigravityAuth,
+                            onAction: { action in Task { await model.perform(action) } }
                         )
                     }
                     if let node = report.node {
@@ -159,12 +155,8 @@ struct FirstRunAntigravityRow: View {
     let agy: ToolCheck?
     let status: AntigravityStatus
     let isReady: Bool
-    var busyAction: AntigravityAuthAction?
-    var error: String?
-    var lastVerifiedAt: Date?
-    var onSignIn: () -> Void = {}
-    var onSignOut: () -> Void = {}
-    var onVerify: () -> Void = {}
+    var auth = AntigravityAuth()
+    var onAction: (AntigravityAuthAction) -> Void = { _ in }
 
     var body: some View {
         CheckRow(title: "Antigravity", isOK: isReady, summary: summary) {
@@ -177,13 +169,9 @@ struct FirstRunAntigravityRow: View {
                 AntigravityAccountContent(
                     status: status,
                     agyCheck: agy,
-                    busyAction: busyAction,
-                    error: error,
-                    lastVerifiedAt: lastVerifiedAt,
+                    auth: auth,
                     showsHeader: false,
-                    onSignIn: onSignIn,
-                    onSignOut: onSignOut,
-                    onVerify: onVerify
+                    onAction: onAction
                 )
             }
         }

@@ -206,16 +206,12 @@ private struct TestAccount {
     let connection: DaemonConnection
     let server: ScriptedServer
 
-    var action: AntigravityAuthAction? { model.antigravityAuthAction }
-    var error: String? { model.antigravityAuthError }
-    var lastVerifiedAt: Date? { model.antigravityLastVerifiedAt }
+    var action: AntigravityAuthAction? { model.antigravityAuth.action }
+    var error: String? { model.antigravityAuth.error }
+    var lastVerifiedAt: Date? { model.antigravityAuth.lastVerifiedAt }
 
     func perform(_ action: AntigravityAuthAction) async {
-        switch action {
-        case .signingIn: await model.signInAntigravity()
-        case .signingOut: await model.signOutAntigravity()
-        case .verifying: await model.verifyAntigravity()
-        }
+        await model.perform(action)
     }
 
     init() throws {

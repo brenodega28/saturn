@@ -30,15 +30,11 @@ struct AccountsSettingsView: View {
                     provider: environment.provider,
                     antigravityStatus: environment.resolvedAntigravityStatus,
                     agyCheck: environment.agy,
-                    busyAction: model.antigravityAuthAction,
-                    antigravityError: model.antigravityAuthError,
-                    lastVerifiedAt: model.antigravityLastVerifiedAt,
+                    antigravityAuth: model.antigravityAuth,
                     onChooseProvider: { mode in Task { await model.chooseProvider(mode) } },
                     onSaveAPIKey: { key in Task { await model.saveAPIKey(key) } },
                     onRemoveAPIKey: { Task { await model.removeAPIKey() } },
-                    onSignInAntigravity: { Task { await model.signInAntigravity() } },
-                    onSignOutAntigravity: { Task { await model.signOutAntigravity() } },
-                    onVerifyAntigravity: { Task { await model.verifyAntigravity() } }
+                    onAntigravityAction: { action in Task { await model.perform(action) } }
                 )
             }
         }
@@ -49,15 +45,11 @@ struct AccountsSettingsContent: View {
     let provider: ProviderStatus
     let antigravityStatus: AntigravityStatus
     var agyCheck: ToolCheck?
-    var busyAction: AntigravityAuthAction?
-    var antigravityError: String?
-    var lastVerifiedAt: Date?
+    var antigravityAuth = AntigravityAuth()
     var onChooseProvider: (ProviderMode) -> Void = { _ in }
     var onSaveAPIKey: (String) -> Void = { _ in }
     var onRemoveAPIKey: () -> Void = {}
-    var onSignInAntigravity: () -> Void = {}
-    var onSignOutAntigravity: () -> Void = {}
-    var onVerifyAntigravity: () -> Void = {}
+    var onAntigravityAction: (AntigravityAuthAction) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -85,12 +77,8 @@ struct AccountsSettingsContent: View {
             AntigravityAccountContent(
                 status: antigravityStatus,
                 agyCheck: agyCheck,
-                busyAction: busyAction,
-                error: antigravityError,
-                lastVerifiedAt: lastVerifiedAt,
-                onSignIn: onSignInAntigravity,
-                onSignOut: onSignOutAntigravity,
-                onVerify: onVerifyAntigravity
+                auth: antigravityAuth,
+                onAction: onAntigravityAction
             )
             .padding(16)
             .sectionCard()
@@ -101,15 +89,11 @@ struct AccountsSettingsContent: View {
 struct AntigravityAccountContent: View {
     let status: AntigravityStatus
     var agyCheck: ToolCheck?
-    var busyAction: AntigravityAuthAction?
-    var error: String?
-    var lastVerifiedAt: Date?
+    var auth = AntigravityAuth()
     var showsHeader = true
-    var onSignIn: () -> Void = {}
-    var onSignOut: () -> Void = {}
-    var onVerify: () -> Void = {}
+    var onAction: (AntigravityAuthAction) -> Void = { _ in }
 
-    private var isBusy: Bool { busyAction != nil }
+    private var isBusy: Bool { auth.action != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -128,30 +112,16 @@ struct AntigravityAccountContent: View {
 
             statusDetail
 
-            if busyAction == .signingIn {
+            if let action = auth.action {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Waiting for Google sign-in in your browser…")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.secondaryText)
-                }
-            } else if busyAction == .signingOut {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Signing out of Antigravity…")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.secondaryText)
-                }
-            } else if busyAction == .verifying {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Verifying Antigravity account and models…")
+                    Text(action.progressTitle)
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.secondaryText)
                 }
             }
 
-            if let error, !error.isEmpty {
+            if let error = auth.error, !error.isEmpty {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 12))
                     .foregroundStyle(Tokens.caution)
@@ -240,29 +210,29 @@ struct AntigravityAccountContent: View {
         HStack(spacing: 8) {
             switch status {
             case .notInstalled, .broken:
-                Button("Verify", action: onVerify)
+                Button("Verify") { onAction(.verifying) }
                     .buttonStyle(.pill)
                     .disabled(isBusy)
 
             case .signedOut:
-                Button("Sign In with Google", action: onSignIn)
+                Button("Sign In with Google") { onAction(.signingIn) }
                     .buttonStyle(.primaryPill)
                     .disabled(isBusy)
-                Button("Verify", action: onVerify)
+                Button("Verify") { onAction(.verifying) }
                     .buttonStyle(.pill)
                     .disabled(isBusy)
 
             case .signedIn(_, _, let verified, let modelCount, let problem):
                 let isVerified = verified && modelCount > 0 && problem == nil
                 if !isVerified {
-                    Button("Sign In Again", action: onSignIn)
+                    Button("Sign In Again") { onAction(.signingIn) }
                         .buttonStyle(.primaryPill)
                         .disabled(isBusy)
                 }
-                Button("Verify", action: onVerify)
+                Button("Verify") { onAction(.verifying) }
                     .buttonStyle(.pill)
                     .disabled(isBusy)
-                Button("Sign Out", role: .destructive, action: onSignOut)
+                Button("Sign Out", role: .destructive) { onAction(.signingOut) }
                     .buttonStyle(.pill)
                     .disabled(isBusy)
             }
@@ -275,7 +245,7 @@ struct AntigravityAccountContent: View {
             parts.append(authMethod)
         }
         parts.append("\(modelCount) \(modelCount == 1 ? "model" : "models") verified")
-        if let lastVerifiedAt {
+        if let lastVerifiedAt = auth.lastVerifiedAt {
             parts.append("Checked \(lastVerifiedAt.formatted(date: .omitted, time: .shortened))")
         }
         return parts.joined(separator: " · ")

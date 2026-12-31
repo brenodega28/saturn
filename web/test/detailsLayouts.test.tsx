@@ -1,16 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { FixtureServer } from './fixtureServer'
+import { describe, expect, it, vi } from 'vitest'
 import { upsert } from './fixtureServer'
-import { DIFF, renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
+import { commandsNamed as sent, DIFF, renderApp, server, startFixture } from './helpers'
 
 const ORIGIN = {
   branch: 'main', upstream: 'origin/main', ahead: 2, behind: 1, checkedAt: '2026-11-25T14:30:00Z',
@@ -24,10 +16,6 @@ const CRITERIA = [
   { criterion: 'Dark mode', status: 'pending' },
 ]
 
-function sent(name: string) {
-  return server!.commands.filter((command) => command.name === name)
-}
-
 async function openDetails() {
   await userEvent.setup().click(screen.getByRole('button', { name: 'Open task details' }))
   return screen.getByRole('complementary', { name: 'Chat details' })
@@ -35,7 +23,7 @@ async function openDetails() {
 
 describe('Commander details', () => {
   it('shows tasks, origin, spend and the app card and none of the task sections', async () => {
-    server = await startFixture({ 'project.originStatus': () => ORIGIN })
+    await startFixture({ 'project.originStatus': () => ORIGIN })
     await renderApp(server, 1)
     const drawer = await openDetails()
     const tasks = within(drawer).getByRole('region', { name: 'Tasks' })
@@ -51,7 +39,7 @@ describe('Commander details', () => {
   })
 
   it('opens a task chat from its row', async () => {
-    server = await startFixture({ 'project.originStatus': () => ORIGIN })
+    await startFixture({ 'project.originStatus': () => ORIGIN })
     await renderApp(server, 1)
     const drawer = await openDetails()
     await userEvent.setup().click(within(drawer).getByRole('button', { name: /Hamburger menu/ }))
@@ -60,7 +48,7 @@ describe('Commander details', () => {
 
   it('confirms before pushing main and refreshes the status afterwards', async () => {
     let ahead = 2
-    server = await startFixture({
+    await startFixture({
       'project.originStatus': () => ({ ...ORIGIN, ahead, behind: 0 }),
       'project.push': () => { ahead = 0; return { ok: true, output: 'pushed' } },
     })
@@ -81,7 +69,7 @@ describe('Commander details', () => {
   })
 
   it('shows the push failure inline', async () => {
-    server = await startFixture({ 'project.originStatus': () => ORIGIN, 'project.push': () => ({ ok: false, output: 'rejected: non-fast-forward' }) })
+    await startFixture({ 'project.originStatus': () => ORIGIN, 'project.push': () => ({ ok: false, output: 'rejected: non-fast-forward' }) })
     await renderApp(server, 1)
     const drawer = await openDetails()
     const origin = await within(drawer).findByRole('region', { name: 'Main vs origin' })
@@ -95,7 +83,7 @@ describe('Commander details', () => {
 
 describe('General details', () => {
   it('lists tasks with their project and has no origin card', async () => {
-    server = await startFixture({ 'project.originStatus': () => ORIGIN })
+    await startFixture({ 'project.originStatus': () => ORIGIN })
     await renderApp(server, 1)
     server.pushChanges([
       upsert('project', 900, { name: 'All projects', path: '/Users/dev', isOpen: true, kind: 'global', settings: '{}', createdAt: '2026-11-25 15:00:00.000', lastOpenedAt: '2026-11-25 15:00:00.000' }),
@@ -113,7 +101,7 @@ describe('General details', () => {
 
 describe('Task details', () => {
   async function renderTask() {
-    server = await startFixture({ 'run.criteria': () => CRITERIA })
+    await startFixture({ 'run.criteria': () => CRITERIA })
     await renderApp(server, 3)
     server.pushChanges([
       upsert('pin', 1, { runId: 3, file: 'src/MobileMenu.tsx', startLine: 42, title: 'Focus trap never released', status: 'open', category: 'correctness' }),
@@ -160,7 +148,7 @@ describe('Task details', () => {
   })
 
   it('opens the clicked file in the review instead of the whole review', async () => {
-    server = await startFixture({
+    await startFixture({
       'run.criteria': () => CRITERIA,
       'run.diffSummary': () => ({ ...DIFF, files: [{ path: 'src/MobileMenu.tsx', added: 96, deleted: 4 }] }),
     })
@@ -178,7 +166,7 @@ describe('Task details', () => {
 
   it('opens the whole review from the more row', async () => {
     const paths = Array.from({ length: 10 }, (_, index) => `src/file${index}.ts`)
-    server = await startFixture({ 'run.criteria': () => CRITERIA, 'run.diffSummary': () => ({ paths, added: 10, deleted: 0 }) })
+    await startFixture({ 'run.criteria': () => CRITERIA, 'run.diffSummary': () => ({ paths, added: 10, deleted: 0 }) })
     await renderApp(server, 3)
     const drawer = await openDetails()
     await userEvent.setup().click(await within(drawer).findByRole('button', { name: '2 more' }))
@@ -188,7 +176,7 @@ describe('Task details', () => {
   })
 
   it('shows a placeholder when a screenshot fails to load', async () => {
-    server = await startFixture({ 'run.criteria': () => CRITERIA })
+    await startFixture({ 'run.criteria': () => CRITERIA })
     await renderApp(server, 3)
     const { selectFocus, useApp } = await import('../src/store')
     vi.spyOn(selectFocus(useApp.getState())!.connection, 'readFile').mockRejectedValue(new Error('denied'))

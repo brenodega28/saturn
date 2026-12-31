@@ -1,19 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { useApp } from '../src/store'
 import { finishProgressLabel, shownFinishProgress } from '../src/thread'
 import type { Run } from '../src/records'
-import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
+import { lastCommand, renderApp, server, startFixture } from './helpers'
 
 const HOLD = JSON.stringify({ hold: { reason: 'approval', stepId: 'approve', runStepId: 900, requestId: 950, message: 'You approve', handledBy: 'user' } })
 
@@ -31,7 +23,7 @@ function approvalStep(status: string, outcome: string | null) {
 }
 
 async function showWaitingCard(handlers = {}) {
-  server = await startFixture(handlers)
+  await startFixture(handlers)
   await renderApp(server)
   server.pushChanges([
     upsert('task', 70, { projectId: 1, title: 'Tidy the footer', body: '', status: 'running', kind: 'task', parentChatId: 3, createdAt: '2026-11-25 14:59:00.000', updatedAt: '2026-11-25 15:05:00.000' }),
@@ -41,13 +33,9 @@ async function showWaitingCard(handlers = {}) {
   ])
 }
 
-function lastCommand(name: string) {
-  return server!.commands.filter((command) => command.name === name).at(-1)
-}
-
 describe('Approval card', () => {
   it('uses the ready tone on the task chat approval card and glows the gate card', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     server.pushChanges([
       upsert('task', 70, { projectId: 1, title: 'Tidy the footer', body: '', status: 'running', kind: 'task', parentChatId: 3, createdAt: '2026-11-25 14:59:00.000', updatedAt: '2026-11-25 15:05:00.000' }),

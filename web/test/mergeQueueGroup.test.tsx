@@ -1,22 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { commanderBadge, groupChats, isHiddenAgent, mergeReportState, queueEntryOf } from '../src/chats'
 import type { LiveStateWire, MergeQueueEntry, MergeQueueState } from '../src/protocol'
 import { emptyLive } from '../src/protocol'
 import type { Chat, ChatMessage, Records } from '../src/records'
 import { readRecords } from '../src/records'
 import { selectRecords, useApp } from '../src/store'
-import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
+import { renderApp, server, startFixture } from './helpers'
 
 const BASE: LiveStateWire = {
   drivingRunIDs: [], waitingForCapacity: [], usageRevision: 3, mcpReady: true, startedAt: '2026-11-25T09:00:00Z',
@@ -67,7 +59,7 @@ describe('Merge Queue group', () => {
   })
 
   it('shows queued tasks under Merge Queue in the drawer with their state, and moves them on when merged', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     server.pushChanges([upsert('agent', 99, {
       projectId: 2, role: 'merger', name: 'Merge agent', status: 'working', model: 'opus', task: '', readOnly: 1, isPinned: 0,

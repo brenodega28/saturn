@@ -1,29 +1,17 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { decodeLive, emptyLive } from '../src/protocol'
 import { guardPercent, guardResetLabel, guardWindowTitle, providerForModel, providersOf } from '../src/providers'
 import { useApp } from '../src/store'
-import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
+import { lastCommand, renderApp, server, startFixture } from './helpers'
 
 const GUARD = { provider: 'claude' as const, window: 'week', utilization: 0.91, resetsAt: '2026-12-14T09:00:00Z' }
 const HOLD = JSON.stringify({ hold: { reason: 'plan_limit', stepId: 'build', requestId: 960, message: 'Paused', planLimit: GUARD, handledBy: 'user' } })
 
-function lastCommand(name: string) {
-  return server!.commands.filter((command) => command.name === name).at(-1)
-}
-
 async function showPausedTask(handlers = {}) {
-  server = await startFixture(handlers)
+  await startFixture(handlers)
   await renderApp(server)
   server.pushChanges([
     upsert('task', 80, { projectId: 1, title: 'Migrate settings', body: '', status: 'running', kind: 'task', parentChatId: 3, createdAt: '2026-11-25 14:59:00.000', updatedAt: '2026-11-25 15:05:00.000' }),

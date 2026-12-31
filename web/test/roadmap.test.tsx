@@ -1,19 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { chatStage, waitingLabel, waitingOnTitles } from '../src/chats'
 import type { Chat } from '../src/records'
 import { useApp } from '../src/store'
-import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
+import { commandsNamed as sent, renderApp, server, startFixture } from './helpers'
 
 const at = '2026-11-25 15:00:00.000'
 
@@ -35,7 +27,7 @@ function merged(runId: number, taskId: number) {
 }
 
 async function seed(extra: Array<ReturnType<typeof upsert>> = []) {
-  server = await startFixture({ 'chat.dependents': () => ({ dependents: [] }), 'chat.delete': () => ({}) })
+  await startFixture({ 'chat.dependents': () => ({ dependents: [] }), 'chat.delete': () => ({}) })
   await renderApp(server)
   server.pushChanges([
     task(71, 'Add the API', null), note(171, 71),
@@ -127,8 +119,6 @@ describe('delete warning', () => {
     await user.click(within(pane).getByRole('button', { name: 'Delete task' }))
     return { user, pane }
   }
-
-  const sent = (name: string) => server!.commands.filter((command) => command.name === name)
 
   it('asks for dependents, lists them, and confirming sends withDependents', async () => {
     await seed()

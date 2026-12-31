@@ -8,8 +8,7 @@ import {
 import type { PlanLimitAlert } from '../src/protocol'
 import { decodeLive, emptyLive } from '../src/protocol'
 import { useApp } from '../src/store'
-import type { FixtureServer } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
+import { renderApp, server, startFixture } from './helpers'
 
 const CLAUDE_25: PlanLimitAlert = {
   id: 'claude-session-25-1797026400', provider: 'claude', window: 'session', threshold: 25, utilization: 27,
@@ -39,13 +38,9 @@ function showAlerts(alerts: PlanLimitAlert[], daemonID = 'daemon-a', hostName = 
   act(() => useApp.setState({ daemonID, live: { ...emptyLive(), hostName, planAlerts: alerts } }))
 }
 
-let server: FixtureServer | undefined
-
-afterEach(async () => {
+afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
-  await server?.stop()
-  server = undefined
 })
 
 describe('plan alert text', () => {
@@ -168,7 +163,7 @@ describe('plan alerts from the daemon', () => {
 
   it('shows a toast when the connected daemon publishes a new alert', async () => {
     stubNotifications('denied')
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     const base = { drivingRunIDs: [], waitingForCapacity: [], usageRevision: 3, mcpReady: true, startedAt: '2026-11-25T09:00:00Z', environment: { hostName: 'studio.local', homeDirectory: '/Users/dev', providerReady: true }, agents: [] }
     server.pushLive({ ...base, planAlerts: [CLAUDE_25] })

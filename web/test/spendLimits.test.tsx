@@ -1,10 +1,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { PlanLimits } from '../src/protocol'
 import { decodeLive, emptyLive } from '../src/protocol'
 import { SpendLimitsPanel, percent, quotaGroups, replicaMonthSpend, replicaWeekSpend, resetText, weekStart } from '../src/screens/SpendLimitsPanel'
-import type { FixtureServer } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
+import { renderApp, server, startFixture } from './helpers'
 
 const LIMITS: PlanLimits = {
   claude: { session: { utilization: 27, resetsAt: '2026-12-10T22:00:00Z' }, week: { utilization: 41.6 }, needsSignIn: false },
@@ -20,13 +19,6 @@ const LIMITS: PlanLimits = {
   },
   updatedAt: '2026-12-10T12:00:00Z',
 }
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
 
 describe('Spend & limits helpers', () => {
   it('groups quotas by group in order', () => {
@@ -97,7 +89,7 @@ describe('Spend & limits panel', () => {
   })
 
   it('opens from the drawer footer with the daemon’s spend and limits', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     const base = { drivingRunIDs: [], waitingForCapacity: [], usageRevision: 3, mcpReady: true, startedAt: '2026-11-25T09:00:00Z', environment: { hostName: 'studio.local', homeDirectory: '/Users/dev', providerReady: true }, agents: [] }
     server.pushLive({ ...base, spend: { weekUSD: 257, monthUSD: 642 }, planLimits: LIMITS })

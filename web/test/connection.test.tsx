@@ -3,15 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Connection } from '../src/connection'
 import { Replica } from '../src/replica'
 import { useApp } from '../src/store'
-import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { readSnapshot, renderApp, startFixture } from './helpers'
+import { readSnapshot, renderApp, server, startFixture } from './helpers'
 
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
+afterEach(() => {
   vi.unstubAllGlobals()
   history.replaceState(null, '', '/')
 })
@@ -22,7 +17,7 @@ function message(id: number, text: string) {
 
 describe('Connection', () => {
   it('sends hello with a persisted client ID and resumes from lastSeq after a drop', async () => {
-    server = await startFixture()
+    await startFixture()
     const replica = new Replica(readSnapshot)
     const statuses: string[] = []
     const connection = new Connection({ url: server.url(), token: server.validToken, replica, delays: [20], onStatus: (status) => statuses.push(status) })
@@ -49,7 +44,7 @@ describe('Connection', () => {
   })
 
   it('takes a full snapshot again when the daemon says resync', async () => {
-    server = await startFixture()
+    await startFixture()
     const replica = new Replica(readSnapshot)
     const connection = new Connection({ url: server.url(), token: server.validToken, replica, delays: [20] })
     connection.start()
@@ -66,7 +61,7 @@ describe('Connection', () => {
   })
 
   it('shows the offline banner while disconnected and hides it after reconnecting', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     expect(screen.queryByText(/Offline/)).not.toBeInTheDocument()
     server.dropAll()
@@ -77,7 +72,7 @@ describe('Connection', () => {
   })
 
   it('goes back to pairing when the daemon closes with 4401', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     server.closeAll(4401)
     expect(await screen.findByRole('heading', { name: 'Pair with Saturn' })).toBeInTheDocument()
@@ -87,7 +82,7 @@ describe('Connection', () => {
   })
 
   it('rejects a wrong token with 4401 before any data', async () => {
-    server = await startFixture()
+    await startFixture()
     server.validToken = 'other'
     useApp.setState({ token: 'stale' })
     const { render } = await import('@testing-library/react')
@@ -98,7 +93,7 @@ describe('Connection', () => {
   })
 
   it('pairs on its own and opens the app when launched from the QR code link', async () => {
-    server = await startFixture()
+    await startFixture()
     const pairRequests: unknown[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
       pairRequests.push({ url, body: JSON.parse(String(init.body)) })

@@ -1,16 +1,8 @@
 import { waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { selectRecords, useApp } from '../src/store'
-import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
+import { renderApp, server, startFixture } from './helpers'
 
 const at = '2026-12-28 15:00:00.000'
 
@@ -20,7 +12,7 @@ function task(id: number, title: string, extra: Record<string, unknown>) {
 
 describe('major task records', () => {
   it('reads majorTaskId and isMajorTask and leaves them out for ordinary tasks', async () => {
-    server = await startFixture({})
+    await startFixture({})
     await renderApp(server)
     server.pushChanges([
       task(80, 'Roadmap', { isMajorTask: 1 }),

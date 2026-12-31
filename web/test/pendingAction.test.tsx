@@ -1,16 +1,8 @@
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { usePendingAction } from '../src/ui'
-import type { FixtureServer } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
+import { renderApp, server, startFixture } from './helpers'
 
 function answerCommands() {
   return server!.commands.filter((command) => command.name === 'approval.answerQuestion')
@@ -42,7 +34,7 @@ describe('usePendingAction', () => {
 describe('Question answer buttons', () => {
   it('send one command on a double click and stay disabled while pending', async () => {
     let release: () => void = () => undefined
-    server = await startFixture({ 'approval.answerQuestion': () => new Promise((resolve) => { release = () => resolve({}) }) })
+    await startFixture({ 'approval.answerQuestion': () => new Promise((resolve) => { release = () => resolve({}) }) })
     await renderApp(server, 1)
     const user = userEvent.setup()
     const card = screen.getByRole('region', { name: 'Question from the chat' })
@@ -55,7 +47,7 @@ describe('Question answer buttons', () => {
   })
 
   it('re-enable after a failure', async () => {
-    server = await startFixture({ 'approval.answerQuestion': () => ({ error: { code: 'failed', message: 'nope' } }) })
+    await startFixture({ 'approval.answerQuestion': () => ({ error: { code: 'failed', message: 'nope' } }) })
     await renderApp(server, 1)
     const user = userEvent.setup()
     const card = screen.getByRole('region', { name: 'Question from the chat' })

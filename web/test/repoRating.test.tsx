@@ -2,29 +2,18 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { useApp } from '../src/store'
-import type { CommandHandler, FixtureServer } from './fixtureServer'
+import type { CommandHandler } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
+import { commandsNamed, renderApp, server, startFixture } from './helpers'
 
 const FIXTURE = JSON.parse(readFileSync(resolve(__dirname, '../fixtures/repo-rating.json'), 'utf8'))
 const DETAIL = { ...FIXTURE.payload, report: FIXTURE.report, fixes: FIXTURE.payload.fixes.map((fix: { id: string }) => ({ ...fix, prompt: FIXTURE.prompts[fix.id] })) }
 const RATING_CHAT = 11
 
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
-
-function commandsNamed(name: string) {
-  return server!.commands.filter((command) => command.name === name)
-}
-
 async function openRating(handlers: Record<string, CommandHandler> = {}) {
-  server = await startFixture({ 'chat.repoRating': () => DETAIL, ...handlers })
+  await startFixture({ 'chat.repoRating': () => DETAIL, ...handlers })
   await renderApp(server, RATING_CHAT)
   return screen.getByRole('article', { name: 'Repo rating for monorepo' })
 }

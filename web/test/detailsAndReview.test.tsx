@@ -1,25 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { useApp } from '../src/store'
-import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
-
-function lastCommand(name: string) {
-  return server!.commands.filter((command) => command.name === name).at(-1)
-}
+import { lastCommand, renderApp, server, startFixture } from './helpers'
 
 describe('Review changes', () => {
   it('lists the changed files and approves the run', async () => {
-    server = await startFixture({ 'run.resolveApproval': () => ({}) })
+    await startFixture({ 'run.resolveApproval': () => ({}) })
     await renderApp(server)
     const user = userEvent.setup()
     await user.click(within(screen.getByRole('region', { name: 'Ready for your review' })).getByRole('button', { name: 'Review changes' }))
@@ -33,7 +21,7 @@ describe('Review changes', () => {
   })
 
   it('requests changes with a note', async () => {
-    server = await startFixture({ 'run.resolveApproval': () => ({}) })
+    await startFixture({ 'run.resolveApproval': () => ({}) })
     await renderApp(server)
     const user = userEvent.setup()
     await user.click(within(screen.getByRole('region', { name: 'Ready for your review' })).getByRole('button', { name: 'Review changes' }))
@@ -47,7 +35,7 @@ describe('Review changes', () => {
 
 describe('Details drawer', () => {
   it('shows the Task tab: stages, branch, app runner, changes, checks and workers', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open task details' }))
@@ -76,7 +64,7 @@ describe('Details drawer', () => {
   })
 
   it('pushes a finished, unmerged run with run.push', async () => {
-    server = await startFixture({ 'run.push': () => 'Pushed saturn/hamburger-menu to origin.' })
+    await startFixture({ 'run.push': () => 'Pushed saturn/hamburger-menu to origin.' })
     await renderApp(server)
     server.pushChanges([upsert('run', 3, {
       projectId: 1, taskId: 3, workflow: 'delivery', status: 'succeeded', costUSD: 4.15, startedAt: '2026-11-25 13:44:00.000', endedAt: '2026-11-25 14:30:00.000',
@@ -92,7 +80,7 @@ describe('Details drawer', () => {
   })
 
   it('shows the Project tab: summary, stats and agents', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open task details' }))
@@ -112,7 +100,7 @@ describe('Details drawer', () => {
   })
 
   it('shows the Log tab timeline', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open task details' }))
@@ -127,7 +115,7 @@ describe('Details drawer', () => {
   })
 
   it('updates live when the run changes', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     expect(screen.getByRole('img', { name: 'Ready to merge' })).toBeInTheDocument()
     server.pushChanges([upsert('run', 3, {

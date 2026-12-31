@@ -1,19 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { hourMinute, machineName, machineRow } from '../src/health'
 import type { HostHealth, LiveStateWire } from '../src/protocol'
 import { decodeLive, emptyLive } from '../src/protocol'
 import { useApp } from '../src/store'
-import type { FixtureServer } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
+import { renderApp, server, startFixture } from './helpers'
 
 const HEALTH: HostHealth = {
   cpuPercent: 33.6, load1: 31, load5: 29, cores: 10, memoryPercent: 70.6, memoryPressure: 'critical',
@@ -53,7 +45,7 @@ describe('machine health', () => {
   })
 
   it('shows the serving daemon below the chats and marks it offline when the socket drops', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     server.pushLive({ ...BASE, hostHealth: HEALTH })
     const user = userEvent.setup()

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { render, screen, waitFor } from '@testing-library/react'
-import { expect } from 'vitest'
+import { afterEach, expect } from 'vitest'
 import { App } from '../src/App'
 import type { SnapshotReader, Tables } from '../src/replica'
 import { sqliteSnapshotReader } from '../src/sqlite'
@@ -43,9 +43,27 @@ export const defaultHandlers: Record<string, CommandHandler> = {
   'run.diffSummary': () => DIFF,
 }
 
+export let server: FixtureServer
+const startedServers: FixtureServer[] = []
+
 export async function startFixture(handlers: Record<string, CommandHandler> = {}) {
   defaultFixtureLines ??= readFixture('mobile-v6.jsonl')
-  return FixtureServer.start(defaultFixtureLines, { ...defaultHandlers, ...handlers })
+  server = await FixtureServer.start(defaultFixtureLines, { ...defaultHandlers, ...handlers })
+  startedServers.push(server)
+  return server
+}
+
+afterEach(async () => {
+  await Promise.all(startedServers.splice(0).map((started) => started.stop()))
+  server = undefined!
+})
+
+export function commandsNamed(name: string) {
+  return server.commands.filter((command) => command.name === name)
+}
+
+export function lastCommand(name: string) {
+  return commandsNamed(name).at(-1)
 }
 
 export async function renderApp(server: FixtureServer, chatID: number | null = 3) {

@@ -1,24 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { slashSuggestions } from '../src/commands'
 import { CLEAR_CHAT, CLEARED_HISTORY } from '../src/protocol'
 import { selectRecords, useApp } from '../src/store'
 import { chatThread } from '../src/thread'
-import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
-
-function lastCommand(name: string) {
-  return server!.commands.filter((command) => command.name === name).at(-1)
-}
+import { lastCommand, renderApp, server, startFixture } from './helpers'
 
 const COMMANDER_CHAT = 1
 const PILOT_CHAT = 3
@@ -58,7 +46,7 @@ describe('/clear', () => {
   })
 
   it('suggests /clear in the Commander chat and sends chat.clear, not a message', async () => {
-    server = await startFixture({ [CLEAR_CHAT]: (args) => ({ id: args.chatID, projectId: 1, kind: 'chat', lastClearedAt: '2026-11-25T14:30:00Z' }) })
+    await startFixture({ [CLEAR_CHAT]: (args) => ({ id: args.chatID, projectId: 1, kind: 'chat', lastClearedAt: '2026-11-25T14:30:00Z' }) })
     await renderApp(server, COMMANDER_CHAT)
     const user = userEvent.setup()
     const box = screen.getByRole('textbox', { name: 'Message the Commander' })
@@ -74,7 +62,7 @@ describe('/clear', () => {
   })
 
   it('does not suggest /clear in a Pilot chat and refuses it when sent', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server, PILOT_CHAT)
     const user = userEvent.setup()
     const box = screen.getByRole('textbox', { name: 'Message the Pilot' })
@@ -91,7 +79,7 @@ describe('/clear', () => {
   })
 
   it('hides cleared messages and the Cleared history entry until the chat is cleared', async () => {
-    server = await startFixture({ [CLEARED_HISTORY]: () => HISTORY })
+    await startFixture({ [CLEARED_HISTORY]: () => HISTORY })
     await renderApp(server, COMMANDER_CHAT)
     const log = screen.getByRole('log', { name: 'Chat with the Commander' })
     expect(within(log).getByText('Rate-limit the public API before the launch')).toBeInTheDocument()
@@ -107,7 +95,7 @@ describe('/clear', () => {
   })
 
   it('opens Cleared history with one section per clear, newest first', async () => {
-    server = await startFixture({ [CLEARED_HISTORY]: () => HISTORY })
+    await startFixture({ [CLEARED_HISTORY]: () => HISTORY })
     await renderApp(server, COMMANDER_CHAT)
     server.pushChanges(clearedRows())
     const user = userEvent.setup()

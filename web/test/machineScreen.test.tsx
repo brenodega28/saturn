@@ -6,21 +6,16 @@ import { bars, checkProgress, formatBytes, resourceCards, tone } from '../src/ma
 import type { DaemonEvent, MachineDetail } from '../src/protocol'
 import { diagnosticsFromEvent } from '../src/protocol'
 import { useApp } from '../src/store'
-import type { FixtureServer } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
+import { renderApp, server, startFixture } from './helpers'
 
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
+afterEach(() => {
   useApp.setState({ machineOpen: false, machine: null })
 })
 
 const detail = (overrides: Partial<MachineDetail> = {}) => demoDetail(overrides)
 
 async function openMachine(machine: MachineDetail = detail(), extra: Record<string, () => unknown> = {}) {
-  server = await startFixture({ 'machine.detail': () => machine, 'machine.runDiagnostics': () => demoReport(9), ...extra })
+  await startFixture({ 'machine.detail': () => machine, 'machine.runDiagnostics': () => demoReport(9), ...extra })
   await renderApp(server)
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'Open chats' }))

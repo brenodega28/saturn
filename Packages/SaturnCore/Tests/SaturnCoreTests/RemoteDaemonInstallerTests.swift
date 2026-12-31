@@ -114,6 +114,82 @@ struct RemoteDaemonInstallerTests {
     }
 }
 
+@Suite struct StdinCommandTests {
+    func shell(_ script: String, input: Data = Data()) async throws -> CommandResult {
+        try await StdinCommand.run(URL(fileURLWithPath: "/bin/sh"), ["-c", script], input: input)
+    }
+
+    @Test func passesTheInputAndReturnsBothStreamsAndTheExitCode() async throws {
+        let result = try await shell("cat; echo err >&2; exit 4", input: Data("hello\n".utf8))
+        #expect(result == CommandResult(exitCode: 4, standardOutput: "hello\n", standardError: "err\n"))
+        #expect(try await shell("wc -c | tr -d ' '").standardOutput == "0\n")
+    }
+
+    @Test func largeInputAndBothLargeOutputsAllFlowAtOnce() async throws {
+        let input = String(repeating: "a", count: 1_000_000)
+        let result = try await shell("(head -c 1000000 /dev/zero | tr '\\0' b >&2) & cat; wait", input: Data(input.utf8))
+        #expect(result == CommandResult(exitCode: 0, standardOutput: input, standardError: String(repeating: "b", count: 1_000_000)))
+    }
+
+    @Test func aChildThatIgnoresItsInputStillAnswers() async throws {
+        signal(SIGPIPE, SIG_IGN)
+        let result = try await shell("echo done; exit 6", input: Data(count: 1_000_000))
+        #expect(result == CommandResult(exitCode: 6, standardOutput: "done\n", standardError: ""))
+    }
+
+    @Test func inheritsTheEnvironment() async throws {
+        #expect(try await shell("echo \"$PATH\"").standardOutput == ProcessInfo.processInfo.environment["PATH", default: ""] + "\n")
+    }
+
+    @Test func aMissingExecutableThrowsTheLaunchError() async {
+        await #expect {
+            try await StdinCommand.run(URL(fileURLWithPath: "/nonexistent/ssh"), [], input: Data("hello".utf8))
+        } throws: { error in
+            let error = error as NSError
+            return error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError
+        }
+    }
+
+    @Test func aCancelledCallerGetsTheRealResult() async throws {
+        let gate = try CommandGate()
+        defer { gate.remove() }
+        let run = Task { try await shell("\(gate.script); cat; exit 3", input: Data("input".utf8)) }
+        try await gate.waitUntilReached()
+        run.cancel()
+        try gate.open()
+        #expect(try await run.value == CommandResult(exitCode: 3, standardOutput: "input", standardError: ""))
+    }
+
+    @Test func theArchiveIsTheRawBytesAlsoForACancelledCaller() async throws {
+        let gate = try CommandGate()
+        defer { gate.remove() }
+        let bytes = Data((0..<2_000_000).map { _ in UInt8.random(in: 0...255) })
+        try bytes.write(to: gate.directory.appending(path: "saturnd"))
+        try FileManager.default.createDirectory(at: gate.directory.appending(path: "SaturnCore_SaturnCore.bundle"), withIntermediateDirectories: true)
+        let directory = gate.directory
+        let archive = try await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await RemoteDaemonInstaller.archive(directory)
+        }.value
+
+        let unpacked = directory.appending(path: "unpacked")
+        try FileManager.default.createDirectory(at: unpacked, withIntermediateDirectories: true)
+        #expect(try await StdinCommand.run(URL(fileURLWithPath: "/usr/bin/tar"), ["-C", unpacked.path, "-xzf", "-"], input: archive).succeeded)
+        #expect(try Data(contentsOf: unpacked.appending(path: "saturnd")) == bytes)
+    }
+
+    @Test func aFailedArchiveCarriesOnlyTheErrorText() async throws {
+        let gate = try CommandGate()
+        defer { gate.remove() }
+        await #expect {
+            try await RemoteDaemonInstaller.archive(gate.directory)
+        } throws: { error in
+            guard let error = error as? CommandError else { return false }
+            return error.command == "tar" && error.result.exitCode == 1 && error.result.standardOutput.isEmpty && error.result.standardError.contains("saturnd")
+        }
+    }
+}
+
 @MainActor
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["SATURN_REAL_DAEMON_HOST"] != nil))
 struct RealRemoteDaemonTests {

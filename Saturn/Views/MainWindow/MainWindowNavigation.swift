@@ -223,12 +223,12 @@ extension DaemonWorkspace {
             openDraft(latestDraft(inProjectID: projectID) ?? draftStore.createNewDraft(projectID: projectID))
             return
         }
-        requestPageProjectIDs.remove(projectID)
+        chatColumnRefreshCount += 1
         pages.showChat(.chat(chatID: chatID, project: ref(projectID)))
     }
 
     func openDraft(_ draft: ChatDraft) {
-        requestPageProjectIDs.remove(draft.projectID)
+        chatColumnRefreshCount += 1
         pages.open(.newChat(draftID: draft.id, project: ref(draft.projectID)))
     }
 
@@ -278,33 +278,23 @@ extension DaemonWorkspace {
         switch kind {
         case .chat(let chatID, let project):
             app.focusProject(project)
-            app.tabs[project] = .chat
-            runDetailIDs[project.id] = nil
             chatSelections[project.id] = chatID.map(ChatSelection.request) ?? .newRequest
         case .newChat(_, let project):
             app.focusProject(project)
-            app.tabs[project] = .chat
-            runDetailIDs[project.id] = nil
             chatSelections[project.id] = .newRequest
-        case .tool(let tool, let project?):
+        case .tool(_, let project?):
             app.focusProject(project)
-            if let tab = tool.projectTab { app.tabs[project] = tab }
-            runDetailIDs[project.id] = nil
         case .tool(_, nil):
             break
         case .project(let project, let section):
             app.focusProject(project)
-            if let tab = section.tab { app.tabs[project] = tab }
-            runDetailIDs[project.id] = nil
             if case .settings(let settings) = section { settingsSections[project.id] = settings }
         case .run(let runID, _):
             guard let run = run(withID: runID) else { return }
             app.focusProject(ref(run.projectId))
-            runDetailIDs[run.projectId] = runID
         case .agent(let agentID, _):
             guard let agent = agent(id: agentID) else { return }
             app.focusProject(ref(agent.projectId))
-            app.tabs[ref(agent.projectId)] = .agents
             selectedAgents[agent.projectId] = agentID
         case .terminal(let project, _), .code(let project, _), .spec(_, let project), .explorer(let project):
             app.focusProject(project)

@@ -60,8 +60,6 @@ enum ProjectSection: Codable, Hashable, Sendable {
         case .settings: .settings
         }
     }
-
-    var tab: ProjectTab? { tool?.projectTab }
 }
 
 extension ProjectPageSection {

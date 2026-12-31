@@ -65,7 +65,7 @@ extension DaemonWorkspace {
     func showChat(in project: Project) {
         guard let id = project.id else { return }
         if let page = pages.pages.first(where: { $0.kind.isChat && $0.kind.project == ref(id) }) {
-            requestPageProjectIDs.remove(id)
+            chatColumnRefreshCount += 1
             pages.focus(page.id)
         } else {
             showChatPage(selectedRequest(in: project)?.id, inProjectID: id)

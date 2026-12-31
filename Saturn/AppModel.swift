@@ -120,13 +120,11 @@ final class AppModel {
         didSet {
             if case .project(let ref) = selection {
                 lastProjectID = ref
-                if tabs[ref] == nil { tabs[ref] = .chat }
             }
             persistNavigation()
         }
     }
     var lastProjectID: ProjectRef?
-    var tabs: [ProjectRef: ProjectTab] = [:]
 
     var isPalettePresented = false
     var isClonePresented = false
@@ -465,7 +463,6 @@ final class AppModel {
 
     private func restoreNavigation() {
         let savedSelection = AppDefaults.store.data(forKey: Self.selectionKey).flatMap { try? JSONDecoder().decode(SidebarItem?.self, from: $0) }
-        tabs = [:]
         if case .project = savedSelection { selection = savedSelection } else { selection = nil }
     }
 }

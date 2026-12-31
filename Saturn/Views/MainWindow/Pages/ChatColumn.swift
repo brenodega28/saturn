@@ -10,14 +10,8 @@ struct ChatColumn: View {
     @State private var clearedHistoryChat: Chat?
 
     var body: some View {
-        if workspace.isShowingRequestPage(in: project) {
-            ToolScreen(title: "Chats", project: project) {
-                RequestListView(project: project)
-                    .padding(EdgeInsets(top: 4, leading: 22, bottom: 20, trailing: 20))
-            }
-        } else {
-            chatSession
-        }
+        _ = workspace.chatColumnRefreshCount
+        return chatSession
     }
 
     private func shows(_ alert: SystemAlert) -> Bool {

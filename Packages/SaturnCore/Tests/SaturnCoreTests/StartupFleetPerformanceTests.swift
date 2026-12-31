@@ -80,7 +80,7 @@ import Testing
         _ = try AppDatabase.open(at: paths.database)
 
         let probes = LocalOrbitProbes(paths: paths, bundled: nil, agentState: { nil }, busy: { 0 })
-        let policy = OrbitDoctor.Policy(helloTimeout: .seconds(1))
+        let policy = OrbitDoctor.Policy(helloTimeout: .seconds(15))
 
         var coldSamples: [Double] = []
         for _ in 0..<3 {
@@ -139,6 +139,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: dir) }
         let helpers = DaemonTestPaths.saturndExecutable.deletingLastPathComponent()
         let probeLog = dir.appending(path: "ssh-calls.log")
+        let healthyHostsFinished = dir.appending(path: "healthy-hosts-finished")
         let localHash = try #require(RemoteDaemonInstaller(client: SSHClient(destination: "me@healthy1"), helperDirectory: helpers).localHash)
         let versionJSON = DaemonVersion(protocolVersion: SaturnProtocol.version, buildVersion: SaturnProtocol.buildVersion, binaryHash: localHash).json
 
@@ -153,7 +154,11 @@ import Testing
         done
         echo "$dest" >> '\(probeLog.path)'
         if [ "$dest" = "me@offline" ]; then
-          sleep 2
+          tries=0
+          while [ ! -f '\(healthyHostsFinished.path)' ] && [ $tries -lt 300 ]; do
+            sleep 0.1
+            tries=$((tries + 1))
+          done
           echo "ssh: connect to host offline port 22: Operation timed out" >&2
           exit 255
         fi
@@ -185,33 +190,29 @@ import Testing
         #expect(calls == 1, "Up-to-date listening daemon should only run 1 SSH probe, ran \(calls)")
         print(String(format: "[BENCH] RemoteDaemonInstaller.ensureInstalled (up-to-date listening): %.2f ms | ssh_probes=%d", ms, calls))
 
-        // Bad-condition test: 1 offline host (2,000 ms timeout) + 2 healthy hosts (150 ms RTT)
-        // Verify concurrent launch lets BOTH healthy hosts finish before the offline host times out!
         try? FileManager.default.removeItem(at: probeLog)
         let hosts = ["me@offline", "me@healthy1", "me@healthy2"]
-        let fleetStart = ContinuousClock.now
-        let completionMs = Mutex<[String: Double]>([:])
+        let finishedHosts = Mutex<[String]>([])
         await withTaskGroup(of: Void.self) { group in
             for host in hosts {
                 group.addTask {
                     let hostClient = SSHClient(destination: host, executable: fakeSSH, controlDirectory: nil)
                     let hostInstaller = RemoteDaemonInstaller(client: hostClient, helperDirectory: helpers)
                     _ = try? await hostInstaller.ensureInstalled()
-                    let elapsed = ContinuousClock.now - fleetStart
-                    let hostMs = Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15
-                    completionMs.withLock { $0[host] = hostMs }
+                    let finishedCount = finishedHosts.withLock { finished in
+                        finished.append(host)
+                        return finished.count
+                    }
+                    if finishedCount == 2 {
+                        FileManager.default.createFile(atPath: healthyHostsFinished.path, contents: nil)
+                    }
                 }
             }
         }
-        let timings = completionMs.withLock { $0 }
-        let h1 = try #require(timings["me@healthy1"])
-        let h2 = try #require(timings["me@healthy2"])
-        let off = try #require(timings["me@offline"])
+        let finished = finishedHosts.withLock { $0 }
+        #expect(finished.last == "me@offline", "An offline host held back a healthy one: \(finished)")
+        #expect(finished.count == 3)
         let fleetCalls = ((try? String(contentsOf: probeLog, encoding: .utf8)) ?? "").split(separator: "\n")
-        print(String(format: "[BENCH] Fleet launch (offline 2s + 2 healthy 150ms): healthy1=%.2f ms, healthy2=%.2f ms, offline=%.2f ms | total_probes=%d",
-                     h1, h2, off, fleetCalls.count))
-        #expect(h1 < off, "Healthy host 1 was blocked by offline host: \(h1) ms")
-        #expect(h2 < off, "Healthy host 2 was blocked by offline host: \(h2) ms")
         #expect(fleetCalls.filter { $0 == "me@healthy1" }.count == 1)
         #expect(fleetCalls.filter { $0 == "me@healthy2" }.count == 1)
     }

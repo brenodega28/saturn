@@ -7,8 +7,13 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct DaemonIdleMemoryStreamingTests {
-    private nonisolated static func openFDCount() -> Int {
-        (try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count) ?? -1
+    private nonisolated static func openFiles(under directory: URL) -> Int {
+        let root = directory.resolvingSymlinksInPath().path
+        return (0..<getdtablesize()).count { descriptor in
+            var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            guard fcntl(descriptor, F_GETPATH, &buffer) == 0 else { return false }
+            return URL(fileURLWithPath: String(cString: buffer)).resolvingSymlinksInPath().path.hasPrefix(root)
+        }
     }
 
     private nonisolated static func ms(_ duration: Duration) -> Double {
@@ -301,13 +306,15 @@ import Testing
         }
 
         // Opening and deallocating 100 logs must not leak file descriptors
-        let fdsBefore = Self.openFDCount()
+        var openWhileAlive = 0
         for idx in 0..<100 {
             let log = TranscriptLog(url: dir.appending(path: "leak-\(idx).jsonl"))
             log.append(#"{"idx":\#(idx)}"#)
             #expect(log.isOpen)
+            if idx == 0 { openWhileAlive = Self.openFiles(under: dir) }
         }
-        #expect(Self.openFDCount() <= fdsBefore + 4)
+        #expect(openWhileAlive == 1)
+        #expect(Self.openFiles(under: dir) == 0)
     }
 
     @Test func toolLogAndActivityFeedCapMemoryAndEvictFinishedWorkers() async throws {

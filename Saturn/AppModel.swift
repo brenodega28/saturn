@@ -314,6 +314,9 @@ final class AppModel {
         let liveEnvironment = local.connection.live.environment
         if environment == nil, liveEnvironment.report != nil {
             applyEnvironment(liveEnvironment)
+            if liveEnvironment.report?.isReady == false, !isCheckingEnvironment {
+                await checkEnvironment()
+            }
             updatePlanUsagePolling()
         } else if Self.shouldCheckEnvironmentOnConnect(
             environment: environment, isChecking: isCheckingEnvironment, liveReport: liveEnvironment.report

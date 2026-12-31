@@ -76,11 +76,10 @@ public enum OrbitProcess {
             return errno == ENOENT ? .missing : .unlocked
         }
         defer { close(descriptor) }
-        if flock(descriptor, LOCK_EX | LOCK_NB) == 0 {
-            flock(descriptor, LOCK_UN)
-            return .unlocked
-        }
-        guard errno == EWOULDBLOCK else { return .unlocked }
+        var conflictingLock = Darwin.flock()
+        conflictingLock.l_type = Int16(F_WRLCK)
+        conflictingLock.l_whence = Int16(SEEK_SET)
+        guard fcntl(descriptor, F_GETLK, &conflictingLock) == 0, conflictingLock.l_type != Int16(F_UNLCK) else { return .unlocked }
         var buffer = [UInt8](repeating: 0, count: 32)
         let count = pread(descriptor, &buffer, buffer.count, 0)
         guard count > 0 else { return .held(pid: nil) }
@@ -89,21 +88,17 @@ public enum OrbitProcess {
         return .held(pid: pid)
     }
 
-    public static func runningOrbitPIDs() -> [Int32] {
+    static func allProcessIDs() -> [Int32] {
         let estimated = proc_listallpids(nil, 0)
         guard estimated > 0 else { return [] }
         var pids = [pid_t](repeating: 0, count: Int(estimated) * 2)
-        let bytes = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
-        guard bytes > 0 else { return [] }
-        let count = Int(bytes) / MemoryLayout<pid_t>.size
-        var matches: [Int32] = []
-        let selfPID = ownPID
-        for index in 0..<count {
-            let pid = pids[index]
-            guard pid > 1, pid != selfPID, executableName(of: pid) == OrbitDoctor.daemonExecutableName else { continue }
-            matches.append(pid)
-        }
-        return matches.sorted()
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        guard count > 0 else { return [] }
+        return pids.prefix(Int(count)).filter { $0 > 0 }
+    }
+
+    public static func runningOrbitPIDs() -> [Int32] {
+        allProcessIDs().filter(isOrbit).sorted()
     }
 
     static func process(_ pid: Int32, holdsFileWithDevice device: UInt32, inode: UInt64) -> Bool? {

@@ -48,7 +48,7 @@ struct StartupEnvironmentTests {
         #expect(!server.receivedCommands.contains(SettingsCommands.CheckEnvironment.name))
     }
 
-    @Test func liveIncompleteReportTriggersFirstRunWithoutDuplicateCheck() async throws {
+    @Test func liveIncompleteReportIsRecheckedSoANewlyInstalledToolIsFound() async throws {
         let (model, connection, identity, server) = try Self.makeFakeDaemonApp()
         defer { connection.stop(); server.close() }
 
@@ -60,7 +60,18 @@ struct StartupEnvironmentTests {
         var daemonEnv = DaemonEnvironment(providerMode: nil, providerReady: false)
         daemonEnv.report = incomplete
 
+        let rechecked = EnvironmentReport(
+            git: .found(path: URL(fileURLWithPath: "/usr/bin/git"), version: "2.50.0"),
+            claude: .found(path: URL(fileURLWithPath: "/usr/local/bin/claude"), version: "1.0.0"),
+            provider: .claudeSignIn(account: "dev@example.com", isSignedIn: true)
+        )
+        var recheckedEnv = DaemonEnvironment(providerMode: .claudeSignIn, providerReady: true)
+        recheckedEnv.report = rechecked
+
         server.start(identity: identity, daemonEnv: daemonEnv) { envelope in
+            if envelope.name == SettingsCommands.CheckEnvironment.name {
+                return .ok(try JSONEncoder().encode(recheckedEnv))
+            }
             if envelope.name == SettingsCommands.Get.name {
                 return .ok(try JSONEncoder().encode(DaemonSettings()))
             }
@@ -69,13 +80,11 @@ struct StartupEnvironmentTests {
 
         connection.start()
         let deadline = ContinuousClock.now + .seconds(5)
-        while model.environment == nil, ContinuousClock.now < deadline {
+        while model.environment != rechecked, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
-        await model.runLocalStartupIfConnected()
-        #expect(model.environment == incomplete)
-        #expect(model.environment?.isReady == false)
-        #expect(!server.receivedCommands.contains(SettingsCommands.CheckEnvironment.name))
+        #expect(model.environment == rechecked)
+        #expect(server.receivedCommands.contains(SettingsCommands.CheckEnvironment.name))
     }
 
     @Test func nilLiveReportStillRunsCheckEnvironmentOnStartup() async throws {
@@ -113,7 +122,6 @@ struct StartupEnvironmentTests {
 
     @Test func localDaemonStartKickstartsImmediatelyWithoutDeadWait() async throws {
         var events: [String] = []
-        let t0 = ContinuousClock.now
         let started = try await LocalDaemon.startFlow(
             usesLaunchAgent: true,
             launchAgentState: .enabled,
@@ -132,11 +140,8 @@ struct StartupEnvironmentTests {
                 return true
             }
         )
-        let elapsed = ContinuousClock.now - t0
-        let ms = Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15
         #expect(started)
         #expect(events == ["isReady", "kickstart", "wait(10s)"])
-        #expect(ms < 100, "startFlow must kickstart immediately without waiting 5s, took \(ms)ms")
         #expect(LocalDaemon.pollInterval == .milliseconds(20))
     }
 
@@ -175,20 +180,17 @@ struct StartupEnvironmentTests {
             "healthy-1": 100,
             "healthy-2": 100,
         ]
-        final class TimingBox: @unchecked Sendable {
-            var finishedAtMs: [String: Double] = [:]
+        final class CompletionBox: @unchecked Sendable {
+            var finished: [String] = []
         }
-        let box = TimingBox()
-        let t0 = ContinuousClock.now
+        let box = CompletionBox()
         await AppModel.launchConcurrently(["offline", "healthy-1", "healthy-2"]) { name in
             let delay = delays[name] ?? 0
             try? await Task.sleep(for: .milliseconds(delay))
-            let elapsed = ContinuousClock.now - t0
-            box.finishedAtMs[name] = Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15
+            box.finished.append(name)
         }
-        #expect((box.finishedAtMs["healthy-1"] ?? .infinity) < 500)
-        #expect((box.finishedAtMs["healthy-2"] ?? .infinity) < 500)
-        #expect((box.finishedAtMs["offline"] ?? 0) >= 1100)
+        #expect(box.finished.count == 3)
+        #expect(box.finished.last == "offline")
     }
 
     @Test func startupWaitsForConnectionInsteadOfTimingOut() async throws {

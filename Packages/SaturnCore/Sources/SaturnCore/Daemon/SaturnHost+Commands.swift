@@ -242,34 +242,26 @@ extension SaturnHost {
 
     private func refreshPluginSkillsIfNeeded(for project: Project) {
         guard let id = project.id else { return }
-        let signature = PluginSkillRefreshTracker.enabledPluginsSignature(in: project.url)
-        guard let signature else {
+        guard let signature = PluginSkillRefreshTracker.enabledPluginsSignature(in: project.url) else {
             pluginSkillCache[id] = []
-            PluginSkillRefreshTracker.shared.clear(daemonID: identity.id, projectID: id)
+            pluginSkillRefreshes.clear(projectID: id)
             return
         }
-        guard let claude = runtime.claudeExecutable else { return }
-        let now = ContinuousClock.now
-        guard PluginSkillRefreshTracker.shared.beginRefreshIfStale(daemonID: identity.id, projectID: id, signature: signature, now: now) else {
-            return
-        }
-        let projectURL = project.url
-        let commandRunner = runner
-        let daemonID = identity.id
+        guard let claude = runtime.claudeExecutable,
+              pluginSkillRefreshes.beginRefreshIfStale(projectID: id, signature: signature, now: .now) else { return }
+        let installer = SkillPluginInstaller(claude: claude, runner: runner)
         Task { [weak self] in
-            let plugins = try? await SkillPluginInstaller(claude: claude, runner: commandRunner).projectPlugins(in: projectURL)
-            await MainActor.run {
-                if let plugins {
-                    self?.pluginSkillCache[id] = Set(plugins.flatMap(\.skills))
-                    PluginSkillRefreshTracker.shared.finishRefresh(
-                        daemonID: daemonID, projectID: id, signature: signature, succeeded: true, now: .now
-                    )
-                } else {
-                    PluginSkillRefreshTracker.shared.finishRefresh(
-                        daemonID: daemonID, projectID: id, signature: signature, succeeded: false, now: .now
-                    )
-                }
-            }
+            let plugins = try? await installer.projectPlugins(in: project.url)
+            self?.finishPluginSkillRefresh(plugins, for: project, id: id, signature: signature)
+        }
+    }
+
+    private func finishPluginSkillRefresh(_ plugins: [SkillPlugin]?, for project: Project, id: Int64, signature: PluginSkillRefreshTracker.Signature) {
+        let isCurrent = PluginSkillRefreshTracker.enabledPluginsSignature(in: project.url) == signature
+        pluginSkillRefreshes.finishRefresh(projectID: id, signature: signature, succeeded: isCurrent && plugins != nil, now: .now)
+        guard isCurrent else { return refreshPluginSkillsIfNeeded(for: project) }
+        if let plugins {
+            pluginSkillCache[id] = Set(plugins.flatMap(\.skills))
         }
     }
 
@@ -533,11 +525,6 @@ extension SaturnHost {
 
 @MainActor
 final class PluginSkillRefreshTracker {
-    struct Key: Hashable {
-        let daemonID: DaemonID
-        let projectID: Int64
-    }
-
     struct Signature: Equatable {
         let settingsData: Data?
         let localSettingsData: Data?
@@ -548,11 +535,10 @@ final class PluginSkillRefreshTracker {
         let fetchedAt: ContinuousClock.Instant
     }
 
-    static let shared = PluginSkillRefreshTracker()
     static let ttl: Duration = .seconds(300)
 
-    private var entries: [Key: Entry] = [:]
-    private var inFlight: Set<Key> = []
+    private var entries: [Int64: Entry] = [:]
+    private var inFlight: Set<Int64> = []
 
     static func enabledPluginsSignature(in repository: URL) -> Signature? {
         let settingsURL = repository.appending(path: SkillPluginInstaller.settingsPath)
@@ -576,27 +562,24 @@ final class PluginSkillRefreshTracker {
         return false
     }
 
-    func beginRefreshIfStale(daemonID: DaemonID, projectID: Int64, signature: Signature, now: ContinuousClock.Instant) -> Bool {
-        let key = Key(daemonID: daemonID, projectID: projectID)
-        guard !inFlight.contains(key) else { return false }
-        if let entry = entries[key], entry.signature == signature, now - entry.fetchedAt < Self.ttl {
+    func beginRefreshIfStale(projectID: Int64, signature: Signature, now: ContinuousClock.Instant) -> Bool {
+        guard !inFlight.contains(projectID) else { return false }
+        if let entry = entries[projectID], entry.signature == signature, now - entry.fetchedAt < Self.ttl {
             return false
         }
-        inFlight.insert(key)
+        inFlight.insert(projectID)
         return true
     }
 
-    func finishRefresh(daemonID: DaemonID, projectID: Int64, signature: Signature, succeeded: Bool, now: ContinuousClock.Instant) {
-        let key = Key(daemonID: daemonID, projectID: projectID)
-        inFlight.remove(key)
+    func finishRefresh(projectID: Int64, signature: Signature, succeeded: Bool, now: ContinuousClock.Instant) {
+        inFlight.remove(projectID)
         if succeeded {
-            entries[key] = Entry(signature: signature, fetchedAt: now)
+            entries[projectID] = Entry(signature: signature, fetchedAt: now)
         }
     }
 
-    func clear(daemonID: DaemonID, projectID: Int64) {
-        let key = Key(daemonID: daemonID, projectID: projectID)
-        entries.removeValue(forKey: key)
-        inFlight.remove(key)
+    func clear(projectID: Int64) {
+        entries.removeValue(forKey: projectID)
+        inFlight.remove(projectID)
     }
 }

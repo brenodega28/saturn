@@ -117,6 +117,7 @@ public final class SaturnHost {
     let router = CommandRouter()
     var remoteHostInfos: [String: RemoteHostInfo] = [:]
     var pluginSkillCache: [Int64: Set<String>] = [:]
+    let pluginSkillRefreshes = PluginSkillRefreshTracker()
     private var lock: InstanceLock?
     private var loops: [Task<Void, Never>] = []
     private var gitExecutable: URL?

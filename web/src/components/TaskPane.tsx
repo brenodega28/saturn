@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import type { ChatSummary } from '../chats'
 import { STAGE_TONE, stageLabel } from '../chats'
 import { elapsed, clockTime } from '../format'
+import { recordIndexes } from '../records'
 import { selectRecords, useApp } from '../store'
 import { STAGE_NAMES, chatBranch, chatChecks, isRunActive, stageIndex } from '../thread'
 import { Icon } from '../ui'
@@ -12,16 +13,18 @@ import { ChecksSection } from './task/ChecksSection'
 import { CriteriaSection } from './task/CriteriaSection'
 import { WorkersSection } from './task/WorkersSection'
 
+const EMPTY_STEPS: never[] = []
+
 export function TaskPane({ summary }: { summary: ChatSummary }) {
-  const state = useApp()
-  const records = selectRecords(state)
   const run = summary.latestRun
+  const steps = useApp((state) => (run ? recordIndexes(selectRecords(state)).stepsByRun.get(run.id) ?? EMPTY_STEPS : EMPTY_STEPS))
+  const loadDiff = useApp((state) => state.loadDiff)
   useEffect(() => {
-    if (run) state.loadDiff(run.id, isRunActive(run))
-  }, [run?.id, run?.status, run?.linesChanged])
+    if (run) loadDiff(run.id, isRunActive(run))
+  }, [run?.id, run?.status, run?.linesChanged, loadDiff])
   const current = stageIndex(summary.stage, run !== null)
   const tone = STAGE_TONE[summary.stage]
-  const checks = chatChecks(run, records.steps, summary.hold, summary.workers.length > 0)
+  const checks = chatChecks(run, steps, summary.hold, summary.workers.length > 0)
   const branch = chatBranch(summary)
   const started = run?.startedAt ?? summary.chat.createdAt
   return (

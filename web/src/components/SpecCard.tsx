@@ -4,6 +4,7 @@ import { STAGE_TITLES, STAGE_TONE } from '../chats'
 import { clockTime } from '../format'
 import type { ChatStatus, SpecTaskInfo, SpecWorkerArgs } from '../protocol'
 import type { ChatMessage } from '../records'
+import { recordIndexes } from '../records'
 import { selectFocus, selectRecords, useApp } from '../store'
 import type { SpecInfo } from '../thread'
 import { specTargetLabel, workerChanged } from '../thread'
@@ -269,12 +270,10 @@ export function useStopTask(chatID: number | null) {
 export function SpecCard({ message, info }: { message: ChatMessage; info: SpecInfo }) {
   const { criteria, version } = info
   const run = useApp((state) => state.run)
-  const session = useApp(selectFocus)
-  const records = selectRecords(useApp())
+  const stoppedAt = useApp((state) => recordIndexes(selectRecords(state)).chatById.get(message.taskId)?.stoppedAt ?? null)
   const [text, setText] = useState<string | null>(null)
   const [runPending, busy] = usePendingAction()
   const [stop, stopBusy] = useStopTask(message.taskId)
-  const stoppedAt = records.chats.find((chat) => chat.id === message.taskId)?.stoppedAt ?? null
   const openChat = useApp((store) => store.openChat)
   const state = specState(message.status ?? undefined, stoppedAt !== null)
   const [label, tone] = STATE_PILL[state] ?? SPEC_STATUS[message.status ?? 'open'] ?? SPEC_STATUS.open
@@ -289,6 +288,7 @@ export function SpecCard({ message, info }: { message: ChatMessage; info: SpecIn
       return
     }
     try {
+      const session = selectFocus(useApp.getState())
       const data = await session!.connection.readFile('specDraft', `${message.projectId}/${message.taskId}`)
       setText(new TextDecoder().decode(data).replace(/^---\n[\s\S]*?\n---\n/, '').trim())
     } catch (error) {

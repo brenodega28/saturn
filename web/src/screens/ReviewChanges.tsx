@@ -1,37 +1,58 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { plural } from '../format'
-import { selectCurrent, selectRecords, useApp, selectDiff } from '../store'
-import { chatChecks, checksLabel, reviewReady } from '../thread'
+import { recordIndexes } from '../records'
+import { selectCurrent, selectCurrentReview, selectDiff, selectRecords, useApp } from '../store'
+import { chatChecks, checksLabel } from '../thread'
 import { IconButton, usePendingAction } from '../ui'
 import { DiffCounts } from '../components/ThreadRow'
 
+const EMPTY_STEPS: never[] = []
+const FILES_WINDOW_SIZE = 100
+const FILES_WINDOW_STEP = 100
+
 export function ReviewChanges() {
-  const state = useApp()
-  const summary = selectCurrent(state)
-  const records = selectRecords(state)
+  const summary = useApp(selectCurrent)
   const run = summary?.latestRun ?? null
-  const review = summary ? reviewReady(records, summary) : null
+  const review = useApp((state) => selectCurrentReview(state, summary))
+  const steps = useApp((state) => (run ? recordIndexes(selectRecords(state)).stepsByRun.get(run.id) ?? EMPTY_STEPS : EMPTY_STEPS))
+  const diff = useApp((state) => (run ? selectDiff(state, run.id) : undefined))
+  const reviewFile = useApp((state) => state.reviewFile)
+  const loadDiff = useApp((state) => state.loadDiff)
+  const setReviewing = useApp((state) => state.setReviewing)
+  const runAction = useApp((state) => state.run)
+
   const [feedback, setFeedback] = useState('')
   const [asking, setAsking] = useState(false)
+  const [visibleFiles, setVisibleFiles] = useState(FILES_WINDOW_SIZE)
   const [runPending, busy] = usePendingAction()
   const focused = useRef<HTMLLIElement>(null)
   useEffect(() => {
-    if (run) state.loadDiff(run.id, true)
-  }, [run?.id])
-  const diffReady = run ? selectDiff(state, run.id)?.status === 'ready' : false
+    setVisibleFiles(FILES_WINDOW_SIZE)
+    if (run) loadDiff(run.id, true)
+  }, [run?.id, loadDiff])
+  const diffReady = diff?.status === 'ready'
+  const selectedIndex = diff?.status === 'ready' && reviewFile ? diff.diff.paths.indexOf(reviewFile) : -1
+  const fileLimit = selectedIndex >= visibleFiles ? selectedIndex + 1 : visibleFiles
   useEffect(() => {
     focused.current?.scrollIntoView?.({ block: 'center' })
-  }, [state.reviewFile, diffReady])
+  }, [reviewFile, diffReady])
+
+  const filesByPath = useMemo(() => {
+    if (diff?.status !== 'ready' || !diff.diff.files) return null
+    const map = new Map<string, { path: string; added: number; deleted: number }>()
+    for (const file of diff.diff.files) map.set(file.path, file)
+    return map
+  }, [diff])
+
   if (!summary || !run) return null
-  const diff = selectDiff(state, run.id)
-  const checks = chatChecks(run, records.steps, summary.hold, summary.workers.length > 0)
+  const checks = chatChecks(run, steps, summary.hold, summary.workers.length > 0)
   const merged = run.mergedAt !== null
-  const close = () => state.setReviewing(false)
+  const close = () => setReviewing(false)
 
   const approve = async () => {
     const done = await runPending(() => review?.needsApproval
-      ? state.run(async (commands) => { await commands.resolveApproval(run.id, true, undefined, review.requestID ?? undefined); return true }, 'Couldn’t approve the changes')
-      : state.run(async (commands) => { await commands.merge(run.id, 'mergeCommit'); return true }, 'Couldn’t merge the changes'), Boolean)
+      ? runAction(async (commands) => { await commands.resolveApproval(run.id, true, undefined, review.requestID ?? undefined); return true }, 'Couldn’t approve the changes')
+      : runAction(async (commands) => { await commands.merge(run.id, 'mergeCommit'); return true }, 'Couldn’t merge the changes'), Boolean)
     if (done) close()
   }
 
@@ -39,8 +60,8 @@ export function ReviewChanges() {
     const note = feedback.trim()
     if (!note) return
     const done = await runPending(() => review?.needsApproval
-      ? state.run(async (commands) => { await commands.resolveApproval(run.id, false, note, review.requestID ?? undefined); return true }, 'Couldn’t send your feedback')
-      : state.run(async (commands) => { await commands.sendChat(summary.chat.id, note); return true }, 'Couldn’t send your feedback'), Boolean)
+      ? runAction(async (commands) => { await commands.resolveApproval(run.id, false, note, review.requestID ?? undefined); return true }, 'Couldn’t send your feedback')
+      : runAction(async (commands) => { await commands.sendChat(summary.chat.id, note); return true }, 'Couldn’t send your feedback'), Boolean)
     if (done) {
       setFeedback('')
       close()
@@ -68,14 +89,14 @@ export function ReviewChanges() {
             </h3>
             {(!diff || diff.status === 'loading') && <p className="muted-text">Loading changes…</p>}
             {diff?.status === 'error' && (
-              <p className="muted-text">Couldn’t load the changes: {diff.message} <button type="button" className="button small" onClick={() => state.loadDiff(run.id, true)}>Retry</button></p>
+              <p className="muted-text">Couldn’t load the changes: {diff.message} <button type="button" className="button small" onClick={() => loadDiff(run.id, true)}>Retry</button></p>
             )}
             {diff?.status === 'ready' && diff.diff.paths.length === 0 && <p className="muted-text">No changed files.</p>}
             {diff?.status === 'ready' && diff.diff.paths.length > 0 && (
               <ul className="list-card" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                {diff.diff.paths.map((path) => {
-                  const count = diff.diff.files?.find((file) => file.path === path)
-                  const selected = path === state.reviewFile
+                {diff.diff.paths.slice(0, fileLimit).map((path) => {
+                  const count = filesByPath?.get(path)
+                  const selected = path === reviewFile
                   return (
                     <li key={path} ref={selected ? focused : undefined} className={selected ? 'file-row selected' : 'file-row'} aria-current={selected || undefined}>
                       <span title={path}>{path}</span>
@@ -83,6 +104,13 @@ export function ReviewChanges() {
                     </li>
                   )
                 })}
+                {diff.diff.paths.length > fileLimit && (
+                  <li className="file-row">
+                    <button type="button" className="button grow" onClick={() => setVisibleFiles((count) => Math.max(count, fileLimit) + FILES_WINDOW_STEP)}>
+                      Show more files ({diff.diff.paths.length - fileLimit} remaining)
+                    </button>
+                  </li>
+                )}
               </ul>
             )}
             <p className="muted-text">Line-by-line review and pins stay on the Mac.</p>

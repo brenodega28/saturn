@@ -77,7 +77,7 @@ struct ExplorerDetailsPanel: View {
         }
     }
 
-    private func keyValueList(_ section: ExplorerSection) -> some View {
+    private func keyValueList(_ section: ExplorerPage.Section) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(section.title.uppercased())
                 .font(.system(size: 10, weight: .semibold))
@@ -140,7 +140,7 @@ struct ExplorerKeyValue: Equatable {
     var value: String
 }
 
-extension ExplorerSection {
+extension ExplorerPage.Section {
     var keyValueRows: [ExplorerKeyValue] {
         switch kind {
         case .table:

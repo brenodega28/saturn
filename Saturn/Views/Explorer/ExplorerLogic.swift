@@ -259,6 +259,14 @@ enum ExplorerAskCommander {
     }
 }
 
+extension ExplorerItemInfo: @retroactive Identifiable {}
+
+extension ExplorerPage.Section: @retroactive Identifiable {}
+
+extension ExplorerItemWork: @retroactive Identifiable {
+    public var id: Int64 { taskId }
+}
+
 extension ExplorerItemInfo {
     var latestWork: ExplorerItemWork? { work.max { $0.at < $1.at } }
 
@@ -271,6 +279,8 @@ extension ExplorerItemInfo {
 extension LiveExplorerRun {
     var progressLabel: String { "\(done) of \(total)" }
 }
+
+typealias ExplorerPhase = LiveExplorerRun.Phase
 
 extension ExplorerPhase {
     var title: String {

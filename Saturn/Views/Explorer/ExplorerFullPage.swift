@@ -199,7 +199,7 @@ struct ExplorerFullPage: View {
 }
 
 struct ExplorerSectionView: View {
-    let section: ExplorerSection
+    let section: ExplorerPage.Section
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

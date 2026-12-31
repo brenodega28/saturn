@@ -7,27 +7,27 @@ enum ExplorerFixtures {
     static let now = Date()
     static let size = CGSize(width: 1280, height: 820)
 
-    static func work(_ change: ExplorerChange, status: ChatStatus = .running, stage: String = "Building") -> ExplorerItemWork {
+    static func work(_ change: ExplorerItemWork.Change, status: ChatStatus = .running, stage: String = "Building") -> ExplorerItemWork {
         ExplorerItemWork(taskId: 142, title: "Refunds v2", status: status, stage: stage, change: change, at: now.addingTimeInterval(-3600))
     }
 
-    static func page(about: String, stats: [(String, String)] = [], sections: [ExplorerSection] = [], usedBy: [ExplorerUse] = [], storedIn: ExplorerStorage? = nil) -> ExplorerPage {
-        ExplorerPage(about: about, stats: stats.map { ExplorerStat(k: $0.0, v: $0.1) }, sections: sections, usedBy: usedBy, storedIn: storedIn)
+    static func page(about: String, stats: [(String, String)] = [], sections: [ExplorerPage.Section] = [], usedBy: [ExplorerPage.Use] = [], storedIn: ExplorerPage.StoredIn? = nil) -> ExplorerPage {
+        ExplorerPage(about: about, stats: stats.map { ExplorerPage.Stat(k: $0.0, v: $0.1) }, sections: sections, usedBy: usedBy, storedIn: storedIn)
     }
 
     static func item(
         _ id: String, parent: String? = nil, part: String, level: ExplorerLevel, kind: String, label: String, tone: ExplorerTone,
         name: String, sub: String? = nil, path: String? = nil, line: Int? = nil, notes: String = "", about: String = "",
-        stats: [(String, String)] = [], sections: [ExplorerSection] = [], usedBy: [ExplorerUse] = [], storedIn: ExplorerStorage? = nil,
+        stats: [(String, String)] = [], sections: [ExplorerPage.Section] = [], usedBy: [ExplorerPage.Use] = [], storedIn: ExplorerPage.StoredIn? = nil,
         links: [String] = [], work: [ExplorerItemWork] = []
     ) -> ExplorerItemInfo {
-        ExplorerItemInfo(
-            id: id, parentId: parent, part: part, level: level, kind: kind, kindLabel: label, tone: tone, name: name, sub: sub,
+        ExplorerItemInfo(ExplorerItem(
+            projectId: 1, id: id, parentId: parent, part: part, level: level, kind: kind, kindLabel: label, tone: tone, name: name, sub: sub,
             path: path, line: line, files: path.map { [$0] } ?? [], fileHashes: [:],
             notes: notes.isEmpty ? about : notes,
             page: page(about: about.isEmpty ? "\(name) in the \(part) part." : about, stats: stats, sections: sections, usedBy: usedBy, storedIn: storedIn),
-            links: links.map { ExplorerLink(to: $0, label: nil) }, updatedAt: now.addingTimeInterval(-7200), work: work
-        )
+            links: links.map { ExplorerLink(to: $0, label: nil) }, updatedAt: now.addingTimeInterval(-7200)
+        ), work: work)
     }
 
     static let refundNotes = """
@@ -47,15 +47,15 @@ enum ExplorerFixtures {
         about: "Stores every refund issued against an order, with the reason and who approved it.",
         stats: [("Fields", "8"), ("Used by", "4"), ("Rows", "12.4k"), ("Indexes", "2")],
         sections: [
-            ExplorerSection(id: "fields", title: "Fields", kind: .table, columns: ["Field", "Type", "Notes"], rows: [
+            ExplorerPage.Section(id: "fields", title: "Fields", kind: .table, columns: ["Field", "Type", "Notes"], rows: [
                 ["amount_cents", "int", "Never above the order total"], ["reason", "FK RefundReason", "Required"],
                 ["status", "enum", "pending, issued, failed"], ["issued_at", "datetime", "Set when the gateway confirms"],
             ], items: nil, text: nil),
-            ExplorerSection(id: "rules", title: "Rules", kind: .list, columns: nil, rows: nil, items: ["A refund cannot exceed what is left on the order", "Issuing a refund fires the refund_issued signal"], text: nil),
-            ExplorerSection(id: "usage", title: "Usage", kind: .code, columns: nil, rows: nil, items: nil, text: "Refund.objects.issue(order, amount_cents=1200, reason=reason)"),
+            ExplorerPage.Section(id: "rules", title: "Rules", kind: .list, columns: nil, rows: nil, items: ["A refund cannot exceed what is left on the order", "Issuing a refund fires the refund_issued signal"], text: nil),
+            ExplorerPage.Section(id: "usage", title: "Usage", kind: .code, columns: nil, rows: nil, items: nil, text: "Refund.objects.issue(order, amount_cents=1200, reason=reason)"),
         ],
-        usedBy: [ExplorerUse(itemId: "api/refunds/post", how: "creates refunds"), ExplorerUse(itemId: "api/refunds/list", how: "lists them per order")],
-        storedIn: ExplorerStorage(name: "Postgres 16", detail: "table refunds_refund")
+        usedBy: [ExplorerPage.Use(itemId: "api/refunds/post", how: "creates refunds"), ExplorerPage.Use(itemId: "api/refunds/list", how: "lists them per order")],
+        storedIn: ExplorerPage.StoredIn(name: "Postgres 16", detail: "table refunds_refund")
     )
 
     static var items: [ExplorerItemInfo] {

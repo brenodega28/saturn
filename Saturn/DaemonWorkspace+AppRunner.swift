@@ -78,6 +78,7 @@ extension DaemonWorkspace {
     func selectRunTarget(_ target: RunTarget, in project: Project) {
         guard let id = project.id else { return }
         runTargetSelections[id] = target.id
+        appOutputInstances[id] = nil
     }
 
     func appRunner(for project: Project) -> AppRunner? {
@@ -190,6 +191,39 @@ extension DaemonWorkspace {
         if let stopped = await command("Couldn’t stop \(name)", SaturnCore.AppCommands.Stop(projectID: id, name: name)) { upsert(stopped, in: id) }
     }
 
+    func restartInstance(named name: String, in project: Project) async {
+        guard let id = project.id else { return }
+        if let restarted = await command("Couldn’t restart \(name)", SaturnCore.AppCommands.Restart(projectID: id, name: name)) { upsert(restarted, in: id) }
+    }
+
+    func startInstance(_ instance: AppInstance, in project: Project) async {
+        guard let id = project.id else { return }
+        if let started = await command("Couldn’t start \(instance.name)", Self.startRequest(for: instance, projectID: id)) { upsert(started, in: id) }
+    }
+
+    static func startRequest(for instance: AppInstance, projectID: Int64) -> SaturnCore.AppCommands.Restart {
+        SaturnCore.AppCommands.Restart(projectID: projectID, name: instance.name)
+    }
+
+    func knownPorts(in project: Project) -> [String: Int] {
+        let targets = runTargets(in: project)
+        let ports = instances(in: project).compactMap { instance -> (String, Int)? in
+            let target = targets.first {
+                $0.instanceName == instance.name && $0.folder.standardizedFileURL.path == instance.standardizedDirectory
+            }
+            return target?.port.map { (instance.name, $0) }
+        }
+        return Dictionary(ports, uniquingKeysWith: { first, _ in first })
+    }
+
+    func askPilotToFix(_ instance: AppInstance, in chat: Chat, of project: Project) async {
+        guard let id = project.id else { return }
+        let lines = try? await send(SaturnCore.AppCommands.Logs(projectID: id, name: instance.name, limit: RunCardText.fixLogLimit))
+        let text = RunCardText.fixMessage(for: instance, lines: lines)
+        let sent = await sendChatMessage(text, owner: chatOwnerRole(in: project), to: chat, in: project)
+        if !sent, let target = chatSendTarget(for: chat, in: project) { returnToDraft(PendingMessage(text: text), for: target) }
+    }
+
     func stopApp(runningIn worktree: URL) async {
         for runner in appRunners.values where runner.isRunning(in: worktree) {
             await runner.stop()
@@ -218,10 +252,12 @@ extension DaemonWorkspace {
             list.append(instance)
         }
         appInstances[projectId] = list
+        RunSnapshotStore.shared.prune(projectID: projectId, keeping: list)
     }
 
     func appInstancesChanged(projectId: Int64, instances: [AppInstance]) {
         appInstances[projectId] = instances
+        RunSnapshotStore.shared.prune(projectID: projectId, keeping: instances)
         guard let project = project(withID: projectId) else { return }
         Task { await refreshAppLogs(in: project) }
     }
@@ -237,14 +273,42 @@ extension DaemonWorkspace {
 
     func refreshAppLogs(in project: Project) async {
         guard usesOrbit(project), let id = project.id else { return }
-        let target = selectedRunTarget(in: project)
-        guard let instance = instance(for: target, in: project),
-              let lines = try? await send(SaturnCore.AppCommands.Logs(projectID: id, name: instance.name, limit: AppRunner.logLimit)) else { return }
+        let selected = instance(for: selectedRunTarget(in: project), in: project)?.name
+        for name in Set([selected, appOutputInstances[id]].compactMap(\.self)) {
+            await refreshAppLogs(ofInstance: name, projectID: id)
+        }
+    }
+
+    private func refreshAppLogs(ofInstance name: String, projectID id: Int64) async {
+        guard let lines = try? await send(SaturnCore.AppCommands.Logs(projectID: id, name: name, limit: AppRunner.logLimit)) else { return }
         let floor = appLogClearedAt[id]
-        appLogs[id, default: [:]][instance.name] = lines.enumerated().compactMap { index, line in
+        appLogs[id, default: [:]][name] = lines.enumerated().compactMap { index, line in
             guard floor.map({ line.date > $0 }) ?? true else { return nil }
             return LogEntry(id: index, date: line.date, level: line.isError ? .error : .info, source: AppRunner.logSource, projectId: id, message: line.text)
         }
+    }
+
+    func showAppOutput(ofInstance name: String, in project: Project) async {
+        guard let id = project.id else { return }
+        appOutputInstances[id] = name
+        await refreshAppLogs(in: project)
+    }
+
+    func showSelectedAppOutput(in project: Project) {
+        guard let id = project.id else { return }
+        appOutputInstances[id] = nil
+    }
+
+    func appOutputPanelLines(in project: Project) -> [LogEntry] {
+        guard usesOrbit(project), let id = project.id, let name = appOutputInstances[id] else { return appOutput(in: project) }
+        return appLogs[id]?[name] ?? []
+    }
+
+    func appOutputPanelLabel(in project: Project) -> String? {
+        guard usesOrbit(project), let id = project.id, let name = appOutputInstances[id] else {
+            return appLabel(for: selectedRunTarget(in: project), in: project)
+        }
+        return instances(in: project).first { $0.name == name }.map { "\($0.name) · \($0.command)" } ?? name
     }
 
     func openRunningApp(port: Int) {

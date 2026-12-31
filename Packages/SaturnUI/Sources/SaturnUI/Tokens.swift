@@ -108,6 +108,12 @@ public enum Tokens {
     public static let live = Color.adaptive(dark: 0x30D158, light: 0x28A745)
     public static let scrim = Color.adaptive(dark: (0x000000, 0.55), light: (0x000000, 0.22))
     public static let shadow = Color.adaptive(dark: (0x000000, 0.7), light: (0x000000, 0.16))
+    public static let accentLine = Color.adaptive(dark: (0x8EC5FF, 0.34), light: (0x0A84FF, 0.3))
+    public static let liveBadge = Color.adaptive(dark: (0x000000, 0.6), light: (0x000000, 0.6))
+    public static let liveBadgeText = Color.adaptive(dark: 0x4FD1C5, light: 0x4FD1C5)
+    public static let frameworkVite = Color.adaptive(dark: 0xA99BFF, light: 0xA99BFF)
+    public static let frameworkDjango = Color.adaptive(dark: 0x26A866, light: 0x26A866)
+    public static let frameworkStorybook = Color.adaptive(dark: 0xFF7EB3, light: 0xFF7EB3)
 
     public static func mono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight, design: .monospaced)

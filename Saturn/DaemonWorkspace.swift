@@ -42,6 +42,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     var runTargetSelections: [Int64: String] = [:]
     var appInstances: [Int64: [AppInstance]] = [:]
     var appLogs: [Int64: [String: [LogEntry]]] = [:]
+    var appOutputInstances: [Int64: String] = [:]
     @ObservationIgnored var appLogClearedAt: [Int64: Date] = [:]
     var newChatOptionsByProject: [Int64: NewChatOptions] = [:]
     var chatSettingOverrides = ChatSettingOverrides()

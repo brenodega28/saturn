@@ -405,16 +405,21 @@ public final class SaturnHost {
     }
 
     func reportStalledWorkers(now: Date = .now) {
-        let activeWorkers = runtime.loadedSessions.filter { !$0.agent.ownsChat && $0.isRunning && $0.lastOutputAt != nil }
+        let activeWorkers = runtime.loadedSessions.filter { $0.isWatchedForStalls && $0.isRunning && $0.lastOutputAt != nil }
         var stalled: [StalledWorker] = []
         if !activeWorkers.isEmpty {
             let openProjectIDs = Set(((try? database.openProjects()) ?? []).compactMap(\.id))
             for session in activeWorkers where openProjectIDs.contains(session.agent.projectId) {
                 guard let last = session.lastOutputAt else { continue }
-                stalled.append(StalledWorker(agent: session.agent, lastOutputAt: last, stallMinutes: WorkerState.defaultStallMinutes))
+                stalled.append(StalledWorker(agent: session.agent, lastOutputAt: last, workerOutputAt: session.lastWorkerOutputAt, stallMinutes: WorkerState.defaultStallMinutes))
             }
         }
-        FailureLog.attempt("report stalled workers") { try stallReporter.report(stalled, now: now) }
+        FailureLog.attempt("report stalled workers") {
+            try stallReporter.report(stalled, now: now, pilot: { [runtime] worker in
+                guard let pilot = runtime.pilotToNudge(about: worker, now: now) else { return nil }
+                return { message in pilot.send(message) }
+            })
+        }
     }
 
     func postChatSpendWarnings() {

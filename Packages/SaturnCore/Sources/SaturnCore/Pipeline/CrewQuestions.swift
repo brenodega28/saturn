@@ -50,7 +50,7 @@ extension AgentRunDriver {
             Reminder from Saturn (not the user): \(question.agentName) asked you this \(BackgroundWait.describe(delay)) ago and is still waiting for your answer:
             \(asked)
 
-            Answer with `\(HandoffTool.messageAgent.qualifiedName)`, or ask the user with `\(HandoffTool.askHuman.qualifiedName)` if only they can answer.
+            Answer now with `\(HandoffTool.messageAgent.qualifiedName)`, from the code, the spec or a sensible default. Ask the user with `\(HandoffTool.askHuman.qualifiedName)` only if nobody else can answer, and say exactly what you need.
             """
     }
 }

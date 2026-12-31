@@ -784,9 +784,11 @@ public enum MergeReportState: String, Sendable, Hashable, CaseIterable {
         switch self {
         case .resolved: "resolved"
         case .blocked: "is blocked on"
-        case .needsUser: "needs the user for"
+        case .needsUser: "needs a decision on"
         }
     }
+
+    var wakesCommander: Bool { self != .resolved }
 
     static func of(_ report: MergeReport, item: MergeQueueItem?) -> MergeReportState {
         if report.needsUser { return .needsUser }

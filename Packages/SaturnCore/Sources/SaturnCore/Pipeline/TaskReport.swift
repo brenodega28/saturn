@@ -308,6 +308,7 @@ public final class TaskReport {
     nonisolated static func reportWokeCommander(noteTitle title: String?) -> Bool? {
         guard let title else { return nil }
         if let local = Title.parse(title) { return local.state.wakesCommander }
+        if let merge = MergeReportTitle.parse(title) { return merge.state.wakesCommander }
         return remoteState(fromNoteTitle: title)?.wakesCommanderForRemoteTask
     }
 
@@ -331,6 +332,9 @@ public final class TaskReport {
         if task.isMajorTask { return majorTaskPrompt(task, state: state) }
         let update = "Saturn task update (not written by the user): task \(task.id ?? 0) “\(task.title)” \(state.phrase). Link: \(link(task.id ?? 0))"
         guard state != .finished else { return update + "\n" + finishedFollowUp(readChat: "`\(HandoffTool.readChat.qualifiedName)`") }
+        if state == .failed {
+            return update + "\n" + failedFollowUp(readChat: "`\(HandoffTool.readChat.qualifiedName)`", messageTask: "`\(HandoffTool.messageTask.qualifiedName)`") + " " + taskCardsReachTheUser
+        }
         return """
         \(update)
         Its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)`, pass instructions with `\(HandoffTool.messageTask.qualifiedName)`, and tell the user briefly when it matters to them. \(taskCardsReachTheUser)
@@ -344,12 +348,16 @@ public final class TaskReport {
         }
         return """
         \(update). Link: \(link(major.id ?? 0))
-        Its Pilot oversees the roadmap's tasks and needs help. Read its chat with `\(HandoffTool.readChat.qualifiedName)`, check its tasks with `\(HandoffTool.listTasks.qualifiedName)`, answer it with `\(HandoffTool.messageTask.qualifiedName)`, and tell the user briefly when it matters to them. \(taskCardsReachTheUser)
+        Its Pilot oversees the roadmap's tasks and needs help. Read its chat with `\(HandoffTool.readChat.qualifiedName)`, check its tasks with `\(HandoffTool.listTasks.qualifiedName)`, answer it with `\(HandoffTool.messageTask.qualifiedName)`, and try different fixes before you go to the user. Tell them only what they need to know or decide, with what was tried. \(taskCardsReachTheUser)
         """
     }
 
     static func finishedFollowUp(readChat: String) -> String {
-        "Follow up now: read the task's chat with \(readChat), check the project's merge queue with `\(HandoffTool.mergeQueue.qualifiedName)`, and decide whether anything must happen next: start a new task (draft its spec with `\(HandoffTool.draftSpec.qualifiedName)`), deal with a merge problem, or ask the user with `\(HandoffTool.askHuman.qualifiedName)`. Always end with a short message to the user saying the task finished and what happens next, or that nothing does. \(taskCardsReachTheUser)"
+        "Follow up now: read the task's chat with \(readChat), check the project's merge queue with `\(HandoffTool.mergeQueue.qualifiedName)`, and decide whether anything must happen next: start a new task (draft its spec with `\(HandoffTool.draftSpec.qualifiedName)`), deal with a merge problem yourself, or, for a decision only the user can make, ask with `\(HandoffTool.askHuman.qualifiedName)`. Always end with a short message to the user saying the task finished and what happens next, or that nothing does. \(taskCardsReachTheUser)"
+    }
+
+    nonisolated static func failedFollowUp(readChat: String, messageTask: String) -> String {
+        "Get it going again before you tell the user: read the task's chat with \(readChat), find the cause, and tell its Pilot what to do differently with \(messageTask). If it fails again, try a different fix. Involve the user only when it can't be fixed without them, or when \(RecoveryNote.quietLimit) different fixes have failed; then say what you tried and exactly what you need."
     }
 
     static let taskCardsReachTheUser = "Task cards (questions, permission requests, holds, gate decisions and approvals) already show in this chat, and the user answers them there directly: don't re-ask them with `\(HandoffTool.askHuman.qualifiedName)` or relay them with `\(HandoffTool.messageTask.qualifiedName)`."

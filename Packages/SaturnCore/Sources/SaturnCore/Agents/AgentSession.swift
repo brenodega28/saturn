@@ -19,6 +19,7 @@ public final class AgentSession: Identifiable {
     public private(set) var waitingTurn: AgentTurn?
     public private(set) var apiRetry: APIRetry?
     public private(set) var lastOutputAt: Date?
+    @ObservationIgnored public private(set) var lastWorkerOutputAt: Date?
     public private(set) var completedTurns = 0
     @ObservationIgnored var holdsQueuedTurns = false
     @ObservationIgnored private var deferredTurn: AgentTurn?
@@ -453,8 +454,8 @@ public final class AgentSession: Identifiable {
 
     private static func startsTurn(_ event: ClaudeEvent) -> Bool {
         switch event {
-        case .userMessage, .assistantText, .toolCall, .toolResult, .thinking, .messageStarted, .thinkingStarted, .assistantTextDelta, .thinkingDelta: true
-        default: false
+        case .userMessage: true
+        default: event.isWorkerOutput
         }
     }
 
@@ -672,6 +673,7 @@ public final class AgentSession: Identifiable {
             if lastOutputAt == nil || now.timeIntervalSince(lastOutputAt!) >= 1.0 {
                 lastOutputAt = now
             }
+            if events.contains(where: \.isWorkerOutput) { lastWorkerOutputAt = now }
             if !events.allSatisfy(\.isPartial) {
                 _ = ensureTranscriptLoaded()
                 log.append(line)

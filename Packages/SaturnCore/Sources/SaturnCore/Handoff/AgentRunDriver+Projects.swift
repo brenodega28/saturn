@@ -5,21 +5,14 @@ public protocol ProjectManagementHost: AnyObject {
     func performProjectAction(_ action: ProjectAction, on project: Project?) async throws -> String
 }
 
-struct PendingProjectAction {
-    var action: ProjectAction
-    var projectId: Int64?
-    var agentId: Int64
-}
-
 extension AgentRunDriver {
     func manageProject(_ action: ProjectAction, from agent: Agent) throws -> String {
-        guard let agentId = agent.id else { throw HandoffError.notAllowed(Self.projectToolsRefusal) }
+        guard agent.id != nil else { throw HandoffError.notAllowed(Self.projectToolsRefusal) }
         let project = try projectTarget(for: action, agent: agent)
         try Self.preflight(action)
-        let text = action.cardText(project: project)
-        let request = try runtime.requestOnce(.manageProjects, text: text, agent: agent)
-        if let id = request.id { pendingProjectActions[id] = PendingProjectAction(action: action, projectId: project?.id, agentId: agentId) }
-        return "Saturn asked the user: \(text) Nothing happens until they answer. End your turn now; Saturn messages you with the result or the denial."
+        return try askOnce(.manageProjects, text: action.cardText(project: project), agent: agent) { driver in
+            try await driver.runProjectAction(action, projectId: project?.id)
+        }
     }
 
     func projectTarget(for action: ProjectAction, agent: Agent) throws -> Project? {
@@ -76,49 +69,13 @@ extension AgentRunDriver {
         }
     }
 
-    func projectActionAnswered(_ request: PermissionRequest, decision: PermissionDecision) {
-        guard let id = request.id else { return }
-        let pending = pendingProjectActions.removeValue(forKey: id)
-        let agentId = pending?.agentId ?? request.agentId
-        guard let pending else {
-            if decision == .allow {
-                tellAgent(agentId, "The user allowed “\(request.request)”, but Saturn restarted since you asked and no longer has the request. Nothing changed; call the tool again if it’s still needed.")
-            } else {
-                tellAgent(agentId, Self.projectDenial(request.request))
-            }
-            return
-        }
-        guard decision == .allow else {
-            tellAgent(agentId, Self.projectDenial(request.request))
-            return
-        }
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let reply = await self.runProjectAction(pending)
-            self.tellAgent(agentId, reply)
-        }
-    }
-
-    func runProjectAction(_ pending: PendingProjectAction) async -> String {
+    func runProjectAction(_ action: ProjectAction, projectId: Int64?) async throws -> String {
         guard let projectHost else { return "The user allowed it, but Saturn can’t manage projects here. Nothing changed." }
-        do {
-            let project = try pending.projectId.map { id in
-                guard let project = try runtime.database.project(id: id) else { throw HandoffError.notAllowed("That project no longer exists in Saturn.") }
-                return project
-            }
-            return try await projectHost.performProjectAction(pending.action, on: project)
-        } catch {
-            return "The user allowed it, but it failed: \(error.localizedDescription) Nothing else changed."
+        let project = try projectId.map { id in
+            guard let project = try runtime.database.project(id: id) else { throw HandoffError.notAllowed("That project no longer exists in Saturn.") }
+            return project
         }
-    }
-
-    static func projectDenial(_ text: String) -> String {
-        "The user said no to: \(text) Nothing changed. Don’t retry it unless the user asks."
-    }
-
-    func tellAgent(_ agentId: Int64, _ text: String) {
-        guard let agent = try? runtime.database.agent(id: agentId) else { return }
-        runtime.session(for: agent)?.send(runtime.projectRedactor(projectId: agent.projectId).redact(text))
+        return try await projectHost.performProjectAction(action, on: project)
     }
 }
 

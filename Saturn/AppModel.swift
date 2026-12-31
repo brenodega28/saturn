@@ -216,6 +216,10 @@ final class AppModel {
         workspaces.values.contains { !$0.openProjects.isEmpty }
     }
 
+    var launchSync: ProjectSync? {
+        environment == nil || !hasOpenProjects ? local.projectSync : nil
+    }
+
     var linkedMemberKeys: Set<String> {
         workspaces.values.reduce(into: Set<String>()) { $0.formUnion($1.linkedMemberKeys) }
     }

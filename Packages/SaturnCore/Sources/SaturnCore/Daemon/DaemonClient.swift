@@ -73,6 +73,7 @@ public final class DaemonClient {
     public private(set) var replica: ReplicaDatabase?
     public private(set) var live = LiveState()
     public private(set) var snapshotsReceived = 0
+    public private(set) var snapshotProgress: Double?
     public private(set) var resyncsReceived = 0
     public private(set) var lastError: String?
     @ObservationIgnored public var onEvent: (@MainActor (DaemonEvent) -> Void)?
@@ -114,6 +115,7 @@ public final class DaemonClient {
         channel?.close()
         channel = nil
         process = nil
+        snapshotProgress = nil
         failPending()
         state = .idle
     }
@@ -257,6 +259,7 @@ public final class DaemonClient {
             }
         }
         inbox.discard()
+        snapshotProgress = nil
     }
 
     private func handle(_ message: ProtocolMessage, inbox: SnapshotInbox, channel: LineChannel) async throws {
@@ -278,16 +281,19 @@ public final class DaemonClient {
             channel.close()
         case .resync:
             resyncsReceived += 1
-        case .snapshotBegin:
-            try inbox.begin()
+        case .snapshotBegin(let header):
+            try inbox.begin(expecting: header.size)
+            snapshotProgress = inbox.progress
         case .snapshotChunk(let chunk):
             try inbox.append(chunk.data)
+            snapshotProgress = inbox.progress
         case .snapshotEnd(let header):
             guard let replica, let file = try inbox.finish() else { return }
             try await Self.offMain { try replica.applySnapshot(file: file, seq: header.seq) }
             inbox.discard()
             snapshotsReceived += 1
             becameConnected(replica)
+            snapshotProgress = nil
         case .changes(let batch):
             guard let replica else { return }
             try await Self.offMain { try replica.apply(batch.changes, seq: batch.seq) }
@@ -354,6 +360,8 @@ final class SnapshotInbox: @unchecked Sendable {
     private let directory: URL
     private var handle: FileHandle?
     private var file: URL?
+    private var expectedSize: Int64 = 0
+    private var receivedSize: Int64 = 0
 
     init(directory: URL) {
         self.directory = directory
@@ -361,8 +369,15 @@ final class SnapshotInbox: @unchecked Sendable {
 
     var isReceiving: Bool { handle != nil }
 
-    func begin() throws {
+    var progress: Double? {
+        guard isReceiving, expectedSize > 0 else { return nil }
+        return min(1, Double(receivedSize) / Double(expectedSize))
+    }
+
+    func begin(expecting size: Int64) throws {
         discard()
+        expectedSize = size
+        receivedSize = 0
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appending(path: "incoming-\(UUID().uuidString).sqlite")
         FileManager.default.createFile(atPath: file.path, contents: nil)
@@ -372,6 +387,7 @@ final class SnapshotInbox: @unchecked Sendable {
 
     func append(_ data: Data) throws {
         try handle?.write(contentsOf: data)
+        receivedSize += Int64(data.count)
     }
 
     func finish() throws -> URL? {

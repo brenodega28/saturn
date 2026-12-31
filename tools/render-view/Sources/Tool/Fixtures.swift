@@ -589,6 +589,9 @@ enum FixtureCatalog {
         ViewFixture(view: "LaunchSplash", name: "default", size: CGSize(width: 1280, height: 800)) {
             LaunchSplash(status: "Checking your setup…")
         },
+        ViewFixture(view: "LaunchSplash", name: "syncing", size: CGSize(width: 1280, height: 800)) {
+            LaunchSplash(status: ProjectSync.copying(0.42).status)
+        },
     ] + EvalFixtures.all + SpecGateFixtures.all + ExplorerFixtures.all + RenderingFixtures.all
 
     static func approvalCard(_ progress: FinishProgress?) -> some View {

@@ -28,6 +28,7 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     private(set) var openProjects: [Project] = []
     private(set) var recentProjects: [Project] = []
     private(set) var globalProject: Project?
+    private var hidesOutdatedProjects = false
     var projectStates: [Int64: ProjectState] = [:]
     var configs: [Int64: ProjectConfig] = [:]
     var runDetailIDs: [Int64: Int64] = [:]
@@ -265,7 +266,8 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     }
 
     func reloadProjects() {
-        guard !connection.needsDaemonUpgrade else {
+        hidesOutdatedProjects = connection.needsDaemonUpgrade
+        guard !hidesOutdatedProjects else {
             openProjects = []
             recentProjects = []
             globalProject = nil
@@ -289,6 +291,15 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     }
 
     var needsDaemonUpgrade: Bool { connection.needsDaemonUpgrade }
+
+    var projectSync: ProjectSync? {
+        guard hidesOutdatedProjects else { return nil }
+        return ProjectSync(
+            state: connection.state,
+            progress: connection.client.snapshotProgress,
+            isReplicaBehind: connection.needsDaemonUpgrade
+        )
+    }
 
     static func shouldEnsureGeneralChat(isRemote: Bool, isConnected: Bool, needsUpgrade: Bool, hasGlobalProject: Bool) -> Bool {
         !isRemote && isConnected && !needsUpgrade && !hasGlobalProject

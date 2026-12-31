@@ -1,6 +1,6 @@
 ---
 title: Keep chat spend out of Commander and General chats
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Spend Notice Dev, reason: "One small connected change: the same filter in SaturnCore and the web client, with tests", model: sonnet, model_reason: "Small, well-scoped fix in a handful of files"}
@@ -28,12 +28,12 @@ The user sees a task's "This chat has passed $10" notice in the Commander and Ge
 ## Acceptance criteria
 
 - [ ] An open spend notice on a task, at any milestone ($10, $25, $50, $75, $100), does not appear in the Commander chat or the General chat that owns the task, on macOS or web, including tasks that belong to a major task
-- [ ] A task whose only open item is a spend notice adds no card group to the Commander or General chat
-- [ ] The spend notice still appears in the task's own chat and can still be dismissed there on macOS
+- [x] A task whose only open item is a spend notice adds no card group to the Commander or General chat
+- [x] The spend notice still appears in the task's own chat and can still be dismissed there on macOS
 - [ ] Other task cards (questions, permissions, holds, approvals, failures and notices that are not about spend) still appear in the Commander and General chats, in the same order as before
 - [ ] Notices already stored in the database disappear from the Commander and General chats without the user dismissing them
-- [ ] The web chat heading shows no cost for Commander and General chats and still shows it for task chats
-- [ ] SaturnCore tests in ChildTaskCardsTests and web Vitest tests cover the hidden spend notice, a non-spend notice that still shows, and the web heading
+- [x] The web chat heading shows no cost for Commander and General chats and still shows it for task chats
+- [x] SaturnCore tests in ChildTaskCardsTests and web Vitest tests cover the hidden spend notice, a non-spend notice that still shows, and the web heading
 
 ## Verification
 

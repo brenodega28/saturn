@@ -1,6 +1,6 @@
 ---
 title: Mac Run card v6
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Mac Dev, reason: "Builds the SwiftUI card, the snapshotter and the actions", model: sonnet, model_reason: UI work against a frozen engine contract}
@@ -31,13 +31,13 @@ Replace RunningAppsRow in Saturn/Views/Chat with a RunCard view that follows pro
 
 ## Acceptance criteria
 
-- [ ] The card shows every instance (running, starting, crashed and stopped) with the state colours and labels from the design
-- [ ] Stop, Start, Restart and Stop all call the right daemon commands, and the card updates from app.instances
-- [ ] A running local app shows a real snapshot of its page within about 5 seconds, refreshed while visible
-- [ ] 'Ask Pilot to fix' posts a message with the name, exit code and last log lines to the chat
-- [ ] Folding shows the state pills and keeps the folded state while the chat is open
-- [ ] render-view screenshots of the one, many, crashed, stopped and folded fixtures in light and dark are attached and match the artboards
-- [ ] The unsigned app build succeeds and the SaturnUI tests pass
+- [x] The card shows every instance (running, starting, crashed and stopped) with the state colours and labels from the design
+- [x] Stop, Start, Restart and Stop all call the right daemon commands, and the card updates from app.instances
+- [x] A running local app shows a real snapshot of its page within about 5 seconds, refreshed while visible
+- [x] 'Ask Pilot to fix' posts a message with the name, exit code and last log lines to the chat
+- [x] Folding shows the state pills and keeps the folded state while the chat is open
+- [x] render-view screenshots of the one, many, crashed, stopped and folded fixtures in light and dark are attached and match the artboards
+- [x] The unsigned app build succeeds and the SaturnUI tests pass
 
 ## Verification
 

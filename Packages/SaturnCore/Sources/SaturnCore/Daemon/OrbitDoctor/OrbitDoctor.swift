@@ -104,6 +104,8 @@ public enum OrbitDoctor {
             report.update(.lockedDatabase, .needsUser, "Orbit (pid \(pidList(starting))) holds saturn.sqlite but hasn’t opened its socket after \(policy.startupGrace.components.seconds) seconds, so Saturn left it alone. Try again once it finishes starting.")
         } else if listening, pid == nil {
             report.update(.lockedDatabase, .needsUser, "Couldn’t identify the running Orbit’s pid, so Saturn left every process holding saturn.sqlite alone.")
+        } else if !listening {
+            report.update(.lockedDatabase, .ok, "No other Orbit holds saturn.sqlite.")
         } else {
             findings.lockingPIDs = await lockingPIDs(probes: probes, daemonPID: pid)
             report.update(.lockedDatabase, findings.lockingPIDs.isEmpty ? .ok : .failed,

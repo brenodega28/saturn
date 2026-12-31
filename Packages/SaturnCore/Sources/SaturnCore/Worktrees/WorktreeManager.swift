@@ -163,7 +163,7 @@ public struct WorktreeManager: Sendable {
     static let folderRemovalAttempts = 4
 
     public func ensureExcluded() async throws {
-        let excludeFile = try await git.commonDirectory(of: repository).appending(path: "info/exclude")
+        let excludeFile = try await commonDirectory().appending(path: "info/exclude")
         let entry = "/\(Self.directoryName)/"
         let existing = (try await fileSystem.readText(excludeFile)) ?? ""
         let lines = existing.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -177,16 +177,33 @@ public struct WorktreeManager: Sendable {
 
     public func recover() async throws -> WorktreeRecovery {
         try await ensureExcluded()
-        let pruned = try await list().filter(\.isPrunable)
-        if !pruned.isEmpty {
+        let listed = try await list()
+        let pruned = listed.filter(\.isPrunable)
+        let worktrees: [Worktree]
+        if pruned.isEmpty {
+            worktrees = listed
+        } else {
             try await git.run(["worktree", "prune"], in: repository)
+            worktrees = try await list()
         }
-        let worktrees = try await list()
         let registered = Set(worktrees.map { canonicalPath($0.path) })
         let orphaned = try await fileSystem.subdirectories(of: crewDirectory)
             .filter { !registered.contains(canonicalPath($0)) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         return WorktreeRecovery(worktrees: worktrees, pruned: pruned, orphanedDirectories: orphaned)
+    }
+
+    private func commonDirectory() async throws -> URL {
+        if fileSystem.isLocal {
+            let dotGit = repository.appending(path: ".git", directoryHint: .isDirectory)
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: dotGit.path, isDirectory: &isDirectory),
+               isDirectory.boolValue,
+               FileManager.default.fileExists(atPath: dotGit.appending(path: "HEAD").path) {
+                return dotGit
+            }
+        }
+        return try await git.commonDirectory(of: repository)
     }
 
     public func deleteOrphanedDirectory(_ directory: URL) async throws {

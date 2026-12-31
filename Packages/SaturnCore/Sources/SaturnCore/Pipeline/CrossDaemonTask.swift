@@ -46,6 +46,12 @@ struct CrossDaemonTask {
         guard state != .finished else {
             return update + "\n" + TaskReport.finishedFollowUp(readChat: "`\(HandoffTool.readChat.qualifiedName)` (pass daemon \(daemon))")
         }
+        if state == .failed {
+            return update + "\nIt runs on \(runsOn) (daemon \(daemon)). " + TaskReport.failedFollowUp(
+                readChat: "`\(HandoffTool.readChat.qualifiedName)` (pass daemon \(daemon))",
+                messageTask: "`\(HandoffTool.messageTask.qualifiedName)` (pass daemon \(daemon))"
+            )
+        }
         return """
         \(update)
         It runs on \(runsOn) (daemon \(daemon)) and its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)` (pass that daemon), pass instructions with `\(HandoffTool.messageTask.qualifiedName)` (pass that daemon), and tell the user briefly when it matters to them.

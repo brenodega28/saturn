@@ -20,6 +20,12 @@ private enum CrossDaemonText {
             + TaskReport.finishedFollowUp(readChat: "\(readChat) (pass daemon \(daemon))")
     }
 
+    static func failedPrompt(task: Int64, daemon: String, title: String, place: String, runsOn: String) -> String {
+        "Saturn task update (not written by the user): task \(task) “\(title)” \(place) failed. Link: saturn://chat/\(task)?daemon=\(daemon)\n"
+            + "It runs on \(runsOn) (daemon \(daemon)). "
+            + TaskReport.failedFollowUp(readChat: "\(readChat) (pass daemon \(daemon))", messageTask: "\(messageTask) (pass daemon \(daemon))")
+    }
+
     static func prompts(in host: SaturnHost, chat: Chat) -> [String] {
         guard let owner = try? host.database.chatOwner(taskId: chat.id!) else { return [] }
         return (host.runtime.session(for: owner)?.transcript.entries ?? []).compactMap { entry in
@@ -89,6 +95,24 @@ private enum CrossDaemonText {
 
         let expected = CrossDaemonText.finishedPrompt(
             task: task.id!, daemon: pair.remoteID.uuidString.lowercased(), title: "Shipped", place: "in \(pair.remoteProject.name) · SSH · build-box"
+        )
+        try await waitUntil(timeout: .seconds(15)) { !CrossDaemonText.prompts(in: pair.local.host, chat: pair.originChat).isEmpty }
+        #expect(CrossDaemonText.prompts(in: pair.local.host, chat: pair.originChat) == [expected])
+        await pair.cleanUp()
+    }
+
+    @Test func aFailedTaskWakesTheCommanderWithTheWholeRecoveryPrompt() async throws {
+        let pair = try await FleetPair.make()
+        let task = try pair.remoteTask("Broken")
+        try await pair.remote.host.database.writer.write { db in
+            var run = Run(projectId: task.projectId, taskId: task.id!, workflow: "small-task", status: .failed, startedAt: .now, endedAt: .now)
+            try run.insert(db)
+        }
+        try await pair.register()
+
+        let expected = CrossDaemonText.failedPrompt(
+            task: task.id!, daemon: pair.remoteID.uuidString.lowercased(), title: "Broken",
+            place: "in \(pair.remoteProject.name) · SSH · build-box", runsOn: "build-box’s daemon"
         )
         try await waitUntil(timeout: .seconds(15)) { !CrossDaemonText.prompts(in: pair.local.host, chat: pair.originChat).isEmpty }
         #expect(CrossDaemonText.prompts(in: pair.local.host, chat: pair.originChat) == [expected])
@@ -202,6 +226,20 @@ private enum CrossDaemonText {
         #expect(CrossDaemonText.prompts(in: pair.home.host, chat: pair.chat) == [
             CrossDaemonText.finishedPrompt(task: id, daemon: daemon, title: "Shipped", place: place)
         ])
+        await pair.cleanUp()
+    }
+
+    @Test func aFailedTaskWakesTheCommanderWithTheWholeRecoveryPrompt() async throws {
+        let pair = try await GuestPair.make()
+        let id = try machineTask("Broken", in: pair)
+        let guest = try #require(pair.home.host.chatSession.guest)
+        guest.post(.failed, for: try #require(guest.state.machineTasks.first))
+
+        let expected = CrossDaemonText.failedPrompt(
+            task: id, daemon: pair.memberID.uuidString.lowercased(), title: "Broken", place: "in \(pair.homeProject.name) · Build Box", runsOn: "Build Box"
+        )
+        try await waitUntil(timeout: .seconds(15)) { !CrossDaemonText.prompts(in: pair.home.host, chat: pair.chat).isEmpty }
+        #expect(CrossDaemonText.prompts(in: pair.home.host, chat: pair.chat) == [expected])
         await pair.cleanUp()
     }
 

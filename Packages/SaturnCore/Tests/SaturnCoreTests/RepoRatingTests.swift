@@ -295,26 +295,62 @@ import Testing
         #expect(try ratings(setup).isEmpty)
     }
 
-    @Test func onboardingEndsWithARatingCardAfterTheSetupIsApplied() async throws {
-        let (setup, owner) = try await makeChat()
-        defer { setup.harness.cleanUp() }
+    func proposeSetup(_ setup: Setup, _ owner: ChatSession) async throws -> (Chat, Agent, ChatMessage) {
         let onboarding = try await owner.openOnboarding(in: setup.project, scan: ProjectScanner.scanFiles(repository: setup.project.filesRoot))
         let agent = try #require(try setup.harness.database.chatOwner(taskId: onboarding.id!))
-        #expect(setup.driver.tools(for: agent).isSuperset(of: [.proposeSetup, .postRepoRating]))
-        #expect(OnboardingDefinition.bundled.instructions.contains("Rate the repo."))
-        #expect(OnboardingDefinition.bundled.instructions.contains("exactly one builder profile, with the id `developer`"))
         let session = try #require(setup.harness.runtime.session(for: agent))
         try await waitUntil { !session.isRunning }
 
-        guard case .setupProposal(let proposal) = try HandoffTool.proposeSetup.decode(SetupProposalTests.arguments) else { return }
+        guard case .setupProposal(let proposal) = try HandoffTool.proposeSetup.decode(SetupProposalTests.arguments) else { throw HandoffError.missing("setup") }
         _ = try await setup.driver.receive(.setupProposal(proposal), from: agent.id!)
         let card = try #require(try setup.harness.database.chatMessages(taskId: onboarding.id!).last { $0.kind == .setupProposal })
+        return (onboarding, agent, card)
+    }
+
+    func isEffectivelyEmpty(_ setup: Setup) -> Bool {
+        ProjectScanner.scanFiles(repository: setup.project.filesRoot).isEffectivelyEmpty
+    }
+
+    @Test func onboardingEndsWithARatingCardAfterTheSetupIsApplied() async throws {
+        let (setup, owner) = try await makeChat()
+        defer { setup.harness.cleanUp() }
+        try "print('todo')\n".write(to: setup.project.filesRoot.appending(path: "main.py"), atomically: true, encoding: .utf8)
+        #expect(!isEffectivelyEmpty(setup))
+        let (onboarding, agent, card) = try await proposeSetup(setup, owner)
+        #expect(setup.driver.tools(for: agent).isSuperset(of: [.proposeSetup, .postRepoRating]))
+        #expect(OnboardingDefinition.bundled.instructions.contains("Rate the repo."))
+        #expect(OnboardingDefinition.bundled.instructions.contains("exactly one builder profile, with the id `developer`"))
+
         let files = try owner.applySetup(card, in: setup.project)
 
+        #expect(setup.driver.ratingStarts[onboarding.id!] != nil)
         #expect(files.map(\.path).contains("api/AGENTS.md"))
         #expect(ProjectConfigLoader.load(repository: setup.project.filesRoot).agents.filter { $0.kind == .builder }.map(\.id) == ["developer"])
         try await waitUntil(timeout: .seconds(20)) { !cards(setup, onboarding).isEmpty }
         #expect(cards(setup, onboarding).first?.repoRating?.score == 72)
+        let transcript = try String(contentsOf: setup.harness.runtime.paths.transcript(agent.id!), encoding: .utf8)
+        #expect(transcript.contains("saturn:rate-repo"))
+    }
+
+    @Test func onboardingAnEmptyRepoFinishesWithoutARating() async throws {
+        let (setup, owner) = try await makeChat()
+        defer { setup.harness.cleanUp() }
+        try FileManager.default.removeItem(at: setup.project.filesRoot.appending(path: "README.md"))
+        let (onboarding, agent, card) = try await proposeSetup(setup, owner)
+        #expect(isEffectivelyEmpty(setup))
+
+        try owner.applySetup(card, in: setup.project)
+
+        #expect(!isEffectivelyEmpty(setup))
+        #expect(setup.driver.ratingStarts[onboarding.id!] == nil)
+        let session = try #require(setup.harness.runtime.session(for: agent))
+        let url = setup.harness.runtime.paths.transcript(agent.id!)
+        func transcript() -> String { (try? String(contentsOf: url, encoding: .utf8)) ?? "" }
+        try await waitUntil(timeout: .seconds(20)) { transcript().contains("onboarding is finished") && !session.isRunning }
+        #expect(transcript().contains("the user applied your setup"))
+        #expect(!transcript().contains("saturn:rate-repo"))
+        #expect(!transcript().contains("post_repo_rating"))
+        #expect(cards(setup, onboarding).isEmpty)
     }
 }
 

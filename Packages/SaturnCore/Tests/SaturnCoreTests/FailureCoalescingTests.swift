@@ -162,7 +162,7 @@ import Testing
 
         for (index, silence) in [14.0, 16, 19].enumerated() {
             let lastOutput = clock.addingTimeInterval(Double(index) * 3600)
-            let stalled = StalledWorker(agent: f.builder, lastOutputAt: lastOutput, stallMinutes: 10)
+            let stalled = StalledWorker(agent: f.builder, lastOutputAt: lastOutput, workerOutputAt: lastOutput, stallMinutes: 10)
             try reporter.report([stalled], now: lastOutput.addingTimeInterval(silence * 60))
             if index == 0 {
                 try await waitUntil(timeout: .seconds(5)) { feed.items.count == 1 }

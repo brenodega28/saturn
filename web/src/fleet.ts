@@ -45,12 +45,26 @@ export function mergeProjectSections(slices: MachineSlice[], chats: ChatSummary[
   let needsYouTotal = 0
   const projects: MachineProjectEntry[] = []
   const offlineMachines: string[] = []
+  let chatsByDaemon: Map<string, ChatSummary[]> | null = null
+  if (slices.length > 1) {
+    chatsByDaemon = new Map()
+    for (const summary of chats) {
+      const id = summary.daemonID ?? ''
+      const list = chatsByDaemon.get(id)
+      if (list) list.push(summary)
+      else chatsByDaemon.set(id, [summary])
+    }
+  }
   for (const slice of slices) {
-    const own = chats.filter((summary) => (summary.daemonID ?? '') === slice.daemonID)
+    const own = chatsByDaemon
+      ? chatsByDaemon.get(slice.daemonID) ?? []
+      : chats.filter((summary) => (summary.daemonID ?? '') === slice.daemonID)
     const visible = visibleProjects(slice.records)
     const section = projectSections(visible, own, needsYouOnly)
     needsYouTotal += section.needsYouTotal
-    projects.push(...section.projects.map((entry) => ({ ...entry, daemonID: slice.daemonID, machine: slice.machine, primary: slice.primary, offline: slice.offline })))
+    for (const entry of section.projects) {
+      projects.push({ ...entry, daemonID: slice.daemonID, machine: slice.machine, primary: slice.primary, offline: slice.offline })
+    }
     if (slice.offline && !slice.primary && visible.length === 0) offlineMachines.push(slice.machine)
   }
   projects.sort(compareProjectEntries)

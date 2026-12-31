@@ -102,13 +102,7 @@ struct RequestChat: View {
 
     @ViewBuilder private var runningApps: some View {
         if task.isMainChat, !task.isClosed, workspace.usesOrbit(project) {
-            RunningAppsRow(instances: workspace.displayInstances(in: project)) { instance in
-                Task { await workspace.stopInstance(named: instance.name, in: project) }
-            }
-            .frame(maxWidth: Tokens.Size.transcript)
-            .frame(maxWidth: .infinity)
-            .padding(EdgeInsets(top: 6, leading: 28, bottom: 8, trailing: 28))
-            .transition(.opacity)
+            ChatRunCard(chat: task, project: project)
         }
     }
 
@@ -223,7 +217,7 @@ struct RequestChat: View {
         case .runStarted(let run):
             AgentBubble(role: data.ownerRole, name: data.ownerName, date: run.startedAt) {
                 Text("Started the run.").font(.system(size: 14))
-                RunCard(run: live(run), timeline: run.id.flatMap { data.timelines[$0] }, agentCount: agentCount(run))
+                PipelineRunCard(run: live(run), timeline: run.id.flatMap { data.timelines[$0] }, agentCount: agentCount(run))
             }
         case .step(let run, let entry):
             StepEvent(entry: entry, needsYou: workspace.stepNeedsYou(entry.status, in: live(run)))

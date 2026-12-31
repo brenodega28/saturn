@@ -5,12 +5,15 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct AppInstanceManagerTests {
+    static let detailInterval: Duration = .milliseconds(400)
+
     let folder: URL
     let manager: AppInstanceManager
     let events = EventLog()
 
     final class EventLog {
         var changes: [(Int64, [AppInstance])] = []
+        var times: [ContinuousClock.Instant] = []
     }
 
     init() throws {
@@ -18,10 +21,14 @@ import Testing
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         manager = AppInstanceManager(
             environment: ToolLocator().environment(merging: ["HOME": FileManager.default.homeDirectoryForCurrentUser.path]),
-            killGracePeriod: .milliseconds(200), portWait: .seconds(1), portPollInterval: .milliseconds(50)
+            killGracePeriod: .milliseconds(200), portWait: .seconds(1), portPollInterval: .milliseconds(50),
+            memorySampleInterval: .milliseconds(50), detailPublishInterval: Self.detailInterval
         )
         let events = events
-        manager.onChange = { projectId, instances in events.changes.append((projectId, instances)) }
+        manager.onChange = { projectId, instances in
+            events.changes.append((projectId, instances))
+            events.times.append(.now)
+        }
     }
 
     func eventually(_ timeout: Duration = .seconds(10), _ condition: () -> Bool) async -> Bool {
@@ -173,5 +180,171 @@ import Testing
         }
         #expect(projectId == 4)
         #expect(instances == [instance])
+    }
+
+    @Test func reportsFrameworkMemoryAndTheNewestLine() async throws {
+        let started = try await manager.start(projectId: 1, name: "web", command: "echo first; echo; echo newest; echo; sleep 30; : vite", directory: folder, branch: "main", port: nil)
+        #expect(started.framework == "Vite")
+        #expect(await eventually { manager.instance(projectId: 1, name: "web")?.lastLog?.text == "newest" })
+        #expect(await eventually { (manager.instance(projectId: 1, name: "web")?.memoryBytes ?? 0) > 0 })
+        #expect(await eventually {
+            let instance = events.changes.last?.1.first
+            return instance?.lastLog?.text == "newest" && (instance?.memoryBytes ?? 0) > 0
+        })
+        let stopped = try await manager.stop(projectId: 1, name: "web")
+        #expect(stopped.memoryBytes == nil)
+        #expect(stopped.lastLog?.text == "newest")
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(manager.instance(projectId: 1, name: "web")?.memoryBytes == nil)
+    }
+
+    @Test func memoryCoversTheWholeProcessGroup() async throws {
+        try await manager.start(projectId: 1, name: "web", command: "sleep 30 & sleep 30 & wait", directory: folder, branch: "main", port: nil)
+        let group = try #require(manager.processGroup(projectId: 1, name: "web"))
+        #expect(await eventually { ListeningPorts.pids(inGroup: group).count >= 3 })
+        var leader = proc_taskinfo()
+        let size = Int32(MemoryLayout<proc_taskinfo>.size)
+        #expect(proc_pidinfo(group, PROC_PIDTASKINFO, 0, &leader, size) == size)
+        #expect(try #require(ProcessGroup.residentBytes(group)) > Int64(leader.pti_resident_size))
+        await manager.stopAll()
+        #expect(ProcessGroup.residentBytes(group) == nil)
+    }
+
+    @Test func aChattyAppPublishesDetailsOncePerInterval() async throws {
+        try await manager.start(projectId: 1, name: "web", command: "while true; do echo tick-$RANDOM; sleep 0.02; done", directory: folder, branch: "main", port: nil)
+        #expect(await eventually { events.changes.count >= 6 })
+        await manager.stopAll()
+        var detailEvents = 0
+        for index in events.changes.indices.dropFirst() {
+            let isDetailOnly = events.changes[index].1.map(\.withoutLiveDetails) == events.changes[index - 1].1.map(\.withoutLiveDetails)
+            guard isDetailOnly else { continue }
+            detailEvents += 1
+            #expect(events.times[index] - events.times[index - 1] >= Self.detailInterval)
+        }
+        #expect(detailEvents >= 3)
+    }
+
+    @Test func stateChangesDoNotWaitForTheDetailInterval() async throws {
+        manager.detailPublishInterval = .seconds(60)
+        try await manager.start(projectId: 1, name: "web", command: "echo up; sleep 30", directory: folder, branch: "main", port: nil)
+        #expect(await eventually { manager.instance(projectId: 1, name: "web")?.lastLog != nil })
+        #expect(await eventually { events.changes.last?.1.first?.state == .running })
+        try await manager.stop(projectId: 1, name: "web")
+        #expect(await eventually { events.changes.last?.1.first?.state == .stopped })
+        #expect(events.changes.last?.1.first?.lastLog?.text == "up")
+    }
+
+    @Test func stoppedAndFailedInstancesStayListedUntilTheProjectCloses() async throws {
+        try await manager.start(projectId: 1, name: "web", command: "sleep 30", directory: folder, branch: "main", port: nil)
+        try await manager.start(projectId: 1, name: "job", command: "exit 3", directory: folder, branch: "main", port: nil)
+        try await manager.start(projectId: 1, name: "live", command: "sleep 30", directory: folder, branch: "main", port: nil)
+        try await manager.start(projectId: 2, name: "other", command: "exit 0", directory: folder, branch: "main", port: nil)
+        try await manager.stop(projectId: 1, name: "web")
+        #expect(await eventually { manager.instance(projectId: 1, name: "job")?.state == .failed })
+        #expect(await eventually { manager.instance(projectId: 2, name: "other")?.state == .stopped })
+        #expect(manager.instances(projectId: 1).map(\.name) == ["web", "job", "live"])
+        #expect(manager.instances(projectId: 1).prefix(2).map(\.state) == [.stopped, .failed])
+
+        manager.forgetInactive(projectId: 1)
+        #expect(manager.instances(projectId: 1).map(\.name) == ["live"])
+        #expect(events.changes.last?.1.map(\.name) == ["live"])
+        #expect(manager.instances(projectId: 2).map(\.name) == ["other"])
+        await manager.stopAll()
+    }
+
+    @Test func restartKeepsTheCommandAndPort() async throws {
+        try await manager.start(projectId: 1, name: "web", command: "echo port=$PORT; sleep 30", directory: folder, branch: "main", port: 4321)
+        try await manager.start(projectId: 1, name: "api", command: "sleep 30", directory: folder, branch: "main", port: nil)
+        let first = try #require(manager.processGroup(projectId: 1, name: "web"))
+
+        let restarted = try await manager.restart(projectId: 1, name: "web")
+        #expect(restarted.state == .starting)
+        #expect(restarted.command == "echo port=$PORT; sleep 30")
+        #expect(restarted.directory == folder.path)
+        #expect(restarted.branch == "main")
+        #expect(!Self.isGroupAlive(first))
+        #expect(manager.processGroup(projectId: 1, name: "web") != first)
+        #expect(await eventually { manager.instance(projectId: 1, name: "web")?.lastLog?.text == "port=4321" })
+        #expect(manager.instances(projectId: 1).map(\.name) == ["web", "api"])
+
+        try await manager.stop(projectId: 1, name: "web")
+        #expect(try await manager.restart(projectId: 1, name: "web").state == .starting)
+        #expect(await eventually { manager.instance(projectId: 1, name: "web")?.lastLog?.text == "port=4321" })
+        await manager.stopAll()
+    }
+
+    @Test func restartRefusesAnUnknownName() async throws {
+        await #expect {
+            try await manager.restart(projectId: 1, name: "ghost")
+        } throws: { $0.localizedDescription == "No app named ghost" }
+    }
+
+    @Test func encodesTheNewFieldsAndDecodesOlderJSON() throws {
+        let line = AppLogLine(date: Date(timeIntervalSince1970: 0), text: "ready", isError: false)
+        let instance = AppInstance(projectId: 4, name: "web", command: "vite", directory: "/tmp/x", state: .running, framework: "Vite", memoryBytes: 5_000_000_000, lastLog: line)
+        let data = try CommandCoding.encoder.encode(instance)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["framework"] as? String == "Vite")
+        #expect(object["memoryBytes"] as? Int64 == 5_000_000_000)
+        #expect((object["lastLog"] as? [String: Any])?["text"] as? String == "ready")
+        #expect(try CommandCoding.decoder.decode(AppInstance.self, from: data) == instance)
+
+        let older = Data(#"{"projectId":4,"name":"web","command":"vite","directory":"/tmp/x","state":"stopped","ports":[]}"#.utf8)
+        let decoded = try CommandCoding.decoder.decode(AppInstance.self, from: older)
+        #expect(decoded.framework == nil && decoded.memoryBytes == nil && decoded.lastLog == nil)
+    }
+}
+
+@MainActor
+@Suite(.serialized) struct AppInstanceHostTests {
+    @Test func aClientRestartsAppsAndSeesThemUntilTheProjectCloses() async throws {
+        try await AppToolsTests().withHarness { h in
+            let client = try await h.connectedClient()
+            defer { client.stop() }
+            let projectID = try #require(try await client.send(ProjectCommands.Open(path: h.repo.root.path)).id)
+            let command = "echo port=$PORT; sleep 30; : vite"
+            _ = try await client.send(AppCommands.Start(projectID: projectID, name: "web", command: command, port: 4567))
+            let first = try #require(h.host.apps.processGroup(projectId: projectID, name: "web"))
+            try await waitUntil { h.host.apps.instance(projectId: projectID, name: "web")?.lastLog != nil }
+            try await waitUntil { (h.host.apps.instance(projectId: projectID, name: "web")?.memoryBytes ?? 0) > 0 }
+            let listed = try #require(try await client.send(AppCommands.List(projectID: projectID)).first)
+            #expect(listed.framework == "Vite")
+            #expect((listed.memoryBytes ?? 0) > 0)
+            #expect(listed.lastLog?.text == "port=4567")
+
+            let restarted = try await client.send(AppCommands.Restart(projectID: projectID, name: "web"))
+            #expect(restarted.state == .starting)
+            #expect(restarted.command == command)
+            #expect(restarted.branch == listed.branch)
+            #expect(!AppInstanceManagerTests.isGroupAlive(first))
+            try await waitUntil { h.host.apps.instance(projectId: projectID, name: "web")?.lastLog?.text == "port=4567" }
+
+            _ = try await client.send(AppCommands.Stop(projectID: projectID, name: "web"))
+            #expect(try await client.send(AppCommands.List(projectID: projectID)).map(\.state) == [.stopped])
+            #expect(try await client.send(AppCommands.Restart(projectID: projectID, name: "web")).state == .starting)
+            _ = try await client.send(AppCommands.Stop(projectID: projectID, name: "web"))
+
+            do {
+                _ = try await client.send(AppCommands.Restart(projectID: projectID, name: "ghost"))
+                Issue.record("Expected an unknown name to fail")
+            } catch let failure as CommandFailure {
+                #expect(failure.message == "No app named ghost")
+            }
+
+            _ = try await client.send(ProjectCommands.Close(projectID: projectID))
+            #expect(try await client.send(AppCommands.List(projectID: projectID)).isEmpty)
+        }
+    }
+
+    @Test func theLastLogHidesSecretValues() async throws {
+        let store = InMemoryProjectEnvironmentStore()
+        let h = try await DaemonHarness.make(mode: "normal", projectEnvironment: store)
+        defer { Task { await h.cleanUp() } }
+        let projectID = try #require(try h.host.database.openProject(at: h.repo.root).id)
+        try store.set("s3cret-value", name: "API_TOKEN", projectId: projectID)
+        _ = try await h.host.startApp(projectId: projectID, name: "web", command: "echo \"token $API_TOKEN\"; sleep 30", directory: nil, port: nil)
+        try await waitUntil { h.host.apps.instance(projectId: projectID, name: "web")?.lastLog != nil }
+        #expect(h.host.apps.instance(projectId: projectID, name: "web")?.lastLog?.text == "token [redacted:API_TOKEN]")
+        _ = try await h.host.stopApp(projectId: projectID, name: "web")
     }
 }

@@ -1,13 +1,13 @@
-import { useMemo, useState } from 'react'
-import type { CommanderBadge } from '../chats'
-import { commanderBadge, filterChats, generalChat, historyCounts, opensByDefault, withoutGlobal } from '../chats'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import type { ChatSummary, CommanderBadge } from '../chats'
+import { commanderBadge, filterChats, generalChat, historyCounts, needsAttention, opensByDefault, withoutGlobal } from '../chats'
 import { MachinesStrip } from '../components/MachinesStrip'
 import { NeedsYouToggle } from '../components/NeedsYouToggle'
 import { ProjectRow, TaskChatRow } from '../components/ProjectRow'
 import type { MachineProjectEntry } from '../fleet'
 import { chatKey, mergeProjectSections } from '../fleet'
 import { formatCost } from '../format'
-import { isSameChat, selectAllSummaries, selectCurrent, selectRecords, selectSlices, useApp } from '../store'
+import { isSameChat, selectAllSummaries, selectCurrent, selectPrimaryRecords, selectSlices, useApp } from '../store'
 import { readStored, writeStored } from '../storage'
 import { Icon, IconButton, usePendingAction } from '../ui'
 import { SpendLimitsPanel, replicaMonthSpend, replicaWeekSpend } from './SpendLimitsPanel'
@@ -21,67 +21,114 @@ function readOpen(key: string): boolean | null {
 }
 
 export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
-  const state = useApp()
-  const summaries = selectAllSummaries(state)
-  const slices = selectSlices(state)
+  const summaries = useApp(selectAllSummaries)
+  const slices = useApp(selectSlices)
+  const current = useApp(selectCurrent)
+  const searchValue = useApp((state) => state.search)
+  const daemonID = useApp((state) => state.daemonID)
+  const setDrawer = useApp((state) => state.setDrawer)
+  const setSearch = useApp((state) => state.setSearch)
+  const openChat = useApp((state) => state.openChat)
+  const openCommanderChat = useApp((state) => state.openCommanderChat)
+
   const records = slices[0].records
-  const global = generalChat(records)
-  const current = selectCurrent(state)
+  const global = useMemo(() => generalChat(records), [records])
+  const generalBadge = useMemo(() => (global ? commanderBadge(records, global) : 'none'), [records, global])
   const [needsYouOnly, setNeedsYouOnly] = useState(() => readStored(NEEDS_YOU_KEY) === 'true')
   const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>({})
   const [historyOpen, setHistoryOpen] = useState(false)
-  const search = state.search.trim().toLowerCase()
-  const allOpen = useMemo(() => filterChats(withoutGlobal(summaries.open), null, state.search), [summaries, state.search])
-  const sidebar = useMemo(() => {
-    const result = mergeProjectSections(slices, allOpen, needsYouOnly)
-    if (!search) return result
-    return { ...result, projects: result.projects.filter((entry) => entry.project.name.toLowerCase().includes(search) || entry.chats.length > 0 || entry.queued.length > 0 || entry.ready.length > 0 || entry.commander) }
-  }, [slices, allOpen, needsYouOnly, search])
-  const needsYouTotal = useMemo(() => mergeProjectSections(slices, withoutGlobal(summaries.open), false).needsYouTotal, [slices, summaries])
-  const history = useMemo(() => [...withoutGlobal(summaries.open).filter((summary) => summary.stage === 'finished'), ...withoutGlobal(summaries.closed)], [summaries])
-  const counts = historyCounts(history)
-  const primaryKey = state.daemonID || 'daemon'
+  const storedOpenCache = useRef(new Map<string, boolean | null>())
+  const search = searchValue.trim().toLowerCase()
 
-  const toggleNeedsYou = () => {
-    setNeedsYouOnly(!needsYouOnly)
-    writeStored(NEEDS_YOU_KEY, String(!needsYouOnly))
-  }
-  const openKey = (entry: MachineProjectEntry) => projectOpenKey(entry.primary ? primaryKey : entry.daemonID, entry.projectId)
+  const openNonGlobal = useMemo(() => withoutGlobal(summaries.open), [summaries])
+  const baseSidebar = useMemo(() => mergeProjectSections(slices, openNonGlobal, false), [slices, openNonGlobal])
+  const needsYouTotal = baseSidebar.needsYouTotal
+
+  const sidebar = useMemo(() => {
+    if (!search) {
+      if (!needsYouOnly) return baseSidebar
+      const filtered = baseSidebar.projects
+        .filter((entry) => entry.needsYouCount > 0)
+        .map((entry) => ({ ...entry, queued: [], ready: [], chats: entry.chats.filter((item) => needsAttention(item.stage)) }))
+      return { ...baseSidebar, projects: filtered }
+    }
+    const matching = filterChats(openNonGlobal, null, searchValue)
+    const result = mergeProjectSections(slices, matching, needsYouOnly)
+    return {
+      ...result,
+      projects: result.projects.filter(
+        (entry) => entry.project.name.toLowerCase().includes(search) || entry.chats.length > 0 || entry.queued.length > 0 || entry.ready.length > 0 || entry.commander,
+      ),
+    }
+  }, [baseSidebar, slices, openNonGlobal, searchValue, needsYouOnly, search])
+
+  const history = useMemo(
+    () => [...openNonGlobal.filter((summary) => summary.stage === 'finished'), ...withoutGlobal(summaries.closed)],
+    [openNonGlobal, summaries.closed],
+  )
+  const counts = useMemo(() => historyCounts(history), [history])
+  const primaryKey = daemonID || 'daemon'
+
+  const toggleNeedsYou = useCallback(() => {
+    setNeedsYouOnly((prev) => {
+      const next = !prev
+      writeStored(NEEDS_YOU_KEY, String(next))
+      return next
+    })
+  }, [])
+
+  const readCachedOpen = useCallback((key: string): boolean | null => {
+    const cache = storedOpenCache.current
+    if (cache.has(key)) return cache.get(key) ?? null
+    const value = readOpen(key)
+    cache.set(key, value)
+    return value
+  }, [])
+
   const isOpen = (entry: MachineProjectEntry) => {
     if (needsYouOnly || search) return true
-    const key = openKey(entry)
-    return openOverrides[key] ?? readOpen(key) ?? opensByDefault(entry)
+    const key = projectOpenKey(entry.primary ? primaryKey : entry.daemonID, entry.projectId)
+    return openOverrides[key] ?? readCachedOpen(key) ?? opensByDefault(entry)
   }
-  const toggleOpen = (entry: MachineProjectEntry) => {
-    const key = openKey(entry)
-    const next = !isOpen(entry)
-    setOpenOverrides((overrides) => ({ ...overrides, [key]: next }))
-    writeStored(key, String(next))
-  }
-  const openCommander = (entry: MachineProjectEntry) => {
-    if (entry.commander) state.openChat(entry.commander.chat.id, entry.daemonID)
-    else void state.openCommanderChat(entry.projectId, entry.daemonID)
-  }
-  const openSummary = (summary: { chat: { id: number }; daemonID?: string }) => state.openChat(summary.chat.id, summary.daemonID)
+
+  const toggleOpen = useCallback((entry: MachineProjectEntry) => {
+    const key = projectOpenKey(entry.primary ? primaryKey : entry.daemonID, entry.projectId)
+    setOpenOverrides((overrides) => {
+      const currentOpen = overrides[key] ?? readCachedOpen(key) ?? opensByDefault(entry)
+      const next = !currentOpen
+      storedOpenCache.current.set(key, next)
+      writeStored(key, String(next))
+      return { ...overrides, [key]: next }
+    })
+  }, [primaryKey, readCachedOpen])
+
+  const openCommander = useCallback((entry: MachineProjectEntry) => {
+    if (entry.commander) openChat(entry.commander.chat.id, entry.daemonID)
+    else void openCommanderChat(entry.projectId, entry.daemonID)
+  }, [openChat, openCommanderChat])
+
+  const openSummary = useCallback((summary: ChatSummary) => {
+    openChat(summary.chat.id, summary.daemonID)
+  }, [openChat])
 
   return (
     <nav className="drawer left" aria-label="Chats">
       <div className="drawer-header">
         <h2 className="drawer-title">Chats</h2>
         <IconButton label="New chat" icon="plus" onClick={onNewChat} />
-        <IconButton label="Close chats" icon="close" className="muted close-drawer" onClick={() => state.setDrawer('none')} />
+        <IconButton label="Close chats" icon="close" className="muted close-drawer" onClick={() => setDrawer('none')} />
       </div>
       <div className="drawer-tools">
         <div className="search-row">
           <label className="search">
             <Icon name="search" size={17} />
-            <input type="search" placeholder="Search" aria-label="Search chats and projects" value={state.search} onChange={(event) => state.setSearch(event.target.value)} />
+            <input type="search" placeholder="Search" aria-label="Search chats and projects" value={searchValue} onChange={(event) => setSearch(event.target.value)} />
           </label>
           <NeedsYouToggle count={needsYouTotal} on={needsYouOnly} onToggle={toggleNeedsYou} />
         </div>
       </div>
       <div className="drawer-body">
-        <GeneralRow badge={global ? commanderBadge(records, global) : 'none'} current={current !== null && current.daemonID === state.daemonID && current.chat.id === global?.id} />
+        <GeneralRow badge={generalBadge} current={current !== null && current.daemonID === daemonID && current.chat.id === global?.id} />
         <section aria-label="Projects">
           <h3 className="section-head">
             {needsYouOnly ? 'Needs you' : 'Projects'}<span className="count">{sidebar.projects.length}</span>
@@ -90,10 +137,13 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
           {sidebar.projects.length === 0 && (
             <p className="drawer-empty">{needsYouOnly ? 'Nothing needs you.' : search ? 'No chats match.' : 'No projects yet.'}</p>
           )}
-          {sidebar.projects.map((entry) => (
-            <ProjectRow key={`${entry.daemonID}:${entry.projectId}`} entry={entry} open={isOpen(entry)} current={current}
-              onToggle={() => toggleOpen(entry)} onOpenCommander={() => openCommander(entry)} onOpenChat={openSummary} />
-          ))}
+          {sidebar.projects.map((entry) => {
+            const entryCurrent = current !== null && (current.daemonID ?? '') === entry.daemonID && current.project.id === entry.projectId ? current : null
+            return (
+              <ProjectRow key={`${entry.daemonID}:${entry.projectId}`} entry={entry} open={isOpen(entry)} current={entryCurrent}
+                onToggle={toggleOpen} onOpenCommander={openCommander} onOpenChat={openSummary} />
+            )
+          })}
           {sidebar.offlineMachines.map((machine) => (
             <p key={machine} className="machine-offline" role="status">{machine} offline</p>
           ))}
@@ -107,7 +157,7 @@ export function ChatsDrawer({ onNewChat }: { onNewChat: () => void }) {
             {historyOpen && (
               <ul className="group-list">
                 {history.map((summary) => (
-                  <li key={chatKey(summary)}><TaskChatRow summary={summary} current={isSameChat(current, summary)} onOpen={() => openSummary(summary)} /></li>
+                  <li key={chatKey(summary)}><TaskChatRow summary={summary} current={isSameChat(current, summary)} onOpen={openSummary} /></li>
                 ))}
               </ul>
             )}
@@ -144,19 +194,22 @@ function GeneralRow({ badge, current }: { badge: CommanderBadge; current: boolea
 }
 
 function WeekSpend() {
-  const state = useApp()
-  const records = selectRecords({ ...state, chatDaemonID: null })
+  const daemonName = useApp((state) => state.daemonName)
+  const liveSpend = useApp((state) => state.live.spend)
+  const planLimits = useApp((state) => state.live.planLimits)
+  const usage = useApp((state) => selectPrimaryRecords(state).usage)
   const [open, setOpen] = useState(false)
-  const spent = state.live.spend?.weekUSD ?? replicaWeekSpend(records.usage)
-  const name = state.daemonName || 'Saturn'
+  const spent = useMemo(() => liveSpend?.weekUSD ?? replicaWeekSpend(usage), [liveSpend, usage])
+  const monthUSD = useMemo(() => (open ? liveSpend?.monthUSD ?? replicaMonthSpend(usage) : 0), [open, liveSpend, usage])
+  const name = daemonName || 'Saturn'
   return (
     <>
       <button type="button" className="drawer-footer spend-button" aria-label={`Spend & limits, ${formatCost(spent)} this week`} onClick={() => setOpen(true)}>
         <span>{name}</span>
         <span style={{ marginLeft: 'auto' }}><span className="mono" style={{ color: 'var(--text)' }}>{formatCost(spent)}</span> · wk</span>
       </button>
-      {open && <SpendLimitsPanel name={name} weekUSD={spent} monthUSD={state.live.spend?.monthUSD ?? replicaMonthSpend(records.usage)}
-        limits={state.live.planLimits} onClose={() => setOpen(false)} />}
+      {open && <SpendLimitsPanel name={name} weekUSD={spent} monthUSD={monthUSD}
+        limits={planLimits} onClose={() => setOpen(false)} />}
     </>
   )
 }

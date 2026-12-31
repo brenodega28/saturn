@@ -37,10 +37,10 @@ extension ChatSession {
     }
 
     private func liveTaskSessions(chatId: Int64) -> [AgentSession] {
+        let activeLoaded = runtime.activeLoadedSessionsByID()
+        guard !activeLoaded.isEmpty else { return [] }
         let owner = (try? database.chatOwner(taskId: chatId)) ?? nil
         let workers = (try? database.workerAgents(taskId: chatId)) ?? []
-        return ([owner].compactMap(\.self) + workers)
-            .compactMap { runtime.session(for: $0) }
-            .filter { $0.isRunning || $0.isQueued }
+        return ([owner].compactMap(\.self) + workers).compactMap { $0.id.flatMap { activeLoaded[$0] } }
     }
 }

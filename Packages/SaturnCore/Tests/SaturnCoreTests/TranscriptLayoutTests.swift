@@ -241,4 +241,106 @@ import Testing
         #expect(CodeFileLocator.displayPath("src/a", root: "/repo") == "src/a")
         #expect(CodeFileLocator.displayPath("/repo/a", root: nil) == "/repo/a")
     }
+
+    @Test func messagesOfOnlyInvisibleBlanksAreHidden() {
+        let blanks = (UInt32(0)...0x10FFFF).compactMap(Unicode.Scalar.init).filter(CharacterSet.whitespacesAndNewlines.contains)
+        #expect(blanks.contains("\u{200B}"))
+        for blank in blanks {
+            let entries = [
+                TranscriptEntry(id: 0, content: .user("hi")),
+                TranscriptEntry(id: 1, content: .assistant(String(Character(blank))), isStreaming: false),
+            ]
+            #expect(TranscriptLayout.items(entries).count == 1, "U+\(String(blank.value, radix: 16)) should be hidden")
+        }
+    }
+
+    @Test func memoizedLayoutAndSplitItemsMatchAcrossStreamingAndAppends() {
+        var list = entries([
+            .user("start"),
+            tool("Read", ["file_path": .string("/a")]),
+            tool("Read", ["file_path": .string("/b")]),
+            .assistant("Midpoint"),
+            tool("Bash"),
+        ])
+
+        // Stream live deltas on unchanged entries
+        for step in 1...25 {
+            let live = TranscriptEntry(id: 100, content: .assistant("chunk \(step)"), isStreaming: true)
+            let combined = TranscriptLayout.items(list, live: live)
+            let split = TranscriptLayout.splitItems(list, live: live)
+            let flattened = split.prefix + (split.trailing.map { [$0] } ?? [])
+            #expect(flattened == combined)
+            #expect(shape(combined) == ["other", "group:Read 2 files", "assistant", "tool:Bash", "assistant"])
+            #expect(TranscriptLayout.activity(list, live: live) == .replying("chunk \(step)"))
+        }
+
+        // Live finished tool merges into trailing Bash group
+        let liveBash = TranscriptEntry(id: 101, content: tool("Bash"))
+        let merged = TranscriptLayout.items(list, live: liveBash)
+        let mergedSplit = TranscriptLayout.splitItems(list, live: liveBash)
+        #expect(mergedSplit.prefix + (mergedSplit.trailing.map { [$0] } ?? []) == merged)
+        #expect(shape(merged) == ["other", "group:Read 2 files", "assistant", "group:Ran 2 commands"])
+
+        // Appending entries (mutating CoW buffer) updates layout & todos accurately
+        let todoInput: JSONValue = .object(["todos": .array([.object(["content": .string("Ship"), "status": .string("in_progress")])])])
+        list.append(TranscriptEntry(id: 5, content: .tool(ToolActivity(id: "t-todo", name: "TodoWrite", input: todoInput, result: "ok", isError: false))))
+        list.append(TranscriptEntry(id: 6, content: .tool(ToolActivity(id: "sub-1", name: "Task", input: .null, result: nil, isError: false))))
+        let subChild = TranscriptEntry(id: 7, content: child("Read", of: "sub-1", path: "/x"))
+        let withSubChild = TranscriptLayout.items(list, live: subChild)
+        let splitSubChild = TranscriptLayout.splitItems(list, live: subChild)
+        #expect(splitSubChild.prefix + (splitSubChild.trailing.map { [$0] } ?? []) == withSubChild)
+        #expect(shape(withSubChild).last == "subagent:6[tool:Read]")
+        #expect(TranscriptLayout.latestTodos(in: list).map(\.content) == ["Ship"])
+    }
+
+    @Test func memoizationHandlesShrinkInPlaceMutationOrphanSubagentsAndActivityEdgeCases() {
+        var list = entries([
+            .user("go"),
+            tool("Read", ["file_path": .string("/a")]),
+            tool("Read", ["file_path": .string("/b")]),
+            .assistant("Step 1"),
+        ])
+        #expect(shape(TranscriptLayout.items(list)) == ["other", "group:Read 2 files", "assistant"])
+
+        // Shrink entries
+        list.removeLast()
+        #expect(shape(TranscriptLayout.items(list)) == ["other", "group:Read 2 files"])
+
+        // Mutate in-place (same count, changed content)
+        list[2] = TranscriptEntry(id: 2, content: tool("Bash"))
+        #expect(shape(TranscriptLayout.items(list)) == ["other", "tool:Read", "tool:Bash"])
+
+        // Orphan child appearing BEFORE its subagent arrives (both in tail and in live)
+        var orphanList = entries([
+            child("Read", of: "late-sub", path: "/x"),
+            .assistant("Settled boundary"),
+        ])
+        #expect(shape(TranscriptLayout.items(orphanList)) == ["tool:Read", "assistant"])
+
+        let lateSubLive = TranscriptEntry(id: 99, content: .tool(ToolActivity(id: "late-sub", name: "Task", input: .null, result: "ok", isError: false)))
+        let liveItems = TranscriptLayout.items(orphanList, live: lateSubLive)
+        let liveSplit = TranscriptLayout.splitItems(orphanList, live: lateSubLive)
+        #expect(liveSplit.prefix + (liveSplit.trailing.map { [$0] } ?? []) == liveItems)
+        #expect(shape(liveItems) == ["assistant", "subagent:99[tool:Read]"])
+
+        orphanList.append(lateSubLive)
+        #expect(shape(TranscriptLayout.items(orphanList)) == ["assistant", "subagent:99[tool:Read]"])
+
+        // Activity parity when live.id is already in entries
+        let finishedList = [
+            TranscriptEntry(id: 0, content: .user("hi")),
+            TranscriptEntry(id: 1, content: .assistant("done"), isStreaming: false),
+        ]
+        _ = TranscriptLayout.items(finishedList) // prime cache
+        let staleStreamingLive = TranscriptEntry(id: 1, content: .assistant("partial"), isStreaming: true)
+        #expect(TranscriptLayout.activity(finishedList, live: staleStreamingLive) == .working)
+
+        let streamingEndList = [
+            TranscriptEntry(id: 0, content: .user("hi")),
+            TranscriptEntry(id: 1, content: .assistant("still typing"), isStreaming: true),
+        ]
+        _ = TranscriptLayout.items(streamingEndList) // prime cache
+        let duplicateFinishedLive = TranscriptEntry(id: 0, content: .user("hi"))
+        #expect(TranscriptLayout.activity(streamingEndList, live: duplicateFinishedLive) == .replying("still typing"))
+    }
 }

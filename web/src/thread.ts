@@ -3,7 +3,7 @@ import type { ChatStage, ChatSummary } from './chats'
 import { hostDisplayName } from './format'
 import { chatOfAgent, chatOwner, needsAttention, ownerKind, ownerTitle } from './chats'
 import type { Agent, Chat, ChatRequest, ChatMessage, Pipeline, Records, Run, RunHold, RunStep } from './records'
-import { agentKind, isActiveRun, ownsChat, PIPELINE_MAX_ROUNDS, runPipeline } from './records'
+import { agentKind, isActiveRun, isUnansweredPermission, ownsChat, PIPELINE_MAX_ROUNDS, recordIndexes, runPipeline } from './records'
 
 export type Tone = 'need' | 'stuck' | 'build' | 'review' | 'done' | 'idle'
 
@@ -211,13 +211,19 @@ export function gateFindings(output: string | null | undefined): GateFindingView
 }
 
 function runEvents(records: Records, run: Run): RunEvent[] {
+  const indexes = recordIndexes(records)
+  const rawSteps = indexes.stepsByRun.get(run.id)
+  if (!rawSteps || rawSteps.length === 0) return []
   const pipeline = runPipeline(run)
-  const agents = records.agents.filter((agent) => agent.runId === run.id)
-  return records.steps
-    .filter((step) => step.runId === run.id)
+  const agents = indexes.agentsByRun.get(run.id) ?? []
+  const agentByStep = new Map<number, Agent>()
+  for (const agent of agents) {
+    if (agent.runStepId !== null && !agentByStep.has(agent.runStepId)) agentByStep.set(agent.runStepId, agent)
+  }
+  return [...rawSteps]
     .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime() || a.id - b.id)
     .map((step) => {
-      const agent = agents.find((candidate) => candidate.runStepId === step.id)
+      const agent = agentByStep.get(step.id)
       const definition = pipeline.steps.find((candidate) => candidate.id === step.stepId)
       const name = agent?.name ?? stepTitle(step.stepId, pipeline)
       const status = step.outcome ? outcomeTitle(step.outcome) : statusTitle(step.status)
@@ -236,11 +242,13 @@ function byTimeThenID(a: ChatMessage, b: ChatMessage): number {
 
 export function chatThread(records: Records, chatID: number, activity: TaskActivityLine[] = []): ThreadItem[] {
   const items = ownThread(records, chatID, activity)
-  return [...items, ...childTaskCards(records, chatID)]
+  const cards = childTaskCards(records, chatID)
+  return cards.length === 0 ? items : [...items, ...cards]
 }
 
 function ownThread(records: Records, chatID: number, activity: TaskActivityLine[]): ThreadItem[] {
-  const clearedAt = records.chats.find((chat) => chat.id === chatID)?.lastClearedAt
+  const indexes = recordIndexes(records)
+  const clearedAt = indexes.chatById.get(chatID)?.lastClearedAt
   const beforeClear = (at: Date) => clearedAt != null && at.getTime() <= clearedAt.getTime()
   const items: ThreadItem[] = []
   let awaitingReply: ThreadItem[] = []
@@ -248,83 +256,111 @@ function ownThread(records: Records, chatID: number, activity: TaskActivityLine[
     for (const card of awaitingReply) items.push(at ? { ...card, at } : card)
     awaitingReply = []
   }
-  for (const message of records.messages.filter((candidate) => candidate.taskId === chatID).sort(byTimeThenID)) {
-    const base = { id: `m-${message.id}`, at: message.createdAt, message }
-    if (message.kind === 'specDraft' || message.kind === 'proposal') {
-      awaitingReply.push(message.kind === 'specDraft' ? { type: 'spec', ...base, info: specInfo(message) } : { type: 'proposal', ...base })
-      continue
-    }
-    if (message.kind === 'agent') {
-      items.push({ type: 'agent', ...base })
-      placeAwaitingReply(message.createdAt)
-      continue
-    }
-    if (message.kind !== 'permission') placeAwaitingReply()
-    switch (message.kind) {
-      case 'user': items.push({ type: 'user', ...base }); break
-      case 'permission': items.push({ type: 'permission', ...base }); break
-      case 'repoRating': items.push({ type: 'repoRating', ...base }); break
-      case 'note':
-      case 'specFeedback': {
-        items.push({ type: 'note', id: base.id, at: base.at, text: message.text })
-        break
+  const ownMessages = indexes.messagesByTask.get(chatID)
+  if (ownMessages && ownMessages.length > 0) {
+    for (const message of [...ownMessages].sort(byTimeThenID)) {
+      const base = { id: `m-${message.id}`, at: message.createdAt, message }
+      if (message.kind === 'specDraft' || message.kind === 'proposal') {
+        awaitingReply.push(message.kind === 'specDraft' ? { type: 'spec', ...base, info: specInfo(message) } : { type: 'proposal', ...base })
+        continue
       }
-      default: break
+      if (message.kind === 'agent') {
+        items.push({ type: 'agent', ...base })
+        placeAwaitingReply(message.createdAt)
+        continue
+      }
+      if (message.kind !== 'permission') placeAwaitingReply()
+      switch (message.kind) {
+        case 'user': items.push({ type: 'user', ...base }); break
+        case 'permission': items.push({ type: 'permission', ...base }); break
+        case 'repoRating': items.push({ type: 'repoRating', ...base }); break
+        case 'note':
+        case 'specFeedback': {
+          items.push({ type: 'note', id: base.id, at: base.at, text: message.text })
+          break
+        }
+        default: break
+      }
     }
   }
   placeAwaitingReply()
-  for (const request of records.requests) {
-    if (request.taskId !== chatID) continue
-    if (request.status !== 'open' && beforeClear(request.resolvedAt ?? request.createdAt)) continue
-    const base = { id: `r-${request.id}`, at: request.createdAt, request }
-    if (request.kind === 'question') items.push({ type: 'question', ...base })
-    else if (request.kind === 'approval' || request.kind === 'gate') items.push({ type: 'approval', ...base })
-    else if (request.kind === 'failure' || request.kind === 'loop_limit') items.push({ type: 'problem', ...base })
-    else if (request.kind === 'plan_limit') items.push({ type: 'planLimit', ...base })
-    else if (request.kind === 'notice' && request.status === 'open') items.push({ type: 'note', id: base.id, at: base.at, text: request.title })
+  const ownRequests = indexes.requestsByTask.get(chatID)
+  if (ownRequests) {
+    for (const request of ownRequests) {
+      if (request.status !== 'open' && beforeClear(request.resolvedAt ?? request.createdAt)) continue
+      const base = { id: `r-${request.id}`, at: request.createdAt, request }
+      if (request.kind === 'question') items.push({ type: 'question', ...base })
+      else if (request.kind === 'approval' || request.kind === 'gate') items.push({ type: 'approval', ...base })
+      else if (request.kind === 'failure' || request.kind === 'loop_limit') items.push({ type: 'problem', ...base })
+      else if (request.kind === 'plan_limit') items.push({ type: 'planLimit', ...base })
+      else if (request.kind === 'notice' && request.status === 'open') items.push({ type: 'note', id: base.id, at: base.at, text: request.title })
+    }
   }
-  for (const run of records.runs) {
-    if (run.taskId !== chatID) continue
-    if (!isActiveRun(run) && beforeClear(run.endedAt ?? run.startedAt)) continue
-    const events = runEvents(records, run)
-    if (events.length > 0) items.push({ type: 'events', id: `run-${run.id}`, at: run.startedAt, run, events })
+  const ownRuns = indexes.runsByTask.get(chatID)
+  if (ownRuns) {
+    for (const run of ownRuns) {
+      if (!isActiveRun(run) && beforeClear(run.endedAt ?? run.startedAt)) continue
+      const events = runEvents(records, run)
+      if (events.length > 0) items.push({ type: 'events', id: `run-${run.id}`, at: run.startedAt, run, events })
+    }
   }
   for (const line of activity) {
     if (!line.isRunning) items.push({ type: 'activity', id: line.id, at: line.startedAt, line })
   }
-  const order = new Map(items.map((item, index) => [item, index]))
+  const order = new Map<ThreadItem, number>()
+  for (let index = 0; index < items.length; index++) order.set(items[index], index)
+  items.sort((a, b) => a.at.getTime() - b.at.getTime() || order.get(a)! - order.get(b)!)
+  if (activity.length === 0) return items
   const running = activity
     .filter((line) => line.isRunning)
     .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())
     .map((line): ThreadItem => ({ type: 'activity', id: line.id, at: line.startedAt, line }))
-  return [...items.sort((a, b) => a.at.getTime() - b.at.getTime() || order.get(a)! - order.get(b)!), ...running]
+  return running.length === 0 ? items : [...items, ...running]
 }
 
 function liveItems(records: Records, taskID: number): ThreadItem[] {
+  const indexes = recordIndexes(records)
   const items: ThreadItem[] = []
-  for (const request of records.requests) {
-    if (request.taskId !== taskID || request.status !== 'open') continue
-    const base = { id: `r-${request.id}`, at: request.createdAt, request }
-    if (request.kind === 'question') items.push({ type: 'question', ...base })
-    else if (request.kind === 'approval' || request.kind === 'gate') items.push({ type: 'approval', ...base })
-    else if (request.kind === 'failure' || request.kind === 'loop_limit') items.push({ type: 'problem', ...base })
-    else if (request.kind === 'plan_limit') items.push({ type: 'planLimit', ...base })
-    else if (request.kind === 'notice') items.push({ type: 'note', id: base.id, at: base.at, text: request.title })
+  const requests = indexes.requestsByTask.get(taskID)
+  if (requests) {
+    for (const request of requests) {
+      if (request.status !== 'open') continue
+      const base = { id: `r-${request.id}`, at: request.createdAt, request }
+      if (request.kind === 'question') items.push({ type: 'question', ...base })
+      else if (request.kind === 'approval' || request.kind === 'gate') items.push({ type: 'approval', ...base })
+      else if (request.kind === 'failure' || request.kind === 'loop_limit') items.push({ type: 'problem', ...base })
+      else if (request.kind === 'plan_limit') items.push({ type: 'planLimit', ...base })
+      else if (request.kind === 'notice') items.push({ type: 'note', id: base.id, at: base.at, text: request.title })
+    }
   }
-  for (const message of records.messages) {
-    if (message.taskId !== taskID || message.kind !== 'permission' || (message.permissionStatus ?? 'pending') !== 'pending') continue
-    items.push({ type: 'permission', id: `m-${message.id}`, at: message.createdAt, message })
+  const stats = indexes.messageStatsByTask.get(taskID)
+  const messages = stats && stats.unansweredPermissions > 0 ? indexes.messagesByTask.get(taskID) : undefined
+  if (messages) {
+    for (const message of messages) {
+      if (!isUnansweredPermission(message)) continue
+      items.push({ type: 'permission', id: `m-${message.id}`, at: message.createdAt, message })
+    }
   }
-  return items.sort((a, b) => a.at.getTime() - b.at.getTime())
+  return items.length > 1 ? items.sort((a, b) => a.at.getTime() - b.at.getTime()) : items
 }
 
 function childTaskCards(records: Records, chatID: number): ThreadItem[] {
-  const groups = records.chats
-    .filter((chat) => chat.kind === 'task' && chat.parentChatId === chatID && !chat.closedAt && !chat.closeReason)
-    .map((task) => ({ task, items: liveItems(records, task.id) }))
-    .filter((group) => group.items.length > 0)
-    .sort((a, b) => a.items[0].at.getTime() - b.items[0].at.getTime() || a.task.id - b.task.id)
-  return groups.flatMap(({ task, items }) => items.map((item): ThreadItem => ({ type: 'taskCard', id: `task-${task.id}-${item.id}`, at: item.at, task, item })))
+  const children = recordIndexes(records).childTasksByParent.get(chatID)
+  if (!children || children.length === 0) return []
+  const groups: Array<{ task: Chat; items: ThreadItem[] }> = []
+  for (const task of children) {
+    const items = liveItems(records, task.id)
+    if (items.length > 0) groups.push({ task, items })
+  }
+  if (groups.length === 0) return []
+  groups.sort((a, b) => a.items[0].at.getTime() - b.items[0].at.getTime() || a.task.id - b.task.id)
+  const cards: ThreadItem[] = []
+  for (const { task, items } of groups) {
+    for (const item of items) {
+      cards.push({ type: 'taskCard', id: `task-${task.id}-${item.id}`, at: item.at, task, item })
+    }
+  }
+  return cards
 }
 
 interface CheckRow {
@@ -440,7 +476,8 @@ export function reviewReady(records: Records, summary: ChatSummary): ReviewReady
   const finishedUnmerged = run.status === 'succeeded' && !run.mergedAt && !run.pushedAt && (run.deliveryBranch !== null || (run.filesChanged ?? 0) > 0)
   const waitingApproval = hold?.reason === 'approval'
   if (!finishedUnmerged && !waitingApproval) return null
-  const steps = records.steps.filter((step) => step.runId === run.id).sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
+  const rawSteps = recordIndexes(records).stepsByRun.get(run.id) ?? []
+  const steps = [...rawSteps].sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
   const text = steps.map(stepSummary).find((value) => value) ?? null
   return { run, summary: text ?? hold?.message ?? null, requestID: hold?.requestId ?? null, needsApproval: waitingApproval }
 }
@@ -456,7 +493,7 @@ export function ownerActivityRunning(lines: TaskActivityLine[] | undefined, owne
   return (lines ?? []).some((line) => line.agentId === ownerID && line.isRunning)
 }
 
-export function currentActivity(records: Records, summary: ChatSummary, live: LiveState, lines?: TaskActivityLine[]): Activity | null {
+export function currentActivity(records: Records, summary: ChatSummary, live: Pick<LiveState, 'agents'>, lines?: TaskActivityLine[]): Activity | null {
   const owner = chatOwner(records, summary.chat.id)
   const liveOwner = owner ? live.agents.get(owner.id) : undefined
   const title = ownerTitle(summary)
@@ -480,7 +517,7 @@ export function firstLine(text: string): string {
 
 export type WorkerState = 'working' | 'queued' | 'needsYou' | 'stuck' | 'done' | 'idle' | 'stopped'
 
-export function workerState(agent: Agent, live: LiveState): WorkerState {
+export function workerState(agent: Agent, live: Pick<LiveState, 'agents'>): WorkerState {
   const state = live.agents.get(agent.id)
   if (state?.isRunning) return 'working'
   if (state?.isQueued) return 'queued'
@@ -522,15 +559,16 @@ const REQUEST_TITLES: Record<string, string> = {
   loop_limit: 'Loop limit', plan_limit: 'Plan limit', budget: 'Budget', gate: 'Gates', permission: 'Permission',
 }
 
-export function chatLog(records: Records, summary: ChatSummary, live: LiveState): LogEntry[] {
+export function chatLog(records: Records, summary: ChatSummary, live: Pick<LiveState, 'agents'>): LogEntry[] {
   const chat = summary.chat
   const who = ownerTitle(summary)
   const kind = ownerKind(summary)
   const entries: LogEntry[] = [{
     id: 'chat', at: chat.createdAt, who, kind, busy: false, tag: 'Started', tone: 'idle', text: `Chat opened in ${summary.project.name}`,
   }]
-  const agentsByID = new Map(records.agents.map((agent) => [agent.id, agent]))
-  for (const run of records.runs.filter((candidate) => candidate.taskId === chat.id)) {
+  const indexes = recordIndexes(records)
+  const agentsByID = indexes.agentById
+  for (const run of indexes.runsByTask.get(chat.id) ?? []) {
     const pipeline = runPipeline(run)
     entries.push({ id: `run-${run.id}`, at: run.startedAt, who, kind, busy: false, tag: 'Started', tone: 'build', text: `${run.title || 'Run'} started` })
     if (run.endedAt) {
@@ -538,8 +576,13 @@ export function chatLog(records: Records, summary: ChatSummary, live: LiveState)
         : run.status === 'cancelled' || run.status === 'interrupted' ? ['Stopped', 'idle'] : ['Ended', 'idle']
       entries.push({ id: `run-end-${run.id}`, at: run.endedAt, who, kind, busy: false, tag, tone, text: run.outcome ? outcomeTitle(run.outcome) : run.title || 'Run' })
     }
-    for (const step of records.steps.filter((candidate) => candidate.runId === run.id)) {
-      const agent = records.agents.find((candidate) => candidate.runStepId === step.id)
+    const runAgents = indexes.agentsByRun.get(run.id) ?? []
+    const agentByStep = new Map<number, Agent>()
+    for (const agent of runAgents) {
+      if (agent.runStepId !== null && !agentByStep.has(agent.runStepId)) agentByStep.set(agent.runStepId, agent)
+    }
+    for (const step of indexes.stepsByRun.get(run.id) ?? []) {
+      const agent = agentByStep.get(step.id)
       const definition = pipeline.steps.find((candidate) => candidate.id === step.stepId)
       const isCheck = definition?.kind === 'checks' || definition?.kind === 'gates' || !definition
       const status = step.outcome ? outcomeTitle(step.outcome) : statusTitle(step.status)
@@ -552,7 +595,7 @@ export function chatLog(records: Records, summary: ChatSummary, live: LiveState)
       })
     }
   }
-  for (const request of records.requests.filter((candidate) => candidate.taskId === chat.id)) {
+  for (const request of indexes.requestsByTask.get(chat.id) ?? []) {
     const agent = request.agentId !== null ? agentsByID.get(request.agentId) : undefined
     const open = request.status === 'open'
     entries.push({
@@ -576,7 +619,7 @@ export interface ProjectStats {
   needsYou: number
 }
 
-export function projectStats(summaries: { open: ChatSummary[]; closed: ChatSummary[] }, records: Records, live: LiveState, projectID: number): ProjectStats {
+export function projectStats(summaries: { open: ChatSummary[]; closed: ChatSummary[] }, records: Records, live: Pick<LiveState, 'agents'>, projectID: number): ProjectStats {
   const open = summaries.open.filter((summary) => summary.project.id === projectID)
   const workersRunning = records.agents.filter((agent) => agent.projectId === projectID && !ownsChat(agentKind(agent)) && live.agents.get(agent.id)?.isRunning).length
   return {

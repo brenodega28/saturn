@@ -21,6 +21,9 @@ extension SaturnHost {
             _ = try requireProject(command.projectID)
             return try await apps.stop(projectId: command.projectID, name: command.name)
         }
+        router.register(AppCommands.Restart.self) { [unowned self] command in
+            try await restartApp(projectId: command.projectID, name: command.name)
+        }
         router.register(AppCommands.Logs.self) { [unowned self] command in
             _ = try requireProject(command.projectID)
             return try apps.logs(projectId: command.projectID, name: command.name, limit: command.limit)
@@ -39,6 +42,15 @@ extension SaturnHost {
             projectId: projectId, name: name, command: script, directory: folder,
             branch: branch, port: port ?? project.settings.basePort
         )
+    }
+
+    func restartApp(projectId: Int64, name: String) async throws -> AppInstance {
+        _ = try requireProject(projectId)
+        var branch: String?
+        if let existing = apps.instance(projectId: projectId, name: name) {
+            branch = try? await git?.currentBranch(in: URL(fileURLWithPath: existing.directory, isDirectory: true))
+        }
+        return try await apps.restart(projectId: projectId, name: name, branch: branch)
     }
 
     static func appDirectory(_ directory: String?, in project: URL) -> URL {

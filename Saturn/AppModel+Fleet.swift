@@ -71,12 +71,34 @@ extension AppModel {
         }
     }
 
+    static func launchConcurrently<Item: Sendable>(
+        _ items: [Item],
+        operation: @escaping @Sendable @MainActor (Item) async -> Void
+    ) async {
+        await withTaskGroup(of: Void.self) { group in
+            for item in items {
+                group.addTask {
+                    await operation(item)
+                }
+            }
+        }
+    }
+
+    private struct RemoteLaunchTarget: Sendable {
+        let id: DaemonID
+        let destination: String
+    }
+
     func connectRemoteDaemons() async {
         adoptKnownDaemons()
         registerFleet()
-        for workspace in orderedWorkspaces where workspace.isRemote && !workspace.isConnected {
-            guard let destination = workspace.connection.destination else { continue }
-            await checkServer(destination, activeRuns: 0, confirmedRestart: false)
+        let targets: [RemoteLaunchTarget] = orderedWorkspaces.compactMap { workspace in
+            guard workspace.isRemote, !workspace.isConnected, let destination = workspace.connection.destination else { return nil }
+            return RemoteLaunchTarget(id: workspace.id, destination: destination)
+        }
+        await Self.launchConcurrently(targets) { [weak self] target in
+            guard let self, let workspace = self.workspace(for: target.id) else { return }
+            await self.checkServer(target.destination, activeRuns: 0, confirmedRestart: false)
             workspace.connection.start()
             Task { await workspace.refreshAllProjects() }
         }

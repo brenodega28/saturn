@@ -33,6 +33,14 @@ import Testing
         #expect(bundled.instructions.contains("effectively empty"))
     }
 
+    @Test func theLastStepSkipsTheRatingForAnEffectivelyEmptyRepo() throws {
+        let instructions = OnboardingDefinition.load().instructions
+        let step = try #require(instructions.components(separatedBy: "8. Rate the repo.").last)
+        #expect(step.contains("If the repo was effectively empty before the setup was applied, skip the rating: onboarding is finished"))
+        #expect(step.contains("`/rate-repo`"))
+        #expect(step.contains("Otherwise invoke the `saturn:rate-repo` skill"))
+    }
+
     @Test func aProjectWithoutSaturnConfigNeedsOnboarding() throws {
         let repository = try makeRepository()
         defer { try? FileManager.default.removeItem(at: repository) }

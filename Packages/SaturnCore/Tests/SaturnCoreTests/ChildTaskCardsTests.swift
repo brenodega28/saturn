@@ -55,6 +55,68 @@ import Testing
         #expect(group.raisedAt == at(2))
     }
 
+    func spendNotice(_ id: Int64, task: Int64, _ minutes: Double, milestone: Double = 10) -> ChatRequest {
+        ChatRequest(id: id, projectId: 1, taskId: task, kind: .notice, title: ChatSpendWarning.title(for: milestone), createdAt: at(minutes))
+    }
+
+    @Test(arguments: ChatSpendWarning.milestonesUSD) func spendNoticesAreNotMirrored(milestone: Double) {
+        #expect(cards(child(2), requests: [spendNotice(60, task: 2, 1, milestone: milestone)]) == nil)
+    }
+
+    @Test func spendNoticeChangesNeitherItemsNorRaisedAt() throws {
+        let group = try #require(cards(child(2), requests: [spendNotice(60, task: 2, 1), question(40, task: 2, 2)]))
+
+        #expect(group.items.map(\.id) == ["question-40"])
+        #expect(group.raisedAt == at(2))
+    }
+
+    @Test func otherNoticesAreStillMirrored() throws {
+        let other = ChatRequest(id: 61, projectId: 1, taskId: 2, kind: .notice, title: "This chat has passed its review", createdAt: at(1))
+        let group = try #require(cards(child(2), requests: [other]))
+
+        #expect(group.items.map(\.id) == ["notice-61"])
+    }
+
+    @Test func spendNoticesOfOwnedMajorTaskMembersAreNotMirrored() throws {
+        var member = child(2, parent: 9)
+        member.majorTaskId = 100
+        let group = try #require(ChildTaskCards.of(
+            member, ownerChatId: 1, messages: [], runs: [], timelines: [:],
+            requests: [spendNotice(60, task: 2, 1), question(40, task: 2, 2)], heldRunIDs: [], ownedMajorTaskIds: [100]
+        ))
+
+        #expect(group.items.map(\.id) == ["question-40"])
+    }
+
+    @Test func theTaskChatKeepsItsSpendNotice() {
+        let thread = RequestThread(
+            task: child(2), messages: [], runs: [], timelines: [:], requests: [spendNotice(60, task: 2, 1)], heldRunIDs: []
+        )
+
+        #expect(thread.items.filter(\.isLive).map(\.id) == ["notice-60"])
+    }
+
+    @Test func storedSpendNoticesAreLeftOutOfTheOwnerChat() throws {
+        let database = try AppDatabase.inMemory()
+        let project = try database.openProject(at: URL(fileURLWithPath: "/tmp/shopfront"))
+        let main = try database.ensureMainChat(projectId: project.id!)
+        var chat = Chat(projectId: project.id!, title: "Task", body: "", source: .chat, status: .running, kind: .task, createdAt: at(0), updatedAt: at(0))
+        chat.parentChatId = main.id
+        let task = try database.insert(chat)
+        _ = try database.createChatRequest(ChatRequest(
+            projectId: project.id!, taskId: task.id!, kind: .notice, title: ChatSpendWarning.title(for: 25), createdAt: at(1)
+        ))
+
+        #expect(database.childTaskCards(ownerChatId: main.id!).isEmpty)
+
+        _ = try database.createChatRequest(ChatRequest(projectId: project.id!, taskId: task.id!, kind: .question, title: "Which?", createdAt: at(2)))
+
+        let groups = database.childTaskCards(ownerChatId: main.id!)
+        #expect(groups.map(\.task.id) == [task.id])
+        #expect(groups.first?.items.count == 1)
+        #expect(groups.first?.raisedAt == at(2))
+    }
+
     @Test func everyHoldReasonIsMirrored() throws {
         for reason in HoldReason.allCases {
             let (run, timeline) = heldRun(7, task: 2, reason: reason, 1)

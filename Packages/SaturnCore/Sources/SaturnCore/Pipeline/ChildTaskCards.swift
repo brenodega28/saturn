@@ -24,7 +24,8 @@ public struct ChildTaskCards: Sendable, Hashable {
     ) -> ChildTaskCards? {
         let owned = task.parentChatId == ownerChatId || task.majorTaskId.map(ownedMajorTaskIds.contains) == true
         guard task.isTask, !task.isClosed, owned else { return nil }
-        let thread = RequestThread(task: task, messages: [], runs: runs, timelines: timelines, requests: requests, heldRunIDs: heldRunIDs)
+        let mirrored = requests.filter { !ChatSpendWarning.isSpendNotice($0) }
+        let thread = RequestThread(task: task, messages: [], runs: runs, timelines: timelines, requests: mirrored, heldRunIDs: heldRunIDs)
         let permissions = messages
             .filter { $0.kind == .permission && ($0.permissionStatus ?? .pending) == .pending }
             .sorted { $0.createdAt < $1.createdAt }

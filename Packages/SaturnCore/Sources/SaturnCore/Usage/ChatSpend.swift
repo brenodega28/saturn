@@ -9,6 +9,10 @@ public enum ChatSpendWarning {
         return labels.dropLast().joined(separator: ", ") + " and " + (labels.last ?? "")
     }
 
+    static func isSpendNotice(_ request: ChatRequest) -> Bool {
+        request.kind == .notice && milestonesUSD.contains { title(for: $0) == request.title }
+    }
+
     public static func title(for milestone: Double) -> String {
         "This chat has passed " + label(milestone)
     }

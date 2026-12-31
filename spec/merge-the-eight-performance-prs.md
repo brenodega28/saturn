@@ -1,6 +1,6 @@
 ---
 title: Merge the eight performance PRs
-status: in-progress
+status: done
 version: 1
 workers:
   - {role: developer, name: Integrator, reason: "Merges the eight branches in order, resolves both conflicts and fixes what breaks", model: opus, model_reason: "Engine, migration and concurrency work across large diffs"}
@@ -31,16 +31,16 @@ Eight performance PRs by the repo owner are open on GitHub, with no CI checks or
 
 ## Acceptance criteria
 
-- [ ] The head commit of each of the eight origin/10wh/* branches is an ancestor of the integration branch (`git merge-base --is-ancestor`)
-- [ ] No conflict markers remain, and everything on local main before this work is still present, including project environment variables, app instances with app.restart, and the Run card
-- [ ] v51-query-indexes runs after project-env-variables, and both a fresh database and one already migrated to current main migrate without losing data
-- [ ] With PR 3's idle caching, live state still updates promptly for app instances, background jobs, agent CLIs, the merge queue, project changes and agent status; anything stale is fixed and has a regression test
-- [ ] PR 7's config cache picks up edits to .saturn files, and its async write guard still blocks or asks for every command and path that main does, including pushes, sudo and git-ignored paths
-- [ ] PR 6's JSON parser and serializer match the previous results on its parity tests
-- [ ] PR 8's notifications and task reports are neither dropped nor duplicated, and pausing or stopping still reaches every running or queued agent
-- [ ] The full SaturnCore suite, SaturnUI tests, SaturnTests where they can run without launching the app, web tests and web build, and the unsigned app build all pass; any failure that also occurs on main is named with proof
-- [ ] Timing assertions added by the PRs are not flaky: any that fail under load are loosened or replaced with count-based checks
-- [ ] The final report lists, per PR, the conflicts resolved, the defects found and the fixes made
+- [x] The head commit of each of the eight origin/10wh/* branches is an ancestor of the integration branch (`git merge-base --is-ancestor`)
+- [x] No conflict markers remain, and everything on local main before this work is still present, including project environment variables, app instances with app.restart, and the Run card
+- [x] v51-query-indexes runs after project-env-variables, and both a fresh database and one already migrated to current main migrate without losing data
+- [x] With PR 3's idle caching, live state still updates promptly for app instances, background jobs, agent CLIs, the merge queue, project changes and agent status; anything stale is fixed and has a regression test
+- [x] PR 7's config cache picks up edits to .saturn files, and its async write guard still blocks or asks for every command and path that main does, including pushes, sudo and git-ignored paths
+- [x] PR 6's JSON parser and serializer match the previous results on its parity tests
+- [x] PR 8's notifications and task reports are neither dropped nor duplicated, and pausing or stopping still reaches every running or queued agent
+- [x] The full SaturnCore suite, SaturnUI tests, SaturnTests where they can run without launching the app, web tests and web build, and the unsigned app build all pass; any failure that also occurs on main is named with proof
+- [x] Timing assertions added by the PRs are not flaky: any that fail under load are loosened or replaced with count-based checks
+- [x] The final report lists, per PR, the conflicts resolved, the defects found and the fixes made
 
 ## Verification
 

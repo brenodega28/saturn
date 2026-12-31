@@ -23,7 +23,18 @@ import Testing
         #expect(JSONValue.parse("[]") == .array([]))
         #expect(JSONValue.parse("{}") == .object([:]))
         #expect(JSONValue.parse("\u{FEFF}{\"bom\":true}") == .object(["bom": .bool(true)]))
-        #expect(JSONValue.parse(#"{"a":1,"a":2}"#) == .object(["a": .number(2)]))
+    }
+
+    @Test func duplicateKeysKeepTheFirstValueLikeJSONDecoder() {
+        for raw in [#"{"a":1,"a":2}"#, #"{"a":1,"\u0061":2}"#, "{\"é\":1,\"e\u{301}\":2}", #"{"a":null,"a":2}"#, #"{"a":{"b":1},"a":{"b":2}}"#] {
+            #expect(JSONValue.parse(raw) == Self.referenceDecode(raw), "input: \(raw)")
+        }
+        #expect(JSONValue.parse(#"{"a":1,"a":2}"#) == .object(["a": .number(1)]))
+    }
+
+    @Test func compactJSONSortsDecomposedKeysLikeJSONEncoder() {
+        let value = JSONValue.object(["z": .number(1), "e\u{301}x": .number(2), "é": .number(3), "a\u{308}": .number(4), "ß": .number(5)])
+        #expect(value.compactJSON == Self.referenceCompactJSON(value))
     }
 
     @Test func parsesStringsEscapesUnicodeAndSurrogatePairs() {
@@ -104,18 +115,25 @@ import Testing
         }
     }
 
-    @Test func handlesDeepNestingSafelyWithoutStackOverflow() {
-        let okDepth = 512
-        let okArray = String(repeating: "[", count: okDepth) + "1" + String(repeating: "]", count: okDepth)
-        #expect(JSONValue.parse(okArray) != nil)
-
-        for depth in [513, 1_000, 10_000] {
-            let deepArray = String(repeating: "[", count: depth) + "1" + String(repeating: "]", count: depth)
-            #expect(JSONValue.parse(deepArray) == nil, "array depth \(depth) should return nil")
-
-            let deepObject = String(repeating: #"{"a":"#, count: depth) + "1" + String(repeating: "}", count: depth)
-            #expect(JSONValue.parse(deepObject) == nil, "object depth \(depth) should return nil")
+    @Test func deepNestingRoundTripsOrReturnsNilOnADaemonSizedStack() async {
+        func array(_ depth: Int) -> String {
+            String(repeating: "[", count: depth) + "1" + String(repeating: "]", count: depth)
         }
+        func object(_ depth: Int) -> String {
+            String(repeating: #"{"a":"#, count: depth) + "1" + String(repeating: "}", count: depth)
+        }
+        let accepted = [array(256), object(256)]
+        let rejected = [257, 512, 1_000, 10_000].flatMap { [array($0), object($0)] }
+        let passed = await withCheckedContinuation { continuation in
+            let thread = Thread {
+                let roundTrips = accepted.allSatisfy { JSONValue.parse($0)?.compactJSON == $0 }
+                let refuses = rejected.allSatisfy { JSONValue.parse($0) == nil }
+                continuation.resume(returning: roundTrips && refuses)
+            }
+            thread.stackSize = 512 * 1024
+            thread.start()
+        }
+        #expect(passed)
     }
 
     @Test func parsesFourMegabyteToolResultString() throws {

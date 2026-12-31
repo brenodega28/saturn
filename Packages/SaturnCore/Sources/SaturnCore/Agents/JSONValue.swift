@@ -79,7 +79,7 @@ public enum JSONValue: Sendable, Hashable, Codable {
 }
 
 private struct JSONUTF8Parser {
-    private static let maxDepth = 512
+    private static let maxDepth = 256
 
     private let base: UnsafePointer<UInt8>
     private let end: Int
@@ -155,7 +155,7 @@ private struct JSONUTF8Parser {
             guard index < end, base[index] == 0x3A else { return nil }
             index &+= 1
             guard let value = parseValue(depth: nextDepth) else { return nil }
-            object[key] = value
+            if object[key] == nil { object[key] = value }
             skipWhitespace()
             guard index < end else { return nil }
             let delimiter = base[index]
@@ -478,7 +478,7 @@ private struct JSONUTF8Writer {
                 bytes.append(0x3A)
                 guard write(element) else { return false }
             } else if object.count > 1 {
-                let sorted = object.sorted { $0.key < $1.key }
+                let sorted = object.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }
                 for pos in sorted.indices {
                     if pos != sorted.startIndex { bytes.append(0x2C) }
                     writeString(sorted[pos].key)

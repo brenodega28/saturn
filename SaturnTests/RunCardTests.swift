@@ -102,6 +102,13 @@ struct RunCardTextTests {
         #expect(RunCardAction.shown(for: .stopped) == [.logs, .start])
     }
 
+    @MainActor
+    @Test func startRestartsTheStoppedEntrySoTheDaemonKeepsItsPort() {
+        let request = DaemonWorkspace.startRequest(for: instance(.stopped), projectID: 1)
+        #expect(request.projectID == 1)
+        #expect(request.name == "api")
+    }
+
     @Test func fixMessageCarriesTheNameExitCodeAndLastTwentyLines() {
         let lines = (1...25).map { line("line \($0)") }
         let message = RunCardText.fixMessage(for: instance(.failed, exitCode: 1), lines: lines)
@@ -142,10 +149,21 @@ struct RunSnapshotTests {
     }
 
     @Test func schedulesTheFirstShotSoonThenEveryMinute() {
-        #expect(RunSnapshotSchedule.wait(startedAt: now, lastAttempt: nil, hasImage: false, now: now) == 3)
-        #expect(RunSnapshotSchedule.wait(startedAt: now.addingTimeInterval(-60), lastAttempt: nil, hasImage: false, now: now) == 0)
-        #expect(RunSnapshotSchedule.wait(startedAt: now, lastAttempt: now, hasImage: true, now: now.addingTimeInterval(20)) == 40)
-        #expect(RunSnapshotSchedule.wait(startedAt: now, lastAttempt: now, hasImage: false, now: now) == 10)
+        #expect(RunSnapshotSchedule.wait(runningSince: now, lastAttempt: nil, hasImage: false, now: now) == 3)
+        #expect(RunSnapshotSchedule.wait(runningSince: now, lastAttempt: nil, hasImage: false, now: now.addingTimeInterval(5)) == 0)
+        #expect(RunSnapshotSchedule.wait(runningSince: now, lastAttempt: now, hasImage: true, now: now.addingTimeInterval(20)) == 40)
+        #expect(RunSnapshotSchedule.wait(runningSince: now, lastAttempt: now, hasImage: false, now: now) == 10)
+    }
+
+    @Test func firstShotCountsFromWhenTheAppIsSeenRunningNotFromLaunch() throws {
+        let store = RunSnapshotStore(capture: { _ in nil }, isVisible: { true })
+        let slowStart = try key(startedAt: now.addingTimeInterval(-20))
+        store.prune(projectID: 1, keeping: [instance(.running, ports: [5173], startedAt: now.addingTimeInterval(-20))], now: now)
+        let seen = store.firstSeenRunning(slowStart, now: now.addingTimeInterval(30))
+        #expect(seen == now)
+        #expect(RunSnapshotSchedule.wait(runningSince: seen, lastAttempt: nil, hasImage: false, now: now) == 3)
+        store.prune(projectID: 1, keeping: [instance(.stopped)])
+        #expect(store.firstSeenRunning(slowStart, now: now.addingTimeInterval(60)) == now.addingTimeInterval(60))
     }
 
     @Test func keepsTheLastGoodImageAndDropsItWhenTheAppStops() async throws {

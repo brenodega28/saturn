@@ -22,10 +22,9 @@ enum RunSnapshotSchedule {
     static let interval: TimeInterval = 60
     static let hiddenDelay: TimeInterval = 2
 
-    static func wait(startedAt: Date?, lastAttempt: Date?, hasImage: Bool, now: Date) -> TimeInterval {
+    static func wait(runningSince: Date, lastAttempt: Date?, hasImage: Bool, now: Date) -> TimeInterval {
         let due = lastAttempt?.addingTimeInterval(hasImage ? interval : retryDelay)
-            ?? startedAt?.addingTimeInterval(firstDelay)
-            ?? now.addingTimeInterval(firstDelay)
+            ?? runningSince.addingTimeInterval(firstDelay)
         return max(0, due.timeIntervalSince(now))
     }
 }
@@ -37,6 +36,7 @@ final class RunSnapshotStore {
 
     private var images: [RunSnapshotKey: NSImage] = [:]
     @ObservationIgnored private var attempts: [RunSnapshotKey: Date] = [:]
+    @ObservationIgnored private var runningSince: [RunSnapshotKey: Date] = [:]
     @ObservationIgnored private let capture: (URL) async -> NSImage?
     @ObservationIgnored private let isVisible: () -> Bool
 
@@ -52,11 +52,20 @@ final class RunSnapshotStore {
         images[key]
     }
 
-    func prune(projectID: Int64, keeping instances: [AppInstance]) {
+    @discardableResult
+    func firstSeenRunning(_ key: RunSnapshotKey, now: Date = .now) -> Date {
+        if let seen = runningSince[key] { return seen }
+        runningSince[key] = now
+        return now
+    }
+
+    func prune(projectID: Int64, keeping instances: [AppInstance], now: Date = .now) {
         let current = Set(instances.compactMap(RunSnapshotKey.init))
+        for key in current { firstSeenRunning(key, now: now) }
         let isStale = { (key: RunSnapshotKey) in key.projectID == projectID && !current.contains(key) }
         for key in images.keys.filter(isStale) { images[key] = nil }
         for key in attempts.keys.filter(isStale) { attempts[key] = nil }
+        for key in runningSince.keys.filter(isStale) { runningSince[key] = nil }
     }
 
     func refresh(_ key: RunSnapshotKey) async {
@@ -73,7 +82,7 @@ final class RunSnapshotStore {
 
     func keepCurrent(_ key: RunSnapshotKey) async {
         while !Task.isCancelled {
-            let wait = RunSnapshotSchedule.wait(startedAt: key.startedAt, lastAttempt: attempts[key], hasImage: images[key] != nil, now: .now)
+            let wait = RunSnapshotSchedule.wait(runningSince: firstSeenRunning(key),lastAttempt: attempts[key], hasImage: images[key] != nil, now: .now)
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled else { return }
             if isVisible() {

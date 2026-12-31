@@ -198,14 +198,11 @@ extension DaemonWorkspace {
 
     func startInstance(_ instance: AppInstance, in project: Project) async {
         guard let id = project.id else { return }
-        let request = SaturnCore.AppCommands.Start(
-            projectID: id,
-            name: instance.name,
-            command: instance.command,
-            directory: instance.directory,
-            port: instance.ports.first ?? knownPorts(in: project)[instance.name]
-        )
-        if let started = await command("Couldn’t start \(instance.name)", request) { upsert(started, in: id) }
+        if let started = await command("Couldn’t start \(instance.name)", Self.startRequest(for: instance, projectID: id)) { upsert(started, in: id) }
+    }
+
+    static func startRequest(for instance: AppInstance, projectID: Int64) -> SaturnCore.AppCommands.Restart {
+        SaturnCore.AppCommands.Restart(projectID: projectID, name: instance.name)
     }
 
     func knownPorts(in project: Project) -> [String: Int] {

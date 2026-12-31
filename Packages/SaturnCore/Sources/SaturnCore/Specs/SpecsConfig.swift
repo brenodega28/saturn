@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SpecsConfig: Sendable, Hashable, Codable {
+public struct SpecsConfig: SaturnConfigFile, Hashable {
     public static let fileName = "specs.yaml"
     public static let defaultFolder = "spec"
 
@@ -17,10 +17,6 @@ public struct SpecsConfig: Sendable, Hashable, Codable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.folder = Self.clean(try container.decodeIfPresent(String.self, forKey: .folder) ?? Self.defaultFolder)
-    }
-
-    public static func file(in repository: URL) -> URL {
-        ProjectConfig.directory(in: repository).appending(path: fileName)
     }
 
     public func directory(in repository: URL) -> URL {

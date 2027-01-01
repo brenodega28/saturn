@@ -151,7 +151,7 @@ extension DaemonWorkspace {
 
     func updateSpecWorker(for task: Chat, draftId: String? = nil, taskKey: String? = nil, index: Int, role: String? = nil, model: String? = nil) {
         guard let chatID = task.id else { return }
-        let command = PendingChatCommands.UpdateSpecWorker(chatID: chatID, draftID: draftId, taskKey: taskKey, index: index, role: role, model: model)
+        let command = ChatCommands.UpdateSpecWorker(chatID: chatID, draftID: draftId, taskKey: taskKey, index: index, role: role, model: model)
         dispatch("Couldn’t change the crew", key: ActionKey.updateSpecWorker(task, taskKey: taskKey, index: index), command)
     }
 

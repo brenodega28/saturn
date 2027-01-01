@@ -62,7 +62,7 @@ extension DaemonWorkspace {
 
     func stopTask(_ task: Chat) {
         guard let id = task.id else { return }
-        dispatch("Couldn’t stop the task", key: ActionKey.stopTask(task), PendingChatCommands.StopTask(chatID: id))
+        dispatch("Couldn’t stop the task", key: ActionKey.stopTask(task), ChatCommands.StopTask(chatID: id))
     }
 
     func diffInfo(_ run: Run) async -> DiffInfo {

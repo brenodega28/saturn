@@ -26,7 +26,7 @@ extension ExplorerTone {
     }
 }
 
-extension ExplorerChange {
+extension ExplorerItemWork.Change {
     var color: Color { self == .new ? Tokens.done : Tokens.review }
     var verb: String { self == .new ? "New" : "Changed" }
 }
@@ -58,7 +58,7 @@ struct ExplorerKindChip: View {
 }
 
 struct ExplorerChangeDot: View {
-    let change: ExplorerChange
+    let change: ExplorerItemWork.Change
 
     var body: some View {
         Circle().fill(change.color).frame(width: 6, height: 6)

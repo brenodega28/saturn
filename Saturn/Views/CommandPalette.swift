@@ -334,7 +334,7 @@ struct CommandPalette: View {
         ]
         if workspace.hasPendingPins(in: project) {
             commands.insert(PaletteCommand(id: "pins", title: "Approve pins", meta: "Changes", glyph: .symbol("pin.fill"), tint: action) {
-                workspace.setTab(.changes, for: project)
+                workspace.open(.changes, in: project)
             }, at: 2)
         }
         return commands + projectActionCommands(tint: action)
@@ -393,9 +393,12 @@ struct CommandPalette: View {
         var commands: [PaletteCommand] = []
         for (workspace, project) in projectsCurrentFirst {
             let meta = place(project, on: workspace)
-            commands += ProjectTab.sidebarOrder.map { tab in
-                PaletteCommand(id: paletteID("go-\(tab.rawValue)", workspace, project), title: tab.paletteTitle, meta: meta, keywords: tab.title, glyph: .symbol(tab.paletteSymbol)) {
-                    if let tool = MainTool(tab: tab) { workspace.open(tool, in: project) } else { workspace.expand(project) }
+            commands.append(PaletteCommand(id: paletteID("go-chat", workspace, project), title: "Chat", meta: meta, keywords: "Chat", glyph: .symbol("bubble.left.and.bubble.right")) {
+                workspace.expand(project)
+            })
+            commands += [MainTool.agents, .changes, .code, .settings].map { tool in
+                PaletteCommand(id: paletteID("go-\(tool.rawValue)", workspace, project), title: tool.paletteTitle, meta: meta, keywords: tool.title, glyph: .symbol(tool.paletteSymbol)) {
+                    workspace.open(tool, in: project)
                 }
             }
             commands += SettingsSection.allCases.map { section in
@@ -530,16 +533,7 @@ struct CommandPalette: View {
     }
 }
 
-extension ProjectTab {
+extension MainTool {
     var paletteTitle: String { self == .code ? "Source" : title }
-
-    var paletteSymbol: String {
-        switch self {
-        case .chat: "bubble.left.and.bubble.right"
-        case .agents: "person.2"
-        case .changes: "arrow.triangle.branch"
-        case .settings: "gearshape"
-        case .code: "chevron.left.forwardslash.chevron.right"
-        }
-    }
+    var paletteSymbol: String { self == .changes ? "arrow.triangle.branch" : systemImage }
 }

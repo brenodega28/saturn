@@ -20,7 +20,7 @@ struct CodeReader: View {
                 let symbols = browser.symbols(for: path)
                 let current = Self.activeSymbol(in: symbols, at: browser.focusLine)
                 FileBar(browser: browser, path: path, symbol: markdownMode == .rendered ? nil : current, markdownMode: markdownModeBinding(for: path, mode: markdownMode)) {
-                    workspace.setTab(.changes, for: project)
+                    workspace.open(.changes, in: project)
                 }
                 GeometryReader { proxy in
                     HStack(spacing: 0) {
@@ -29,7 +29,7 @@ struct CodeReader: View {
                             MarkdownDocumentView(text: lines.joined(separator: "\n"))
                         case .text(let lines):
                             CodeLines(browser: browser, path: path, lines: lines, language: language) {
-                                workspace.setTab(.changes, for: project)
+                                workspace.open(.changes, in: project)
                             }
                         case .binary:
                             unreadable("Binary file", "Saturn shows text files only.")

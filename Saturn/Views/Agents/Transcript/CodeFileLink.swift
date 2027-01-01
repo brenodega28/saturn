@@ -33,7 +33,7 @@ extension DaemonWorkspace {
         let file = source.root.appending(path: location.relativePath)
         guard FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory), !isDirectory.boolValue else { return false }
         let browser = codeBrowser(for: project)
-        setTab(.code, for: project)
+        open(.code, in: project)
         Task {
             if browser.source?.id != source.id || browser.snapshot == nil {
                 await browser.select(source)

@@ -251,7 +251,7 @@ extension CommandRegistry {
             register(MenuCommand(
                 id: "view.tool.\(tool.rawValue)", title: tool.title, menu: "View", section: 1, order: index + 1,
                 shortcut: KeyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command, .option]),
-                isEnabled: { tool.projectTab == nil || $0.model.currentProject != nil },
+                isEnabled: { tool.isGlobal || $0.model.currentProject != nil },
                 isChecked: { $0.model.mainScreen.shows(tool) }
             ) { $0.model.open(tool) })
         }

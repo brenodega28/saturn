@@ -121,8 +121,7 @@ extension AgentRunDriver {
             }
             guard result.succeeded, let newTree = lines.first else { return nil }
             tree = newTree
-            let identity = ["-c", "user.name=Saturn", "-c", "user.email=saturn@localhost"]
-            head = try await git.run(identity + ["commit-tree", tree, "-p", head, "-p", branch, "-m", "Saturn trial merge"], in: project.url)
+            head = try await git.run(GitClient.saturnIdentity + ["commit-tree", tree, "-p", head, "-p", branch, "-m", "Saturn trial merge"], in: project.url)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             mergedBefore.append(branch)
         }
@@ -130,15 +129,14 @@ extension AgentRunDriver {
     }
 
     func stageConflict(_ conflict: BranchConflict, in worktree: URL, git: GitClient) async throws -> String {
-        let identity = ["-c", "user.name=Saturn", "-c", "user.email=saturn@localhost"]
         let status = try await git.run(["status", "--porcelain", "--untracked-files=no"], in: worktree)
         if !status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            try await git.run(identity + ["commit", "-am", "Work in progress before merging the other branches"], in: worktree)
+            try await git.run(GitClient.saturnIdentity + ["commit", "-am", "Work in progress before merging the other branches"], in: worktree)
         }
         var conflicted: [String] = []
         let merged = [conflict.base] + conflict.mergedBefore
         for branch in merged {
-            let result = try await git.execute(identity + ["merge", "--no-ff", "--no-edit", branch], in: worktree)
+            let result = try await git.execute(GitClient.saturnIdentity + ["merge", "--no-ff", "--no-edit", branch], in: worktree)
             if !result.succeeded {
                 conflicted = (try? await git.run(["diff", "--name-only", "--diff-filter=U"], in: worktree))?
                     .split(separator: "\n").map(String.init) ?? conflict.files
@@ -178,10 +176,9 @@ extension AgentRunDriver {
             }
             return try await manager.create(agent: agent, slug: titleSlug.isEmpty ? "combined" : titleSlug, from: specBranch ?? base, replacingStale: true)
         }
-        let identity = ["-c", "user.name=Saturn", "-c", "user.email=saturn@localhost"]
         for branch in branches {
             do {
-                try await git.run(identity + ["merge", "--no-ff", "--no-edit", "-m", "Merge \(branch)", branch], in: worktree.path)
+                try await git.run(GitClient.saturnIdentity + ["merge", "--no-ff", "--no-edit", "-m", "Merge \(branch)", branch], in: worktree.path)
             } catch {
                 let conflicted = (try? await git.run(["diff", "--name-only", "--diff-filter=U"], in: worktree.path))?
                     .split(separator: "\n").map(String.init) ?? []
@@ -300,7 +297,7 @@ extension AgentRunDriver {
         if name.succeeded, email.succeeded, !name.standardOutput.trimmed.isEmpty, !email.standardOutput.trimmed.isEmpty {
             return []
         }
-        return ["-c", "user.name=Saturn", "-c", "user.email=saturn@localhost"]
+        return GitClient.saturnIdentity
     }
 
     func mergeOrAbort(_ arguments: [String], branch: String, in repository: URL, git: GitClient) async throws {

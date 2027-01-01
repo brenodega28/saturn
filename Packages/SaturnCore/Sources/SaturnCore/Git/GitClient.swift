@@ -90,6 +90,14 @@ public struct GitClient: Sendable {
         try await run(["clone", "--", remote, destination.path], in: destination.deletingLastPathComponent())
     }
 
+    static let saturnIdentity = ["-c", "user.name=Saturn", "-c", "user.email=saturn@localhost"]
+
+    func userOrSaturnIdentity(in repository: URL) async -> [String] {
+        let name = (try? await run(["config", "user.name"], in: repository))?.trimmed ?? ""
+        let email = (try? await run(["config", "user.email"], in: repository))?.trimmed ?? ""
+        return name.isEmpty || email.isEmpty ? Self.saturnIdentity : []
+    }
+
     private func checked(_ arguments: [String], in directory: URL?) async throws -> CommandResult {
         let result = try await execute(arguments, in: directory)
         guard result.succeeded else {

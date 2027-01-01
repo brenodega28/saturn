@@ -102,13 +102,7 @@ public enum CrewTemplates {
         try template?.install(in: folder)
         try AgentInstructions.setUp(repository: folder)
         try await git.run(["add", "-A"], in: folder)
-        let identity = try await hasIdentity(in: folder, git: git) ? [] : ["-c", "user.name=Saturn", "-c", "user.email=saturn@localhost"]
+        let identity = await git.userOrSaturnIdentity(in: folder)
         try await git.run(identity + ["commit", "-m", "Initial commit"], in: folder)
-    }
-
-    private static func hasIdentity(in folder: URL, git: GitClient) async throws -> Bool {
-        let name = (try? await git.run(["config", "user.name"], in: folder)) ?? ""
-        let email = (try? await git.run(["config", "user.email"], in: folder)) ?? ""
-        return !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { STAGE_TITLES, STAGE_TONE, chatStage, chatSummaries, groupChats, needsAttention } from '../src/chats'
+import { STAGE_TITLES, STAGE_TONE, chatStage, chatSummaries, needsAttention } from '../src/chats'
 import { decodeLive, decodeMessage } from '../src/protocol'
 import { readRecords } from '../src/records'
 import { Replica } from '../src/replica'
@@ -50,24 +50,6 @@ describe('chatStage mirrors ChatStage.of', () => {
     expect(stageIndex('needsYou', false)).toBe(0)
     expect(stageIndex('inReview', true)).toBe(2)
     expect(stageIndex('finished', true)).toBe(4)
-  })
-
-  it('groups by rank, then latest activity, like ChatGroup.grouped', () => {
-    const at = (minute: number) => new Date(Date.UTC(2026, 10, 25, 10, minute))
-    const groups = groupChats([
-      { id: 'a', stage: 'stuck' as const, lastActivity: at(9) },
-      { id: 'r', stage: 'readyToMerge' as const, lastActivity: at(4) },
-      { id: 'b', stage: 'needsYou' as const, lastActivity: at(1) },
-      { id: 'c', stage: 'building' as const, lastActivity: at(5) },
-      { id: 'd', stage: 'inReview' as const, lastActivity: at(2) },
-      { id: 'e', stage: 'idle' as const, lastActivity: at(3) },
-      { id: 'f', stage: 'done' as const, lastActivity: at(3) },
-    ])
-    expect(groups.readyToMerge.map((item) => item.id)).toEqual(['r'])
-    expect(groups.needsYou.map((item) => item.id)).toEqual(['b', 'a'])
-    expect(groups.inProgress.map((item) => item.id)).toEqual(['d', 'c'])
-    expect(groups.notStarted.map((item) => item.id)).toEqual(['e'])
-    expect(groups.finished).toEqual([])
   })
 })
 

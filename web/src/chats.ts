@@ -5,7 +5,6 @@ import type { Agent, AgentKind, Chat, ChatRequest, PipelineStep, Project, Record
 import { agentKind, isActiveRun, KIND_NAMES, ownsChat, recordIndexes, runHold, runPipeline } from './records'
 
 export type ChatStage = 'readyToMerge' | 'queuedToMerge' | 'needsYou' | 'stuck' | 'building' | 'inReview' | 'waiting' | 'finished' | 'done' | 'dropped' | 'idle'
-export type ChatGroup = 'mergeQueue' | 'readyToMerge' | 'needsYou' | 'inProgress' | 'notStarted' | 'finished'
 
 export const STAGE_TITLES: Record<ChatStage, string> = {
   readyToMerge: 'Ready to merge', queuedToMerge: 'Queued to merge', needsYou: 'Needs you', stuck: 'Stuck · needs you', building: 'Building', inReview: 'In review',
@@ -98,68 +97,8 @@ export function needsAttention(stage: ChatStage): boolean {
   return stage === 'needsYou' || stage === 'stuck'
 }
 
-function groupOf(stage: ChatStage): ChatGroup | null {
-  switch (stage) {
-    case 'readyToMerge':
-      return 'readyToMerge'
-    case 'needsYou':
-    case 'stuck':
-      return 'needsYou'
-    case 'queuedToMerge':
-    case 'inReview':
-    case 'building':
-      return 'inProgress'
-    case 'idle':
-    case 'waiting':
-      return 'notStarted'
-    case 'finished':
-      return 'finished'
-    default:
-      return null
-  }
-}
-
-const GROUP_RANK: Record<ChatStage, number> = { readyToMerge: 0, needsYou: 1, stuck: 2, queuedToMerge: 3, inReview: 3, building: 4, idle: 5, waiting: 5, finished: 6, done: 7, dropped: 8 }
-
 function isInMergeQueue(entry: Pick<MergeQueueEntry, 'state'> | null | undefined): boolean {
   return !!entry && MERGE_QUEUE_GROUP_STATES.includes(entry.state)
-}
-
-export function queueEntryOf(chat: Pick<Chat, 'id' | 'projectId' | 'kind'>, live: Pick<LiveState, 'mergeQueue'>): MergeQueueEntry | null {
-  if (chat.kind !== 'task') return null
-  return live.mergeQueue.find((entry) => entry.taskId === chat.id && entry.projectId === chat.projectId && isInMergeQueue(entry)) ?? null
-}
-
-interface Groupable {
-  stage: ChatStage
-  lastActivity: Date
-  queueEntry?: MergeQueueEntry | null
-}
-
-export function groupChats<T extends Groupable>(items: T[]): Record<ChatGroup, T[]> {
-  const groups: Record<ChatGroup, T[]> = { mergeQueue: [], readyToMerge: [], needsYou: [], inProgress: [], notStarted: [], finished: [] }
-  const indexed = items.map((item, offset) => ({ item, offset }))
-  groups.mergeQueue = indexed
-    .filter(({ item }) => isInMergeQueue(item.queueEntry))
-    .sort((left, right) => {
-      const [a, b] = [left.item.queueEntry!, right.item.queueEntry!]
-      return a.position - b.position || a.projectId - b.projectId || left.offset - right.offset
-    })
-    .map(({ item }) => item)
-  const sorted = indexed
-    .filter(({ item }) => !isInMergeQueue(item.queueEntry))
-    .sort((left, right) => {
-      const rank = GROUP_RANK[left.item.stage] - GROUP_RANK[right.item.stage]
-      if (rank !== 0) return rank
-      const time = right.item.lastActivity.getTime() - left.item.lastActivity.getTime()
-      if (time !== 0) return time
-      return left.offset - right.offset
-    })
-  for (const { item } of sorted) {
-    const group = groupOf(item.stage)
-    if (group) groups[group].push(item)
-  }
-  return groups
 }
 
 export function isHiddenAgent(agent: Pick<Agent, 'role'>): boolean {
@@ -472,6 +411,17 @@ function isGlobalProject(project: Pick<Project, 'kind'>): boolean {
 
 export function visibleProjects(records: Records): Project[] {
   return records.projects.filter((project) => project.isOpen && !isGlobalProject(project))
+}
+
+const OPENED_FIRST: ChatStage[] = ['readyToMerge', 'needsYou', 'stuck']
+
+export function firstToOpen(latestFirst: ChatSummary[]): ChatSummary | undefined {
+  const outOfQueue = latestFirst.filter((summary) => !isInMergeQueue(summary.queueEntry))
+  for (const stage of OPENED_FIRST) {
+    const first = outOfQueue.find((summary) => summary.stage === stage)
+    if (first) return first
+  }
+  return latestFirst[0]
 }
 
 export function withoutGlobal(summaries: ChatSummary[]): ChatSummary[] {

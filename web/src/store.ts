@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { ChatSummary } from './chats'
-import { chatOwner, chatSummaries, groupChats, isHiddenAgent, withoutGlobal } from './chats'
+import { chatOwner, chatSummaries, firstToOpen, isHiddenAgent, withoutGlobal } from './chats'
 import type { Commands, DiffInfo } from './commands'
 import { commands } from './commands'
 import type { ConnectionBatch, ConnectionStatus } from './connection'
@@ -720,9 +720,7 @@ export function selectCurrent(state: AppState): ChatSummary | null {
     for (const summary of summaries.open) if (summary.chat.id === state.chatID) return summary
     for (const summary of summaries.closed) if (summary.chat.id === state.chatID) return summary
   }
-  const open = withoutGlobal(summaries.open)
-  const groups = groupChats(open)
-  return groups.readyToMerge[0] ?? groups.needsYou[0] ?? open[0] ?? withoutGlobal(summaries.closed)[0] ?? null
+  return firstToOpen(withoutGlobal(summaries.open)) ?? withoutGlobal(summaries.closed)[0] ?? null
 }
 
 export function selectAttentionCount(state: AppState): number {

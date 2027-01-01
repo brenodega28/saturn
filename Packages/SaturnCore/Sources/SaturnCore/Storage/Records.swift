@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-public struct Project: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct Project: Codable, Sendable, Hashable, Identifiable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "project"
 
     public var id: Int64?
@@ -39,10 +39,6 @@ public struct Project: Codable, Sendable, Hashable, Identifiable, FetchableRecor
 
     public var location: String {
         host.map { "\(SSHDestination.displayName($0)):\(path)" } ?? path
-    }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
     }
 
     enum CodingKeys: String, CodingKey {
@@ -166,7 +162,7 @@ public enum RequestKind: String, Codable, Sendable, CaseIterable {
     case task
 }
 
-public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "task"
 
     public var id: Int64?
@@ -287,10 +283,6 @@ public struct Chat: Codable, Sendable, Hashable, Identifiable, FetchableRecord, 
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         machineDaemonId = try decoder.container(keyedBy: ReadOnlyKeys.self).decodeIfPresent(String.self, forKey: .machineDaemonId)
     }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
-    }
 }
 
 public enum RunStatus: String, Codable, Sendable, CaseIterable {
@@ -305,7 +297,7 @@ public enum RunStatus: String, Codable, Sendable, CaseIterable {
     case cancelled
 }
 
-public struct Run: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct Run: Codable, Sendable, Hashable, Identifiable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "run"
 
     public var id: Int64?
@@ -362,10 +354,6 @@ public struct Run: Codable, Sendable, Hashable, Identifiable, FetchableRecord, M
         self.startedAt = startedAt
         self.endedAt = endedAt
     }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
-    }
 }
 
 public enum AgentStatus: String, Codable, Sendable, CaseIterable {
@@ -398,7 +386,7 @@ public enum AgentStatus: String, Codable, Sendable, CaseIterable {
     }
 }
 
-public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "agent"
 
     public var id: Int64?
@@ -491,10 +479,6 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
 
     public var worktreeURL: URL? { worktreePath.map { URL(fileURLWithPath: $0, isDirectory: true) } }
 
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
-    }
-
     public enum Columns {
         public static let projectId = Column(CodingKeys.projectId)
         public static let runId = Column(CodingKeys.runId)
@@ -504,7 +488,7 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
     }
 }
 
-public struct UsageEntry: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct UsageEntry: Codable, Sendable, Hashable, Identifiable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "usage"
 
     public var id: Int64?
@@ -535,10 +519,6 @@ public struct UsageEntry: Codable, Sendable, Hashable, Identifiable, FetchableRe
         self.cacheWriteTokens = cacheWriteTokens
         self.costUSD = costUSD
         self.recordedAt = recordedAt
-    }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
     }
 
     public enum Columns {

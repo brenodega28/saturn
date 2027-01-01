@@ -18,7 +18,7 @@ public enum PermissionDecision: String, Codable, Sendable, CaseIterable {
     case deny
 }
 
-public struct PermissionRequest: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct PermissionRequest: Codable, Sendable, Hashable, Identifiable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "permissionRequest"
 
     public var id: Int64?
@@ -34,10 +34,6 @@ public struct PermissionRequest: Codable, Sendable, Hashable, Identifiable, Fetc
     public var requestId: Int64?
     public var createdAt: Date
     public var answeredAt: Date?
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
-    }
 }
 
 extension AppDatabase {

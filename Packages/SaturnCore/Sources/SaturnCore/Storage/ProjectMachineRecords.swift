@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-public struct ProjectMachineLink: Codable, Sendable, Hashable, FetchableRecord, MutablePersistableRecord {
+public struct ProjectMachineLink: Codable, Sendable, Hashable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "projectMachine"
 
     public var id: Int64?
@@ -29,11 +29,9 @@ public struct ProjectMachineLink: Codable, Sendable, Hashable, FetchableRecord, 
 
     public var daemon: DaemonID? { DaemonID(uuidString: daemonId) }
     public var isActive: Bool { removedAt == nil }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) { id = inserted.rowID }
 }
 
-public struct ProjectHomeLink: Codable, Sendable, Hashable, FetchableRecord, MutablePersistableRecord {
+public struct ProjectHomeLink: Codable, Sendable, Hashable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "projectHome"
 
     public var id: Int64?
@@ -53,8 +51,6 @@ public struct ProjectHomeLink: Codable, Sendable, Hashable, FetchableRecord, Mut
     }
 
     public var homeDaemon: DaemonID? { DaemonID(uuidString: homeDaemonId) }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) { id = inserted.rowID }
 }
 
 extension AppDatabase {
@@ -103,11 +99,7 @@ extension AppDatabase {
 
     @discardableResult
     public func insert(_ link: ProjectMachineLink) throws -> ProjectMachineLink {
-        try writer.write { db in
-            var link = link
-            try link.insert(db)
-            return link
-        }
+        try writer.write { db in try link.inserted(db) }
     }
 
     public func removeMachineLink(id: Int64, at date: Date = .now) throws {
@@ -128,11 +120,7 @@ extension AppDatabase {
 
     @discardableResult
     public func insert(_ link: ProjectHomeLink) throws -> ProjectHomeLink {
-        try writer.write { db in
-            var link = link
-            try link.insert(db)
-            return link
-        }
+        try writer.write { db in try link.inserted(db) }
     }
 
     public func unlinkHome(projectId: Int64, at date: Date = .now) throws {

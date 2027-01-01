@@ -37,7 +37,7 @@ public enum MergeQueueState: String, Codable, Sendable, Hashable, CaseIterable {
     var holdsPlace: Bool { ![.merged, .failed, .removed].contains(self) }
 }
 
-public struct MergeQueueItem: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct MergeQueueItem: Codable, Sendable, Hashable, Identifiable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "mergeQueue"
 
     public var id: Int64?
@@ -71,10 +71,6 @@ public struct MergeQueueItem: Codable, Sendable, Hashable, Identifiable, Fetchab
         self.error = error
         self.enqueuedAt = enqueuedAt
         self.updatedAt = updatedAt
-    }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
     }
 
     public enum Columns {

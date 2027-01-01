@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-public struct FleetHost: Codable, Sendable, Hashable, FetchableRecord, MutablePersistableRecord {
+public struct FleetHost: Codable, Sendable, Hashable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "fleetHost"
 
     public var id: Int64?
@@ -19,11 +19,9 @@ public struct FleetHost: Codable, Sendable, Hashable, FetchableRecord, MutablePe
     }
 
     public var displayName: String { SSHDestination.displayName(destination) }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) { id = inserted.rowID }
 }
 
-public struct RemoteTaskRef: Codable, Sendable, Hashable, FetchableRecord, MutablePersistableRecord {
+public struct RemoteTaskRef: Codable, Sendable, Hashable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "remoteTask"
 
     public var id: Int64?
@@ -58,11 +56,9 @@ public struct RemoteTaskRef: Codable, Sendable, Hashable, FetchableRecord, Mutab
     public var link: String {
         ChatLink(requestID: remoteTaskId, daemon: DaemonID(uuidString: daemonId)).url.absoluteString
     }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) { id = inserted.rowID }
 }
 
-public struct TaskOrigin: Codable, Sendable, Hashable, FetchableRecord, MutablePersistableRecord {
+public struct TaskOrigin: Codable, Sendable, Hashable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "taskOrigin"
 
     public var id: Int64?
@@ -84,8 +80,6 @@ public struct TaskOrigin: Codable, Sendable, Hashable, FetchableRecord, MutableP
     public var link: String {
         ChatLink(requestID: chatId, daemon: daemon).url.absoluteString
     }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) { id = inserted.rowID }
 }
 
 extension AppDatabase {
@@ -148,11 +142,7 @@ extension AppDatabase {
 
     @discardableResult
     public func insert(_ ref: RemoteTaskRef) throws -> RemoteTaskRef {
-        try writer.write { db in
-            var ref = ref
-            try ref.insert(db)
-            return ref
-        }
+        try writer.write { db in try ref.inserted(db) }
     }
 
     public func remoteTasks(originChatId: Int64) throws -> [RemoteTaskRef] {

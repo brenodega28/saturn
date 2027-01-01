@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-public struct Correction: Codable, Sendable, Hashable, Identifiable, FetchableRecord, MutablePersistableRecord {
+public struct Correction: Codable, Sendable, Hashable, Identifiable, FetchableRecord, AutoIDRecord {
     public static let databaseTableName = "correction"
 
     public var id: Int64?
@@ -27,10 +27,6 @@ public struct Correction: Codable, Sendable, Hashable, Identifiable, FetchableRe
         self.createdAt = createdAt
         self.encodedAt = encodedAt
         self.encoding = encoding
-    }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
     }
 
     public var isEncoded: Bool { encodedAt != nil }

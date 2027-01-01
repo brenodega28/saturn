@@ -14,11 +14,7 @@ extension AppDatabase {
 
     @discardableResult
     public func addEvidence(_ evidence: Evidence) throws -> Evidence {
-        try writer.write { db in
-            var evidence = evidence
-            try evidence.insert(db)
-            return evidence
-        }
+        try writer.write { db in try evidence.inserted(db) }
     }
 
     public func pin(id: Int64) throws -> Pin? {

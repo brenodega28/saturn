@@ -17,11 +17,7 @@ extension AppDatabase {
 
     @discardableResult
     public func insert(_ agent: Agent) throws -> Agent {
-        try writer.write { db in
-            var agent = agent
-            try agent.insert(db)
-            return agent
-        }
+        try writer.write { db in try agent.inserted(db) }
     }
 
     public func save(_ agent: Agent) throws {

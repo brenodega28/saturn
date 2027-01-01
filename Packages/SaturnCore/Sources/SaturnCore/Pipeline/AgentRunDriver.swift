@@ -93,10 +93,9 @@ public final class AgentRunDriver: RunDriver, HandoffSink {
     public weak var engine: RunEngine?
     public weak var mergeQueue: MergeQueue?
     public weak var projectHost: (any ProjectManagementHost)?
-    var pendingProjectActions: [Int64: PendingProjectAction] = [:]
+    var pendingOnceActions: [Int64: OnceAction] = [:]
     public weak var appHost: (any AppToolHost)?
     public weak var envHost: (any EnvToolHost)?
-    var pendingAppActions: [Int64: PendingAppAction] = [:]
     public var daemonID: DaemonID?
     private(set) lazy var questionRelay = QuestionRelay { [weak self] runId, batch in self?.deliverQuestions(batch, runId: runId) }
 

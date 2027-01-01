@@ -8,18 +8,12 @@ public protocol AppToolHost: AnyObject {
     func appLogs(projectId: Int64, name: String, limit: Int?) throws -> [AppLogLine]
 }
 
-struct PendingAppAction {
-    var action: AppToolAction
-    var projectId: Int64
-    var agentId: Int64
-}
-
 extension AgentRunDriver {
     static let appToolsRefusal = "Only a project’s Commander runs its apps."
 
     func runAppTool(_ action: AppToolAction, from agent: Agent) async throws -> String {
         let project = try appProject(for: action, agent: agent)
-        guard let projectId = project.id, let agentId = agent.id else { throw HandoffError.notAllowed(Self.appToolsRefusal) }
+        guard let projectId = project.id, agent.id != nil else { throw HandoffError.notAllowed(Self.appToolsRefusal) }
         guard let appHost else { throw HandoffError.notAllowed("Saturn can’t run apps here.") }
         switch action {
         case .list:
@@ -28,10 +22,9 @@ extension AgentRunDriver {
             let logs = try appHost.appLogs(projectId: projectId, name: name, limit: lines)
             return Self.describe(logs, name: name)
         case .start, .stop:
-            let text = action.cardText(project: project.name)
-            let request = try runtime.requestOnce(.runApps, text: text, agent: agent)
-            if let id = request.id { pendingAppActions[id] = PendingAppAction(action: action, projectId: projectId, agentId: agentId) }
-            return "Saturn asked the user: \(text) Nothing happens until they answer. End your turn now; Saturn messages you with the result or the denial."
+            return try askOnce(.runApps, text: action.cardText(project: project.name), agent: agent) { driver in
+                try await driver.runAppAction(action, projectId: projectId)
+            }
         }
     }
 
@@ -45,48 +38,17 @@ extension AgentRunDriver {
         return own
     }
 
-    func onceAnswered(_ request: PermissionRequest, decision: PermissionDecision) {
-        switch request.capability {
-        case .manageProjects: projectActionAnswered(request, decision: decision)
-        case .runApps: appActionAnswered(request, decision: decision)
-        default: break
-        }
-    }
-
-    func appActionAnswered(_ request: PermissionRequest, decision: PermissionDecision) {
-        guard let id = request.id else { return }
-        let pending = pendingAppActions.removeValue(forKey: id)
-        let agentId = pending?.agentId ?? request.agentId
-        guard decision == .allow else {
-            tellAgent(agentId, "The user said no to: \(request.request) Nothing was started or stopped. Don’t retry it unless the user asks.")
-            return
-        }
-        guard let pending else {
-            tellAgent(agentId, "The user allowed “\(request.request)”, but Saturn restarted since you asked and no longer has the request. Nothing changed; call the tool again if it’s still needed.")
-            return
-        }
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let reply = await self.runAppAction(pending)
-            self.tellAgent(agentId, reply)
-        }
-    }
-
-    func runAppAction(_ pending: PendingAppAction) async -> String {
+    func runAppAction(_ action: AppToolAction, projectId: Int64) async throws -> String {
         guard let appHost else { return "The user allowed it, but Saturn can’t run apps here. Nothing changed." }
-        do {
-            switch pending.action {
-            case .start(let name, let command, let directory, let port, _):
-                let instance = try await appHost.startApp(projectId: pending.projectId, name: name, command: command, directory: directory, port: port)
-                return "The user allowed it. " + Self.describe(instance) + " Check it with list_apps or app_logs."
-            case .stop(let name, _):
-                let instance = try await appHost.stopApp(projectId: pending.projectId, name: name)
-                return "The user allowed it. " + Self.describe(instance)
-            case .list, .logs:
-                return "Nothing to do."
-            }
-        } catch {
-            return "The user allowed it, but it failed: \(error.localizedDescription) Nothing else changed."
+        switch action {
+        case .start(let name, let command, let directory, let port, _):
+            let instance = try await appHost.startApp(projectId: projectId, name: name, command: command, directory: directory, port: port)
+            return "The user allowed it. " + Self.describe(instance) + " Check it with list_apps or app_logs."
+        case .stop(let name, _):
+            let instance = try await appHost.stopApp(projectId: projectId, name: name)
+            return "The user allowed it. " + Self.describe(instance)
+        case .list, .logs:
+            return "Nothing to do."
         }
     }
 

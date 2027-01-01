@@ -795,26 +795,9 @@ public final class SaturnHost {
         environment: [String: String],
         timeout: Duration
     ) async throws -> (result: CommandResult, timedOut: Bool) {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = arguments
-        process.environment = environment
-        process.standardInput = FileHandle.nullDevice
-
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
-        process.standardOutput = outputPipe
-        process.standardError = errorPipe
-
-        let termination = AsyncStream<Int32> { continuation in
-            process.terminationHandler = { finished in
-                continuation.yield(finished.terminationStatus)
-                continuation.finish()
-            }
-        }
-
+        let command: RunningCommand
         do {
-            try process.run()
+            command = try RunningCommand(launching: executable, arguments, environment: environment)
         } catch {
             throw CommandFailure(code: .failed, message: "Couldn’t run Antigravity: \(error.localizedDescription)")
         }
@@ -824,46 +807,13 @@ public final class SaturnHost {
             try? await Task.sleep(for: timeout)
             guard !Task.isCancelled else { return }
             timedOut.withLock { $0 = true }
-            if process.isRunning {
-                process.terminate()
+            if command.process.isRunning {
+                command.process.terminate()
             }
         }
-
-        async let output = readPipeToEnd(outputPipe.fileHandleForReading)
-        async let error = readPipeToEnd(errorPipe.fileHandleForReading)
-
-        var exitCode: Int32 = -1
-        for await status in termination {
-            exitCode = status
-        }
+        let exitCode = await command.exitCode()
         timer.cancel()
-
-        let result = CommandResult(
-            exitCode: exitCode,
-            standardOutput: String(decoding: await output, as: UTF8.self),
-            standardError: String(decoding: await error, as: UTF8.self)
-        )
-        return (result, timedOut.withLock { $0 })
-    }
-
-    private nonisolated static func readPipeToEnd(_ handle: FileHandle) async -> Data {
-        await withCheckedContinuation { continuation in
-            let state = Mutex<(data: Data, continuation: CheckedContinuation<Data, Never>?)>((Data(), continuation))
-            handle.readabilityHandler = { fh in
-                let chunk = fh.availableData
-                if chunk.isEmpty {
-                    fh.readabilityHandler = nil
-                    let finished = state.withLock { box -> (Data, CheckedContinuation<Data, Never>?) in
-                        let cont = box.continuation
-                        box.continuation = nil
-                        return (box.data, cont)
-                    }
-                    finished.1?.resume(returning: finished.0)
-                } else {
-                    state.withLock { $0.data.append(chunk) }
-                }
-            }
-        }
+        return (await command.result(exitCode: exitCode), timedOut.withLock { $0 })
     }
 
     func currentSpend(at date: Date = .now, calendar: Calendar = .current) -> SpendSummary? {

@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 public enum WriteGuard: Sendable, Hashable {
     case allFiles
@@ -66,56 +65,11 @@ struct GitRunner: Sendable {
     }
 
     private nonisolated static func runProcessAsync(arguments: [String], input: String, directory: String) async -> String? {
-        let process = Process()
-        process.executableURL = URL(filePath: "/usr/bin/env")
-        process.arguments = ["git", "-C", directory] + arguments
-        let stdin = Pipe(), stdout = Pipe()
-        process.standardInput = stdin
-        process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
-
-        let termination = AsyncStream<Int32> { continuation in
-            process.terminationHandler = { finished in
-                continuation.yield(finished.terminationStatus)
-                continuation.finish()
-            }
-        }
-
-        guard (try? process.run()) != nil else {
-            process.terminationHandler = nil
-            return nil
-        }
-        try? stdin.fileHandleForWriting.write(contentsOf: Data(input.utf8))
-        try? stdin.fileHandleForWriting.close()
-
-        async let output = readToEnd(stdout.fileHandleForReading)
-        var exitCode: Int32 = -1
-        for await status in termination {
-            exitCode = status
-        }
-        let data = await output
+        guard let git = try? RunningCommand(launching: URL(filePath: "/usr/bin/env"), ["git", "-C", directory] + arguments, input: Data(input.utf8)) else { return nil }
+        let exitCode = await git.exitCode()
+        let output = await git.output.value
         guard [0, 1].contains(exitCode) else { return nil }
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    private nonisolated static func readToEnd(_ handle: FileHandle) async -> Data {
-        await withCheckedContinuation { continuation in
-            let state = Mutex<(data: Data, continuation: CheckedContinuation<Data, Never>?)>((Data(), continuation))
-            handle.readabilityHandler = { fh in
-                let chunk = fh.availableData
-                if chunk.isEmpty {
-                    fh.readabilityHandler = nil
-                    let finished = state.withLock { box -> (Data, CheckedContinuation<Data, Never>?) in
-                        let cont = box.continuation
-                        box.continuation = nil
-                        return (box.data, cont)
-                    }
-                    finished.1?.resume(returning: finished.0)
-                } else {
-                    state.withLock { $0.data.append(chunk) }
-                }
-            }
-        }
+        return String(decoding: output, as: UTF8.self)
     }
 }
 

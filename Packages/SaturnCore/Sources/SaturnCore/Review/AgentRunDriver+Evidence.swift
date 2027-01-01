@@ -37,8 +37,13 @@ extension AgentRunDriver {
 
     private func attachRemoteEvidence(_ draft: EvidenceDraft, runId: Int64, agent: Agent, project: Project, client: SSHClient) async throws -> String {
         let base = agent.worktreeURL ?? project.url
-        let resolved = SSHFileSystem.normalize(draft.file.hasPrefix("/") ? draft.file : base.path + "/" + draft.file)
-        let allowed = [agent.worktreeURL?.path, project.path, "/tmp"].compactMap(\.self).map { SSHFileSystem.normalize($0) + "/" }
+        let source = draft.file.hasPrefix("/") ? draft.file : base.path + "/" + draft.file
+        let roots = [agent.worktreeURL?.path, project.path, "/tmp"].compactMap(\.self)
+        let paths = try await SSHFileSystem(client: client).resolvedPaths([source] + roots)
+        guard let resolved = paths.first ?? nil else {
+            throw HandoffError.notAllowed("There’s no file at \(draft.file).")
+        }
+        let allowed = paths.dropFirst().compactMap(\.self).map { $0 + "/" }
         guard allowed.contains(where: { resolved.hasPrefix($0) }) else {
             throw HandoffError.notAllowed("Evidence must be inside your worktree, the project or /tmp on the host; \(draft.file) isn’t.")
         }

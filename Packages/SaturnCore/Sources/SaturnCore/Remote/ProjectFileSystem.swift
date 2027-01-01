@@ -153,6 +153,32 @@ public struct SSHFileSystem: ProjectFileSystem {
         return contents
     }
 
+    func resolvedPaths(_ paths: [String]) async throws -> [String?] {
+        let script = #"""
+        newline='
+        '
+        for file in "$@"; do
+          links=0
+          while [ "$links" -le 40 ]; do
+            folder=$(cd -P -- "$(dirname -- "$file")" 2>/dev/null && pwd -P && printf .) || break
+            folder=${folder%"$newline."}
+            file=${folder%/}/$(basename -- "$file")
+            if [ ! -L "$file" ]; then printf '%s' "$file"; break; fi
+            target=$(readlink -- "$file") || break
+            case $target in /*) file=$target ;; *) file=${folder%/}/$target ;; esac
+            links=$((links + 1))
+          done
+          printf '\0'
+        done
+        """#
+        let result = try await client.runChecked(arguments: ["sh", "-c", script, "saturn"] + paths)
+        let fields = result.standardOutput.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
+        return paths.indices.map { index in
+            guard fields.indices.contains(index), fields[index].hasPrefix("/") else { return nil }
+            return Self.normalize(fields[index])
+        }
+    }
+
     static func normalize(_ path: String) -> String {
         var components: [Substring] = []
         for component in path.split(separator: "/") {

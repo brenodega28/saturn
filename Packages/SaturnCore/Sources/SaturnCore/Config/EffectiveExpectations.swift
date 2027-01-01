@@ -128,7 +128,7 @@ public struct EffectiveExpectations: Sendable, Hashable, Codable {
         var lines = ["## Testing expectations"]
         let kept = entries.filter { !$0.isDowngraded }
         if !kept.isEmpty {
-            lines.append("Every change must include:")
+            lines.append("Every change must satisfy:")
             lines += kept.map { "- \($0.expectation.requirement)" }
         }
         lines.append("This host can’t meet every expectation, so Saturn adapted them:")
@@ -139,7 +139,7 @@ public struct EffectiveExpectations: Sendable, Hashable, Codable {
 
     public var qaGuide: String {
         guard isDowngraded else { return testing.qaGuide }
-        return promptBlock + "\n\nVerify exactly these expectations: fail the check if one is missing, and don’t demand anything they don’t list. Accept the fallbacks above in place of the original expectations, and don’t fail the check for an expectation that was dropped."
+        return promptBlock + "\n\nVerify exactly these expectations: fail the check if one is missing, and don’t demand anything they don’t list. Accept the fallbacks above in place of the original expectations, and don’t fail the check for an expectation that was dropped. Don’t fail it only because no new test was added."
     }
 }
 

@@ -100,7 +100,7 @@ extension MergeQueue {
         Saturn merge queue (not written by the user): merging task \(item.taskId) “\(title)” into \(base) conflicts in \(item.conflictFiles.joined(separator: ", ")). The queue moved on to the next item. Resolve it:
         1. Call `\(HandoffTool.takeMergeConflict.qualifiedName)` with task_id \(item.taskId). It gives you a worktree on the task’s delivery branch with the latest \(base) merged in and the conflict markers left in.
         2. Resolve every conflict so both sides’ changes keep working, and remove every marker.
-        3. Run the test suites for the areas the conflicting files touch, each under `timeout` (start long suites in the background and wait with an until-loop, as AGENTS.md says), plus the builds of those areas.
+        3. Run only the tests the conflicting files affect, each under `timeout` (start long suites in the background and wait with an until-loop, as AGENTS.md says), plus the builds of those areas.
         4. Commit, then call `\(HandoffTool.requeueMerge.qualifiedName)` with a short summary and the commands you ran. The task goes back to its old place in the queue.
         5. Call `\(HandoffTool.reportToCommander.qualifiedName)` with what you resolved and the checks you ran.
         Report with needs_user only if the two sides make incompatible product choices you can’t reconcile. Never ask about merge mechanics.

@@ -9,7 +9,7 @@ instructions: 'You build one task from the plan, in any area of the repo: the Sa
 
   - Keep to the files the plan gives your task; if you must touch another task''s files, say so in your report instead of editing them.
 
-  - Add or update tests for every behavior you change, and run the suites of every area you touched before committing.
+  - Test what you change by the testing rules in the root AGENTS.md, and run only the affected tests before committing.
 
   - Build the app unsigned: `xcodegen generate && xcodebuild -scheme Saturn build CODE_SIGNING_ALLOWED=NO -derivedDataPath .build/DerivedData COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$HOME/Library/Developer/Xcode/DerivedData/CompilationCache.noindex"` (run `scripts/warm-worktree.sh` first in a new worktree).
 

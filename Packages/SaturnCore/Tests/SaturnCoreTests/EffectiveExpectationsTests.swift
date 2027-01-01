@@ -74,7 +74,7 @@ import Testing
         let effective = EffectiveExpectations.resolve(testing: testing, capabilities: host())
         let block = effective.promptBlock
 
-        #expect(block.hasPrefix("## Testing expectations\nEvery change must include:\n- Unit tests for new logic.\nThis host can’t meet every expectation, so Saturn adapted them:\n"))
+        #expect(block.hasPrefix("## Testing expectations\nEvery change must satisfy:\n- \(TestingExpectations.Expectation.unit.requirement)\nThis host can’t meet every expectation, so Saturn adapted them:\n"))
         #expect(block.contains("- Screenshots → recording or terminal log. This host has no display and no headless browser. For UI changes, attach a screen recording or the terminal/test log"))
         #expect(block.contains("as `recording` or `log` evidence"))
         #expect(block.contains("- Using the app dropped: no display and no headless browser on this host. Don’t try to open the app’s UI."))

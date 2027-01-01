@@ -16,6 +16,6 @@ The native SwiftUI app in `Saturn/` (Swift 6, macOS 26) and the shared component
 - UI copy names the tiers General, Commander and Pilot, and calls the worker agents the crew.
 - Never commit `Saturn.xcodeproj`; it is generated.
 - Fix every build warning you introduce.
-- Add unit tests in `SaturnTests` or `Packages/SaturnUI/Tests` for new view-model logic.
+- View-model logic is tested in `SaturnTests` or `Packages/SaturnUI/Tests`, following the testing rules in the root AGENTS.md.
 - For any UI change, run the app, use the changed feature, and attach screenshots in light and dark mode to your report.
 - Short, well-named types and functions; comment only when really necessary.

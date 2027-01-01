@@ -59,7 +59,7 @@ import Testing
     @Test func thePromptBlockSpellsOutEachExpectation() {
         let testing = TestingExpectations(expectations: [.unit, .integration, .e2e, .screenshots, .useApp], notes: "Seed the database first.")
         let block = testing.promptBlock
-        #expect(block.hasPrefix("## Testing expectations\nEvery change must include:\n- Unit tests for new logic."))
+        #expect(block.hasPrefix("## Testing expectations\nEvery change must satisfy:\n- \(TestingExpectations.Expectation.unit.requirement)"))
         #expect(block.contains("- Integration tests against real dependencies"))
         #expect(block.contains("- End-to-end tests of the user flow"))
         #expect(block.contains("screenshots attached with `mcp__saturn__attach_evidence`"))

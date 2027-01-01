@@ -148,7 +148,7 @@ extension AgentRunDriver {
             # Resolve a merge conflict
             Your branch conflicts with `\(conflict.base)` or with work the other builders already finished. Saturn merged \(merged.map { "`\($0)`" }.joined(separator: ", ")) into your worktree\(conflicted.isEmpty ? "" : ", and git stopped with conflicts in \(files.joined(separator: ", "))").
 
-            \(conflicted.isEmpty ? "The merge went through, but check that both changes still work together." : "Open each file, keep both sides' changes so all functions and tests remain, and remove every conflict marker (<<<<<<<, =======, >>>>>>>) with the Edit tool.") Run the tests, then `git add` the files and `git commit --no-edit`. Finally call `\(HandoffTool.submitResult.qualifiedName)` describing the resolution, and end your turn. \(Self.stopBackgroundTasksGuide)
+            \(conflicted.isEmpty ? "The merge went through, but check that both changes still work together." : "Open each file, keep both sides' changes so all functions and test coverage remain (when both sides test the same behaviour, keep one test), and remove every conflict marker (<<<<<<<, =======, >>>>>>>) with the Edit tool.") Run only the tests the conflicting files affect, then `git add` the files and `git commit --no-edit`. Finally call `\(HandoffTool.submitResult.qualifiedName)` describing the resolution, and end your turn. \(Self.stopBackgroundTasksGuide)
             """
     }
 

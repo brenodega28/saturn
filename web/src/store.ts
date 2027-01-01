@@ -11,6 +11,7 @@ import type { DaemonEvent, DiagnosticsReport, FleetHostStatus, LiveState, Machin
 
 type LiveAgentsMap = LiveState['agents']
 import { decodeActivityLine, diagnosticsFromEvent, emptyLive, planLimitGuardsFromEvent } from './protocol'
+import { rememberLast, sameItems } from './memo'
 import type { Records, Run } from './records'
 import { readRecords, recordIndexes, withFilteredAgents } from './records'
 import type { SnapshotReader } from './replica'
@@ -159,19 +160,12 @@ function boundedDiffs(diffs: Record<number, DiffState>, runID: number, diff: Dif
   return next
 }
 
-function sameNumbers(left: number[] | undefined, right: number[] | undefined): boolean {
-  if (left === right) return true
-  if (!left || !right || left.length !== right.length) return false
-  for (let index = 0; index < left.length; index++) if (left[index] !== right[index]) return false
-  return true
-}
-
 function sameLiveAgents(left: LiveAgentsMap, right: LiveAgentsMap): boolean {
   if (left === right) return true
   if (left.size !== right.size) return false
   for (const [id, a] of left) {
     const b = right.get(id)
-    if (!b || a.isRunning !== b.isRunning || a.isQueued !== b.isQueued || !sameNumbers(a.queuedMessageIds, b.queuedMessageIds)) {
+    if (!b || a.isRunning !== b.isRunning || a.isQueued !== b.isQueued || !sameItems(a.queuedMessageIds, b.queuedMessageIds)) {
       return false
     }
   }
@@ -548,39 +542,33 @@ export function viewName(view: Pick<MachineView, 'live' | 'name'>): string {
   return machineName(view.live.hostName, view.name)
 }
 
-let viewsCache: { key: unknown[]; views: MachineView[] } | null = null
+const lastViews = rememberLast<MachineView[]>()
 
 export function selectMachines(state: AppState): MachineView[] {
   const fleet = Object.values(state.sessions).filter((session) => !session.primary)
   const key = [state.daemonID, state.daemonName, state.status, state.statusDetail, state.offlineSince, state.live, ...fleet]
-  if (viewsCache && viewsCache.key.length === key.length && viewsCache.key.every((item, index) => item === key[index])) return viewsCache.views
-  const primary: MachineView = {
-    daemonID: state.daemonID, primary: true, name: state.daemonName, status: state.status, statusDetail: state.statusDetail, offlineSince: state.offlineSince, live: state.live,
-  }
-  const others = fleet.map((session): MachineView => ({
-    daemonID: session.daemonID, primary: false, name: session.name, status: session.status, statusDetail: session.statusDetail, offlineSince: session.offlineSince, live: session.live,
-  })).sort((left, right) => viewName(left).localeCompare(viewName(right)))
-  const views = [primary, ...others]
-  viewsCache = { key, views }
-  return views
+  return lastViews(key, () => {
+    const primary: MachineView = {
+      daemonID: state.daemonID, primary: true, name: state.daemonName, status: state.status, statusDetail: state.statusDetail, offlineSince: state.offlineSince, live: state.live,
+    }
+    const others = fleet.map((session): MachineView => ({
+      daemonID: session.daemonID, primary: false, name: session.name, status: session.status, statusDetail: session.statusDetail, offlineSince: session.offlineSince, live: session.live,
+    })).sort((left, right) => viewName(left).localeCompare(viewName(right)))
+    return [primary, ...others]
+  })
 }
 
-let alertsCache: { key: unknown[]; value: MachinePlanAlerts[] } | null = null
+const lastPlanAlerts = rememberLast<MachinePlanAlerts[]>()
 
 export function selectMachinePlanAlerts(state: AppState): MachinePlanAlerts[] {
   const fleet = selectFleetSessions(state)
   const primaryMachine = machineName(state.live.hostName, state.daemonName)
   const key: unknown[] = [state.daemonID, primaryMachine, state.live.planAlerts]
   for (const session of fleet) key.push(session.daemonID, viewName(session), session.live.planAlerts)
-  if (alertsCache && alertsCache.key.length === key.length && alertsCache.key.every((item, index) => item === key[index])) {
-    return alertsCache.value
-  }
-  const value: MachinePlanAlerts[] = [
+  return lastPlanAlerts(key, () => [
     { daemonID: state.daemonID, machine: primaryMachine, planAlerts: state.live.planAlerts },
     ...fleet.map((session) => ({ daemonID: session.daemonID, machine: viewName(session), planAlerts: session.live.planAlerts })),
-  ]
-  alertsCache = { key, value }
-  return value
+  ])
 }
 
 const emptyReplica = new Replica(async () => new Map())
@@ -623,13 +611,6 @@ interface SummaryCacheEntry {
 const summaryCache = new WeakMap<Records, SummaryCacheEntry>()
 const lastSummariesByDaemon = new Map<string, Map<number, ChatSummary>>()
 
-function sameStringArray(left: string[], right: string[]): boolean {
-  if (left === right) return true
-  if (left.length !== right.length) return false
-  for (let index = 0; index < left.length; index++) if (left[index] !== right[index]) return false
-  return true
-}
-
 function sameSummary(left: ChatSummary, right: ChatSummary): boolean {
   return (
     left.chat === right.chat &&
@@ -648,7 +629,7 @@ function sameSummary(left: ChatSummary, right: ChatSummary): boolean {
     left.closedChildCount === right.closedChildCount &&
     left.taskMachine?.daemonID === right.taskMachine?.daemonID &&
     left.taskMachine?.name === right.taskMachine?.name &&
-    sameStringArray(left.waitingOn, right.waitingOn)
+    sameItems(left.waitingOn, right.waitingOn)
   )
 }
 
@@ -713,18 +694,15 @@ function selectFleetSessions(state: AppState): MachineSession[] {
   return Object.values(state.sessions).filter((session) => !session.primary).sort((left, right) => viewName(left).localeCompare(viewName(right)))
 }
 
-let allCache: { parts: Summaries[]; value: Summaries } | null = null
+const lastAllSummaries = rememberLast<Summaries>()
 
 export function selectAllSummaries(state: AppState): Summaries {
   const primary = selectSession(state, state.daemonID)
   const parts = [sessionSummaries(state, primary), ...selectFleetSessions(state).map((session) => sessionSummaries(state, session))]
-  if (allCache && allCache.parts.length === parts.length && allCache.parts.every((part, index) => part === parts[index])) return allCache.value
-  const value = parts.length === 1 ? parts[0] : {
+  return lastAllSummaries(parts, () => parts.length === 1 ? parts[0] : {
     open: parts.flatMap((part) => part.open).sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime()),
     closed: parts.flatMap((part) => part.closed).sort((a, b) => (b.chat.closedAt?.getTime() ?? 0) - (a.chat.closedAt?.getTime() ?? 0)),
-  }
-  allCache = { parts, value }
-  return value
+  })
 }
 
 export function selectIsEmpty(state: AppState): boolean {
@@ -755,7 +733,7 @@ export function selectAttentionCount(state: AppState): number {
   return count
 }
 
-let slicesCache: { key: unknown[]; slices: MachineSlice[] } | null = null
+const lastSlices = rememberLast<MachineSlice[]>()
 
 export function selectSlices(state: AppState): MachineSlice[] {
   const primary = selectSession(state, state.daemonID)
@@ -774,27 +752,13 @@ export function selectSlices(state: AppState): MachineSlice[] {
     return { daemonID: session.daemonID, machine, primary: false, offline, records, open }
   })
 
-  if (slicesCache && slicesCache.key.length === key.length && slicesCache.key.every((item, index) => item === key[index])) {
-    return slicesCache.slices
-  }
-
-  const primarySlice: MachineSlice = {
-    daemonID: state.daemonID, machine: primaryMachine, primary: true, offline: false,
-    records: primaryRecords, open: primaryOpen,
-  }
-  const slices = [primarySlice, ...fleetEntries]
-  slicesCache = { key, slices }
-  return slices
+  return lastSlices(key, () => [
+    { daemonID: state.daemonID, machine: primaryMachine, primary: true, offline: false, records: primaryRecords, open: primaryOpen },
+    ...fleetEntries,
+  ])
 }
 
-interface ThreadCacheEntry {
-  chatID: number
-  skipApprovalID: number | null
-  key: unknown[]
-  items: ThreadItem[]
-}
-
-let threadCache: ThreadCacheEntry | null = null
+const lastThread = rememberLast<ThreadItem[]>()
 
 export function selectChatThread(state: AppState, chatID: number, skipApprovalID: number | null = null): ThreadItem[] {
   const records = selectRecords(state)
@@ -806,7 +770,7 @@ export function selectChatThread(state: AppState, chatID: number, skipApprovalID
   const clearedAt = indexes.chatById.get(chatID)?.lastClearedAt ?? null
   const children = indexes.childTasksByParent.get(chatID)
 
-  const key: unknown[] = [ownMessages, ownRequests, ownRuns, clearedAt, children, lines]
+  const key: unknown[] = [chatID, skipApprovalID, ownMessages, ownRequests, ownRuns, clearedAt, children, lines]
   if (ownRuns) {
     for (const run of ownRuns) {
       key.push(indexes.stepsByRun.get(run.id), indexes.agentsByRun.get(run.id))
@@ -818,73 +782,43 @@ export function selectChatThread(state: AppState, chatID: number, skipApprovalID
     }
   }
 
-  if (
-    threadCache &&
-    threadCache.chatID === chatID &&
-    threadCache.skipApprovalID === skipApprovalID &&
-    threadCache.key.length === key.length &&
-    threadCache.key.every((item, index) => item === key[index])
-  ) {
-    return threadCache.items
-  }
-
-  const raw = chatThread(records, chatID, lines)
-  const items = skipApprovalID === null
-    ? raw
-    : raw.filter((item) => !(item.type === 'approval' && item.request.id === skipApprovalID))
-  threadCache = { chatID, skipApprovalID, key, items }
-  return items
+  return lastThread(key, () => {
+    const items = chatThread(records, chatID, lines)
+    return skipApprovalID === null
+      ? items
+      : items.filter((item) => !(item.type === 'approval' && item.request.id === skipApprovalID))
+  })
 }
 
-let reviewCache: { run: Run | null; hold: ChatSummary['hold']; steps: unknown; value: ReviewReady | null } | null = null
+const lastReview = rememberLast<ReviewReady | null>()
 
 export function selectCurrentReview(state: AppState, summary: ChatSummary | null): ReviewReady | null {
   if (!summary || !summary.latestRun) return null
   const records = selectRecords(state)
   const steps = recordIndexes(records).stepsByRun.get(summary.latestRun.id)
-  if (reviewCache && reviewCache.run === summary.latestRun && reviewCache.hold === summary.hold && reviewCache.steps === steps) {
-    return reviewCache.value
-  }
-  const value = reviewReady(records, summary)
-  reviewCache = { run: summary.latestRun, hold: summary.hold, steps, value }
-  return value
+  return lastReview([summary.latestRun, summary.hold, steps], () => reviewReady(records, summary))
 }
 
 export function selectCurrentHasReview(state: AppState): boolean {
   return selectCurrentReview(state, selectCurrent(state)) !== null
 }
 
-let activityCache: { chatID: number; owner: unknown; workers: unknown; liveAgents: unknown; lines: unknown; value: Activity | null } | null = null
+const lastActivity = rememberLast<Activity | null>()
 
 export function selectCurrentActivity(state: AppState, summary: ChatSummary): Activity | null {
   const records = selectRecords(state)
   const owner = chatOwner(records, summary.chat.id)
   const live = selectLive(state)
   const lines = selectActivity(state)[summary.chat.id]
-  if (
-    activityCache &&
-    activityCache.chatID === summary.chat.id &&
-    activityCache.owner === owner &&
-    activityCache.workers === summary.workers &&
-    activityCache.liveAgents === live.agents &&
-    activityCache.lines === lines
-  ) {
-    return activityCache.value
-  }
-  const value = currentActivity(records, summary, live, lines)
-  activityCache = { chatID: summary.chat.id, owner, workers: summary.workers, liveAgents: live.agents, lines, value }
-  return value
+  return lastActivity([summary.chat.id, owner, summary.workers, live.agents, lines], () => currentActivity(records, summary, live, lines))
 }
 
 const EMPTY_QUEUED = new Set<number>()
-let queuedCache: { ids: number[] | undefined; set: Set<number> } | null = null
+const lastQueued = rememberLast<Set<number>>()
 
 export function selectQueuedMessageIDs(state: AppState, chatID: number): Set<number> {
   const owner = chatOwner(selectRecords(state), chatID)
   const ids = owner ? selectLive(state).agents.get(owner.id)?.queuedMessageIds : undefined
   if (!ids || ids.length === 0) return EMPTY_QUEUED
-  if (queuedCache && queuedCache.ids === ids) return queuedCache.set
-  const set = new Set(ids)
-  queuedCache = { ids, set }
-  return set
+  return lastQueued([ids], () => new Set(ids))
 }

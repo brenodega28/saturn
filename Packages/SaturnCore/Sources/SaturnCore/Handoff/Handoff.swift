@@ -651,7 +651,7 @@ public enum HandoffTool: String, Sendable, CaseIterable {
         case .mergeQueue:
             "List the merge queue: the approved tasks waiting to merge into their project's base branch, in order, with each one's state (queued, merging, conflict, resolving, held, failed), conflict files, hold and error."
         case .takeMergeConflict:
-            "Take a task whose merge conflicted. Saturn gives you a worktree on the task's delivery branch with the latest base merged in and the conflict markers left in, and returns its path and the conflicting files. Resolve them there, run the touched suites and builds, commit, then call requeue_merge."
+            "Take a task whose merge conflicted. Saturn gives you a worktree on the task's delivery branch with the latest base merged in and the conflict markers left in, and returns its path and the conflicting files. Resolve them there, run only the tests the conflicting files affect and the builds, commit, then call requeue_merge."
         case .requeueMerge:
             "Put a task back in the merge queue at its old place after you resolved its conflict and committed, or after the user fixed a blocked checkout. Saturn checks the branch has no conflict markers or unmerged paths and contains the latest base. Give a short summary of the resolution and the commands you ran."
         case .reorderMergeQueue:

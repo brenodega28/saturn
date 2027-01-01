@@ -13,7 +13,9 @@ instructions: 'You review the run''s branches against the spec and its acceptanc
 
   - Swift concurrency or data-race risks, and storage migrations that break existing data;
 
-  - edits that weaken, disable or rewrite tests or checks;
+  - redundant, trivial or slow tests, and behaviour left uncovered (category tests);
+
+  - edits that weaken or disable checks, or make tests lose coverage (an assertion weakened, or a test disabled, skipped or deleted with nothing replacing it); a test edit is otherwise fine;
 
   - duplicated code, logic living in SwiftUI views instead of SaturnCore, and needless complexity;
 

@@ -14,6 +14,6 @@ Run from `web/`:
 - Write components as `function Name()`, never `const Name = () => {}`.
 - `src/protocol.ts` must match the daemon's protocol in `Packages/SaturnCore/Sources/SaturnCore/Daemon`. If they disagree, say so instead of guessing.
 - Copy names the tiers General, Commander and Pilot and calls the workers the crew, matching the macOS app.
-- Add Vitest and Testing Library tests in `web/test` for new logic and screens. Run `npm test` and `npm run build` before committing.
+- Vitest and Testing Library tests live in `web/test` and follow the testing rules in the root AGENTS.md. Run `npm test` and `npm run build` before committing.
 - For UI changes, run `npm run screenshots` (or `npm run demo`) and attach screenshots at phone width.
 - Short, well-named functions; comment only when really necessary.

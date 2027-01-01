@@ -43,6 +43,8 @@ extension AgentRunDriver {
                 parts.append(context.step.tests ? testing.qaGuide : testing.promptBlock)
             }
             if context.step.tests {
+                parts.append(Self.testingRulesSection(TestingRules.qa))
+                if let recorded = recordedChecks(in: context) { parts.append(recorded) }
                 parts.append(Self.compactToolsGuide)
                 parts.append("When you’re done, call `\(HandoffTool.submitVerdict.qualifiedName)` with outcome `passed` or `failed`, a summary, and concrete issues naming the agent and file. Pin anything a human must read with `\(HandoffTool.createPin.qualifiedName)`. Then end your turn.")
             } else {
@@ -59,8 +61,9 @@ extension AgentRunDriver {
                 parts.append(guide)
             }
             if let testing = effectiveTesting(for: context.run, config: config), context.kind == .builder { parts.append(testing.promptBlock) }
+            if context.kind == .builder { parts.append(Self.testingRulesSection(TestingRules.builder)) }
             parts.append(Self.compactToolsGuide)
-            parts.append("When you’re done and tests pass, commit, then call `\(HandoffTool.submitResult.qualifiedName)` with what you changed and how you verified it. Then end your turn. \(Self.stopBackgroundTasksGuide)")
+            parts.append("When you’re done and the affected tests pass, commit, then call `\(HandoffTool.submitResult.qualifiedName)` with what you changed and how you verified it. Then end your turn. \(Self.stopBackgroundTasksGuide)")
         }
         return parts.joined(separator: "\n\n")
     }
@@ -96,9 +99,25 @@ extension AgentRunDriver {
         return parts.joined(separator: "\n\n")
     }
 
+    static func testingRulesSection(_ rules: String) -> String {
+        "## Testing rules\n\(rules)"
+    }
+
+    func recordedChecks(in context: StepContext) -> String? {
+        guard let output = context.inputs.previousOutputs.last(where: { !$0.output.checks.isEmpty })?.output else { return nil }
+        let rows = output.checks.flatMap { report in
+            let owner = report.agentName ?? report.branch ?? "Run"
+            let commit = report.branch.flatMap { output.branchHeads[$0] }.map { " at commit `\($0)`" } ?? ""
+            return report.results.map { "- \(owner): \($0.name) \($0.passed ? "passed" : "failed")\(commit)" }
+        }
+        guard !rows.isEmpty else { return nil }
+        return "## Check results Saturn recorded\n" + rows.joined(separator: "\n")
+    }
+
     static let reviewerGuide = """
         ## How to review
-        You comment; you don’t approve or block. The project’s checks and gates already ran, so don’t repeat them: look for real defects against the plan and its acceptance criteria, missing tests, security and data problems, and code that will be hard to change.
+        You comment; you don’t approve or block. The project’s checks and gates already ran, so don’t repeat them: look for real defects against the plan and its acceptance criteria, security and data problems, code that will be hard to change, and the tests, by these rules:
+        \(TestingRules.reviewer)
         Pin each finding worth a person’s time with `\(HandoffTool.createPin.qualifiedName)`, with your confidence that it’s a real problem (0 to 1) and a category. Skip style and nits; findings below the project’s confidence bar are hidden. No pins is a good result when the work is right.
         Then call `\(HandoffTool.submitVerdict.qualifiedName)`: `approved`, or `changes_requested` only for real defects, with concrete issues naming the agent and file. The builders fix them and every checker runs again, up to \(Pipeline.maxRounds) rounds; after that the run waits for the user. Then end your turn.
         """
@@ -150,8 +169,9 @@ extension AgentRunDriver {
         if !context.step.step.instructions.isEmpty { parts.append(context.step.step.instructions) }
         if let guide = testFirstGuide(for: context.step.project) { parts.append(guide) }
         if let testing { parts.append(testing.promptBlock) }
+        parts.append(Self.testingRulesSection(TestingRules.builder))
         parts.append(Self.compactToolsGuide)
-        parts.append("Build it in your worktree, run the tests, commit, then call `\(HandoffTool.submitResult.qualifiedName)` with what you changed and how you verified it. Then end your turn. \(Self.stopBackgroundTasksGuide)")
+        parts.append("Build it in your worktree, run the affected tests, commit, then call `\(HandoffTool.submitResult.qualifiedName)` with what you changed and how you verified it. Then end your turn. \(Self.stopBackgroundTasksGuide)")
         return parts.joined(separator: "\n\n")
     }
 
@@ -177,8 +197,9 @@ extension AgentRunDriver {
         if !list.isEmpty {
             parts.append(list.map { "- \($0.description)\($0.file.map { " (\($0))" } ?? "")" }.joined(separator: "\n"))
         }
+        parts.append(Self.testingRulesSection(TestingRules.builder))
         parts.append(Self.compactToolsGuide)
-        parts.append("Fix this in your worktree for “\(task.title)”, run the tests, commit, then call `\(HandoffTool.submitResult.qualifiedName)` and end your turn. \(Self.stopBackgroundTasksGuide)")
+        parts.append("Fix this in your worktree for “\(task.title)”, run the affected tests, commit, then call `\(HandoffTool.submitResult.qualifiedName)` and end your turn. \(Self.stopBackgroundTasksGuide)")
         return parts.joined(separator: "\n\n")
     }
 

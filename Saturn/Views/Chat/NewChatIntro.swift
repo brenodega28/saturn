@@ -2,50 +2,6 @@ import SaturnCore
 import SaturnUI
 import SwiftUI
 
-struct RequestCloseMenu: View {
-    @Environment(AppModel.self) private var model
-    @Environment(DaemonWorkspace.self) private var workspace
-    let request: Chat
-    let project: Project
-
-    var body: some View {
-        Button("Copy Link") { workspace.copyLink(to: request) }
-        if !request.isClosed {
-            Divider()
-            let hasActiveRun = workspace.requestHasActiveRun(request)
-            ForEach(RequestCloseReason.allCases, id: \.self) { reason in
-                Button("Close as \(reason.title)") {
-                    Task { await workspace.closeRequest(request, as: reason, in: project) }
-                }
-                .disabled(hasActiveRun)
-            }
-            if hasActiveRun {
-                Divider()
-                Text(RequestCloseReason.blockedHelp)
-            }
-        }
-    }
-}
-
-struct CloseReasonBadge: View {
-    let reason: RequestCloseReason
-
-    var body: some View {
-        Chip(text: reason.title, foreground: reason.color, background: reason.color.opacity(0.14))
-    }
-}
-
-extension RequestCloseReason {
-    static let blockedHelp = "Finish or cancel the run before closing this request."
-
-    var color: Color {
-        switch self {
-        case .done: Theme.successText
-        case .dropped, .archived: Theme.neutral
-        }
-    }
-}
-
 struct NewRequestDeliveringSends: View {
     let delivering: [DeliveringSend]
 

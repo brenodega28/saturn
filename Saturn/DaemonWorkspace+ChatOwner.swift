@@ -49,12 +49,6 @@ extension DaemonWorkspace {
         }
     }
 
-    func requestHasActiveRun(_ task: Chat) -> Bool {
-        guard let id = task.id else { return false }
-        _ = connection.revision
-        return ((try? database.runs(taskId: id)) ?? []).contains { run in (run).isActive }
-    }
-
     func promptForDependents(of chat: Chat, action: DependentsPrompt.Action) async -> Bool {
         guard let id = chat.id, let response = try? await send(ChatCommands.Dependents(chatID: id)), !response.dependents.isEmpty else { return false }
         app.dependentsPrompt = DependentsPrompt(daemon: self.id, chat: chat, action: action, dependents: response.dependents)
@@ -131,18 +125,6 @@ extension DaemonWorkspace {
     func markViewed(_ chat: Chat) {
         guard let id = chat.id else { return }
         readMarks.markViewed(id)
-    }
-
-    func isShowingRequestPage(in project: Project) -> Bool {
-        project.id.map(requestPageProjectIDs.contains) == true
-    }
-
-    func requestStatusLabel(of request: Chat, latestRun: Run?, needsYouTaskIDs: Set<Int64>) -> String {
-        if pendingApprovalCount(of: request) > 0 { return "Needs approval" }
-        if requestNeedsYou(request, latestRun: latestRun, needsYouTaskIDs: needsYouTaskIDs) { return "Needs you" }
-        guard let latestRun else { return "Chat" }
-        let label = statusLabel(of: latestRun)
-        return latestRun.isActive ? (currentStepTitle(of: latestRun) ?? label) : label
     }
 
     func ownerSession(for task: Chat) -> LiveAgentSession? {

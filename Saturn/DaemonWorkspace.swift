@@ -31,10 +31,9 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
     private var hidesOutdatedProjects = false
     var projectStates: [Int64: ProjectState] = [:]
     var configs: [Int64: ProjectConfig] = [:]
-    var runDetailIDs: [Int64: Int64] = [:]
     var selectedAgents: [Int64: Int64] = [:]
     var chatSelections: [Int64: ChatSelection] = [:]
-    var requestPageProjectIDs: Set<Int64> = []
+    var chatColumnRefreshCount = 0
     var changesRunSelections: [Int64: Int64] = [:]
     var changesFileSelections: [Int64: String] = [:]
     var skillPlugins: [Int64: [SkillPlugin]] = [:]
@@ -313,10 +312,6 @@ final class DaemonWorkspace: Identifiable, ActionTracker {
 
     func state(for project: Project) -> ProjectState {
         project.id.flatMap { projectStates[$0] } ?? ProjectState()
-    }
-
-    func tab(for project: Project) -> ProjectTab {
-        ref(of: project).flatMap { app.tabs[$0] } ?? .chat
     }
 
     func setTab(_ tab: ProjectTab, for project: Project) {

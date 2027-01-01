@@ -173,7 +173,6 @@ extension AppModel {
         pages.retain { $0.kind.daemon != remote.id }
         if case .project(let ref) = selection, ref.daemon == remote.id { selection = nil }
         if lastProjectID?.daemon == remote.id { lastProjectID = nil }
-        tabs = tabs.filter { $0.key.daemon != remote.id }
         projectsChanged(in: local)
     }
 

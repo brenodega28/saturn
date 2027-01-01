@@ -41,8 +41,7 @@ extension DaemonWorkspace {
     }
 
     func visibleChat() -> (projectId: Int64, taskId: Int64)? {
-        guard case .chat(let taskID?, let project) = app.activePage?.kind, project.daemon == id,
-              !requestPageProjectIDs.contains(project.id) else { return nil }
+        guard case .chat(let taskID?, let project) = app.activePage?.kind, project.daemon == id else { return nil }
         return (project.id, taskID)
     }
 
@@ -122,19 +121,6 @@ extension DaemonWorkspace {
 
     func displayStatus(of agent: Agent) -> AgentStatus {
         agentNeedsYou(agent) ? .needsInput : agent.status
-    }
-
-    func needsYouTaskIDs() -> Set<Int64> {
-        Set(needsYouItems.compactMap(\.taskId))
-    }
-
-    func pendingApprovalCount(of task: Chat) -> Int {
-        task.id.map(pendingPermissions.count(taskId:)) ?? 0
-    }
-
-    func requestNeedsYou(_ task: Chat, latestRun: Run?, needsYouTaskIDs: Set<Int64>) -> Bool {
-        if let latestRun, runNeedsYou(latestRun) { return true }
-        return task.id.map(needsYouTaskIDs.contains) == true
     }
 
     func runTitle(for item: ChatRequest) -> String? {

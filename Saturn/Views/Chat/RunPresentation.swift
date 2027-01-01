@@ -100,11 +100,6 @@ extension DaemonWorkspace {
         if let fixing = run.id.flatMap(pilotFixing(runID:)) { return fixing }
         return runNeedsYou(run) ? RunStatus.waitingOnYou.label : run.status.label
     }
-
-    func statusColor(of request: Chat, latestRun: Run?, needsYouTaskIDs: Set<Int64>) -> Color {
-        let needsYou = pendingApprovalCount(of: request) > 0 || requestNeedsYou(request, latestRun: latestRun, needsYouTaskIDs: needsYouTaskIDs)
-        return AppModel.statusColor(needsYou: needsYou, otherwise: latestRun?.status.color ?? Theme.secondaryText)
-    }
 }
 
 extension Run {

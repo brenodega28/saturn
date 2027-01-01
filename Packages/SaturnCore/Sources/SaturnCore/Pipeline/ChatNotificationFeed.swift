@@ -307,20 +307,16 @@ extension AppDatabase {
         var newUnfinishedRunIds: Set<Int64> = []
         var finishedRunIds: Set<Int64> = []
 
-        if !watermark.unfinishedRunIds.isEmpty {
-            let sorted = watermark.unfinishedRunIds.sorted()
-            for start in stride(from: 0, to: sorted.count, by: 400) {
-                let chunk = Array(sorted[start..<min(start + 400, sorted.count)])
-                let done = try Run
-                    .filter(chunk.contains(Column("id")))
-                    .filter(finishedRunStatuses.map(\.rawValue).contains(Column("status")))
-                    .filter(Column("endedAt") != nil)
-                    .order(Column("id"))
-                    .fetchAll(db)
-                for run in done {
-                    finishedRuns.append(run)
-                    if let id = run.id { finishedRunIds.insert(id) }
-                }
+        for ids in watermark.unfinishedRunIds.sorted().queryBatches {
+            let done = try Run
+                .filter(ids.contains(Column("id")))
+                .filter(finishedRunStatuses.map(\.rawValue).contains(Column("status")))
+                .filter(Column("endedAt") != nil)
+                .order(Column("id"))
+                .fetchAll(db)
+            for run in done {
+                finishedRuns.append(run)
+                if let id = run.id { finishedRunIds.insert(id) }
             }
         }
 

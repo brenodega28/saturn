@@ -246,15 +246,6 @@ extension AgentRunDriver {
         var mergedDepIds: Set<Int64> = []
     }
 
-    private static let sqlInChunkSize = 400
-
-    private static func chunked(_ ids: [Int64]) -> [[Int64]] {
-        guard ids.count > sqlInChunkSize else { return ids.isEmpty ? [] : [ids] }
-        return stride(from: 0, to: ids.count, by: sqlInChunkSize).map {
-            Array(ids[$0..<min($0 + sqlInChunkSize, ids.count)])
-        }
-    }
-
     func taskFactsBatch(for tasks: [Chat]) -> [Int64: ChatStage.Facts] {
         let validTasks = tasks.filter { $0.id != nil }
         guard !validTasks.isEmpty else { return [:] }
@@ -271,9 +262,8 @@ extension AgentRunDriver {
         let data: BatchedTaskFactsData = (try? runtime.database.writer.read { db in
             var batch = BatchedTaskFactsData()
 
-            for chunk in Self.chunked(taskIds) {
-                let runs = try Run.filter(chunk.contains(Column("taskId"))).fetchAll(db)
-                for run in runs {
+            for ids in taskIds.queryBatches {
+                for run in try Run.filter(ids.contains(Column("taskId"))).fetchAll(db) {
                     batch.dbRunsByTask[run.taskId, default: []].append(run)
                 }
             }
@@ -292,89 +282,52 @@ extension AgentRunDriver {
                 }
             }
 
-            if !stateRunIds.isEmpty {
-                stateRunIds.sort()
-                for chunk in Self.chunked(stateRunIds) {
-                    let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
-                    let rows = try Row.fetchAll(
-                        db,
-                        sql: "SELECT id, engineState FROM run WHERE id IN (\(placeholders)) AND engineState IS NOT NULL AND engineState != '{}'",
-                        arguments: StatementArguments(chunk)
-                    )
-                    for row in rows {
-                        let id: Int64 = row["id"]
-                        if let state: String = row["engineState"] {
-                            batch.engineStatesByRunId[id] = state
-                        }
-                    }
-                }
-            }
-
-            for chunk in Self.chunked(taskIds) {
-                let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
-                let rows = try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT taskId, kind FROM chatRequest
-                        WHERE status = ? AND taskId IN (\(placeholders))
-                        ORDER BY createdAt, id
-                        """,
-                    arguments: [ChatRequestState.open.rawValue] + StatementArguments(chunk)
-                )
+            for ids in stateRunIds.sorted().queryBatches {
+                let rows = try Row.fetchAll(db, sql: """
+                    SELECT id, engineState FROM run WHERE id IN (\(ids.placeholders)) AND engineState IS NOT NULL AND engineState != '{}'
+                    """, arguments: StatementArguments(ids))
                 for row in rows {
-                    let taskId: Int64 = row["taskId"]
-                    let rawKind: String = row["kind"]
-                    if let kind = ChatRequestKind(rawValue: rawKind) {
-                        batch.openRequestsByTask[taskId, default: []].append(kind)
-                    }
+                    batch.engineStatesByRunId[row["id"]] = row["engineState"] as String
                 }
             }
 
-            for chunk in Self.chunked(projectIds) {
-                let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
-                let proposalIds = try Int64.fetchAll(
-                    db,
-                    sql: """
-                        SELECT DISTINCT taskId FROM chatMessage
-                        WHERE projectId IN (\(placeholders)) AND kind = ? AND status = ?
-                        """,
-                    arguments: StatementArguments(chunk) + [ChatMessageKind.proposal.rawValue, ProposalStatus.open.rawValue]
-                )
-                batch.openProposalTaskIds.formUnion(proposalIds)
-
-                let permRows = try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT chatMessage.taskId AS taskId, COUNT(*) AS count
-                        FROM chatMessage
-                        JOIN task ON task.id = chatMessage.taskId
-                        WHERE chatMessage.kind = ? AND chatMessage.permissionStatus = ?
-                          AND task.closedAt IS NULL AND chatMessage.projectId IN (\(placeholders))
-                        GROUP BY chatMessage.taskId
-                        """,
-                    arguments: [ChatMessageKind.permission.rawValue, PermissionCardStatus.pending.rawValue] + StatementArguments(chunk)
-                )
-                for row in permRows {
-                    let taskId: Int64 = row["taskId"]
-                    let count: Int = row["count"]
-                    batch.pendingPermissionsByTask[taskId] = count
+            for ids in taskIds.queryBatches {
+                let rows = try Row.fetchAll(db, sql: """
+                    SELECT taskId, kind FROM chatRequest
+                    WHERE status = ? AND taskId IN (\(ids.placeholders))
+                    ORDER BY createdAt, id
+                    """, arguments: [ChatRequestState.open.rawValue] + StatementArguments(ids))
+                for row in rows {
+                    guard let kind = ChatRequestKind(rawValue: row["kind"]) else { continue }
+                    batch.openRequestsByTask[row["taskId"], default: []].append(kind)
                 }
             }
 
-            if !candidateOwnerTaskIds.isEmpty {
-                for chunk in Self.chunked(candidateOwnerTaskIds) {
-                    let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
-                    let rows = try Row.fetchAll(
-                        db,
-                        sql: "SELECT taskId, MIN(id) AS id FROM agent WHERE taskId IN (\(placeholders)) GROUP BY taskId",
-                        arguments: StatementArguments(chunk)
-                    )
-                    for row in rows {
-                        let taskId: Int64 = row["taskId"]
-                        if let ownerId: Int64 = row["id"] {
-                            batch.ownerIdByTask[taskId] = ownerId
-                        }
-                    }
+            for ids in projectIds.queryBatches {
+                batch.openProposalTaskIds.formUnion(try Int64.fetchAll(db, sql: """
+                    SELECT DISTINCT taskId FROM chatMessage
+                    WHERE projectId IN (\(ids.placeholders)) AND kind = ? AND status = ?
+                    """, arguments: StatementArguments(ids) + [ChatMessageKind.proposal.rawValue, ProposalStatus.open.rawValue]))
+
+                let permissions = try Row.fetchAll(db, sql: """
+                    SELECT chatMessage.taskId AS taskId, COUNT(*) AS count
+                    FROM chatMessage
+                    JOIN task ON task.id = chatMessage.taskId
+                    WHERE chatMessage.kind = ? AND chatMessage.permissionStatus = ?
+                      AND task.closedAt IS NULL AND chatMessage.projectId IN (\(ids.placeholders))
+                    GROUP BY chatMessage.taskId
+                    """, arguments: [ChatMessageKind.permission.rawValue, PermissionCardStatus.pending.rawValue] + StatementArguments(ids))
+                for row in permissions {
+                    batch.pendingPermissionsByTask[row["taskId"]] = row["count"] as Int
+                }
+            }
+
+            for ids in candidateOwnerTaskIds.queryBatches {
+                let owners = try Row.fetchAll(db, sql: """
+                    SELECT taskId, MIN(id) AS id FROM agent WHERE taskId IN (\(ids.placeholders)) GROUP BY taskId
+                    """, arguments: StatementArguments(ids))
+                for row in owners {
+                    batch.ownerIdByTask[row["taskId"]] = row["id"] as Int64
                 }
             }
 
@@ -385,27 +338,14 @@ extension AgentRunDriver {
                       (batch.dbRunsByTask[taskId] ?? []).isEmpty else { continue }
                 depIds.formUnion(deps)
             }
-            if !depIds.isEmpty {
-                let sortedDeps = depIds.sorted()
-                for chunk in Self.chunked(sortedDeps) {
-                    let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
-                    let titleRows = try Row.fetchAll(
-                        db,
-                        sql: "SELECT id, title FROM task WHERE id IN (\(placeholders))",
-                        arguments: StatementArguments(chunk)
-                    )
-                    for row in titleRows {
-                        let id: Int64 = row["id"]
-                        let title: String = row["title"]
-                        batch.depTitles[id] = title
-                    }
-                    let merged = try Int64.fetchAll(
-                        db,
-                        sql: "SELECT DISTINCT taskId FROM run WHERE mergedAt IS NOT NULL AND taskId IN (\(placeholders))",
-                        arguments: StatementArguments(chunk)
-                    )
-                    batch.mergedDepIds.formUnion(merged)
+            for ids in depIds.sorted().queryBatches {
+                let titles = try Row.fetchAll(db, sql: "SELECT id, title FROM task WHERE id IN (\(ids.placeholders))", arguments: StatementArguments(ids))
+                for row in titles {
+                    batch.depTitles[row["id"]] = row["title"] as String
                 }
+                batch.mergedDepIds.formUnion(try Int64.fetchAll(db, sql: """
+                    SELECT DISTINCT taskId FROM run WHERE mergedAt IS NOT NULL AND taskId IN (\(ids.placeholders))
+                    """, arguments: StatementArguments(ids)))
             }
 
             return batch

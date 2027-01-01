@@ -1,26 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { gateFindings, workerChanged } from '../src/thread'
 import { commands } from '../src/commands'
-import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
+import { lastCommand, renderApp, server, startFixture } from './helpers'
 import { useApp } from '../src/store'
 
 const TASK_90 = { projectId: 1, title: 'Crew task', body: '', status: 'running', kind: 'task', parentChatId: 3, createdAt: '2026-11-24 16:00:00.000', updatedAt: '2026-11-24 16:10:00.000' }
 const TASK_70 = { projectId: 1, title: 'Tidy the footer', body: '', status: 'running', kind: 'task', parentChatId: 3, createdAt: '2026-11-25 14:59:00.000', updatedAt: '2026-11-25 15:05:00.000' }
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
-
-function lastCommand(name: string) {
-  return server!.commands.filter((command) => command.name === name).at(-1)
-}
 
 const WORKERS = [
   { role: 'builder', name: 'Engine Dev', model: 'sonnet', leadRole: 'builder', leadModel: 'sonnet' },
@@ -35,7 +23,7 @@ function specMessage(status: string, workers: unknown[] = WORKERS) {
 }
 
 async function showSpec(status = 'open', workers: unknown[] = WORKERS) {
-  server = await startFixture({ 'chat.updateSpecWorker': () => ({ criteria: 2, version: 1 }), 'chat.stopTask': () => ({ stoppedAt: '2026-11-24T16:12:00Z' }) })
+  await startFixture({ 'chat.updateSpecWorker': () => ({ criteria: 2, version: 1 }), 'chat.stopTask': () => ({ stoppedAt: '2026-11-24T16:12:00Z' }) })
   await renderApp(server)
   server.pushChanges([upsert('task', 90, TASK_90), specMessage(status, workers)])
   useApp.getState().openChat(90)
@@ -147,7 +135,7 @@ describe('gate card', () => {
   ] } })
 
   async function showGate(status = 'open') {
-    server = await startFixture({ 'run.resolveGates': () => ({}) })
+    await startFixture({ 'run.resolveGates': () => ({}) })
     await renderApp(server)
     server.pushChanges([
       upsert('task', 70, TASK_70),

@@ -1,24 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { useApp } from '../src/store'
-import type { FixtureServer } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
-
-function lastCommand(name: string) {
-  return server!.commands.filter((command) => command.name === name).at(-1)
-}
+import { lastCommand, renderApp, server, startFixture } from './helpers'
 
 describe('Chats drawer', () => {
   it('lists projects with their chats, the Finished row and the machines, with no global merge groups', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open chats' }))
@@ -43,7 +31,7 @@ describe('Chats drawer', () => {
   })
 
   it('expands and collapses a project with its chevron and remembers it', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open chats' }))
@@ -57,7 +45,7 @@ describe('Chats drawer', () => {
   })
 
   it('shows a worker dropdown under a chat', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open chats' }))
@@ -68,7 +56,7 @@ describe('Chats drawer', () => {
   })
 
   it('filters to what needs you, lists only those chats and restores on a second tap', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open chats' }))
@@ -88,7 +76,7 @@ describe('Chats drawer', () => {
   })
 
   it('opens the Commander chat from the project row and opens it from an empty project', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open chats' }))
@@ -105,13 +93,13 @@ describe('Chats drawer', () => {
   })
 
   it('opens the first chat in drawer order when none is chosen', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server, null)
     expect(await screen.findByRole('heading', { name: 'Hamburger menu for mobile', level: 1 })).toBeInTheDocument()
   })
 
   it('filters by search and opens a tapped chat', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Open chats' }))

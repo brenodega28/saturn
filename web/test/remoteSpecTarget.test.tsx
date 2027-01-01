@@ -1,19 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { REMOTE_DEVICE_DENIED_COMMANDS } from '../src/protocol'
 import { selectRecords, useApp } from '../src/store'
 import { specTargetLabel } from '../src/thread'
-import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
+import { renderApp, server, startFixture } from './helpers'
 
 const GLOBAL_PROJECT = 900
 const GENERAL_CHAT = 901
@@ -33,7 +25,7 @@ describe('Remote project labels', () => {
   })
 
   it('shows the host on a remote spec card and its report notes in the General chat', async () => {
-    server = await startFixture({ 'chat.generalChat': () => ({ id: GENERAL_CHAT, projectId: GLOBAL_PROJECT, kind: 'chat' }) })
+    await startFixture({ 'chat.generalChat': () => ({ id: GENERAL_CHAT, projectId: GLOBAL_PROJECT, kind: 'chat' }) })
     await renderApp(server)
     server.pushChanges([
       upsert('project', GLOBAL_PROJECT, { name: 'All projects', path: '/Users/dev', isOpen: true, kind: 'global', settings: '{}', createdAt: at, lastOpenedAt: at }),

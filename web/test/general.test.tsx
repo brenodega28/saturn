@@ -1,25 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { chatSummaries, generalChat, commanderBadge, projectLabel, visibleProjects, withoutGlobal } from '../src/chats'
 import { emptyLive } from '../src/protocol'
 import type { Records } from '../src/records'
 import { selectRecords, useApp } from '../src/store'
 import { chatThread } from '../src/thread'
-import type { FixtureServer } from './fixtureServer'
 import { remove, upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
-
-function lastCommand(name: string) {
-  return server!.commands.filter((command) => command.name === name).at(-1)
-}
+import { lastCommand, renderApp, server, startFixture } from './helpers'
 
 const GLOBAL_PROJECT = 900
 const GENERAL_CHAT = 901
@@ -84,7 +72,7 @@ describe('Global project in the records', () => {
 
 describe('General in the chats drawer', () => {
   it('pins the General row above the groups and opens it with chat.generalChat', async () => {
-    server = await startFixture({ 'chat.generalChat': () => ({ id: GENERAL_CHAT, projectId: GLOBAL_PROJECT, kind: 'chat' }) })
+    await startFixture({ 'chat.generalChat': () => ({ id: GENERAL_CHAT, projectId: GLOBAL_PROJECT, kind: 'chat' }) })
     await renderApp(server)
     server.pushChanges(globalRows())
     await waitFor(() => expect(selectRecords(useApp.getState()).projects.some((project) => project.kind === 'global')).toBe(true))
@@ -108,7 +96,7 @@ describe('General in the chats drawer', () => {
   })
 
   it('opens the global chat when it is the only chat', async () => {
-    server = await startFixture({ 'chat.generalChat': () => ({ id: GENERAL_CHAT, projectId: GLOBAL_PROJECT, kind: 'chat' }) })
+    await startFixture({ 'chat.generalChat': () => ({ id: GENERAL_CHAT, projectId: GLOBAL_PROJECT, kind: 'chat' }) })
     await renderApp(server, null)
     const chats = selectRecords(useApp.getState()).chats.map((chat) => chat.id)
     server.pushChanges([...chats.map((id) => remove('task', id)), ...globalRows()])
@@ -123,7 +111,7 @@ describe('General in the chats drawer', () => {
   })
 
   it('shows the target project on a global spec card and approves it with its draft id', async () => {
-    server = await startFixture({ 'chat.approveSpec': () => 12 })
+    await startFixture({ 'chat.approveSpec': () => 12 })
     await renderApp(server)
     server.pushChanges([
       ...globalRows(),

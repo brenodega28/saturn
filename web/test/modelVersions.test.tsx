@@ -1,9 +1,8 @@
 import { screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
-import type { FixtureServer } from './fixtureServer'
+import { describe, expect, it } from 'vitest'
 import { CLAUDE_FULL_NAMES, DEFAULT_ALIAS_VERSIONS, displayTitle, mergedAliasVersions, modelTitle } from '../src/format'
 import { decodeLive } from '../src/protocol'
-import { renderApp, startFixture } from './helpers'
+import { renderApp, server, startFixture } from './helpers'
 
 const baseLive = {
   agents: {},
@@ -14,13 +13,6 @@ const baseLive = {
   mcpReady: true,
   startedAt: '2026-12-10T00:00:00Z',
 }
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
 
 describe('displayTitle', () => {
   it('formats claude ids as Family major.minor', () => {
@@ -72,7 +64,7 @@ describe('protocol decode', () => {
 
 describe('Composer with observed versions', () => {
   it('shows Opus 5.6 in the model picker when the daemon reports an override', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server, 1)
     expect(screen.getByRole('combobox', { name: 'Model' })).toHaveDisplayValue('Opus 5.5')
     server.pushLive({ ...baseLive, claudeModelVersions: { opus: 'claude-opus-5-6' } })

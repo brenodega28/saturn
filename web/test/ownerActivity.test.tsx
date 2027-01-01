@@ -1,19 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { chatOwner } from '../src/chats'
 import { decodeActivityLine } from '../src/protocol'
 import type { TaskActivityLineWire } from '../src/protocol'
 import { selectRecords, useApp } from '../src/store'
 import { ownerActivityRunning } from '../src/thread'
-import type { FixtureServer } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
+import { renderApp, server, startFixture } from './helpers'
 
 function wireLine(agentId: number, isRunning: boolean): TaskActivityLineWire {
   return {
@@ -43,7 +35,7 @@ describe('ownerActivityRunning', () => {
 
 describe('Chat owner typing row', () => {
   async function openPilotChat(state: { isRunning: boolean; isQueued: boolean }) {
-    server = await startFixture({ 'chat.activity': () => [] })
+    await startFixture({ 'chat.activity': () => [] })
     await renderApp(server)
     const owner = chatOwner(selectRecords(useApp.getState()), 3)!
     server.pushLive({
@@ -77,7 +69,7 @@ describe('Chat owner typing row', () => {
 
   it('keeps a pushed activity line when an older chat.activity reply arrives after it', async () => {
     let answered = false
-    server = await startFixture({
+    await startFixture({
       'chat.activity': (_args, fixture) => {
         fixture.pushEvent({ taskActivity: { taskId: 3, lines: [wireLine(1, true)] } })
         answered = true

@@ -1,19 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { chatOwner } from '../src/chats'
 import { noteParts } from '../src/components/ThreadRow'
 import { selectRecords, useApp } from '../src/store'
-import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
+import { renderApp, server, startFixture } from './helpers'
 
 describe('noteParts', () => {
   it('keeps plain text as one part', () => {
@@ -40,7 +32,7 @@ describe('noteParts', () => {
 
 describe('Chat notes and queued messages', () => {
   it('opens the linked chat when a task link in a note is tapped', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     server.pushChanges([upsert('chatMessage', 700, { projectId: 1, taskId: 3, kind: 'note', text: 'Created task “Rate-limit” — saturn://chat/1', createdAt: '2026-11-25 15:00:00.000' })])
     const log = screen.getByRole('log', { name: 'Chat with the Pilot' })
@@ -51,7 +43,7 @@ describe('Chat notes and queued messages', () => {
   })
 
   it('marks queued user bubbles until the Commander picks them up', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server)
     const owner = chatOwner(selectRecords(useApp.getState()), 3)!
     const live = (ids: number[]) => ({

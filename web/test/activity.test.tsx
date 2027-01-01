@@ -1,13 +1,12 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { TaskActivityLineWire } from '../src/protocol'
 import { decodeActivityLine } from '../src/protocol'
 import { ActivityLine, activityLiveLabel } from '../src/components/ThreadRow'
 import { chatThread } from '../src/thread'
 import type { Records } from '../src/records'
-import type { FixtureServer } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
+import { renderApp, server, startFixture } from './helpers'
 
 const DEVELOPER_LINE: TaskActivityLineWire = {
   id: 'activity-12-1', agentId: 12, agentName: 'Developer', role: 'developer',
@@ -24,13 +23,6 @@ const DEVELOPER_LINE: TaskActivityLineWire = {
     { id: 't4', name: 'Bash', target: 'npm test && npm run build', isError: false, isFinished: true, actionKeys: ['ranTests', 'builtApp'] },
   ],
 }
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
 
 const RUNNING = (tools: TaskActivityLineWire['tools']) => decodeActivityLine({ ...DEVELOPER_LINE, isRunning: true, tools })
 const UNFINISHED = { id: 'u1', name: 'Bash', target: ' sleep 30 ', isError: false, isFinished: false, actionKeys: [] }
@@ -159,7 +151,7 @@ describe('chatThread activity', () => {
 
 describe('Task chat activity', () => {
   it('loads the lines with chat.activity and updates them from taskActivity events', async () => {
-    server = await startFixture({ 'chat.activity': (args) => ((args as { chatID: number }).chatID === 3 ? [{ ...DEVELOPER_LINE, isRunning: true }] : []) })
+    await startFixture({ 'chat.activity': (args) => ((args as { chatID: number }).chatID === 3 ? [{ ...DEVELOPER_LINE, isRunning: true }] : []) })
     await renderApp(server)
     const log = screen.getByRole('log', { name: 'Chat with the Pilot' })
     const line = await within(log).findByRole('region', { name: 'Developer activity' })
@@ -217,7 +209,7 @@ describe('Running-last ordering', () => {
 
 describe('Commander chat activity', () => {
   it('loads the Commander’s own lines and keeps them live', async () => {
-    server = await startFixture({ 'chat.activity': (args) => ((args as { chatID: number }).chatID === 1 ? [{ ...COMMANDER_LINE, isRunning: false, tools: COMMANDER_LINE.tools.map((tool) => ({ ...tool, isFinished: true })) }] : []) })
+    await startFixture({ 'chat.activity': (args) => ((args as { chatID: number }).chatID === 1 ? [{ ...COMMANDER_LINE, isRunning: false, tools: COMMANDER_LINE.tools.map((tool) => ({ ...tool, isFinished: true })) }] : []) })
     await renderApp(server, 1)
     const log = screen.getByRole('log', { name: 'Chat with the Commander' })
     const line = await within(log).findByRole('region', { name: 'Commander activity' })

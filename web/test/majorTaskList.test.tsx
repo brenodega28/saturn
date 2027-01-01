@@ -1,17 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { useApp } from '../src/store'
-import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
+import { renderApp, server, startFixture } from './helpers'
 
 const at = '2026-12-28 15:00:00.000'
 
@@ -29,7 +21,7 @@ function finishedRun(runId: number, taskId: number) {
 }
 
 async function seedRoadmap() {
-  server = await startFixture({})
+  await startFixture({})
   await renderApp(server)
   server.pushChanges([
     ...task(80, 'Ship the roadmap', { isMajorTask: 1 }),

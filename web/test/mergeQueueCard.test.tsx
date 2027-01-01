@@ -1,21 +1,13 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { MergeQueueCard, shownMergeQueue } from '../src/components/MergeQueueCard'
 import type { MergeQueueEntry } from '../src/protocol'
 import { canRemoveFromMergeQueue, decodeLive, moveInMergeQueue, REMOVE_FROM_MERGE_QUEUE, MERGE_QUEUE_REORDER } from '../src/protocol'
 import { chatStage, STAGE_TITLES } from '../src/chats'
 import { selectRecords, useApp } from '../src/store'
-import type { FixtureServer } from './fixtureServer'
 import { upsert } from './fixtureServer'
-import { renderApp, startFixture } from './helpers'
-
-let server: FixtureServer | undefined
-
-afterEach(async () => {
-  await server?.stop()
-  server = undefined
-})
+import { renderApp, server, startFixture } from './helpers'
 
 function entry(id: number, title: string, state: MergeQueueEntry['state'], extra: Partial<MergeQueueEntry> = {}): MergeQueueEntry {
   return { id, projectId: 1, taskId: 100 + id, runId: 200 + id, ownerChatId: 3, title, state, position: id, conflictFiles: [], ...extra }
@@ -72,7 +64,7 @@ describe('Merge queue card', () => {
   })
 
   it('pins the card above the composer of the Commander chat and hides it when the queue empties', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server, 1)
     const chat = selectRecords(useApp.getState()).chats.find((item) => item.id === 1)
     expect(chat?.kind).toBe('chat')
@@ -89,7 +81,7 @@ describe('Merge queue card', () => {
   })
 
   it('labels a queued task Queued to merge in its stage', async () => {
-    server = await startFixture()
+    await startFixture()
     await renderApp(server, 70)
     server.pushChanges([
       upsert('task', 70, { projectId: 1, title: 'Tidy the footer', body: '', status: 'running', kind: 'task', parentChatId: 3, createdAt: '2026-11-25 14:59:00.000', updatedAt: '2026-11-25 15:05:00.000' }),
@@ -113,7 +105,7 @@ describe('Merge queue card', () => {
 
 describe('Remove from queue', () => {
   async function openQueue(handler: () => unknown) {
-    server = await startFixture({ [REMOVE_FROM_MERGE_QUEUE]: handler })
+    await startFixture({ [REMOVE_FROM_MERGE_QUEUE]: handler })
     await renderApp(server, 1)
     const chat = selectRecords(useApp.getState()).chats.find((item) => item.id === 1)!
     const base = { drivingRunIDs: [], waitingForCapacity: [], usageRevision: 3, mcpReady: true, startedAt: '2026-11-25T09:00:00Z', environment: { hostName: 'studio.local', homeDirectory: '/Users/dev', providerReady: true }, agents: [] }
@@ -173,7 +165,7 @@ describe('Reorder the queue', () => {
   })
 
   it('sends mergeQueue.reorder with the project and the new task order', async () => {
-    server = await startFixture({ [MERGE_QUEUE_REORDER]: () => ({}) })
+    await startFixture({ [MERGE_QUEUE_REORDER]: () => ({}) })
     await renderApp(server, 1)
     const chat = selectRecords(useApp.getState()).chats.find((item) => item.id === 1)!
     const base = { drivingRunIDs: [], waitingForCapacity: [], usageRevision: 3, mcpReady: true, startedAt: '2026-11-25T09:00:00Z', environment: { hostName: 'studio.local', homeDirectory: '/Users/dev', providerReady: true }, agents: [] }

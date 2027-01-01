@@ -1,7 +1,7 @@
 import Foundation
 import Yams
 
-public struct TestingExpectations: Sendable, Hashable, Codable {
+public struct TestingExpectations: SaturnConfigFile, Hashable {
     public static let fileName = "testing.yaml"
 
     public enum Expectation: String, Sendable, Hashable, Codable, CaseIterable {
@@ -73,12 +73,6 @@ public struct TestingExpectations: Sendable, Hashable, Codable {
 
     public var qaGuide: String {
         isYolo ? promptBlock : promptBlock + "\n\nVerify exactly these expectations: fail the check if one is missing, and don’t demand anything they don’t list."
-    }
-
-    public static var relativePath: String { "\(ProjectConfig.directoryName)/\(fileName)" }
-
-    public static func file(in repository: URL) -> URL {
-        ProjectConfig.directory(in: repository).appending(path: fileName)
     }
 
     public static func load(repository: URL) -> TestingExpectations? {

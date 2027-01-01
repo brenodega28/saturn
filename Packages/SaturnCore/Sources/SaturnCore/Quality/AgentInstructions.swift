@@ -199,12 +199,12 @@ extension AppDatabase {
             checks.checks.removeAll { $0.name == check.name }
             checks.checks.append(check)
             try ProjectConfigLoader.write(checks, repository: repository)
-            paths = ["\(ProjectConfig.directoryName)/\(ChecksConfig.fileName)"]
+            paths = [ChecksConfig.relativePath]
         case .protectedPath(let glob):
             var checks = ProjectConfigLoader.load(repository: repository).checks ?? ChecksConfig()
             if !checks.protectedPaths.contains(glob) { checks.protectedPaths.append(glob) }
             try ProjectConfigLoader.write(checks, repository: repository)
-            paths = ["\(ProjectConfig.directoryName)/\(ChecksConfig.fileName)"]
+            paths = [ChecksConfig.relativePath]
         }
         let subject = correction.text.count > 60 ? String(correction.text.prefix(57)) + "…" : correction.text
         try await sync()

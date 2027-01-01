@@ -98,7 +98,9 @@ public struct DocEntry: Sendable, Hashable, Identifiable, Codable {
     }
 }
 
-public struct DocsIndex: Sendable, Hashable, Codable {
+public struct DocsIndex: SaturnConfigFile, Hashable {
+    public static let fileName = "docs.yaml"
+
     public var docs: [DocEntry]
 
     public init(docs: [DocEntry] = []) {
@@ -219,98 +221,50 @@ private struct FileStamp: Hashable, Sendable {
     }
 }
 
-private struct AgentFileStamp: Hashable, Sendable {
+private struct StampedFile: Hashable, Sendable {
     let path: String
     let stamp: FileStamp
+
+    init(_ path: String) {
+        self.path = path
+        self.stamp = FileStamp.of(path)
+    }
+
+    var matchesDisk: Bool { FileStamp.of(path) == stamp }
 }
 
 private struct ConfigFingerprint: Hashable, Sendable {
-    let rootPath: String
-    let rolesPath: String
-    let docsPath: String
-    let checksPath: String
-    let reviewPath: String
-    let permissionsPath: String
-    let specsPath: String
-    let testingPath: String
-    let preferencesPath: String
-    let agentsDirPath: String
+    static let files: [any SaturnConfigFile.Type] = [
+        DocsIndex.self, ChecksConfig.self, ReviewPolicy.self, PermissionsConfig.self,
+        SpecsConfig.self, TestingExpectations.self, ProjectPreferences.self,
+    ]
 
-    let root: FileStamp
-    let docs: FileStamp
-    let checks: FileStamp
-    let review: FileStamp
-    let permissions: FileStamp
-    let specs: FileStamp
-    let testing: FileStamp
-    let preferences: FileStamp
-    let agentsDir: FileStamp
-    let agents: [AgentFileStamp]
+    let root: StampedFile
+    let rolesPath: String
+    let contents: [StampedFile]
 
     func matchesDisk() -> Bool {
-        let currentRoot = FileStamp.of(rootPath)
-        guard currentRoot == root else { return false }
-        guard root.isDirectory else { return true }
-        guard !FileStamp.of(rolesPath).exists else { return false }
-        guard FileStamp.of(docsPath) == docs,
-              FileStamp.of(checksPath) == checks,
-              FileStamp.of(reviewPath) == review,
-              FileStamp.of(permissionsPath) == permissions,
-              FileStamp.of(specsPath) == specs,
-              FileStamp.of(testingPath) == testing,
-              FileStamp.of(preferencesPath) == preferences,
-              FileStamp.of(agentsDirPath) == agentsDir else { return false }
-        for agent in agents {
-            if FileStamp.of(agent.path) != agent.stamp { return false }
-        }
-        return true
+        guard root.matchesDisk else { return false }
+        guard root.stamp.isDirectory else { return true }
+        return !FileStamp.of(rolesPath).exists && contents.allSatisfy(\.matchesDisk)
     }
 
     static func capture(rootPath: String) -> ConfigFingerprint? {
         let rolesPath = rootPath + "/\(RoleMigration.rolesFolderName)"
-        let docsPath = rootPath + "/docs.yaml"
-        let checksPath = rootPath + "/\(ChecksConfig.fileName)"
-        let reviewPath = rootPath + "/\(ReviewPolicy.fileName)"
-        let permissionsPath = rootPath + "/\(PermissionsConfig.fileName)"
-        let specsPath = rootPath + "/\(SpecsConfig.fileName)"
-        let testingPath = rootPath + "/\(TestingExpectations.fileName)"
-        let preferencesPath = rootPath + "/\(ProjectPreferences.fileName)"
-        let agentsDirPath = rootPath + "/\(AgentProfile.directoryName)"
-
-        let root = FileStamp.of(rootPath)
-        guard root.isDirectory else {
-            return ConfigFingerprint(
-                rootPath: rootPath, rolesPath: rolesPath, docsPath: docsPath, checksPath: checksPath,
-                reviewPath: reviewPath, permissionsPath: permissionsPath, specsPath: specsPath,
-                testingPath: testingPath, preferencesPath: preferencesPath, agentsDirPath: agentsDirPath,
-                root: root, docs: .missing, checks: .missing, review: .missing,
-                permissions: .missing, specs: .missing, testing: .missing,
-                preferences: .missing, agentsDir: .missing, agents: []
-            )
+        let root = StampedFile(rootPath)
+        guard root.stamp.isDirectory else {
+            return ConfigFingerprint(root: root, rolesPath: rolesPath, contents: [])
         }
         if FileStamp.of(rolesPath).exists {
             return nil
         }
-        let agentsDir = FileStamp.of(agentsDirPath)
-        let agents = agentsDir.isDirectory ? agentFileStamps(in: agentsDirPath) : []
-        return ConfigFingerprint(
-            rootPath: rootPath, rolesPath: rolesPath, docsPath: docsPath, checksPath: checksPath,
-            reviewPath: reviewPath, permissionsPath: permissionsPath, specsPath: specsPath,
-            testingPath: testingPath, preferencesPath: preferencesPath, agentsDirPath: agentsDirPath,
-            root: root,
-            docs: FileStamp.of(docsPath),
-            checks: FileStamp.of(checksPath),
-            review: FileStamp.of(reviewPath),
-            permissions: FileStamp.of(permissionsPath),
-            specs: FileStamp.of(specsPath),
-            testing: FileStamp.of(testingPath),
-            preferences: FileStamp.of(preferencesPath),
-            agentsDir: agentsDir,
-            agents: agents
-        )
+        let agentsDirectory = StampedFile(rootPath + "/\(AgentProfile.directoryName)")
+        let agents = agentsDirectory.stamp.isDirectory ? agentFileStamps(in: agentsDirectory.path) : []
+        let files = files.map { StampedFile(rootPath + "/\($0.fileName)") }
+        return ConfigFingerprint(root: root, rolesPath: rolesPath, contents: files + [agentsDirectory] + agents)
     }
 
-    private static func agentFileStamps(in directoryPath: String) -> [AgentFileStamp] {
+    private static func agentFileStamps(in directoryPath: String) -> [StampedFile] {
         guard let dir = directoryPath.withCString({ opendir($0) }) else { return [] }
         defer { closedir(dir) }
         var names: [String] = []
@@ -324,10 +278,7 @@ private struct ConfigFingerprint: Hashable, Sendable {
             names.append(name)
         }
         names.sort()
-        return names.map { name in
-            let path = directoryPath + "/" + name
-            return AgentFileStamp(path: path, stamp: FileStamp.of(path))
-        }
+        return names.map { StampedFile(directoryPath + "/" + $0) }
     }
 
     private static func isYAMLFileName(_ name: String) -> Bool {
@@ -410,7 +361,7 @@ public enum ProjectConfigLoader {
         let rootPath = cacheKey == "/" ? "/\(ProjectConfig.directoryName)" : "\(cacheKey)/\(ProjectConfig.directoryName)"
         let fingerprintBefore = ConfigFingerprint.capture(rootPath: rootPath)
         let canonicalRepo = realPath(of: repository)
-        if let fingerprintBefore, !fingerprintBefore.root.isDirectory {
+        if let fingerprintBefore, !fingerprintBefore.root.stamp.isDirectory {
             let empty = ProjectConfig()
             if ConfigFingerprint.capture(rootPath: rootPath) == fingerprintBefore {
                 cache.withLock { $0.store(key: cacheKey, canonicalRepo: canonicalRepo, fingerprint: fingerprintBefore, config: empty) }
@@ -435,64 +386,31 @@ public enum ProjectConfigLoader {
         }
 
         let agents: [AgentProfile] = yamlFiles(in: root.appending(path: AgentProfile.directoryName)).compactMap { file in
-            decode(AgentProfile.self, file: file, relativeTo: repository, issues: &issues).map { profile in
+            decode(AgentProfile.self, file: file, relativeTo: repository, issues: &issues).value.map { profile in
                 var profile = profile
                 profile.id = file.deletingPathExtension().lastPathComponent
                 return profile
             }
         }
 
-        let docsFile = root.appending(path: "docs.yaml")
-        let docsText: String?
-        let docs: DocsIndex
-        if FileManager.default.fileExists(atPath: docsFile.path) {
-            let result = decodeWithText(DocsIndex.self, file: docsFile, relativeTo: repository, issues: &issues)
-            docsText = result.text
-            docs = result.value ?? DocsIndex()
-        } else {
-            docsText = nil
-            docs = DocsIndex()
-        }
+        let docs = read(DocsIndex.self, in: repository, issues: &issues)
+        let checks = read(ChecksConfig.self, in: repository, issues: &issues).value
+        let review = read(ReviewPolicy.self, in: repository, issues: &issues).value
 
-        let checksFile = ChecksConfig.file(in: repository)
-        let checks = FileManager.default.fileExists(atPath: checksFile.path)
-            ? decode(ChecksConfig.self, file: checksFile, relativeTo: repository, issues: &issues)
-            : nil
-
-        let reviewFile = ReviewPolicy.file(in: repository)
-        let review = FileManager.default.fileExists(atPath: reviewFile.path)
-            ? decode(ReviewPolicy.self, file: reviewFile, relativeTo: repository, issues: &issues) ?? ReviewPolicy()
-            : ReviewPolicy()
-
-        let permissionsFile = PermissionsConfig.file(in: repository)
-        var permissionsText: String?
-        let permissions: PermissionsConfig
-        if FileManager.default.fileExists(atPath: permissionsFile.path) {
-            let result = decodeWithText(PermissionsConfig.self, file: permissionsFile, relativeTo: repository, issues: &issues)
-            permissionsText = result.text
-            if !ranRoleMigration, let decoded = result.value, let migrated = PushPermissionMigration.migrated(decoded) {
-                do {
-                    try write(migrated, repository: repository)
-                    permissions = migrated
-                    permissionsText = try? String(contentsOf: permissionsFile, encoding: .utf8)
-                    notices = [PushPermissionMigration.notice]
-                    RoleMigration.keep(notices, for: repository)
-                } catch {
-                    issues.insert(ConfigIssue(file: ProjectConfig.directoryName, message: "Couldn’t migrate roles to agent kinds: \(error.localizedDescription)"), at: 0)
-                    permissions = decoded
-                }
-            } else {
-                permissions = result.value ?? PermissionsConfig()
+        var permissions = read(PermissionsConfig.self, in: repository, issues: &issues)
+        if !ranRoleMigration, let migrated = permissions.value.flatMap(PushPermissionMigration.migrated) {
+            do {
+                try write(migrated, repository: repository)
+                permissions = (migrated, try? String(contentsOf: PermissionsConfig.file(in: repository), encoding: .utf8))
+                notices = [PushPermissionMigration.notice]
+                RoleMigration.keep(notices, for: repository)
+            } catch {
+                issues.insert(ConfigIssue(file: ProjectConfig.directoryName, message: "Couldn’t migrate roles to agent kinds: \(error.localizedDescription)"), at: 0)
             }
-        } else {
-            permissions = PermissionsConfig()
         }
 
-        let specs = loadSpecs(repository: repository, issues: &issues)
-        let testingFile = TestingExpectations.file(in: repository)
-        let testing = FileManager.default.fileExists(atPath: testingFile.path)
-            ? decode(TestingExpectations.self, file: testingFile, relativeTo: repository, issues: &issues)
-            : nil
+        let specs = read(SpecsConfig.self, in: repository, issues: &issues).value
+        let testing = read(TestingExpectations.self, in: repository, issues: &issues).value
         issues += testing?.problems.map { ConfigIssue(file: TestingExpectations.relativePath, message: $0) } ?? []
 
         let preferencesFile = ProjectPreferences.file(in: repository)
@@ -501,13 +419,14 @@ public enum ProjectConfigLoader {
 
         let legacyFiles = LegacyAgentNames.files(
             preferencesText: preferencesText,
-            permissionsText: permissionsText,
-            docsText: docsText
+            permissionsText: permissions.text,
+            docsText: docs.text
         )
 
         var config = ProjectConfig(
-            agents: agents, docs: docs, checks: checks, review: review, permissions: permissions,
-            preferences: preferences, specs: specs, testing: testing, issues: issues, migrationNotices: notices,
+            agents: agents, docs: docs.value ?? DocsIndex(), checks: checks, review: review ?? ReviewPolicy(),
+            permissions: permissions.value ?? PermissionsConfig(),
+            preferences: preferences, specs: specs ?? SpecsConfig(), testing: testing, issues: issues, migrationNotices: notices,
             legacyAgentNameFiles: legacyFiles
         )
         config.issues += ConfigValidator.validate(config)
@@ -524,40 +443,14 @@ public enum ProjectConfigLoader {
         invalidateCache(for: repository)
     }
 
-    public static func write(_ docs: DocsIndex, repository: URL) throws {
-        try writeYAML(docs, to: ProjectConfig.directory(in: repository).appending(path: "docs.yaml"))
-        invalidateCache(for: repository)
-    }
-
-    public static func write(_ checks: ChecksConfig, repository: URL) throws {
-        try writeYAML(checks, to: ChecksConfig.file(in: repository))
-        invalidateCache(for: repository)
-    }
-
-    public static func write(_ permissions: PermissionsConfig, repository: URL) throws {
-        try writeYAML(permissions, to: PermissionsConfig.file(in: repository))
-        invalidateCache(for: repository)
-    }
-
-    public static func write(_ review: ReviewPolicy, repository: URL) throws {
-        try writeYAML(review, to: ReviewPolicy.file(in: repository))
-        invalidateCache(for: repository)
-    }
-
-    public static func write(_ specs: SpecsConfig, repository: URL) throws {
-        try writeYAML(specs, to: SpecsConfig.file(in: repository))
+    public static func write<File: SaturnConfigFile>(_ value: File, repository: URL) throws {
+        try writeYAML(value, to: File.file(in: repository))
         invalidateCache(for: repository)
     }
 
     public static func loadSpecs(repository: URL) -> SpecsConfig {
         var issues: [ConfigIssue] = []
-        return loadSpecs(repository: repository, issues: &issues)
-    }
-
-    private static func loadSpecs(repository: URL, issues: inout [ConfigIssue]) -> SpecsConfig {
-        let file = SpecsConfig.file(in: repository)
-        guard FileManager.default.fileExists(atPath: file.path) else { return SpecsConfig() }
-        return decode(SpecsConfig.self, file: file, relativeTo: repository, issues: &issues) ?? SpecsConfig()
+        return read(SpecsConfig.self, in: repository, issues: &issues).value ?? SpecsConfig()
     }
 
     static func install(from bundle: URL, repository: URL) throws {
@@ -606,11 +499,13 @@ public enum ProjectConfigLoader {
         realPath(of: file).replacingOccurrences(of: realPath(of: repository) + "/", with: "")
     }
 
-    private static func decode<T: Decodable>(_ type: T.Type, file: URL, relativeTo repository: URL, issues: inout [ConfigIssue]) -> T? {
-        decodeWithText(type, file: file, relativeTo: repository, issues: &issues).value
+    private static func read<File: SaturnConfigFile>(_ type: File.Type, in repository: URL, issues: inout [ConfigIssue]) -> (value: File?, text: String?) {
+        let file = File.file(in: repository)
+        guard FileManager.default.fileExists(atPath: file.path) else { return (nil, nil) }
+        return decode(type, file: file, relativeTo: repository, issues: &issues)
     }
 
-    private static func decodeWithText<T: Decodable>(_ type: T.Type, file: URL, relativeTo repository: URL, issues: inout [ConfigIssue]) -> (value: T?, text: String?) {
+    private static func decode<T: Decodable>(_ type: T.Type, file: URL, relativeTo repository: URL, issues: inout [ConfigIssue]) -> (value: T?, text: String?) {
         let name = relativePath(of: file, in: repository)
         let text: String
         do {
@@ -646,10 +541,9 @@ public enum ProjectConfigLoader {
 public enum ConfigValidator {
     public static func validate(_ config: ProjectConfig) -> [ConfigIssue] {
         var issues: [ConfigIssue] = []
-        issues += ReviewPolicy.validate(config.review).map { ConfigIssue(file: "\(ProjectConfig.directoryName)/\(ReviewPolicy.fileName)", message: $0) }
+        issues += ReviewPolicy.validate(config.review).map { ConfigIssue(file: ReviewPolicy.relativePath, message: $0) }
         if let checks = config.checks {
-            let file = "\(ProjectConfig.directoryName)/\(ChecksConfig.fileName)"
-            issues += ChecksConfig.validate(checks).map { ConfigIssue(file: file, message: $0) }
+            issues += ChecksConfig.validate(checks).map { ConfigIssue(file: ChecksConfig.relativePath, message: $0) }
         }
 
         for profile in config.agents {

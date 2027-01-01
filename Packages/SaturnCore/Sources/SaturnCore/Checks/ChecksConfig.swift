@@ -52,7 +52,7 @@ public struct CheckDefinition: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
-public struct ChecksConfig: Sendable, Hashable, Codable {
+public struct ChecksConfig: SaturnConfigFile, Hashable {
     public static let fileName = "checks.yaml"
     public static let defaultMaxRounds = 2
 
@@ -106,10 +106,6 @@ public struct ChecksConfig: Sendable, Hashable, Codable {
 
     public var editChecks: [CheckDefinition] {
         checks.filter(\.onEdit)
-    }
-
-    public static func file(in repository: URL) -> URL {
-        ProjectConfig.directory(in: repository).appending(path: fileName)
     }
 
     static func validate(_ config: ChecksConfig) -> [String] {

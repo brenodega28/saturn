@@ -1,7 +1,7 @@
 import Foundation
 import Yams
 
-public struct ProjectPreferences: Sendable, Hashable, Codable {
+public struct ProjectPreferences: SaturnConfigFile, Hashable {
     public static let fileName = "project.yaml"
     public static let defaultBranchPrefix = "crew"
 
@@ -116,10 +116,6 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
         return trimmed.isEmpty ? defaultBranchPrefix : trimmed
     }
 
-    public static func file(in repository: URL) -> URL {
-        ProjectConfig.directory(in: repository).appending(path: fileName)
-    }
-
     public static func load(repository: URL) -> ProjectPreferences {
         guard let text = try? String(contentsOf: file(in: repository), encoding: .utf8) else { return ProjectPreferences() }
         return parse(text)
@@ -127,13 +123,6 @@ public struct ProjectPreferences: Sendable, Hashable, Codable {
 
     public static func parse(_ text: String) -> ProjectPreferences {
         (try? YAMLDecoder().decode(ProjectPreferences.self, from: text)) ?? ProjectPreferences()
-    }
-}
-
-extension ProjectConfigLoader {
-    public static func write(_ preferences: ProjectPreferences, repository: URL) throws {
-        try writeYAML(preferences, to: ProjectPreferences.file(in: repository))
-        invalidateCache(for: repository)
     }
 }
 

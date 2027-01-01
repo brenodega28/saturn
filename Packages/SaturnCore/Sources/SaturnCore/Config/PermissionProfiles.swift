@@ -118,7 +118,7 @@ public struct PermissionProfileDefinition: Sendable, Hashable, Codable, Identifi
     }
 }
 
-public struct PermissionsConfig: Sendable, Hashable, Codable {
+public struct PermissionsConfig: SaturnConfigFile, Hashable {
     public static let fileName = "permissions.yaml"
     public static let defaultProfileID = "default"
 
@@ -211,10 +211,6 @@ public struct PermissionsConfig: Sendable, Hashable, Codable {
         )
     }
 
-
-    public static func file(in repository: URL) -> URL {
-        ProjectConfig.directory(in: repository).appending(path: fileName)
-    }
 }
 
 public struct PermissionPolicy: Sendable, Hashable {

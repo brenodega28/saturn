@@ -199,7 +199,7 @@ public enum RiskTier: String, Sendable, Hashable, Codable, CaseIterable, Compara
     }
 }
 
-public struct ReviewPolicy: Sendable, Hashable, Codable {
+public struct ReviewPolicy: SaturnConfigFile, Hashable {
     public static let fileName = "review.yaml"
 
     public struct SizeGuard: Sendable, Hashable, Codable {
@@ -374,10 +374,6 @@ public struct ReviewPolicy: Sendable, Hashable, Codable {
         self.riskTiers = try container.decodeIfPresent(RiskTiers.self, forKey: .riskTiers) ?? RiskTiers()
         self.reviewer = try container.decodeIfPresent(Reviewer.self, forKey: .reviewer) ?? Reviewer()
         self.evidence = try container.decodeIfPresent(Evidence.self, forKey: .evidence) ?? Evidence()
-    }
-
-    public static func file(in repository: URL) -> URL {
-        ProjectConfig.directory(in: repository).appending(path: fileName)
     }
 
     static func validate(_ policy: ReviewPolicy) -> [String] {

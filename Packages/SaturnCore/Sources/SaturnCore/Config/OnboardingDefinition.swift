@@ -34,7 +34,7 @@ public struct OnboardingDefinition: Sendable, Hashable, Codable {
     }
 }
 
-public struct OnboardingRecord: Sendable, Hashable, Codable {
+public struct OnboardingRecord: SaturnConfigFile, Hashable {
     public static let fileName = "onboarding.yaml"
 
     public var version: Int
@@ -61,12 +61,6 @@ public struct OnboardingRecord: Sendable, Hashable, Codable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(version, forKey: .version)
         try container.encode(completedAt.formatted(.iso8601), forKey: .completedAt)
-    }
-
-    public static var relativePath: String { "\(ProjectConfig.directoryName)/\(fileName)" }
-
-    public static func file(in repository: URL) -> URL {
-        ProjectConfig.directory(in: repository).appending(path: fileName)
     }
 
     public static func load(repository: URL) -> OnboardingRecord? {

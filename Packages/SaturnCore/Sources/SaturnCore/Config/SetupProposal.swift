@@ -221,7 +221,7 @@ public struct SetupProposal: Sendable, Hashable, Codable {
         func yaml<T: Encodable>(_ value: T) -> String { (try? ProjectConfigLoader.encodeYAML(value)) ?? "" }
         var entries: [(String, String)] = [
             ("\(specFolder)/\(Self.missionFileName)", mission + "\n"),
-            ("\(ProjectConfig.directoryName)/\(SpecsConfig.fileName)", yaml(SpecsConfig(folder: specFolder))),
+            (SpecsConfig.relativePath, yaml(SpecsConfig(folder: specFolder))),
         ]
         entries += agents.map { (AgentProfile.relativePath(id: $0.id), yaml($0)) }
         entries.append((AgentInstructions.fileName, AgentInstructions.mergeSections(agentsMd.sections, repository: repository)))

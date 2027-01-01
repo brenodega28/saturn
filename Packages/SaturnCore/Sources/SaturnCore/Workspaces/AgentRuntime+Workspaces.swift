@@ -191,11 +191,17 @@ extension AgentRuntime {
             environment["PORT"] = String(port)
             environment["SATURN_PORT"] = String(port)
         }
-        return environment
+        return Self.mayAskToPush(agent.kind) ? environment : try blockingPushes(projectId: agent.projectId, in: environment)
+    }
+
+    private func blockingPushes(projectId: Int64, in environment: [String: String]) throws -> [String: String] {
+        guard let project = try database.project(id: projectId), !project.isGlobal, !project.isRemote else { return environment }
+        return try PushBlock(settingsFile: paths.agentPushBlock).environment(blocking: project.url, in: environment)
     }
 
     func setupEnvironment(projectId: Int64) -> [String: String] {
-        setupEnvironment().merging(projectVariables(projectId: projectId)) { _, project in project }
+        let environment = setupEnvironment().merging(projectVariables(projectId: projectId)) { _, project in project }
+        return (try? blockingPushes(projectId: projectId, in: environment)) ?? environment
     }
 
     func projectVariables(projectId: Int64) -> [String: String] {

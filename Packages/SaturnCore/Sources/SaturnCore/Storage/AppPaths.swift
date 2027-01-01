@@ -38,6 +38,8 @@ public struct AppPaths: Sendable {
 
     public var daemonLog: URL { root.appending(path: "saturnd.log") }
 
+    var agentPushBlock: URL { root.appending(path: "agent-push-block.gitconfig") }
+
     public var daemonBuild: URL { root.appending(path: "daemon-build.json") }
 
     public var replicasDirectory: URL {

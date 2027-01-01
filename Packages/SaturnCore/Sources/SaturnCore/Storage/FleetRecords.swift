@@ -53,8 +53,13 @@ public struct RemoteTaskRef: Codable, Sendable, Hashable, FetchableRecord, AutoI
 
     public var hostName: String { SSHDestination.displayName(destination) }
 
-    public var link: String {
-        ChatLink(requestID: remoteTaskId, daemon: DaemonID(uuidString: daemonId)).url.absoluteString
+    public var link: String { crossDaemonTask.link }
+
+    var crossDaemonTask: CrossDaemonTask {
+        CrossDaemonTask(
+            daemon: daemonId.lowercased(), taskID: remoteTaskId, originChatID: originChatId, title: title,
+            label: "in \(projectName) · SSH · \(hostName)", machine: hostName, runsOn: "\(hostName)’s daemon", lastState: lastState
+        )
     }
 }
 

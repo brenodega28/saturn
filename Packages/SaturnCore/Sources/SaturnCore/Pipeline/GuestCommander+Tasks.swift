@@ -32,7 +32,7 @@ extension GuestCommander {
             originChatID: chatId, machineName: machine.name, projectName: (try? database.project(id: chat.projectId))??.name ?? "", createdAt: .now
         )
         state.machineTasks.append(task)
-        note(Self.createdNote(task), in: chat)
+        note(Self.crossDaemonTask(task, machine: task.machineName).createdNote, in: chat)
         return task
     }
 
@@ -45,16 +45,11 @@ extension GuestCommander {
         machine(task.daemon, projectId: task.homeProjectID)?.name ?? task.machineName
     }
 
-    static func label(_ task: MachineTask, machine name: String) -> String {
-        "in \(task.projectName) · \(name)"
-    }
-
-    static func link(_ task: MachineTask) -> String {
-        ChatLink(requestID: task.taskID, daemon: task.daemon).url.absoluteString
-    }
-
-    static func createdNote(_ task: MachineTask) -> String {
-        "Created task “\(task.title)” \(label(task, machine: task.machineName)) — \(link(task))"
+    static func crossDaemonTask(_ task: MachineTask, machine name: String) -> CrossDaemonTask {
+        CrossDaemonTask(
+            daemon: task.daemon.uuidString.lowercased(), taskID: task.taskID, originChatID: task.originChatID, title: task.title,
+            label: "in \(task.projectName) · \(name)", machine: name, runsOn: name, lastState: task.lastState
+        )
     }
 
     func taskLines(originChatId: Int64) async -> [String] {
@@ -65,24 +60,10 @@ extension GuestCommander {
             let removed = hosted.first.map(isRemoved) ?? true
             let summaries = removed ? nil : try? await services.router?.send(ChatCommands.TaskSummaries(taskIds: hosted.map(\.taskID)), to: daemon)
             for task in hosted {
-                let name = currentName(task)
-                let head = "- task \(task.taskID) “\(task.title)” \(Self.label(task, machine: name)), daemon \(daemon.uuidString.lowercased()): "
-                if removed {
-                    lines.append(head + "\(name) was removed from this project, so this task is read-only; last report \(task.lastState ?? "none")")
-                    continue
-                }
-                guard let summaries else {
-                    lines.append(head + "\(name) is unreachable; last report \(task.lastState ?? "none")")
-                    continue
-                }
-                guard let summary = summaries.first(where: { $0.taskId == task.taskID }) else {
-                    lines.append(head + "gone from \(name)")
-                    continue
-                }
-                var fields = ["status \(summary.status)", "stage \(summary.stage)"]
-                if let step = summary.step { fields.append("step “\(step)”") }
-                fields.append("cost \(summary.cost.formatted(.currency(code: "USD")))")
-                lines.append(head + fields.joined(separator: "; "))
+                let remote = Self.crossDaemonTask(task, machine: currentName(task))
+                lines.append(removed
+                    ? remote.line("\(remote.machine) was removed from this project, so this task is read-only; \(remote.lastReport)")
+                    : remote.line(from: summaries))
             }
         }
         return lines
@@ -131,33 +112,7 @@ extension GuestCommander {
     }
 
     func post(_ report: TaskReportState, for task: MachineTask) {
-        guard let chat = try? database.task(id: task.originChatID) else { return }
-        let name = currentName(task)
-        let label = Self.label(task, machine: name)
-        _ = try? database.insert(ChatMessage(
-            projectId: chat.projectId, taskId: task.originChatID, kind: .note, text: "Task “\(task.title)” \(label) \(report.phrase) — \(Self.link(task))",
-            title: "\(RemoteTaskReports.marker):\(task.daemon.uuidString.lowercased()):\(task.taskID):\(report.rawValue)", createdAt: .now
-        ))
-        guard report.wakesCommanderForRemoteTask else { return }
-        chatSession.wakeCommander(chat, with: Self.commanderPrompt(task, machine: name, state: report))
-    }
-
-    static func commanderPrompt(_ task: MachineTask, machine name: String, state: TaskReportState) -> String {
-        let daemon = task.daemon.uuidString.lowercased()
-        let update = "Saturn task update (not written by the user): task \(task.taskID) “\(task.title)” \(label(task, machine: name)) \(state.phrase). Link: \(link(task))"
-        guard state != .finished else {
-            return update + "\n" + TaskReport.finishedFollowUp(readChat: "`\(HandoffTool.readChat.qualifiedName)` (pass daemon \(daemon))")
-        }
-        if state == .failed {
-            return update + "\nIt runs on \(name) (daemon \(daemon)). " + TaskReport.failedFollowUp(
-                readChat: "`\(HandoffTool.readChat.qualifiedName)` (pass daemon \(daemon))",
-                messageTask: "`\(HandoffTool.messageTask.qualifiedName)` (pass daemon \(daemon))"
-            )
-        }
-        return """
-        \(update)
-        It runs on \(name) (daemon \(daemon)) and its Pilot handles the work. Check it with `\(HandoffTool.listTasks.qualifiedName)` or `\(HandoffTool.readChat.qualifiedName)` (pass that daemon), pass instructions with `\(HandoffTool.messageTask.qualifiedName)` (pass that daemon), and tell the user briefly when it matters to them.
-        """
+        Self.crossDaemonTask(task, machine: currentName(task)).report(report, database: database, chatSession: chatSession)
     }
 }
 

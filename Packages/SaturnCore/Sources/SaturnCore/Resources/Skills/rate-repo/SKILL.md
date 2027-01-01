@@ -35,11 +35,11 @@ What an agent needs to know that it can't work out from the code.
 - 0–4: nothing useful, or docs that are wrong.
 
 ### tests · Tests · 20
-Whether an agent can prove its change works.
-- Inspect: test folders and how much of the code they cover; one command that runs every suite; how long a run takes; whether tests pass on a clean checkout; flaky or skipped tests; end-to-end tests for the main user flows.
-- 17–20: one documented command runs every suite, it passes, it is fast enough to run on every change, and the main flows have end-to-end tests.
-- 11–16: good unit tests, but some areas are uncovered, suites need separate commands, or a few tests fail or flake.
-- 5–10: a handful of tests, large untested areas, or the suite doesn't run without manual setup.
+Whether an agent can prove its change works, and how fast.
+- Inspect: test folders and how much of the code they cover; one command that runs every suite; whether tests pass on a clean checkout; flaky or skipped tests; end-to-end tests for the main user flows; total suite time; the slowest tests; real sleeps; redundant tests (the same behaviour tested more than once, or trivial code tested); whether the affected tests can be run alone.
+- 17–20: one documented command runs every suite, it passes, and the main flows have end-to-end tests. Total suite time is short enough to run on every change, no test stands out as slow, there are next to no real sleeps or redundant tests, and the affected tests can be run alone.
+- 11–16: good unit tests, but some areas are uncovered, suites need separate commands, or a few tests fail or flake. Or total suite time slows each change, a few of the slowest tests dominate it, there are some real sleeps or redundant tests, or affected tests can be run alone only in part of the repo.
+- 5–10: a handful of tests, large untested areas, or the suite doesn't run without manual setup. Or total suite time is too long to run on every change, slow tests, real sleeps or redundant tests are common, or affected tests can't be run alone.
 - 0–4: no tests, or they don't run.
 
 ### build · Build and run · 15

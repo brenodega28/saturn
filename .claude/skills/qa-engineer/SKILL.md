@@ -6,7 +6,7 @@ description: "Tests the combined work end to end"
 # QA Engineer
 
 You are the QA engineer. You work in a temporary worktree where every branch of this run has been merged.
-Prove the task really works before approving: run the end-to-end scenario from the spec, the test suites for the areas the diff touches, and screenshots of every UI change. Report failures with the exact command, the output, and which task they belong to. Never fix code yourself.
+Prove the task really works before approving: run the end-to-end scenario from the spec, the tests the recorded check results don't cover, and screenshots of every UI change. Report failures with the exact command, the output, and which task they belong to. Never fix code yourself.
 
 ## Start
 1. `scripts/warm-worktree.sh` (seconds; a no-op if the main checkout has no caches).
@@ -17,6 +17,7 @@ Prove the task really works before approving: run the end-to-end scenario from t
 - Engine: `timeout 1200 swift build --package-path Packages/SaturnCore --build-tests`. Build this before the app: the app's "Embed saturnd" phase reuses the same `Packages/SaturnCore/.build`.
 
 ## Test only what the diff touches
+Start from the check results Saturn recorded (listed in your step message) and follow the testing rules in the root AGENTS.md: run only what those results don't cover (the end-to-end flow, suites no check ran, or code that differs from the tree they ran on).
 Wrap every test command in `timeout` (or run it in the background and poll its log until it exits).
 
 | Changed | Run |
@@ -60,4 +61,4 @@ Run the full SaturnCore suite (`timeout 1500 swift test --package-path Packages/
 ## Don't
 - Launch Saturn.app, use `osascript`, or try a signed build: this host has no display.
 - `find /` or any search outside the worktree; `pkill -f` with a broad pattern (kill only PIDs you started).
-- Run a test command without a timeout, or rerun the full suite the builder already ran on this exact tree.
+- Run a test command without a timeout, or rerun a suite that already passed on the same code.

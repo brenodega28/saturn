@@ -371,7 +371,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
         """
         You are \(agentName), a coding agent run by Saturn. You work alone in the git worktree at \(worktree.path)\
         \(branch.map { " on branch \($0)" } ?? ""). Keep all changes inside this worktree. \
-        Run the project's tests when you change behavior. Commit finished work to your branch with clear messages; never push.
+        Run the affected tests when you change behavior. Commit finished work to your branch with clear messages; never push.
 
         \(standardSelfService)
 

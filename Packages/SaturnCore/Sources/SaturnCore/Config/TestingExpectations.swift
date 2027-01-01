@@ -10,7 +10,7 @@ public struct TestingExpectations: SaturnConfigFile, Hashable {
 
         var requirement: String {
             switch self {
-            case .unit: "Unit tests for new logic."
+            case .unit: "New or changed behaviour covered by unit tests; an existing or extended test counts."
             case .integration: "Integration tests against real dependencies (database, services), not mocks."
             case .e2e: "End-to-end tests of the user flow the change touches."
             case .screenshots: "For UI changes, screenshots attached with `\(HandoffTool.attachEvidence.qualifiedName)`."
@@ -64,7 +64,7 @@ public struct TestingExpectations: SaturnConfigFile, Hashable {
         if isYolo {
             lines.append("This project is in yolo mode: nothing is required beyond the project’s checks.")
         } else {
-            lines.append("Every change must include:")
+            lines.append("Every change must satisfy:")
             lines += expectations.map { "- \($0.requirement)" }
         }
         if let notes { lines.append(notes) }
@@ -72,7 +72,7 @@ public struct TestingExpectations: SaturnConfigFile, Hashable {
     }
 
     public var qaGuide: String {
-        isYolo ? promptBlock : promptBlock + "\n\nVerify exactly these expectations: fail the check if one is missing, and don’t demand anything they don’t list."
+        isYolo ? promptBlock : promptBlock + "\n\nVerify exactly these expectations: fail the check if one is missing, and don’t demand anything they don’t list. Don’t fail it only because no new test was added."
     }
 
     public static func load(repository: URL) -> TestingExpectations? {

@@ -154,7 +154,7 @@ extension AgentRunDriver {
         let files = checkout.files.isEmpty
             ? "The latest \(checkout.base) merged in cleanly, so check that both changes still work together."
             : "Conflicts in: \(checkout.files.joined(separator: ", "))."
-        let steps = "Resolve them, run the touched suites (with timeouts) and builds, commit, then call `\(HandoffTool.requeueMerge.qualifiedName)` with task_id \(taskID), a summary and the commands you ran, and finally `\(HandoffTool.reportToCommander.qualifiedName)`."
+        let steps = "Resolve them, run only the tests the conflicting files affect (with timeouts) and the builds, commit, then call `\(HandoffTool.requeueMerge.qualifiedName)` with task_id \(taskID), a summary and the commands you ran, and finally `\(HandoffTool.reportToCommander.qualifiedName)`."
         let place = "Worktree \(checkout.path.path) on branch \(checkout.branch), with \(checkout.base) merged in. \(files)"
         guard let session = runtime.session(for: agent), let project = try runtime.database.project(id: agent.projectId), !project.isGlobal,
               session.agent.worktreeURL.map(realPath(of:)) != realPath(of: checkout.path) else {

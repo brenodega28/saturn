@@ -42,12 +42,18 @@ Saturn's own source: the native macOS ADE (agentic development environment), its
 
 ## Testing
 
-Every change must include:
+Every change must satisfy:
 
 - **End-to-end tests of the user flow**: exercise the full flow the spec describes, across app, daemon and web client where they're involved.
 - **Use the app**: build (`xcodegen generate`, then the unsigned agent build above) and use the changed feature; on a host without a display, exercise it through the daemon, `npm run demo` or `scripts/render-view` instead of launching Saturn.
 - **Screenshots** of every UI change, attached as evidence: light and dark for the macOS app (`scripts/render-view`), phone width for `web/` (`npm run screenshots`).
 
-Also add unit tests for new logic and keep the suites green: `swift test --package-path Packages/SaturnCore` and, in `web/`, `npm test`.
+Testing rules:
 
-QA runs only the suites for the areas the diff touches (map in `.claude/skills/qa-engineer/SKILL.md`), each under `timeout`, and the full SaturnCore suite only when its tree differs from what the builder tested (several branches merged, or main moved).
+- Test each behaviour once, at the cheapest level that can catch it breaking; an existing or extended test counts. Extend or parameterize one before adding another, and skip trivial code (getters, constants, plain forwarding, wording).
+- No real sleeps: wait on a condition or use a fake clock. Real processes and network only in end-to-end tests.
+- While building, run only the affected tests. Edit a test when behaviour changes, without losing coverage.
+- Reviewers pin redundant, trivial or slow tests and uncovered behaviour; a test edit is a defect only when it loses coverage.
+- QA starts from the check results Saturn recorded, runs only what they don't cover and never reruns a suite that passed on the same code.
+
+Keep the suites green: `swift test --package-path Packages/SaturnCore` and, in `web/`, `npm test`. QA runs only the suites for the areas the diff touches (map in `.claude/skills/qa-engineer/SKILL.md`), each under `timeout`, and the full SaturnCore suite only when its tree differs from what the builder tested (several branches merged, or main moved).

@@ -193,25 +193,8 @@ public enum CodeTokenizer {
             if first == 0x23 { return [CodeToken(line, .comment)] }
             if first == 0x5B { return [CodeToken(line, .type)] }
         }
-        var keyEnd = skipWhitespace(in: line, from: utf8.startIndex)
-        let keyBegin = keyEnd
-        while keyEnd < end {
-            let b = utf8[keyEnd]
-            if b < 0x80 {
-                if isAsciiWord(b) || b == 0x2E || b == 0x2D {
-                    keyEnd = utf8.index(after: keyEnd)
-                } else {
-                    break
-                }
-            } else {
-                let scalar = line.unicodeScalars[keyEnd]
-                if isUnicodeWord(scalar) {
-                    keyEnd = line.unicodeScalars.index(after: keyEnd)
-                } else {
-                    break
-                }
-            }
-        }
+        let keyBegin = skipWhitespace(in: line, from: utf8.startIndex)
+        let keyEnd = wordEnd(in: line, from: keyBegin, allowing: UInt8(ascii: "."), UInt8(ascii: "-"))
         if keyEnd > keyBegin {
             let eqPos = skipWhitespace(in: line, from: keyEnd)
             if eqPos < end, utf8[eqPos] == 0x3D {
@@ -334,25 +317,8 @@ public enum CodeTokenizer {
             }
 
             if b == 0x40 { // '@'
-                var scan = utf8.index(after: index)
-                let afterAt = scan
-                while scan < end {
-                    let sb = utf8[scan]
-                    if sb < 0x80 {
-                        if isAsciiWord(sb) || sb == 0x2E {
-                            scan = utf8.index(after: scan)
-                        } else {
-                            break
-                        }
-                    } else {
-                        let scalar = line.unicodeScalars[scan]
-                        if isUnicodeWord(scalar) {
-                            scan = line.unicodeScalars.index(after: scan)
-                        } else {
-                            break
-                        }
-                    }
-                }
+                let afterAt = utf8.index(after: index)
+                let scan = wordEnd(in: line, from: afterAt, allowing: UInt8(ascii: "."))
                 if scan > afterAt {
                     flushRun(to: index)
                     tokens.append(CodeToken(String(line[index..<scan]), .decorator))
@@ -379,24 +345,7 @@ public enum CodeTokenizer {
             }
 
             if isAsciiIdentStart(b) {
-                var scan = utf8.index(after: index)
-                while scan < end {
-                    let sb = utf8[scan]
-                    if sb < 0x80 {
-                        if isAsciiIdentCont(sb) {
-                            scan = utf8.index(after: scan)
-                        } else {
-                            break
-                        }
-                    } else {
-                        let scalar = line.unicodeScalars[scan]
-                        if isUnicodeWord(scalar) {
-                            scan = line.unicodeScalars.index(after: scan)
-                        } else {
-                            break
-                        }
-                    }
-                }
+                let scan = wordEnd(in: line, from: utf8.index(after: index), allowing: UInt8(ascii: "$"))
                 let word = String(line[index..<scan])
                 let kind: CodeToken.Kind
                 if keywords.contains(word) {
@@ -484,21 +433,37 @@ public enum CodeTokenizer {
     }
 
     @inline(__always)
-    private static func isAsciiIdentCont(_ b: UInt8) -> Bool {
-        isAsciiWord(b) || b == 0x24
-    }
-
-    @inline(__always)
     private static func isAsciiWhitespace(_ b: UInt8) -> Bool {
         b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0B || b == 0x0C
     }
 
+    @inline(never)
     private static func isUnicodeWord(_ scalar: Unicode.Scalar) -> Bool {
         let props = scalar.properties
         if props.isAlphabetic { return true }
         let cat = props.generalCategory
         return cat == .decimalNumber || cat == .connectorPunctuation || cat == .nonspacingMark
             || cat == .spacingMark || cat == .enclosingMark
+    }
+
+    @inline(__always)
+    fileprivate static func wordEnd(
+        in line: String, from start: String.UTF8View.Index, allowing extra: UInt8 = UInt8(ascii: "_"), _ otherExtra: UInt8 = UInt8(ascii: "_")
+    ) -> String.UTF8View.Index {
+        let utf8 = line.utf8
+        let end = utf8.endIndex
+        var i = start
+        while i < end {
+            let b = utf8[i]
+            if isAsciiWord(b) || b == extra || b == otherExtra {
+                i = utf8.index(after: i)
+            } else if b >= 0x80, isUnicodeWord(line.unicodeScalars[i]) {
+                i = line.unicodeScalars.index(after: i)
+            } else {
+                break
+            }
+        }
+        return i
     }
 
     private static func isDecimalDigit(in line: String, at index: String.UTF8View.Index) -> Bool {
@@ -526,7 +491,7 @@ public enum CodeTokenizer {
         return line.index(after: index)
     }
 
-    private static func skipWhitespace(in line: String, from start: String.UTF8View.Index) -> String.UTF8View.Index {
+    fileprivate static func skipWhitespace(in line: String, from start: String.UTF8View.Index) -> String.UTF8View.Index {
         let utf8 = line.utf8
         let end = utf8.endIndex
         var i = start
@@ -660,53 +625,36 @@ public enum CodeOutline {
     }
 
     private static func pythonSymbol(_ line: String, number: Int, depth: Int) -> CodeSymbol? {
-        var i = skipWS(line, from: line.utf8.startIndex)
-        guard let (first, afterFirst) = readToken(line, from: i) else { return nil }
-        var keyword = first
-        i = afterFirst
+        guard var (keyword, i) = readWord(line, from: skipWS(line, from: line.utf8.startIndex)) else { return nil }
         if keyword == "async" {
-            let nextStart = skipWS(line, from: i)
-            guard nextStart > i, let (second, afterSecond) = readToken(line, from: nextStart) else { return nil }
-            keyword = second
-            i = afterSecond
+            guard let next = nextWord(line, after: i) else { return nil }
+            (keyword, i) = next
         }
-        guard keyword == "class" || keyword == "def" else { return nil }
-        let nameStart = skipWS(line, from: i)
-        guard nameStart > i, let (name, _) = readWord(line, from: nameStart) else { return nil }
+        guard keyword == "class" || keyword == "def", let (name, _) = nextWord(line, after: i) else { return nil }
         return CodeSymbol(name: String(name), line: number, kind: keyword == "class" ? .type : .function, depth: depth)
     }
 
     private static func jsSymbol(_ line: String, number: Int, depth: Int) -> CodeSymbol? {
-        var i = skipWS(line, from: line.utf8.startIndex)
-        guard let (w0, a0) = readToken(line, from: i) else { return nil }
-        var word = w0
-        i = a0
-        var sawDefaultOrAsync = false
+        guard var (word, i) = readWord(line, from: skipWS(line, from: line.utf8.startIndex)) else { return nil }
         if word == "export" {
-            let n = skipWS(line, from: i)
-            guard n > i, let (w, a) = readToken(line, from: n) else { return nil }
-            word = w; i = a
+            guard let next = nextWord(line, after: i) else { return nil }
+            (word, i) = next
         }
+        let isConst = word == "const"
         if word == "default" {
-            sawDefaultOrAsync = true
-            let n = skipWS(line, from: i)
-            guard n > i, let (w, a) = readToken(line, from: n) else { return nil }
-            word = w; i = a
+            guard let next = nextWord(line, after: i) else { return nil }
+            (word, i) = next
         }
         if word == "async" {
-            sawDefaultOrAsync = true
-            let n = skipWS(line, from: i)
-            guard n > i, let (w, a) = readToken(line, from: n) else { return nil }
-            word = w; i = a
+            guard let next = nextWord(line, after: i) else { return nil }
+            (word, i) = next
         }
         if word == "function" || word == "class" || word == "type" || word == "interface" {
-            let nameStart = skipWS(line, from: i)
-            guard nameStart > i, let (name, _) = readWord(line, from: nameStart) else { return nil }
+            guard let (name, _) = nextWord(line, after: i) else { return nil }
             return CodeSymbol(name: String(name), line: number, kind: word == "function" ? .function : .type, depth: depth)
         }
-        if !sawDefaultOrAsync, word == "const" {
-            let nameStart = skipWS(line, from: i)
-            guard nameStart > i, let (name, afterName) = readWord(line, from: nameStart) else { return nil }
+        if isConst {
+            guard let (name, afterName) = nextWord(line, after: i) else { return nil }
             let eqPos = skipWS(line, from: afterName)
             guard eqPos < line.utf8.endIndex, line.utf8[eqPos] == 0x3D else { return nil }
             var rhs = skipWS(line, from: line.utf8.index(after: eqPos))
@@ -740,8 +688,7 @@ public enum CodeOutline {
                 continue
             }
             guard swiftDecls.contains(word) else { return nil }
-            let nameStart = skipWS(line, from: wordEnd)
-            guard nameStart > wordEnd, let (name, _) = readWord(line, from: nameStart, allowDot: true) else { return nil }
+            guard let (name, _) = nextWord(line, after: wordEnd, allowing: UInt8(ascii: ".")) else { return nil }
             return CodeSymbol(name: String(name), line: number, kind: word == "func" ? .function : .type, depth: depth)
         }
         return nil
@@ -767,10 +714,7 @@ public enum CodeOutline {
     private static func rustSymbol(_ line: String, number: Int, depth: Int) -> CodeSymbol? {
         let utf8 = line.utf8
         let end = utf8.endIndex
-        let i = skipWS(line, from: utf8.startIndex)
-        guard let (first, afterFirst) = readWord(line, from: i) else { return nil }
-        var word = first
-        var wordEnd = afterFirst
+        guard var (word, wordEnd) = readWord(line, from: skipWS(line, from: utf8.startIndex)) else { return nil }
         if word == "pub" {
             if wordEnd < end, utf8[wordEnd] == 0x28 {
                 var scan = utf8.index(after: wordEnd)
@@ -778,94 +722,44 @@ public enum CodeOutline {
                 guard scan < end else { return nil }
                 wordEnd = utf8.index(after: scan)
             }
-            let next = skipWS(line, from: wordEnd)
-            guard next > wordEnd, let (w, we) = readWord(line, from: next) else { return nil }
-            word = w; wordEnd = we
+            guard let next = nextWord(line, after: wordEnd) else { return nil }
+            (word, wordEnd) = next
         }
         if word == "async" {
-            let next = skipWS(line, from: wordEnd)
-            guard next > wordEnd, let (w, we) = readWord(line, from: next) else { return nil }
-            word = w; wordEnd = we
+            guard let next = nextWord(line, after: wordEnd) else { return nil }
+            (word, wordEnd) = next
         }
-        guard word == "fn" || word == "struct" || word == "enum" || word == "trait" || word == "impl" else { return nil }
-        let nameStart = skipWS(line, from: wordEnd)
-        guard nameStart > wordEnd, let (name, _) = readWord(line, from: nameStart) else { return nil }
+        guard word == "fn" || word == "struct" || word == "enum" || word == "trait" || word == "impl",
+              let (name, _) = nextWord(line, after: wordEnd) else { return nil }
         return CodeSymbol(name: String(name), line: number, kind: word == "fn" ? .function : .type, depth: depth)
     }
 
     private static func rubySymbol(_ line: String, number: Int, depth: Int) -> CodeSymbol? {
         let i = skipWS(line, from: line.utf8.startIndex)
         guard let (word, wordEnd) = readWord(line, from: i),
-              word == "class" || word == "module" || word == "def" else { return nil }
-        let nameStart = skipWS(line, from: wordEnd)
-        guard nameStart > wordEnd, let (name, _) = readWord(line, from: nameStart, allowDot: true, allowColon: true) else { return nil }
+              word == "class" || word == "module" || word == "def",
+              let (name, _) = nextWord(line, after: wordEnd, allowing: UInt8(ascii: "."), UInt8(ascii: ":")) else { return nil }
         return CodeSymbol(name: String(name), line: number, kind: word == "def" ? .function : .type, depth: depth)
     }
 
-    @inline(__always)
-    private static func isWS(_ b: UInt8) -> Bool {
-        b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0B || b == 0x0C
-    }
-
-    @inline(__always)
-    private static func isWordByte(_ b: UInt8) -> Bool {
-        (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || (b >= 0x30 && b <= 0x39) || b == 0x5F
-    }
-
     private static func skipWS(_ line: String, from start: String.UTF8View.Index) -> String.UTF8View.Index {
-        let utf8 = line.utf8
-        let end = utf8.endIndex
-        var i = start
-        while i < end {
-            let b = utf8[i]
-            if b < 0x80 {
-                guard isWS(b) else { break }
-                i = utf8.index(after: i)
-            } else {
-                guard line[i].isWhitespace else { break }
-                i = line.index(after: i)
-            }
-        }
-        return i
+        CodeTokenizer.skipWhitespace(in: line, from: start)
     }
 
-    private static func readToken(_ line: String, from start: String.UTF8View.Index) -> (Substring, String.UTF8View.Index)? {
-        let utf8 = line.utf8
-        let end = utf8.endIndex
-        var i = start
-        while i < end, isWordByte(utf8[i]) { i = utf8.index(after: i) }
-        guard i > start else { return nil }
-        return (line[start..<i], i)
-    }
-
+    @inline(__always)
     private static func readWord(
-        _ line: String, from start: String.UTF8View.Index, allowDot: Bool = false, allowColon: Bool = false
+        _ line: String, from start: String.UTF8View.Index, allowing extra: UInt8 = UInt8(ascii: "_"), _ otherExtra: UInt8 = UInt8(ascii: "_")
     ) -> (Substring, String.UTF8View.Index)? {
-        let utf8 = line.utf8
-        let end = utf8.endIndex
-        var i = start
-        while i < end {
-            let b = utf8[i]
-            if b < 0x80 {
-                if isWordByte(b) || (allowDot && b == 0x2E) || (allowColon && b == 0x3A) {
-                    i = utf8.index(after: i)
-                } else {
-                    break
-                }
-            } else {
-                let scalar = line.unicodeScalars[i]
-                let props = scalar.properties
-                let cat = props.generalCategory
-                if props.isAlphabetic || cat == .decimalNumber || cat == .connectorPunctuation
-                    || cat == .nonspacingMark || cat == .spacingMark || cat == .enclosingMark {
-                    i = line.unicodeScalars.index(after: i)
-                } else {
-                    break
-                }
-            }
-        }
-        guard i > start else { return nil }
-        return (line[start..<i], i)
+        let end = CodeTokenizer.wordEnd(in: line, from: start, allowing: extra, otherExtra)
+        return end > start ? (line[start..<end], end) : nil
+    }
+
+    @inline(__always)
+    private static func nextWord(
+        _ line: String, after end: String.UTF8View.Index, allowing extra: UInt8 = UInt8(ascii: "_"), _ otherExtra: UInt8 = UInt8(ascii: "_")
+    ) -> (Substring, String.UTF8View.Index)? {
+        let start = skipWS(line, from: end)
+        return start > end ? readWord(line, from: start, allowing: extra, otherExtra) : nil
     }
 }
 

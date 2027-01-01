@@ -234,18 +234,12 @@ extension AppDatabase {
 }
 
 public struct SpendSummary: Codable, Sendable, Hashable {
-    public var weekUSD: Double
-    public var monthUSD: Double
+    @EmptyWhenMissing public var weekUSD: Double
+    @EmptyWhenMissing public var monthUSD: Double
 
     public init(weekUSD: Double = 0, monthUSD: Double = 0) {
         self.weekUSD = weekUSD
         self.monthUSD = monthUSD
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        weekUSD = try container.decode(.weekUSD, or: 0)
-        monthUSD = try container.decode(.monthUSD, or: 0)
     }
 
     public static func + (lhs: SpendSummary, rhs: SpendSummary) -> SpendSummary {

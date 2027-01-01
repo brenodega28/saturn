@@ -37,39 +37,21 @@ public struct LiveBackgroundJob: Codable, Sendable, Hashable {
 }
 
 public struct LiveAgent: Codable, Sendable, Hashable {
-    public var isRunning = false
-    public var isStopping = false
-    public var isQueued = false
-    public var canResume = false
-    public var isSettingUp = false
-    public var setupFailed = false
-    public var isUpdatingMemory = false
-    public var queuedMessages: [String] = []
-    public var queuedMessageIds: [Int64] = []
+    @EmptyWhenMissing public var isRunning: Bool
+    @EmptyWhenMissing public var isStopping: Bool
+    @EmptyWhenMissing public var isQueued: Bool
+    @EmptyWhenMissing public var canResume: Bool
+    @EmptyWhenMissing public var isSettingUp: Bool
+    @EmptyWhenMissing public var setupFailed: Bool
+    @EmptyWhenMissing public var isUpdatingMemory: Bool
+    @EmptyWhenMissing public var queuedMessages: [String]
+    @EmptyWhenMissing public var queuedMessageIds: [Int64]
     public var lastOutputAt: Date?
     public var retryingAt: Date?
     public var apiRetry: LiveRetry?
-    public var backgroundJobs: [LiveBackgroundJob] = []
+    @EmptyWhenMissing public var backgroundJobs: [LiveBackgroundJob]
 
     public init() {}
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let defaults = LiveAgent()
-        isRunning = try container.decode(.isRunning, or: defaults.isRunning)
-        isStopping = try container.decode(.isStopping, or: defaults.isStopping)
-        isQueued = try container.decode(.isQueued, or: defaults.isQueued)
-        canResume = try container.decode(.canResume, or: defaults.canResume)
-        isSettingUp = try container.decode(.isSettingUp, or: defaults.isSettingUp)
-        setupFailed = try container.decode(.setupFailed, or: defaults.setupFailed)
-        isUpdatingMemory = try container.decode(.isUpdatingMemory, or: defaults.isUpdatingMemory)
-        queuedMessages = try container.decode(.queuedMessages, or: defaults.queuedMessages)
-        queuedMessageIds = try container.decode(.queuedMessageIds, or: defaults.queuedMessageIds)
-        lastOutputAt = try container.decodeIfPresent(Date.self, forKey: .lastOutputAt)
-        retryingAt = try container.decodeIfPresent(Date.self, forKey: .retryingAt)
-        apiRetry = try container.decodeIfPresent(LiveRetry.self, forKey: .apiRetry)
-        backgroundJobs = try container.decodeIfPresent([LiveBackgroundJob].self, forKey: .backgroundJobs) ?? []
-    }
 }
 
 public struct DaemonEnvironment: Codable, Sendable, Hashable {

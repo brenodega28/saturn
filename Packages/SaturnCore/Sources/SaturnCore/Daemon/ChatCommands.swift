@@ -71,18 +71,11 @@ public enum ChatCommands {
         public typealias Response = Chat
         public var chatID: Int64
         public var reason: RequestCloseReason
-        public var withDependents: Bool
+        @EmptyWhenMissing public var withDependents: Bool
         public init(chatID: Int64, reason: RequestCloseReason, withDependents: Bool = false) {
             self.chatID = chatID
             self.reason = reason
             self.withDependents = withDependents
-        }
-
-        public init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            chatID = try container.decode(Int64.self, forKey: .chatID)
-            reason = try container.decode(RequestCloseReason.self, forKey: .reason)
-            withDependents = try container.decodeIfPresent(Bool.self, forKey: .withDependents) ?? false
         }
     }
 
@@ -231,16 +224,10 @@ public enum ChatCommands {
     public struct Delete: DaemonCommand {
         public static let name = "chat.delete"
         public var chatID: Int64
-        public var withDependents: Bool
+        @EmptyWhenMissing public var withDependents: Bool
         public init(chatID: Int64, withDependents: Bool = false) {
             self.chatID = chatID
             self.withDependents = withDependents
-        }
-
-        public init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            chatID = try container.decode(Int64.self, forKey: .chatID)
-            withDependents = try container.decodeIfPresent(Bool.self, forKey: .withDependents) ?? false
         }
     }
 

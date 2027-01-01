@@ -22,7 +22,7 @@ enum FixtureCatalog {
                     provider: .claudeSignIn(account: "dev@example.com", isSignedIn: true),
                     antigravityStatus: .signedIn(account: "dev@example.com", authMethod: "Google OAuth", verified: true, modelCount: 12, problem: nil),
                     agyCheck: .found(path: URL(fileURLWithPath: "/Users/me/.local/bin/agy"), version: "1.5.28"),
-                    lastVerifiedAt: Date(timeIntervalSince1970: 1_765_702_800)
+                    antigravityAuth: AntigravityAuth(lastVerifiedAt: Date(timeIntervalSince1970: 1_765_702_800))
                 )
             }
             .padding(24)
@@ -34,7 +34,7 @@ enum FixtureCatalog {
                     provider: .apiKey(isStored: true),
                     antigravityStatus: .signedOut(problem: "Antigravity isn’t signed in. Sign in with Google or run `agy login` in Terminal."),
                     agyCheck: .found(path: URL(fileURLWithPath: "/Users/me/.local/bin/agy"), version: "1.5.28"),
-                    busyAction: .signingIn
+                    antigravityAuth: AntigravityAuth(action: .signingIn)
                 )
             }
             .padding(24)
@@ -58,7 +58,7 @@ enum FixtureCatalog {
                     agy: .found(path: URL(fileURLWithPath: "/Users/me/.local/bin/agy"), version: "1.5.28"),
                     status: .signedIn(account: "dev@example.com", authMethod: "Google OAuth", verified: false, modelCount: 0, problem: "Credentials expired."),
                     isReady: false,
-                    error: "Antigravity sign-in timed out. Try again and complete sign-in in your browser."
+                    auth: AntigravityAuth(error: "Antigravity sign-in timed out. Try again and complete sign-in in your browser.")
                 )
             }
             .card(cornerRadius: 16)

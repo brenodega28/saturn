@@ -98,6 +98,69 @@ import Testing
         _ = await fetch.value
     }
 
+    @Test func timedCommandDrainsBothStreamsAndKeepsTheExitCode() async throws {
+        let result = try await timed("(head -c 1000000 /dev/zero | tr '\\0' a) & (head -c 1000000 /dev/zero | tr '\\0' b >&2) & wait; exit 3")
+        #expect(result.exitCode == 3)
+        #expect(result.standardOutput == String(repeating: "a", count: 1_000_000))
+        #expect(result.standardError == String(repeating: "b", count: 1_000_000))
+    }
+
+    @Test func timedCommandPassesOnlyItsEnvironmentAndNoInput() async throws {
+        let result = try await timed("echo \"$GREETING|$HOME\"; wc -c | tr -d ' '", environment: ["GREETING": "hi"])
+        #expect(result == CommandResult(exitCode: 0, standardOutput: "hi|\n0\n", standardError: ""))
+    }
+
+    @Test func aTimedCommandThatCannotLaunchSaysWhy() async throws {
+        let missing = URL(fileURLWithPath: "/nonexistent/agy")
+        await #expect {
+            try await TimedCommand.run(missing, [], environment: [:], timeout: .seconds(30))
+        } throws: { error in
+            guard case .couldNotLaunch(let message) = error as? AntigravityUsageError else { return false }
+            return !message.isEmpty && error.localizedDescription == "Couldn’t run agy usage: \(message)"
+        }
+    }
+
+    @Test func anOpenPipeAfterTheExitStillTimesOut() async throws {
+        let clock = ContinuousClock()
+        let started = clock.now
+        await #expect(throws: AntigravityUsageError.timedOut) { try await timed("sleep 20 & exit 0", timeout: .seconds(1)) }
+        #expect(clock.now - started < .seconds(15))
+    }
+
+    @Test func theTimeoutKillsACommandThatIgnoresTermination() async throws {
+        let gate = try CommandGate()
+        defer { gate.remove() }
+        let pidFile = gate.directory.appending(path: "pid")
+        await #expect(throws: AntigravityUsageError.timedOut) {
+            try await timed("trap '' TERM; echo $$ > '\(pidFile.path)'; \(gate.script)", timeout: .seconds(3))
+        }
+        let pid = try #require(Int32(String(contentsOf: pidFile, encoding: .utf8).trimmed))
+        try await waitUntil { kill(pid, 0) != 0 }
+    }
+
+    @Test func aCancelledTimedCommandStillAnswers() async throws {
+        let gate = try CommandGate()
+        defer { gate.remove() }
+        let run = Task { try await timed("\(gate.script); echo finished; exit 3") }
+        try await gate.waitUntilReached()
+        run.cancel()
+        try gate.open()
+        #expect(try await run.value == CommandResult(exitCode: 3, standardOutput: "finished\n", standardError: ""))
+    }
+
+    @Test func aCancelledTimedCommandStillTimesOut() async throws {
+        let clock = ContinuousClock()
+        let started = clock.now
+        let run = Task { try await timed("exec sleep 30", timeout: .seconds(2)) }
+        run.cancel()
+        await #expect(throws: AntigravityUsageError.timedOut) { try await run.value }
+        #expect(clock.now - started >= .seconds(2))
+    }
+
+    func timed(_ script: String, environment: [String: String] = ["PATH": "/usr/bin:/bin"], timeout: Duration = .seconds(60)) async throws -> CommandResult {
+        try await TimedCommand.run(URL(fileURLWithPath: "/bin/sh"), ["-c", script], environment: environment, timeout: timeout)
+    }
+
     static func fakeAgy(_ body: String) throws -> URL {
         let directory = DaemonTestPaths.shortDirectory("agy")
         let script = directory.appending(path: "agy")

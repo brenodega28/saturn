@@ -962,7 +962,7 @@ export function decodeMessage(text: string): Decoded {
   return { kind, value } as Decoded
 }
 
-export function decodeLive(wire: LiveStateWire): LiveState {
+export function decodeLive(wire: Partial<LiveStateWire>): LiveState {
   const agents = new Map<number, LiveAgent>()
   if (Array.isArray(wire.agents)) {
     for (let index = 0; index + 1 < wire.agents.length; index += 2) {
@@ -992,24 +992,7 @@ export function decodeLive(wire: LiveStateWire): LiveState {
 }
 
 export function emptyLive(): LiveState {
-  return {
-    agents: new Map(),
-    drivingRunIDs: new Set(),
-    waitingForCapacity: new Set(),
-    usageRevision: 0,
-    hostName: '',
-    agyModels: [],
-    autoFailover: true,
-    providerLimits: {},
-    claudeModelVersions: {},
-    mergeQueue: [],
-    hostHealth: null,
-    finishProgress: [],
-    spend: null,
-    planLimits: null,
-    planAlerts: [],
-    planLimitGuards: [],
-  }
+  return decodeLive({})
 }
 
 export function toBase64(bytes: Uint8Array): string {

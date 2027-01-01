@@ -228,6 +228,28 @@ struct EvalMetricsModelTests {
         #expect(model.exportHTML.contains("<"))
     }
 
+    @Test func exportIsTheRenderedReportForTheChosenProject() async {
+        let backend = StubEvalBackend()
+        let projects = [EvalSample.project(1, name: "one"), EvalSample.project(2, name: "two")]
+        let report = EvalSample.report(EvalSample.machine("a"), projects: projects, weeks: [EvalSample.week(0)], configs: [EvalSample.config(EvalSample.tag)])
+        backend.metricsResult = { _ in [report] }
+        let model = EvalMetricsModel(backend: backend, now: { EvalSample.origin })
+        await model.load()
+        #expect(model.exportHTML == EvalReportRenderer.metricsHTML([report], filter: model.filter))
+        #expect(model.exportHTML.contains("one") && model.exportHTML.contains("two"))
+
+        model.project = EvalProjectKey(daemonID: "a", projectID: 2)
+        #expect(model.filter.projectName == "two")
+        #expect(model.exportHTML == EvalReportRenderer.metricsHTML([report], filter: model.filter))
+        #expect(model.exportHTML.contains("two"))
+    }
+
+    @Test func exportWithoutReportsIsStillTheRenderedPage() {
+        let model = EvalMetricsModel(backend: StubEvalBackend(), now: { EvalSample.origin })
+        #expect(model.exportHTML == EvalReportRenderer.metricsHTML([], filter: model.filter))
+        #expect(model.exportHTML.contains("<main>"))
+    }
+
     @Test func failedLoadSurfacesError() async {
         let backend = StubEvalBackend()
         backend.metricsResult = { _ in [] }
@@ -380,6 +402,31 @@ struct EvalSuiteModelTests {
         #expect(backend.exportCalls.first?.runID == "done")
         #expect(backend.exportCalls.first?.version == "9.9")
         #expect(model.exported?.indexPath == "/repo/index.html")
+    }
+
+    @Test func suiteHTMLIsTheRenderedRunComparedWithTheOneBefore() throws {
+        let before = EvalSample.run("before", started: 0)
+        let after = EvalSample.run("after", started: 10, pass: 0.75)
+        let model = EvalSuiteModel(backend: StubEvalBackend(), history: [after, before])
+        let html = try #require(model.suiteHTML())
+        #expect(html == EvalReportRenderer.suiteHTML(after, previous: before))
+        #expect(html.contains("Compared with before"))
+
+        model.viewedRunID = "before"
+        let first = try #require(model.suiteHTML())
+        #expect(first == EvalReportRenderer.suiteHTML(before, previous: nil))
+        #expect(first.contains("No earlier run to compare with."))
+    }
+
+    @Test func suiteHTMLOfARunningRunHasNoComparison() {
+        let before = EvalSample.run("before", started: 0)
+        let live = EvalSample.run("live", state: .running, started: 10)
+        let model = EvalSuiteModel(backend: StubEvalBackend(), history: [before], phase: .running("live"), liveRun: live)
+        #expect(model.suiteHTML() == EvalReportRenderer.suiteHTML(live, previous: nil))
+    }
+
+    @Test func suiteHTMLNeedsARun() {
+        #expect(EvalSuiteModel(backend: StubEvalBackend()).suiteHTML() == nil)
     }
 
     @Test func loadCasesDropsSelectionsThatNoLongerExist() async {

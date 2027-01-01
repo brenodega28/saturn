@@ -45,7 +45,7 @@ final class EvalMetricsModel {
         )
     }
 
-    var exportHTML: String { EvalHTML.metrics(reports, filter: filter) }
+    var exportHTML: String { EvalReportRenderer.metricsHTML(reports, filter: filter) }
 
     func chooseCustomRange(since: Date, until: Date) {
         range = .custom

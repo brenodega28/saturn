@@ -155,7 +155,7 @@ final class EvalSuiteModel {
 
     func suiteHTML() -> String? {
         guard let run = displayedRun else { return nil }
-        return EvalHTML.suite(run, previous: comparison?.previous)
+        return EvalReportRenderer.suiteHTML(run, previous: comparison?.previous)
     }
 
     private func startPolling(_ runID: String) {

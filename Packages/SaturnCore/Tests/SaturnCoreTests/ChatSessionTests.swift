@@ -567,7 +567,6 @@ import Testing
     @Test func aRequestCanBeOnlyAttachments() async throws {
         let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        try StdinRecorder.install(in: setup.harness)
         let paste = ChatAttachment.pastedText(id: UUID(), index: 1, text: "CHAT crash log\n" + String(repeating: "frame\n", count: 30))
         let image = try ChatAttachment.image(data: try TestImages.encoded(width: 10, height: 10, as: .png), fileName: "shot.png")
 
@@ -590,7 +589,6 @@ import Testing
     @Test func followUpsCarryAttachmentsAndTheTypedTextStaysPlain() async throws {
         let (setup, chat, owner) = try await makeChat()
         defer { setup.harness.cleanUp() }
-        try StdinRecorder.install(in: setup.harness)
         let image = try ChatAttachment.image(data: try TestImages.encoded(width: 10, height: 10, as: .png), fileName: "shot.png")
         let task = try await chat.createRequest("", attachments: [image], in: setup.project, kind: .task)
         #expect(task.title == "Image")

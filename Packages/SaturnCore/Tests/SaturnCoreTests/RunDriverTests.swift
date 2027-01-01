@@ -176,11 +176,7 @@ private actor WorkflowRepoTemplate {
 
     @Test func aBuilderLingeringAfterSubmittingStillHandsOffItsResult() async throws {
         let setup = try await makeSetup()
-        defer {
-            let pids = (try? String(contentsOf: setup.harness.bin.appending(path: "linger.pids"), encoding: .utf8)) ?? ""
-            for pid in pids.split(separator: "\n").compactMap({ Int32($0) }) { kill(pid, SIGKILL) }
-            setup.harness.cleanUp()
-        }
+        defer { setup.harness.cleanUp() }
         try "".write(to: setup.harness.bin.appending(path: "linger"), atomically: true, encoding: .utf8)
         setup.harness.runtime.lingerGrace = .milliseconds(300)
 

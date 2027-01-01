@@ -19,8 +19,7 @@ struct InProcessAgentLauncher: AgentProcessLauncher {
         }
         let fakeDir = URL(fileURLWithPath: fakeDirPath, isDirectory: true)
         let mode = Self.readMode(fakeDir: fakeDir, environment: invocation.environment)
-        if mode == "lingering" || mode == "linger-after-result" || mode == "persistent" || mode == "background-wait" ||
-           FileManager.default.fileExists(atPath: fakeDir.appending(path: "linger").path) {
+        if mode == "lingering" || mode == "linger-after-result" || mode == "persistent" || mode == "background-wait" {
             return try fallback.launch(launch)
         }
 
@@ -274,6 +273,7 @@ private final class InProcessAgentHandle: AgentProcessHandle, @unchecked Sendabl
             emit(makeResult(subtype: "success", isError: false, cost: &cost, model: model, ledger: &ledger))
         }
 
+        if fileExists("linger") { try? await Task.sleep(for: .seconds(600)) }
         finish(code: 0)
     }
 

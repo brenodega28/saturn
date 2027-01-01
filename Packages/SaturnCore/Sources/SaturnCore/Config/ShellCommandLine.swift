@@ -6,6 +6,7 @@ struct ShellCommandLine {
         var redirects: [String] = []
         var ending = ""
         var nested = false
+        var holdsValues = false
 
         var text: String { words.joined(separator: " ") }
         var isEmpty: Bool { words.isEmpty && redirects.isEmpty }
@@ -65,9 +66,19 @@ private struct ShellParser {
         var current = ShellCommandLine.Command()
         var depth = 0
         var openCases = 0
+        var valuesEnd = 0
+        var arrayDepth: Int?
+        var arrayStart = 0
+        func abandonArray() {
+            guard arrayDepth != nil else { return }
+            arrayDepth = nil
+            for position in arrayStart..<commands.count { commands[position].holdsValues = false }
+        }
         func finish(_ ending: String) {
+            if ending != "\n", ending != ")" { abandonArray() }
             current.ending = ending
             current.nested = subshells > 0 || depth > 0
+            current.holdsValues = arrayDepth != nil || index <= valuesEnd
             if !current.isEmpty { commands.append(current) }
             openCases = max(0, openCases + current.openedCases)
             current = ShellCommandLine.Command()
@@ -95,17 +106,27 @@ private struct ShellParser {
                 if doubled { index += 1 }
                 finish(doubled ? String([character, next!]) : String(character))
             case "(":
-                if index > 0, characters[index - 1] == "(", let end = arithmeticClose() { arithmeticEnd = max(arithmeticEnd, end) }
+                let arithmetic = index > 0 && characters[index - 1] == "(" ? arithmeticClose() : nil
+                let opensArray = opensArray(after: current.words.last)
+                if let arithmetic { arithmeticEnd = max(arithmeticEnd, arithmetic) }
                 index += 1
                 finish("(")
                 depth += 1
+                if let arithmetic, isPlainArithmetic(index..<arithmetic) { valuesEnd = arithmetic + 1 }
+                if opensArray {
+                    arrayDepth = depth
+                    arrayStart = commands.count
+                }
             case ")":
                 index += 1
                 finish(")")
+                if arrayDepth == depth { arrayDepth = nil }
                 depth = max(0, depth - 1)
             case "<":
+                abandonArray()
                 readInput(into: &current, commands: &commands)
             case ">":
+                abandonArray()
                 readRedirect(into: &current, commands: &commands)
             default:
                 if let word = readWord(into: &commands) { current.words.append(word) }
@@ -136,6 +157,17 @@ private struct ShellParser {
             }
         }
         return nil
+    }
+
+    func isPlainArithmetic(_ range: Range<Int>) -> Bool {
+        let text = characters[range]
+        return !text.contains { "'\"\\`;\n".contains($0) } && text.count { $0 == "{" } == text.count { $0 == "}" }
+    }
+
+    func opensArray(after word: String?) -> Bool {
+        guard index > 0, characters[index - 1] == "=", var name = word?.dropLast() else { return false }
+        if name.last == "+" { name.removeLast() }
+        return name.first.map { $0.isLetter || $0 == "_" } == true && name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" }
     }
 
     mutating func readInput(into current: inout ShellCommandLine.Command, commands: inout [ShellCommandLine.Command]) {

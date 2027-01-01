@@ -113,6 +113,11 @@ extension AgentRuntime {
                 if protected != .object([:]) { return protected }
             }
 
+            if let parsedCommands, ShellRisk.computesCommandName(commands: parsedCommands),
+               case .deny(let reason) = computedCommandApproval(input, agent: agent) {
+                return Self.decision("deny", reason: reason)
+            }
+
             let asksToPush = Self.mayAskToPush(kind) && pushesToGit
             guard mode.isSupervised || asksToPush else {
                 guard policy.writeGuard.guardsSourceOnly, isShell, let tool,
@@ -141,6 +146,12 @@ extension AgentRuntime {
         default:
             return .object([:])
         }
+    }
+
+    private func computedCommandApproval(_ input: JSONValue, agent: Agent) -> ApprovalOutcome {
+        let line = input["tool_input"]?["command"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let need = PermissionNeed(capability: .riskyCommands, rule: "only this exact command: \(line)", command: line)
+        return (try? requestApproval([need], request: line, agent: agent, asker: "Agents")) ?? .deny(Self.waitingReason)
     }
 
     private func assessForHook(

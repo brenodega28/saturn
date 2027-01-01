@@ -322,12 +322,15 @@ public struct ClaudeLaunch: Sendable, Equatable {
 
     public static let askPushRule = "`git push` needs the user’s OK: just run it, and Saturn asks them first."
 
+    static let plainNamesRule = "Write program names and git subcommands out: a command whose name comes from a variable or another command’s output, such as `$tool test`, needs the user’s OK."
+
     public static func shellRules(_ policy: PermissionPolicy, mode: PermissionMode, kind: AgentKind? = nil, guarded: Bool = true) -> String {
         guard !mode.isSupervised else { return shellRules(policy, guarded: guarded) }
         let editRule = policy.readOnly ? "" : "Create and change files with the Edit and Write tools rather than through the shell. "
         return [
             "Shell rules: run the commands you need; chaining, pipes, redirects and subshells are fine.",
             AgentRuntime.mayAskToPush(kind) ? askPushRule : neverPushRule,
+            plainNamesRule,
             "Some actions may be held for the user’s OK.",
             editRule + "If a command is denied, find another way and tell the user exactly what you couldn't run.",
         ].joined(separator: " ")
@@ -342,6 +345,7 @@ public struct ClaudeLaunch: Sendable, Equatable {
                 + "If a command is denied, try the allowed equivalent before giving up, and tell the user exactly what you couldn't run."
         }
         var lines = ["Shell rules: run the commands you need; chaining, pipes, redirects and subshells are fine."]
+        lines.append(plainNamesRule)
         if policy.level(.runShell) == .ask {
             lines.append("Every command needs the user’s OK the first time, except " + policy.commands.map { "`\($0)`" }.joined(separator: ", ") + ".")
         }

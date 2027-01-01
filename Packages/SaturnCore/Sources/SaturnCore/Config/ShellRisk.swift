@@ -487,6 +487,36 @@ extension ShellRisk {
         }
         return program == "git" && git(arguments, writes: .worktree, context: ShellContext()).0 == .gitPush
     }
+
+    static func computesCommandName(_ line: String) -> Bool {
+        computesCommandName(commands: ShellCommandLine(line).commands)
+    }
+
+    static func computesCommandName(commands: [ShellCommandLine.Command]) -> Bool {
+        commands.contains { !$0.holdsValues && computesCommandName(words: $0.words) }
+    }
+
+    static func computesCommandName(words original: [String]) -> Bool {
+        guard let words = unwrapped(original), let first = words.first else { return false }
+        guard !isComputed(first) else { return true }
+        let program = basename(first)
+        let arguments = Array(words.dropFirst())
+        if elevators.contains(program) { return computesCommandName(words: Array(arguments.drop { $0.hasPrefix("-") })) }
+        if program == "xargs" { return computesCommandName(words: xargsCommand(arguments)) }
+        if let script = nestedScript(program, arguments) { return computesCommandName(script) }
+        if program == "find" { return findCommands(arguments).contains { computesCommandName(words: $0) } }
+        return program == "git" && isComputed(git(arguments, writes: .worktree, context: ShellContext()).1)
+    }
+
+    static func isComputed(_ word: String) -> Bool {
+        word.contains { $0 == "$" || $0 == "`" }
+    }
+
+    static func findCommands(_ arguments: [String]) -> [[String]] {
+        arguments.indices.filter { ["-exec", "-execdir", "-ok", "-okdir"].contains(arguments[$0]) }.map { start in
+            Array(arguments[(start + 1)...].prefix { $0 != ";" && $0 != "+" })
+        }
+    }
 }
 
 extension PermissionPolicy {
